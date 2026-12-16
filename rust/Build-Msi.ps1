@@ -27,15 +27,16 @@ if (-not (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
     throw "Application icon not found: $IconPath"
 }
 
-$wixCommand = Get-Command wix -ErrorAction SilentlyContinue
-if (-not $wixCommand) {
-    $globalWix = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
-    if (Test-Path -LiteralPath $globalWix) { $wixCommand = Get-Item -LiteralPath $globalWix }
+$wixCommand = Get-Command wix -CommandType Application -ErrorAction SilentlyContinue
+if ($wixCommand) {
+    $wixPath = $wixCommand.Source
+} else {
+    $wixPath = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
 }
-if (-not $wixCommand) {
+if (-not (Test-Path -LiteralPath $wixPath -PathType Leaf)) {
     throw 'WiX Toolset 6.0.2 is required. Install it for the current user with: dotnet tool install --global wix --version 6.0.2'
 }
-$wixVersion = (& $wixCommand.Source --version | Out-String).Trim()
+$wixVersion = (& $wixPath --version | Out-String).Trim()
 if ($wixVersion -notmatch '^6\.0\.2\+') {
     throw "This script is authored for WiX Toolset 6.0.2; found '$wixVersion'."
 }
@@ -50,7 +51,7 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $msiPath = Join-Path $OutputDirectory "claude-mascot-$Version-x64.msi"
 $wxsPath = Join-Path $installerDirectory 'Package.wxs'
 
-& $wixCommand.Source build $wxsPath -arch x64 -define "ProductVersion=$Version" -define "ExecutablePath=$ExecutablePath" -define "MarkerPath=$markerPath" -define "IconPath=$IconPath" -out $msiPath
+& $wixPath build $wxsPath -arch x64 -define "ProductVersion=$Version" -define "ExecutablePath=$ExecutablePath" -define "MarkerPath=$markerPath" -define "IconPath=$IconPath" -out $msiPath
 if ($LASTEXITCODE -ne 0) { throw "WiX build failed with exit code $LASTEXITCODE." }
 
 Write-Host "Created $msiPath"
