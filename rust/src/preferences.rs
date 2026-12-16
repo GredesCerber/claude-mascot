@@ -231,6 +231,7 @@ struct WindowState {
     pet_items: Vec<u64>,
     pet_labels: Vec<String>,
     company_labels: Vec<String>,
+    pending_company: Option<String>,
     fps_combo: HWND,
     scale_slider: HWND,
     scale_value: HWND,
@@ -279,6 +280,7 @@ impl WindowState {
             pet_items: Vec::new(),
             pet_labels: Vec::new(),
             company_labels: Vec::new(),
+            pending_company: None,
             fps_combo: null_mut(),
             scale_slider: null_mut(),
             scale_value: null_mut(),
@@ -389,6 +391,7 @@ impl PreferencesWindow {
     pub fn show(&mut self, state: PreferencesState) {
         self.state.data = state;
         unsafe {
+            sync_companies(&mut self.state);
             sync_controls(&mut self.state, true);
             ShowWindow(self.hwnd, SW_SHOWNORMAL);
             // A process launched with STARTUPINFO.wShowWindow=SW_HIDE can have
@@ -427,6 +430,7 @@ impl PreferencesWindow {
     pub fn sync(&mut self, state: PreferencesState) {
         self.state.data = state;
         unsafe {
+            sync_companies(&mut self.state);
             sync_controls(&mut self.state, false);
         }
     }
@@ -1615,6 +1619,43 @@ unsafe fn layout_gallery(s: &mut WindowState) {
     }
 }
 
+unsafe fn update_group_buttons(s: &WindowState) {
+    let selected = SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_GETCURSEL, 0, 0) >= 0;
+    EnableWindow(GetDlgItem(s.hwnd, ID_LOAD_SET), selected as i32);
+    EnableWindow(GetDlgItem(s.hwnd, ID_DELETE_SET), selected as i32);
+}
+
+unsafe fn select_group(s: &WindowState, name: Option<&str>) {
+    let index = name
+        .and_then(|name| s.company_labels.iter().position(|label| label == name))
+        .unwrap_or(usize::MAX);
+    SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_SETCURSEL, index, 0);
+    update_group_buttons(s);
+}
+
+// Only the application can confirm a save. Local control refreshes (e.g.
+// pause) must not consume the request before the new labels arrive.
+unsafe fn sync_companies(s: &mut WindowState) {
+    let sets = GetDlgItem(s.hwnd, ID_SET_COMBO);
+    if s.company_labels != s.data.company_names {
+        let initial = s.company_labels.is_empty();
+        SendMessageW(sets, CB_RESETCONTENT, 0, 0);
+        for name in &s.data.company_names {
+            combo_item(sets, name);
+        }
+        s.company_labels.clone_from(&s.data.company_names);
+        // A delete must not silently arm the next group for deletion.
+        if initial && !s.company_labels.is_empty() {
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+        }
+    }
+    if let Some(name) = s.pending_company.take() {
+        select_group(s, Some(&name));
+    } else {
+        update_group_buttons(s);
+    }
+}
+
 unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     if let Some(gallery) = s.gallery.as_mut() {
         gallery.set_pet(s.data.selected_pet_id, s.data.body_color);
@@ -1637,20 +1678,6 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         s.pet_items.clone_from(&s.data.pet_ids);
         s.pet_labels.clone_from(&s.data.pet_names);
     }
-    if s.company_labels != s.data.company_names {
-        let sets = GetDlgItem(s.hwnd, ID_SET_COMBO);
-        SendMessageW(sets, CB_RESETCONTENT, 0, 0);
-        for name in &s.data.company_names {
-            combo_item(sets, name);
-        }
-        s.company_labels.clone_from(&s.data.company_names);
-        if !s.company_labels.is_empty() {
-            SendMessageW(sets, CB_SETCURSEL, 0, 0);
-        }
-    }
-    let has_selection = SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_GETCURSEL, 0, 0) >= 0;
-    EnableWindow(GetDlgItem(s.hwnd, ID_LOAD_SET), has_selection as i32);
-    EnableWindow(GetDlgItem(s.hwnd, ID_DELETE_SET), has_selection as i32);
     if force || focused != s.pet_combo {
         let selected = s
             .data
@@ -2125,16 +2152,30 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 s.events.push(if id == ID_RENAME_PET {
                     PreferencesEvent::RenamePet(name)
                 } else {
+                    // Do not leave a different group armed while saving.
+                    select_group(s, Some(&name));
+                    s.pending_company = Some(name.clone());
                     PreferencesEvent::SaveCompany(name)
                 });
             }
         }
         (ID_LOAD_SET, BN_CLICKED) | (ID_DELETE_SET, BN_CLICKED) => {
+            // Indices are stale until the queued deletion has been applied.
+            if s.events
+                .iter()
+                .any(|e| matches!(e, PreferencesEvent::DeleteCompany(_)))
+            {
+                return;
+            }
             let index = SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_GETCURSEL, 0, 0);
             if index >= 0 && (index as usize) < s.data.company_names.len() {
                 s.events.push(if id == ID_LOAD_SET {
                     PreferencesEvent::LoadCompany(index as usize)
                 } else {
+                    // A repeated click in this frame would otherwise remove
+                    // the group that shifts into the same index.
+                    s.pending_company = None;
+                    select_group(s, None);
                     PreferencesEvent::DeleteCompany(index as usize)
                 });
             } else {
@@ -2144,11 +2185,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 );
             }
         }
-        (ID_SET_COMBO, CBN_SELCHANGE) => {
-            let valid = SendMessageW(control, CB_GETCURSEL, 0, 0) >= 0;
-            EnableWindow(GetDlgItem(s.hwnd, ID_LOAD_SET), valid as i32);
-            EnableWindow(GetDlgItem(s.hwnd, ID_DELETE_SET), valid as i32);
-        }
+        (ID_SET_COMBO, CBN_SELCHANGE) => update_group_buttons(s),
         (ID_ADD_PET, BN_CLICKED) => s.events.push(PreferencesEvent::AddPet),
         (ID_REMOVE_PET, BN_CLICKED) => s.events.push(PreferencesEvent::RemovePet),
         (ID_RETURN_ALL, BN_CLICKED) => s.events.push(PreferencesEvent::ReturnAll),
@@ -2812,6 +2849,76 @@ mod tests {
                 panel.state.events.pop(),
                 Some(PreferencesEvent::DeleteCompany(0))
             );
+        }
+    }
+    #[test]
+    fn company_save_selects_the_saved_group_once() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        let mut state = PreferencesState {
+            company_names: vec!["First".into()],
+            ..PreferencesState::default()
+        };
+        unsafe {
+            let sets = GetDlgItem(panel.hwnd, ID_SET_COMBO);
+            let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
+            let load = GetDlgItem(panel.hwnd, ID_LOAD_SET);
+            panel.sync(state.clone());
+            for _ in 0..2 {
+                // Saving a new group appends it; replacing it keeps the same labels.
+                SendMessageW(sets, CB_SETCURSEL, 0, 0);
+                set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "Team");
+                handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
+                assert_eq!(
+                    panel.poll(),
+                    vec![PreferencesEvent::SaveCompany("Team".into())]
+                );
+                state.company_names = vec!["First".into(), "Team".into()];
+                panel.sync(state.clone());
+                handle_command(&mut panel.state, ID_LOAD_SET as usize, load as isize);
+                assert_eq!(panel.poll(), vec![PreferencesEvent::LoadCompany(1)]);
+            }
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+            panel.sync(state);
+            assert_eq!(SendMessageW(sets, CB_GETCURSEL, 0, 0), 0);
+        }
+    }
+    #[test]
+    fn company_delete_does_not_retarget_another_group() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            let delete = GetDlgItem(panel.hwnd, ID_DELETE_SET);
+            panel.sync(PreferencesState {
+                company_names: vec!["First".into(), "Second".into()],
+                ..PreferencesState::default()
+            });
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            let sets = GetDlgItem(panel.hwnd, ID_SET_COMBO);
+            assert_eq!(SendMessageW(sets, CB_GETCURSEL, 0, 0), -1);
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
+            panel.sync(PreferencesState {
+                company_names: vec!["Second".into()],
+                ..PreferencesState::default()
+            });
+            assert_eq!(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
+                0
+            );
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            assert!(panel.poll().is_empty());
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+            handle_command(
+                &mut panel.state,
+                ID_SET_COMBO as usize | ((CBN_SELCHANGE as usize) << 16),
+                sets as isize,
+            );
+            assert_ne!(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
+                0
+            );
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
         }
     }
     #[test]
