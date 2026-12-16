@@ -4,7 +4,7 @@ r"""Рисует все позы маскота в одну картинку, н
     Windows: %LOCALAPPDATA%\claude-mascot\venv\Scripts\python.exe preview.py [out.png] [скин]
     Linux:   ~/.local/share/claude-mascot/venv/bin/python preview.py [out.png] [скин]
 
-Скин — ключ из SKINS в mascot.py (claude, tagilla, ...); по умолчанию claude.
+Скин — ключ из SKINS в mascot.py (claude); неизвестный ключ также открывает Клода.
 
 Нужен после любых правок внешнего вида: открой картинку и проверь каждую позу.
 """
@@ -94,16 +94,10 @@ def pose_hold():
     pet.try_catch_cursor(cursor[0])
 
 
-def pose_smash():
-    pet.start_smash("down")
-
-
 POSES = [("idle", pose_idle), ("walk", pose_walk), ("sit", pose_sit), ("sleep", pose_sleep),
          ("happy", pose_happy), ("drag", pose_drag), ("jump", pose_jump), ("dizzy", pose_dizzy),
          ("ledge", pose_ledge), ("cling", pose_cling), ("peek", pose_peek), ("hold", pose_hold)]
-if pet.skin.smashes:
-    POSES += [("smash: замах", pose_smash), ("smash: удар", pose_smash)]
-TICKS = {"jump": 12, "smash: замах": 26, "smash: удар": 40}
+TICKS = {"jump": 12}
 
 COLS = 4
 rows = (len(POSES) + COLS - 1) // COLS
@@ -117,7 +111,6 @@ for i, (name, setup) in enumerate(POSES):
     pet.x, pet.y, pet.vx, pet.vy = 150.0, 800.0, 0.0, 0.0
     pet.surface = pet.cling = pet.peek = None
     pet.tilt = pet.squash = pet.squash_v = 0.0
-    pet.hammer_a = -15.0
     setup()
     for _ in range(0 if name == "drag" else TICKS.get(name, 30)):
         pet.tick()
