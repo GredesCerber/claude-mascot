@@ -1117,7 +1117,7 @@ mod native {
                                     // Reusing the last nonzero move would fling a stationary pet.
                                     let v = d.samples.push(now, p);
                                     e.pet.drag_to(Vec2::new(p.x + d.offset.x, p.y + d.offset.y));
-                                    e.pet.release(v);
+                                    e.pet.release_from_pointer(v);
                                 } else {
                                     e.pet.pet();
                                 }

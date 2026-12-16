@@ -120,6 +120,7 @@ pub struct Pet {
     pub hearts: f64,
     pub dragging: bool,
     release_pending: bool,
+    placement_look: bool,
     pub chase: bool,
     pub squash: f64,
     /// A small, transient mood signal for animation and gentle feedback.
@@ -283,6 +284,7 @@ impl Pet {
             hearts: 0.0,
             dragging: false,
             release_pending: false,
+            placement_look: false,
             chase: false,
             squash: 0.0,
             satisfaction: 75.0,
@@ -382,6 +384,21 @@ impl Pet {
         let x = self.pos.x;
         let time = self.time;
         self.update_frame(dt, world);
+        // Overlay the existing landing only: never own motion or queue a
+        // pose. A bounce, lost support or new command cancels the glance.
+        if self.placement_look {
+            match self.state {
+                State::Fall if self.auto_reactions => {}
+                State::Land if self.auto_reactions && self.has_support(world) => {
+                    if (0.10..0.48).contains(&self.state_time) {
+                        let side = if self.state_time < 0.29 { -1. } else { 1. };
+                        self.gaze = Vec2::new(self.facing * side, 0.);
+                    }
+                    self.placement_look = self.state_time < 0.48;
+                }
+                _ => self.placement_look = false,
+            }
+        }
         if !before || !gait(self) {
             self.walk_distance = 0.0;
             self.sampled_walk_distance = 0.0;
@@ -651,6 +668,7 @@ impl Pet {
     }
 
     pub fn command(&mut self, command: Command, world: &World) {
+        self.placement_look = false;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.behavior_velocity = None;
@@ -819,6 +837,7 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.placement_look = false;
         self.cancel_auto_pursuit();
         self.attention_target = None;
         self.attention_time = 0.0;
@@ -840,7 +859,15 @@ impl Pet {
         self.set_state(State::Thrown, 0.0);
     }
 
+    /// A real drag ending in pointer-up, not a programmatic relocation.
+    pub fn release_from_pointer(&mut self, velocity: Vec2) {
+        let placed = self.dragging && valid_vec(velocity);
+        self.release(velocity);
+        self.placement_look = placed && self.state == State::Fall && self.auto_reactions;
+    }
+
     pub fn release(&mut self, velocity: Vec2) {
+        self.placement_look = false;
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -1685,6 +1712,7 @@ impl Pet {
     }
 
     fn detach_lost_support(&mut self) {
+        self.placement_look = false;
         let resting = match self.state {
             State::Sleep if self.forced_sleep => Some(State::Sleep),
             State::Sit if self.state_duration <= 0.0 => Some(State::Sit),
@@ -3285,6 +3313,81 @@ mod responsive_engine_tests {
             ..World::default()
         }
     }
+    #[test]
+    fn gentle_pointer_placement_looks_both_ways_without_delaying_landing() {
+        let world = World {
+            work_areas: vec![Rect::new(0., 0., 1000., 700.)],
+            cursor: Vec2::new(800., 20.),
+            ..World::default()
+        };
+        for dt in [1. / 30., 1. / 240.] {
+            let pos = Vec2::new(330., 690.);
+            let mut pet = Pet::new(1, Skin::Claude, pos);
+            pet.drag_to(pos);
+            let mut quiet = pet.clone();
+            quiet.auto_reactions = false;
+            quiet.release_from_pointer(Vec2::default());
+            assert!(!quiet.placement_look);
+            let mut rescue = pet.clone();
+            rescue.release(Vec2::default());
+            pet.release_from_pointer(Vec2::default());
+            let (mut left, mut right) = (false, false);
+            for _ in 0..200 {
+                pet.update(dt, &world);
+                rescue.update(dt, &world);
+                assert_eq!((pet.pos, pet.state), (rescue.pos, rescue.state));
+                assert_eq!(rescue.gaze, Vec2::default());
+                if pet.state == State::Land {
+                    left |= pet.gaze.x < -0.8;
+                    right |= pet.gaze.x > 0.8;
+                }
+                if pet.state == State::Idle {
+                    break;
+                }
+            }
+            assert!(left && right);
+            assert_eq!(pet.state, State::Idle);
+            assert!(pet.time < 0.75);
+        }
+    }
+
+    #[test]
+    fn pointer_placement_yields_to_commands_throws_and_a_second_drag() {
+        let world = World {
+            work_areas: vec![Rect::new(-1000., 0., 1000., 700.)],
+            cursor: Vec2::new(-800., 20.),
+            ..World::default()
+        };
+        let mut p = Pet::new(4, Skin::Claude, Vec2::new(-300., 700.));
+        p.drag_to(Vec2::new(100., 800.));
+        p.release_from_pointer(Vec2::default());
+        p.update(0.02, &world);
+        assert_eq!(p.state, State::Land);
+        assert_eq!(p.pos, Vec2::new(-24., 700.));
+        for (command, state) in [(Command::Sit, State::Sit), (Command::Sleep, State::Sleep)] {
+            let mut requested = p.clone();
+            requested.command(command, &world);
+            for _ in 0..35 {
+                requested.update(0.02, &world);
+                assert_eq!(requested.state, state);
+                assert!(!requested.placement_look);
+            }
+        }
+        let mut lost = p.clone();
+        lost.detach_lost_support();
+        assert!(!lost.placement_look);
+        p.drag_to(Vec2::new(-300., 690.));
+        assert!(!p.placement_look);
+        p.release_from_pointer(Vec2::new(150., 0.));
+        assert_eq!(p.state, State::Thrown);
+        assert!(!p.placement_look);
+        for _ in 0..20 {
+            p.update(0.02, &world);
+        }
+        assert_eq!(p.state, State::Land);
+        assert!(p.gaze.x.abs() < 0.05);
+    }
+
     #[test]
     fn ui_perch_is_freed_for_input_without_teleport_or_changing_cursor() {
         for scale in [0.75, 1.0, 1.5] {
