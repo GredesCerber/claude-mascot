@@ -118,6 +118,9 @@ pub struct Pet {
     pub bubble_time: f64,
     pub(crate) dialogue: Dialogue,
     pub hearts: f64,
+    // Per-pet simulation time only. No OS idle time, persistent history or clock.
+    last_touch: Option<f64>,
+    pub(crate) welcome_nod: bool,
     pub dragging: bool,
     release_pending: bool,
     placement_look: bool,
@@ -287,6 +290,8 @@ impl Pet {
             bubble_time: 0.0,
             dialogue: Dialogue::new(id),
             hearts: 0.0,
+            last_touch: None,
+            welcome_nod: false,
             dragging: false,
             release_pending: false,
             placement_look: false,
@@ -687,8 +692,14 @@ impl Pet {
         self.last_cursor = world.cursor;
     }
 
+    fn note_touch(&mut self) {
+        self.last_touch = Some(self.time);
+        self.welcome_nod = false;
+    }
+
     pub fn command(&mut self, command: Command, world: &World) {
         self.placement_look = false;
+        self.note_touch();
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -891,6 +902,7 @@ impl Pet {
 
     pub fn release(&mut self, velocity: Vec2) {
         self.placement_look = false;
+        self.note_touch();
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -933,6 +945,15 @@ impl Pet {
     }
 
     pub fn pet(&mut self) {
+        let returning = self
+            .last_touch
+            .is_some_and(|last| self.time - last >= 120.0)
+            && matches!(self.state, State::Idle | State::Walk | State::Sit)
+            && !self.dragging
+            && !self.chase
+            && self.social.is_none()
+            && self.social_motion.is_none();
+        self.note_touch();
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -959,10 +980,12 @@ impl Pet {
                 | State::Dizzy
         ) {
             self.set_state(State::Happy, 1.1);
+            self.welcome_nod = returning;
         }
     }
 
     pub fn jump(&mut self) {
+        self.note_touch();
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -3359,6 +3382,47 @@ mod responsive_engine_tests {
             pet.update_idle_animation(0.05, &world);
             assert_eq!(pet.state, State::Idle);
         }
+    }
+
+    #[test]
+    fn pacing_nod_requires_a_local_return_and_cannot_repeat_on_rapid_clicks() {
+        let world = World::default();
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 1040.));
+        p.state = State::Idle;
+        p.time = 300.;
+        p.pet();
+        assert!(!p.welcome_nod);
+        p.state = State::Idle;
+        p.time += 119.;
+        p.pet();
+        assert!(!p.welcome_nod);
+        p.state = State::Idle;
+        p.time += 120.;
+        let old_pos = p.pos;
+        p.pet();
+        assert!(p.welcome_nod);
+        assert_eq!(p.state, State::Happy);
+        assert_eq!(p.pos, old_pos);
+        assert_eq!(p.hearts, 1.5);
+        p.pet();
+        assert!(!p.welcome_nod);
+        p.time += 200.;
+        p.command(Command::Sit, &world);
+        p.pet();
+        assert!(!p.welcome_nod);
+        p.time += 200.;
+        p.drag_to(old_pos);
+        p.release(Vec2::default());
+        p.state = State::Idle;
+        p.pet();
+        assert!(!p.welcome_nod);
+        p.time += 200.;
+        p.state = State::Idle;
+        p.pet();
+        assert!(p.welcome_nod);
+        p.jump();
+        assert!(!p.welcome_nod);
+        assert_eq!(p.state, State::Jump);
     }
 
     #[test]
