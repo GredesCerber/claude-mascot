@@ -76,6 +76,45 @@ LINES = {
 }
 
 
+EN_LINES = {
+    "idle": ["Hi!", "What are we coding today?", "Just taking a walk.", "*beep beep*",
+             "Remember to drink water.", "git push --force? Bold move.", "I'm bored...",
+             "Pet me!", "I'm Claude, by the way.", "Back to work!", "Who's writing the tests?",
+             "Lovely weather on the desktop."],
+    "top": ["Great view up here!", "I'm on the window!", "Don't close this window, okay?", "Look how high I am!"],
+    "pick": ["Oh!", "Hey!", "Where are we going?", "Wheee!", "Put me back!", "Aaaah!"],
+    "ouch": ["Ow...", "That hurt.", "Everything's spinning.", "What was that for?"],
+    "pet": ["Hehe", "<3", "Again!", "Purr", "That's nice :)"],
+    "hold": ["I'm hanging on!", "Cursor ride!", "I won't let go!", "Wheee, faster!", "I'm your keychain."],
+    "grip": ["You can't shake me off!", "Still holding on!", "Hehe, nope."],
+    "slip": ["Aah, I'm holding on!", "My fingers are slipping!", "Pretty please!"],
+    "shake": ["Aaaah!", "Hey, don't shake!", "Whoa!", "Earthquake!", "I'm falling!"],
+    "grab": ["Got it!", "I'm holding on!", "Phew, caught it."],
+    "climb": ["Up I go!", "I'm a climber!", "Wow, that's high."],
+    "peek": ["What are we watching?", "Ooh, interesting...", "I'll be quiet.", "One more episode?",
+             "Don't mind me.", "Whoa.", "Shh."],
+    "catch": ["Got you!", "Grabbed it!", "Caught you!"],
+    "flung": ["Aaaah!", "Nooo!", "I'll be back!"],
+    "summit": ["I made it!", "Ta-da!", "I'm at the top!"],
+    "peek_end": ["It's over already?", "What happens next?", "Aw."],
+    "bonk": ["Bonk!", "Ow!"],
+    "yawn": ["*yawns*", "Time for a nap.", "It's quiet around here...", "zzz"],
+    "wake": ["Huh? I wasn't asleep!", "Oh, you're back!", "*stretches*", "Good morning!"],
+}
+
+
+def interface_language():
+    return "ru" if QSettings("claude-mascot", "mascot").value("language", "en") == "ru" else "en"
+
+
+def select_language(language):
+    QSettings("claude-mascot", "mascot").setValue("language", "ru" if language == "ru" else "en")
+
+
+def localized(english, russian):
+    return russian if interface_language() == "ru" else english
+
+
 class Skin:
     """Персонаж: как выглядит, что говорит и чем отличается поведение."""
 
@@ -631,7 +670,7 @@ class Pet(QWidget):
 
     def start_peek(self, vw):
         if self.state == "sleep":
-            self.say("о, видосик!", 1.8)
+            self.say(localized("Ooh, a video!", "о, видосик!"), 1.8)
         t = self.peek_target(vw)
         self.peek = t
         tx = self.peek_x(t, 1.0)
@@ -678,7 +717,7 @@ class Pet(QWidget):
             self.show()
 
     def line(self, kind):
-        return random.choice(self.skin.lines.get(kind) or LINES[kind])
+        return random.choice((LINES if interface_language() == "ru" else EN_LINES)[kind])
 
     def say(self, text, dur=2.6):
         self.bubble = text
@@ -1092,7 +1131,7 @@ class Pet(QWidget):
             self.x = (w.right - 6) if self.facing > 0 else (w.x + 6)
             self.set_state("ledge", rnd(5, 12))
             if random.random() < 0.3:
-                self.say("посижу тут", 1.6)
+                self.say(localized("I'll sit here.", "посижу тут"), 1.6)
 
     def tick_cling(self, dt):
         c = self.cling
@@ -1476,17 +1515,17 @@ class Pet(QWidget):
         self.dizzy_next = math.hypot(self.vx, self.vy) > 1800
         self.set_state("thrown" if math.hypot(vx, vy) > 400 else "fall")
         if self.state == "thrown" and random.random() < 0.6:
-            self.say("уиииии!", 1.2)
+            self.say(localized("Wheee!", "уиииии!"), 1.2)
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton and self.state in GROUNDED:
             self.jump(900, self.facing * 120)
             self.burst("spark", 5, 0.8)
-            self.say("хоп!", 1)
+            self.say(localized("Hop!", "хоп!"), 1)
 
     def pet(self):
         if self.state == "sleep":
-            self.say("а? что? я не сплю!", 2)
+            self.say(localized("Huh? What? I wasn't asleep!", "а? что? я не сплю!"), 2)
             self.set_state("idle", 1.5)
             return
         if self.state in AIR:
@@ -1500,36 +1539,41 @@ class Pet(QWidget):
     def menu(self, pos):
         m = QMenu()
         acts = [
-            ("Гулять", lambda: self.set_state("walk", rnd(4, 8))),
-            ("Сидеть", lambda: self.set_state("sit", rnd(8, 15))),
-            ("Спать", lambda: self.set_state("sleep", rnd(20, 40))),
-            ("Прыгнуть", lambda: self.jump(900, self.facing * 120)),
-            ("Залезть на окно", self.plan_explore),
-            ("Сказать что-нибудь", lambda: self.say(self.line("idle"), 3)),
+            (localized("Wander", "Гулять"), lambda: self.set_state("walk", rnd(4, 8))),
+            (localized("Sit", "Сидеть"), lambda: self.set_state("sit", rnd(8, 15))),
+            (localized("Sleep", "Спать"), lambda: self.set_state("sleep", rnd(20, 40))),
+            (localized("Jump", "Прыгнуть"), lambda: self.jump(900, self.facing * 120)),
+            (localized("Climb onto a window", "Залезть на окно"), self.plan_explore),
+            (localized("Say something", "Сказать что-нибудь"), lambda: self.say(self.line("idle"), 3)),
         ]
         for name, fn in acts:
             m.addAction(name).triggered.connect(fn)
-        ch = QAction("Бегать за курсором", m, checkable=True, checked=self.chase)
+        ch = QAction(localized("Chase the cursor", "Бегать за курсором"), m, checkable=True, checked=self.chase)
         ch.triggered.connect(self.toggle_chase)
         m.addAction(ch)
         m.addSeparator()
-        m.addAction("Позвать друга").triggered.connect(lambda: pets.append(Pet()))
+        m.addAction(localized("Invite a friend", "Позвать друга")).triggered.connect(lambda: pets.append(Pet()))
         if len(pets) > 1:
-            m.addAction("Убрать этого").triggered.connect(self.remove)
-        m.addAction("Выход").triggered.connect(QApplication.quit)
+            m.addAction(localized("Remove this pet", "Убрать этого")).triggered.connect(self.remove)
+        languages = m.addMenu(localized("Language", "Язык"))
+        for code, label in (("en", "English"), ("ru", "Русский")):
+            option = QAction(label, languages, checkable=True, checked=code == interface_language())
+            option.triggered.connect(lambda _=False, value=code: select_language(value))
+            languages.addAction(option)
+        m.addAction(localized("Exit", "Выход")).triggered.connect(QApplication.quit)
         m.exec(pos)
 
     def toggle_chase(self, on):
         self.chase = on
         if on:
-            self.say("сейчас догоню!", 1.5)
+            self.say(localized("I'm coming to get you!", "сейчас догоню!"), 1.5)
             if self.state in GROUNDED:
                 self.set_state("chase")
         else:
             self.set_state("idle", 2)
 
     def remove(self):
-        self.say("пока!", 0.6)
+        self.say(localized("Bye!", "пока!"), 0.6)
         if self in pets:
             pets.remove(self)
         QTimer.singleShot(500, self.close)
