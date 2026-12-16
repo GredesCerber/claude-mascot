@@ -309,6 +309,9 @@ impl AnimationGallery {
             self.state.borrow_mut().set_active(active);
         }
     }
+    pub fn restart_selected(&mut self) -> Option<usize> {
+        unsafe { self.state.borrow_mut().restart_selected() }
+    }
     pub fn take_runs(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.state.borrow_mut().runs)
     }
@@ -414,15 +417,20 @@ impl GalleryState {
             }
         }
     }
+    unsafe fn restart_selected(&mut self) -> Option<usize> {
+        let id = self.selected?;
+        self.select(id, true);
+        self.ensure_selected_visible();
+        Some(id)
+    }
+    unsafe fn play_selected(&mut self) {
+        if let Some(id) = self.restart_selected() {
+            self.runs.push(id);
+        }
+    }
     unsafe fn key(&mut self, key: u32) {
         if key == 0x0D || key == 0x20 {
-            if let Some(id) = self.selected {
-                // Restart the preview just like a double click. A replay
-                // should not begin half way through a looping gallery card.
-                self.select(id, true);
-                self.ensure_selected_visible();
-                self.runs.push(id);
-            }
+            self.play_selected();
             return;
         }
         let Some(row) = self
@@ -691,9 +699,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let y = (lparam as u32 >> 16) as i16 as i32;
             if let Some(row) = s.layout().hit(x, y, s.scroll, s.items.len()) {
                 let id = s.items[row];
-                s.select(id, true);
                 if msg == WM_LBUTTONDBLCLK {
-                    s.runs.push(id);
+                    s.selected = Some(id);
+                    s.play_selected();
+                } else {
+                    s.select(id, true);
                 }
             }
             0
@@ -812,7 +822,14 @@ mod tests {
                 assert_eq!(gallery.state.borrow().selected_at, replay);
                 assert_eq!(gallery.take_runs(), vec![last]);
             }
+            let old = Instant::now() - std::time::Duration::from_secs(2);
+            gallery.state.borrow_mut().selected_at = old;
+            assert_eq!(gallery.restart_selected(), Some(last));
+            assert!(gallery.state.borrow().selected_at > old);
+            assert!(gallery.take_runs().is_empty());
             gallery.set_items(Vec::new());
+            assert_eq!(gallery.restart_selected(), None);
+            assert!(gallery.take_runs().is_empty());
             let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
             assert!(String::from_utf16_lossy(&name[..n as usize]).contains("no matches"));
             drop(gallery);

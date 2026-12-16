@@ -2204,7 +2204,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
         (ID_RESET_COLOR, BN_CLICKED) => s.events.push(PreferencesEvent::ResetColor),
         (ID_ACTIVITY, GALLERY_CHANGED) => update_activity_status(s),
         (ID_RUN_ACTIVITY, BN_CLICKED) => {
-            if let Some(catalog_index) = s.gallery.as_ref().and_then(|g| g.selected()) {
+            if let Some(catalog_index) = s.gallery.as_mut().and_then(|g| g.restart_selected()) {
                 s.events
                     .push(PreferencesEvent::RunAction(100 + catalog_index as u16));
             }
@@ -2932,8 +2932,8 @@ mod tests {
             panel.state.gallery.as_mut().unwrap().select(target);
             handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
             assert_eq!(
-                panel.state.events.pop(),
-                Some(PreferencesEvent::RunAction(100 + target as u16))
+                panel.poll(),
+                vec![PreferencesEvent::RunAction(100 + target as u16)]
             );
             filter_activities(&mut panel.state, "zzzz-no-such-activity");
             assert!(panel.state.activity_items.is_empty());
@@ -2943,7 +2943,7 @@ mod tests {
                 0
             );
             handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
-            assert!(panel.state.events.is_empty());
+            assert!(panel.poll().is_empty());
             filter_activities(&mut panel.state, "");
             assert_eq!(panel.state.activity_items.len(), CATALOG.len());
         }
