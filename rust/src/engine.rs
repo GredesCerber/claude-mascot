@@ -725,11 +725,10 @@ impl Pet {
                     self.surface_id = Some(window_id);
                     self.surface_prev = Some(rect);
                     self.facing = dir;
-                    self.pos.x = if dir < 0.0 {
-                        rect.x - BODY_HALF_WIDTH
-                    } else {
-                        rect.right() + BODY_HALF_WIDTH
-                    };
+                    // The first grip must match the scaled offset used on
+                    // every subsequent frame, on either edge.
+                    let edge = if dir < 0.0 { rect.x } else { rect.right() };
+                    self.pos.x = edge + dir * BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0);
                     self.pos.y = self.pos.y.min(rect.bottom() - 10.0);
                     self.set_state(State::Climb, 0.0);
                 }
@@ -1684,12 +1683,11 @@ impl Pet {
 
     fn update_climb(&mut self, dt: f64, world: &World) {
         let Some(i) = self.current_surface_index(world) else {
-            self.set_state(State::Fall, 0.0);
+            self.detach_lost_support();
             return;
         };
         let Some(w) = world.windows.get(i).filter(|w| valid_rect(w.rect)) else {
-            self.surface = None;
-            self.set_state(State::Fall, 0.0);
+            self.detach_lost_support();
             return;
         };
         let side = if self.facing < 0.0 {

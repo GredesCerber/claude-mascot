@@ -848,3 +848,32 @@ fn replaying_a_gesture_restarts_its_full_timeline() {
         assert_ne!(p.state, state, "{state:?} never ended");
     }
 }
+
+#[test]
+fn scaled_climb_keeps_first_grip_and_drops_deleted_window() {
+    for scale in [0.75, 1.5, 2.0, 3.0] {
+        for start in [300.0, 700.0] {
+            let mut w = world();
+            w.windows
+                .push(window(41, Rect::new(200., 300., 600., 320.)));
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 500.));
+            p.display_scale = scale;
+            p.command(Command::Climb, &w);
+            assert_eq!(p.state, State::Climb);
+            let grip = p.pos.x;
+            p.update(1. / 60., &w);
+            assert!(
+                (grip - p.pos.x).abs() < 0.1,
+                "first grip moved from {grip} to {} at {scale}",
+                p.pos.x
+            );
+            w.windows.clear();
+            p.update(1. / 60., &w);
+            assert_eq!(p.state, State::Fall);
+            assert!(p.surface.is_none());
+            p.drag_to(Vec2::new(410., 350.));
+            assert!(p.dragging);
+            assert_eq!(p.state, State::Thrown);
+        }
+    }
+}

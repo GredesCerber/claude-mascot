@@ -680,7 +680,12 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let phase = (stride / 2) as usize;
     let push_off = running && passing;
     let climbing = p.state == State::Climb && !p.dragging;
-    let climb_phase = (state_time * 4.0).floor() as usize % 4;
+    // Six deliberate holds per second: reach, grip, pull on each side.
+    // Positions remain tied to the real window; the pose never moves it.
+    let climb_phase = (state_time * 6.0).floor() as usize % 6;
+    let pull = climb_phase % 3 == 2;
+    let brace = descending && vy >= 450.0;
+    let launch = rising && vy < -450.0;
     let edge_climbing = climbing && !p.climb_front;
     let social = if !p.dragging { p.social.as_ref() } else { None };
     let social_kind = social.map(|activity| activity.kind);
@@ -765,7 +770,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let bob = if let Some(pose) = showcase_pose {
         pose.bob
     } else if climbing {
-        if climb_phase < 2 {
+        if pull {
             -1.0
         } else {
             0.0
@@ -841,14 +846,22 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 palette.shadow,
             );
         } else if climbing {
-            let pair_phase = climb_phase % 2;
+            let pair_phase = climb_phase / 3;
             let pair = i / 2;
             let lifted = pair == pair_phase;
             px(
                 *lx,
                 -4.0,
                 1.0,
-                if lifted { 2.0 } else { 4.0 },
+                if lifted {
+                    if pull {
+                        3.0
+                    } else {
+                        2.0
+                    }
+                } else {
+                    4.0
+                },
                 palette.shadow,
             );
         } else if crouching {
@@ -889,7 +902,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             px(lx + 1.0, -1.0, 1.0, 3.5, palette.shadow);
         } else if !sitting {
             let lifted = moving && i / 2 == phase;
-            let (x, y, h) = if air && rising {
+            let (x, y, h) = if launch {
+                (*lx - 1.0, -3.0, 3.0)
+            } else if brace {
+                (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
+            } else if air && rising {
                 (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 2.0)
             } else if air && descending {
                 (*lx, -3.0, 3.0)
@@ -951,7 +968,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else if activity_nature {
         0.3
     } else if climbing {
-        (climb_phase as f64 - 1.5) * 0.12
+        if climb_phase < 3 {
+            0.0
+        } else {
+            -0.2
+        }
     } else {
         0.0
     };
@@ -1066,19 +1087,25 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(-8.0, top + 3.0 + swing, 2.0, 2.0, palette.body);
         px(6.0, top + 3.0 - swing, 2.0, 2.0, palette.body);
     } else if p.state == State::Jump || p.state == State::Fall {
-        let reach = if rising {
-            0.0
+        // A trailing arm opens during ascent; both hands brace near the
+        // floor. Never predict or alter the ballistic landing itself.
+        let (rear, front) = if launch {
+            (4.0, 0.0)
+        } else if rising {
+            (2.0, 0.0)
+        } else if brace {
+            (5.0, 5.0)
         } else if descending {
-            2.0
+            (2.0, 3.0)
         } else {
-            1.0
+            (1.0, 1.0)
         };
-        px(-8.0, top + reach, 2.0, 2.0, palette.body);
-        px(6.0, top + reach, 2.0, 2.0, palette.body);
+        px(-8.0, top + rear, 2.0, 2.0, palette.body);
+        px(6.0, top + front, 2.0, 2.0, palette.body);
     } else if edge_climbing {
         // Facing points away from the window: both hands must stay on the
         // inward edge (negative local x), mirrored together at the other side.
-        let reach = if climb_phase < 2 { -2.0 } else { 1.0 };
+        let reach = [-2.0, -1.0, 0.0, 1.0, 0.0, -1.0][climb_phase];
         px(-6.0, top + reach, 2.0, 3.0, palette.body);
         px(-6.0, top + 4.0 - reach, 2.0, 2.0, palette.body);
         px(-6.0, top + reach, 1.0, 1.0, palette.highlight);
@@ -1087,14 +1114,15 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else if climbing {
         // Reach alternates sides; mirroring is handled by px(), so the leading
         // hand stays in front of the direction Claude is climbing.
-        let reach = if climb_phase < 2 { 1.0 } else { -1.0 };
+        let reach = if climb_phase < 3 { 1.0 } else { -1.0 };
         let lead_x = if reach > 0.0 { 6.0 } else { -8.0 };
         let trail_x = if reach > 0.0 { -8.0 } else { 6.0 };
         let lead_arm_x = if reach > 0.0 { 5.0 } else { -7.0 };
         let trail_arm_x = if reach > 0.0 { -7.0 } else { 5.0 };
-        px(lead_arm_x, top - 2.6, 2.0, 3.4, palette.body);
+        let grip = [3.0, 2.0, 1.0][climb_phase % 3];
+        px(lead_arm_x, top - grip, 2.0, grip + 1.0, palette.body);
         px(trail_arm_x, top + 1.0, 2.0, 2.8, palette.body);
-        px(lead_x, top - 2.0, 2.0, 2.0, palette.body);
+        px(lead_x, top - grip, 2.0, 2.0, palette.body);
         px(trail_x, top + 2.0, 2.0, 2.0, palette.body);
     } else if social_high_five {
         // `px` already mirrors local coordinates for left-facing Claude.
@@ -2242,6 +2270,23 @@ mod tests {
             props.pixels.iter().any(|&p| p != 0),
             "the authored laptop is present"
         );
+    }
+    #[test]
+    fn flight_progresses_from_push_off_to_bracing_with_stable_pose_ticks() {
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
+        let mut c = Canvas::new(WIDTH, HEIGHT);
+        p.state = State::Jump;
+        let mut poses = std::collections::HashSet::new();
+        for vy in [-700., -180., 0., 180., 700.] {
+            for dt in [0., 0.05] {
+                p.state_time = dt;
+                p.vel.y = vy + crate::engine::GRAVITY * dt;
+                c.clear();
+                draw_claude(&mut c, &p);
+                assert_eq!(poses.insert(c.pixels.clone()), dt == 0.);
+            }
+        }
+        assert_eq!(poses.len(), 5);
     }
     #[test]
     fn face_and_edge_climbing_have_distinct_crisp_poses() {
