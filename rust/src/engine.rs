@@ -189,6 +189,7 @@ pub struct Pet {
     pub(crate) grab_cooldown: f64,
     pub(crate) explore_cooldown: f64,
     floor_explore_misses: u8,
+    favorite_perch: Option<exploration_runtime::FavoritePerch>,
     pub(crate) peek_goal: Option<(usize, Vec2)>,
     pub(crate) peek_route_age: f64,
     pub(crate) behavior_velocity: Option<f64>,
@@ -343,6 +344,7 @@ impl Pet {
             grab_cooldown: 0.0,
             explore_cooldown: 0.0,
             floor_explore_misses: 0,
+            favorite_perch: None,
             peek_goal: None,
             peek_route_age: 0.0,
             behavior_velocity: None,
@@ -408,6 +410,12 @@ impl Pet {
         self.cooldown = (self.cooldown - dt).max(0.0);
         self.grab_cooldown = (self.grab_cooldown - dt).max(0.0);
         self.explore_cooldown = (self.explore_cooldown - dt).max(0.0);
+        if self
+            .favorite_perch
+            .is_some_and(|perch| !perch.present(world))
+        {
+            self.favorite_perch = None;
+        }
         if self.explore_cooldown > 0.0 || world.windows.is_empty() {
             self.floor_explore_misses = 0;
         }
@@ -664,6 +672,9 @@ impl Pet {
             );
         }
         self.settling_to_sleep = false;
+        if matches!(command, Command::Sit | Command::Sleep) {
+            self.remember_perch(world);
+        }
         if command != Command::Sleep {
             self.forced_sleep = false;
             self.forced_sleep_armed = false;

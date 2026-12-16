@@ -35,6 +35,25 @@ struct UiJumpPlan {
     duration: f64,
 }
 
+/// One explicit resting place, in memory for this pet only. A change of
+/// geometry invalidates it even if the window later moves back.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FavoritePerch {
+    id: usize,
+    rect: Rect,
+    x: f64,
+    chosen_at: f64,
+}
+
+impl FavoritePerch {
+    pub(super) fn present(self, world: &World) -> bool {
+        world
+            .windows
+            .iter()
+            .any(|w| w.id == self.id && w.rect == self.rect && !w.is_desktop_icon && !w.fullscreen)
+    }
+}
+
 /// Climbing speed used by `Pet::update_climb`, for route time budgets.
 const CLIMB_SPEED: f64 = 65.0;
 /// Default ownership limit for short routes.
@@ -201,9 +220,58 @@ impl Pet {
         true
     }
 
+    pub(super) fn remember_perch(&mut self, world: &World) {
+        self.favorite_perch = self.current_surface_index(world).and_then(|i| {
+            let w = &world.windows[i];
+            let inset = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.);
+            (!w.is_desktop_icon
+                && !w.fullscreen
+                && !self.is_airborne()
+                && !self.dragging
+                && self.ui_surface.is_none()
+                && self.has_support(world)
+                && self.pos.x >= w.rect.x + inset
+                && self.pos.x <= w.rect.right() - inset
+                && !covered(world, Vec2::new(self.pos.x, w.rect.y + 1.), i))
+            .then_some(FavoritePerch {
+                id: w.id,
+                rect: w.rect,
+                x: self.pos.x,
+                chosen_at: self.time,
+            })
+        });
+    }
+
+    fn favorite_jump(&self, world: &World) -> Option<JumpPlan> {
+        let perch = self.favorite_perch?;
+        if self.time - perch.chosen_at < 12.
+            || self.ui_surface.is_some()
+            || self.current_surface_index(world).is_some()
+            || !perch.present(world)
+        {
+            return None;
+        }
+        // Use the same visibility, reach and entire arc checks as any other
+        // jump. A blocked spot simply leaves normal exploration in charge.
+        exploration::jump_to(
+            self,
+            world,
+            Some(perch.id),
+            Vec2::new(perch.x, perch.rect.y),
+        )
+    }
+
     pub(super) fn try_start_window_jump(&mut self, world: &World) -> bool {
         if !self.has_support(world) {
             return false;
+        }
+        // Bias only a fraction of already scheduled hops. Never add a new
+        // timer, route or reason to move when exploration is suppressed.
+        if self.favorite_perch.is_some() && self.random_chance(0.25) {
+            if let Some(plan) = self.favorite_jump(world) {
+                self.begin_exploration_jump(plan, world);
+                return true;
+            }
         }
         let window_roll = self.random();
         let point_roll = self.random();
@@ -941,6 +1009,74 @@ mod tests {
             }
         }
     }
+    fn with_favorite(w: &World, command: Command) -> Pet {
+        let mut p = pet(Vec2::new(612., 400.));
+        p.surface = Some(0);
+        p.surface_id = Some(77);
+        p.surface_prev = Some(w.windows[0].rect);
+        p.command(command, w);
+        p.command(Command::Wander, w);
+        // Stage the end of an outing. Only geometry is available to the planner.
+        p.surface = None;
+        p.surface_id = None;
+        p.surface_prev = None;
+        p.pos = Vec2::new(430., 1000.);
+        p.time += 30.;
+        p.behavior_manual_lock = 0.;
+        p.rng = 1;
+        p
+    }
+
+    #[test]
+    fn favorite_perch_reuses_a_chosen_rest_point_via_a_real_jump() {
+        let mut w = world();
+        for command in [Command::Sit, Command::Sleep] {
+            let mut p = with_favorite(&w, command);
+            w.windows[0].title = "different".into();
+            let mut disabled = p.clone();
+            disabled.frequencies.exploration = 0;
+            assert!(!disabled.try_start_exploration(&w));
+            assert!(p.try_start_window_jump(&w));
+            assert_eq!(p.state, State::Crouch);
+            assert_eq!(p.pos, Vec2::new(430., 1000.));
+            for _ in 0..600 {
+                p.update(DT, &w);
+                if p.state == State::Land {
+                    break;
+                }
+            }
+            assert_eq!(p.state, State::Land);
+            assert_eq!(p.surface_id, Some(77));
+            assert!((p.pos.x - 612.).abs() < 6.);
+        }
+    }
+
+    #[test]
+    fn favorite_perch_forgets_geometry_changes_and_never_bypasses_occlusion() {
+        let w = world();
+        let mut p = with_favorite(&w, Command::Sit);
+        for change in 0..4 {
+            let mut changed = w.clone();
+            match change {
+                0 => changed.windows.clear(),
+                1 => changed.windows[0].rect.x += 1.,
+                2 => changed.windows[0].rect.h -= 2.,
+                _ => changed.windows[0].id += 1,
+            }
+            let mut q = p.clone();
+            q.update(DT, &changed);
+            q.update(DT, &w);
+            assert!(q.favorite_perch.is_none());
+        }
+        let mut covered = w.clone();
+        covered
+            .windows
+            .push(window(78, Rect::new(570., 350., 100., 100.)));
+        assert!(p.favorite_jump(&covered).is_none());
+        p.command(Command::Sit, &w);
+        assert!(p.favorite_perch.is_none());
+    }
+
     #[test]
     fn prepared_jump_holds_pose_then_reaches_actual_window() {
         let w = world();
