@@ -148,6 +148,7 @@ pub struct Pet {
     pub activity: Option<crate::activities::ActivityId>,
     pub auto_activities: bool,
     pub(crate) auto_activity_cooldown: f64,
+    post_run_until: f64,
     last_idle_gesture: Option<usize>,
     pub(crate) walk_distance: f64,
     pub(crate) sampled_walk_distance: f64,
@@ -307,6 +308,7 @@ impl Pet {
             activity: None,
             auto_activities: true,
             auto_activity_cooldown: 12.0,
+            post_run_until: 0.0,
             last_idle_gesture: None,
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
@@ -1127,7 +1129,19 @@ impl Pet {
         {
             let frequency = self.activity_intensity.clamp(10, 100) as f64 / 50.0;
             let pause = (1.5 + self.random() * 2.5) / frequency;
+            let sustained_run = self.state == State::Run
+                && self.state_duration >= 1.5
+                && self.social.is_none()
+                && !self.chase
+                && !self.auto_pursuit
+                && self.behavior_manual_lock <= 0.0
+                && self.has_support(world);
             self.set_state(State::Idle, pause);
+            if sustained_run {
+                // Animate the existing pause. Don't add a lock, a second pause
+                // or an extra RNG draw, even at maximum activity.
+                self.post_run_until = self.time + 0.75;
+            }
             return;
         }
 
@@ -2021,6 +2035,16 @@ impl Pet {
         selected
     }
 
+    pub(crate) fn catching_breath(&self) -> bool {
+        self.time < self.post_run_until
+            && self.state == State::Idle
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && !self.dragging
+            && !self.chase
+            && self.behavior_manual_lock <= 0.0
+    }
+
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
         if self.state != State::Idle
             || !self.auto_activities
@@ -2912,6 +2936,7 @@ impl Pet {
             .extend(world.windows.iter().map(|window| (window.id, window.rect)));
     }
     fn set_state(&mut self, state: State, duration: f64) {
+        self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {
             self.ui_surface = None;
         }
@@ -3201,6 +3226,52 @@ mod responsive_engine_tests {
             assert!(!pet.recent_activities.contains(&Some(next)));
             assert_ne!(next.spec().group, pet.activity.unwrap().spec().group);
             pet.begin_activity(next);
+        }
+    }
+
+    #[test]
+    fn pacing_breath_is_limited_to_completed_solo_runs() {
+        let world = World::default();
+        for (state, duration, expect) in [
+            (State::Run, 1.8, true),
+            (State::Run, 1.0, false),
+            (State::Walk, 4.0, false),
+        ] {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 1040.));
+            p.set_state(state, duration);
+            p.state_time = duration - 0.01;
+            p.update(0.02, &world);
+            assert_eq!(p.state, State::Idle);
+            assert_eq!(p.catching_breath(), expect);
+            assert!(p.state_duration >= 1.5);
+            let stopped = p.pos;
+            for _ in 0..16 {
+                p.update(0.05, &world);
+            }
+            assert!(!p.catching_breath());
+            assert_eq!(p.pos, stopped);
+        }
+    }
+
+    #[test]
+    fn pacing_breath_never_owns_an_interrupted_run_or_a_manual_command() {
+        let world = World::default();
+        for command in [Command::Sleep, Command::Chase, Command::Wave] {
+            for complete in [false, true] {
+                let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 1040.));
+                p.set_state(State::Run, 1.8);
+                p.state_time = if complete { 1.79 } else { 1.7 };
+                p.update(0.02, &world);
+                assert_eq!(p.catching_breath(), complete);
+                p.command(command, &world);
+                assert!(!p.catching_breath());
+                match command {
+                    Command::Sleep => assert_eq!(p.state, State::Sleep),
+                    Command::Chase => assert!(p.chase),
+                    Command::Wave => assert_eq!(p.state, State::Wave),
+                    _ => unreachable!(),
+                }
+            }
         }
     }
 

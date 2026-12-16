@@ -635,7 +635,12 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         [40, 29, 51, 34][profile]
     };
     let cycle = (tick % breath_period + offset) % breath_period;
-    let inhale = resting && cycle < breath_period / 3;
+    let inhale = if p.catching_breath() {
+        // A single, deliberate rise and release before ambient breathing resumes.
+        (2.0 / 12.0..6.0 / 12.0).contains(&state_time)
+    } else {
+        resting && cycle < breath_period / 3
+    };
     let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
     let glance = if resting && p.state != State::Sleep && free_look {
         let span = [111, 85, 144, 67][profile];
@@ -1623,6 +1628,31 @@ mod tests {
         pet.social.as_mut().unwrap().role = SocialRole::Initiator;
         assert!(!speech_visible(&pet));
     }
+    #[test]
+    fn pacing_breath_lifts_the_body_once_with_feet_planted() {
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500., 1040.));
+        p.state = State::Run;
+        p.state_duration = 2.;
+        p.state_time = 1.99;
+        let world = crate::World::default();
+        p.update(0.02, &world);
+        let mut tops = vec![];
+        for _ in 0..3 {
+            let mut c = Canvas::new(WIDTH, HEIGHT);
+            draw_claude(&mut c, &p);
+            tops.push(c.pixels.iter().position(|&v| v != 0).unwrap() / WIDTH);
+            assert_eq!(
+                c.pixels.iter().rposition(|&v| v != 0).unwrap() / WIDTH,
+                FEET_Y as usize - 1
+            );
+            for _ in 0..5 {
+                p.update(0.05, &world);
+            }
+        }
+        assert!(tops[1] < tops[0]);
+        assert_eq!(tops[2], tops[0]);
+    }
+
     #[test]
     fn motion_profiles_read_differently_even_without_different_colors() {
         let mut renderer = Renderer::new().unwrap();
