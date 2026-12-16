@@ -12,6 +12,7 @@ enum Phase {
         x: f64,
         plan: JumpPlan,
     },
+    CheckEdge(JumpPlan),
     Crouch(JumpPlan),
     Flight(JumpPlan),
     UiCrouch(UiJumpPlan),
@@ -57,7 +58,10 @@ impl Pet {
             return;
         }
         self.target = None;
-        if matches!(self.state, State::Approach | State::Crouch) {
+        if matches!(
+            self.state,
+            State::Approach | State::Crouch | State::LookAround
+        ) {
             self.set_state(State::Idle, 0.0);
         } else if self.state == State::Climb {
             self.surface = None;
@@ -74,7 +78,7 @@ impl Pet {
         self.explore_cooldown = self.explore_cooldown.max(3.0);
         if matches!(
             self.state,
-            State::Approach | State::Crouch | State::Climb | State::Ledge
+            State::Approach | State::Crouch | State::Climb | State::Ledge | State::LookAround
         ) {
             if self.has_support(world) {
                 self.vel = Vec2::default();
@@ -228,14 +232,27 @@ impl Pet {
     }
 
     fn begin_exploration_jump(&mut self, plan: JumpPlan, world: &World) {
-        self.exploration_route = Some(self.jump_route(plan, world));
+        let mut route = self.jump_route(plan, world);
+        if plan.window_id.is_none() {
+            route.phase = self.check_edge(plan);
+        } else {
+            self.set_state(State::Crouch, 0.22);
+        }
+        self.exploration_route = Some(route);
         self.target = plan.window_id.map(|id| id as u64);
         self.behavior_velocity = None;
         self.behavior_velocity_ttl = 0.0;
         self.vel = Vec2::default();
         self.facing = if plan.velocity.x < 0.0 { -1.0 } else { 1.0 };
-        self.set_state(State::Crouch, 0.22);
         self.explore_cooldown = 12.0 + self.random() * 6.0;
+    }
+
+    // Only a planned descent gets a glance. A jump command, an accidental
+    // fall or the loss of a ledge must never wait for this animation.
+    fn check_edge(&mut self, plan: JumpPlan) -> Phase {
+        self.set_state(State::LookAround, 1.0 / 3.0);
+        self.gaze = Vec2::new(plan.velocity.x.signum() * 0.65, 1.);
+        Phase::CheckEdge(plan)
     }
 
     fn begin_climb_route(&mut self, plan: ClimbPlan, world: &World) -> bool {
@@ -362,15 +379,20 @@ impl Pet {
                 if (self.pos.x - x).abs() < 0.1 {
                     self.vel = Vec2::default();
                     self.facing = plan.velocity.x.signum();
-                    self.set_state(State::Crouch, 0.22);
-                    route.phase = Phase::Crouch(plan);
+                    route.phase = self.check_edge(plan);
                     route.prepared = 0.0;
                 }
                 self.exploration_route = Some(route);
                 true
             }
-            Phase::Crouch(plan) => {
-                if self.state != State::Crouch
+            Phase::CheckEdge(plan) | Phase::Crouch(plan) => {
+                let checking = matches!(route.phase, Phase::CheckEdge(_));
+                let expected = if checking {
+                    State::LookAround
+                } else {
+                    State::Crouch
+                };
+                if self.state != expected
                     || !self.source_supported(&route, world)
                     || !destination_exists(plan, route.destination, world)
                     || scene_hash(world) != route.scene
@@ -382,7 +404,14 @@ impl Pet {
                     self.follow_surface(i, world);
                 }
                 route.prepared += dt;
-                if route.prepared + 1e-9 >= 0.22 {
+                if checking {
+                    self.gaze = Vec2::new(self.facing * 0.65, 1.);
+                    if route.prepared + 1e-9 >= self.state_duration {
+                        self.set_state(State::Crouch, 0.22);
+                        route.phase = Phase::Crouch(plan);
+                        route.prepared = 0.;
+                    }
+                } else if route.prepared + 1e-9 >= 0.22 {
                     self.surface = None;
                     self.surface_id = None;
                     self.surface_prev = None;
@@ -1098,11 +1127,13 @@ mod tests {
         route.phase = Phase::ApproachDescent { x, plan };
         p.exploration_route = Some(route);
         p.state = State::Approach;
+        let mut checked_edge = false;
         let mut crouched = false;
         let mut jumped = false;
         let mut landed = false;
         for _ in 0..4000 {
             p.update(DT, &w);
+            checked_edge |= p.state == State::LookAround && p.gaze.y > 0.8;
             crouched |= p.state == State::Crouch;
             jumped |= p.state == State::Jump;
             if jumped && p.state == State::Land {
@@ -1110,9 +1141,51 @@ mod tests {
                 break;
             }
         }
-        assert!(crouched && jumped && landed);
+        assert!(checked_edge && crouched && jumped && landed);
         assert_eq!(p.surface_id, None);
         assert!((p.pos.y - 1000.0).abs() < 0.1);
+    }
+    #[test]
+    fn edge_check_holds_feet_then_crouches_and_can_be_interrupted() {
+        let w = world();
+        for dt in [1.0 / 30.0, DT] {
+            for x in [528., 872.] {
+                let mut p = pet(Vec2::new(x, 400.));
+                p.surface = Some(0);
+                p.surface_id = Some(77);
+                p.surface_prev = Some(w.windows[0].rect);
+                let plan = exploration_descent::plan_descent(&p, &w, 0.).unwrap();
+                p.begin_exploration_jump(plan, &w);
+                let start = p.pos;
+                while p.time < 0.25 {
+                    p.update(dt, &w);
+                    assert_eq!(p.state, State::LookAround);
+                    assert_eq!(p.pos, start);
+                    assert!(p.gaze.y > 0.8 && p.gaze.x * plan.velocity.x > 0.);
+                }
+                let mut stopped = p.clone();
+                stopped.command(Command::Sit, &w);
+                stopped.update(dt, &w);
+                assert_eq!(stopped.state, State::Sit);
+                assert!(!stopped.has_exploration_route());
+                let mut moved = w.clone();
+                moved.windows[0].rect.x += 1.;
+                let mut cancelled = p.clone();
+                cancelled.update(dt, &moved);
+                assert_eq!(cancelled.state, State::Idle);
+                assert!(!cancelled.has_exploration_route());
+
+                while p.time < 0.42 {
+                    p.update(dt, &w);
+                }
+                assert_eq!(p.state, State::Crouch);
+                assert_eq!(p.pos, start);
+                while p.time < 0.65 {
+                    p.update(dt, &w);
+                }
+                assert_eq!(p.state, State::Jump);
+            }
+        }
     }
     #[test]
     fn moving_target_cannot_keep_route_owned_forever() {
