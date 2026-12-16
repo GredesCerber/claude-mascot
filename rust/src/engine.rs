@@ -129,6 +129,8 @@ pub struct Pet {
     pub social: Option<crate::social::SocialActivity>,
     /// Movement contract issued by the social coordinator.
     pub social_motion: Option<SocialMotion>,
+    /// Render-only handoff. It never reserves a partner or blocks input.
+    pub(crate) sign_off: Option<crate::social::SignOff>,
     /// Current render scale, mirrored into vertical social spacing.
     pub display_scale: f64,
     /// Normalized gaze direction in world axes, smoothed toward the cursor.
@@ -292,6 +294,7 @@ impl Pet {
             satisfaction: 75.0,
             social: None,
             social_motion: None,
+            sign_off: None,
             display_scale: 1.0,
             gaze: Vec2::default(),
             climb_front: false,
@@ -401,6 +404,13 @@ impl Pet {
                 }
                 _ => self.placement_look = false,
             }
+        }
+        if self.sign_off.is_some_and(|cue| {
+            self.time - cue.started >= crate::social::SIGN_OFF_DURATION
+                || self.social.is_some()
+                || !matches!(self.state, State::Idle | State::Walk)
+        }) {
+            self.sign_off = None;
         }
         if !before || !gait(self) {
             self.walk_distance = 0.0;
@@ -693,6 +703,7 @@ impl Pet {
         self.activity = None;
         self.pending_activity = None;
         self.pending_ground = None;
+        self.sign_off = None;
         self.interrupt_tumble();
         if matches!(
             self.state,
@@ -841,6 +852,7 @@ impl Pet {
     }
 
     pub fn drag_to(&mut self, pos: Vec2) {
+        self.sign_off = None;
         self.clear_exploration();
         if !valid_vec(pos) {
             return;

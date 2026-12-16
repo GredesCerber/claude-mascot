@@ -41,6 +41,11 @@ walking can also trigger a single jump over a friend, separate from this game.
 Greeting, dancing and comfort work from a distance without pulling friends
 together. High-five and shared laptop use separate, closer, scale-aware ranges.
 
+Completing a high-five, dance or shared laptop scene leaves a five-frame
+acknowledgment: the initiator raises a palm and their friend nods. It plays
+after both are free, never on cancellation. Dragging, sitting or starting
+another scene takes precedence immediately.
+
 ## Rough play
 
 A short, friendly shove between two content Claudes on one wide support. Both

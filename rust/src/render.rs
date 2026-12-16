@@ -688,6 +688,17 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let launch = rising && vy < -450.0;
     let edge_climbing = climbing && !p.climb_front;
     let social = if !p.dragging { p.social.as_ref() } else { None };
+    // The first pet raises a palm; the other answers two ticks later.
+    // Spacing may turn a walker around, so remember the original side.
+    let sign_off = p.sign_off.filter(|cue| {
+        !p.dragging
+            && social.is_none()
+            && matches!(p.state, State::Idle | State::Walk)
+            && (0.0..crate::social::SIGN_OFF_DURATION).contains(&(p.time - cue.started))
+    });
+    let nod = sign_off.is_some_and(|cue| {
+        cue.role == SocialRole::Partner && pose_time(p.time - cue.started) >= 2.0 / 12.0
+    });
     let social_kind = social.map(|activity| activity.kind);
     // Local state clocks may restart independently while a pair remains active.
     let pair_time = social.map_or(state_time, |s| pose_time(s.elapsed));
@@ -778,6 +789,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let angry = p.satisfaction < 30.0 || activity_angry;
     let bob = if let Some(pose) = showcase_pose {
         pose.bob
+    } else if nod {
+        1.0
     } else if climbing {
         if pull {
             -1.0
@@ -1083,6 +1096,17 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
         px(-8.0, top + drop, 2.0, 2.0, palette.body);
         px(6.0, top + drop, 2.0, 2.0, palette.body);
+    } else if let Some(cue) = sign_off.filter(|cue| cue.role == SocialRole::Initiator) {
+        let time = pose_time(p.time - cue.started);
+        let forward = cue.direction * p.facing >= 0.0;
+        let (hand, other): (f64, f64) = if forward { (6.0, -8.0) } else { (-8.0, 6.0) };
+        if (1.0 / 12.0..3.0 / 12.0).contains(&time) {
+            px(hand - hand.signum(), top - 1.0, 2.0, 2.0, palette.body);
+            px(hand, top - 2.0, 2.0, 2.0, palette.body);
+        } else {
+            px(hand, top + 1.0, 2.0, 2.0, palette.body);
+        }
+        px(other, top + 3.0, 2.0, 2.0, palette.body);
     } else if moving && !p.dragging {
         // Counterbalance the advancing feet; arms pass neutral on contact.
         let reach = if running && profile == 1 {
@@ -1350,7 +1374,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         _ => false,
     };
     let eyes_closed =
-        p.state == State::Sleep || p.state == State::Happy || activity_closed_eyes || blink;
+        p.state == State::Sleep || p.state == State::Happy || nod || activity_closed_eyes || blink;
     let facing_sign = if p.facing < 0.0 { -1.0 } else { 1.0 };
     let cursor_gaze_x = if p.gaze.x.is_finite() {
         p.gaze.x.clamp(-1.0, 1.0)
@@ -1413,7 +1437,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } // Profile toward the rim.
         if p.state == State::Sleep || activity_closed_eyes || blink {
             px(eye - 0.3, top + 3.2, 1.6, 0.6, palette.eyes);
-        } else if p.state == State::Happy {
+        } else if p.state == State::Happy || nod {
             px(eye - 0.3, top + 2.8, 0.6, 0.6, palette.eyes);
             px(eye + 0.3, top + 2.2, 0.6, 0.6, palette.eyes);
             px(eye + 0.9, top + 2.8, 0.6, 0.6, palette.eyes);

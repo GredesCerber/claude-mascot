@@ -506,3 +506,74 @@ fn disabling_auto_activities_suppresses_catalog_dance_and_wave_idles() {
         ));
     }
 }
+
+// Compare the actual sprite to the same instant without the optional sign-off.
+// Wander clears the cue but leaves the same idle body, gaze, colour and clock.
+fn sign_off_visible(
+    renderer: &mut claude_mascot::render::Renderer,
+    p: &Pet,
+    w: &World,
+    after: f64,
+) -> bool {
+    let mut actor = p.clone();
+    actor.time += after;
+    actor.state_time += after;
+    let pixels = renderer.frame(&actor, false).pixels.clone();
+    actor.command(Command::Wander, w);
+    pixels != renderer.frame(&actor, false).pixels
+}
+
+#[test]
+fn courtesy_only_completed_cooperation_has_a_palm_then_a_nod() {
+    let mut renderer = claude_mascot::render::Renderer::new().unwrap();
+    let w = world();
+    for (kind, gap, seconds) in [
+        (SocialKind::HighFive, 90., 2.),
+        (SocialKind::DanceTogether, 150., 4.),
+        (SocialKind::ShareLaptop, 130., 10.),
+    ] {
+        for id in [1, 2] {
+            let mut pets = pair();
+            pets[1].pos.x = pets[0].pos.x + gap;
+            let mut s = SocialCoordinator::new();
+            s.frequency = 0;
+            s.request_for(id, Some(kind));
+            s.update(0., pets.iter_mut().rev(), &w);
+            advance(&mut s, &mut pets, &w, seconds + 0.05);
+            assert_eq!(s.stats.completed, 1, "{kind:?}");
+            assert!(pets.iter().all(|p| p.state == State::Idle
+                && p.social.is_none()
+                && p.social_motion.is_none()));
+            for p in &pets {
+                assert_eq!(sign_off_visible(&mut renderer, p, &w, 0.10), p.id == id);
+                assert!(sign_off_visible(&mut renderer, p, &w, 0.20));
+                assert!(!sign_off_visible(&mut renderer, p, &w, 0.45));
+            }
+            pets[0].command(Command::Sit, &w);
+            pets[1].drag_to(Vec2::new(450., 320.));
+            assert_eq!(pets[0].state, State::Sit);
+            assert!(pets[1].dragging);
+        }
+    }
+}
+
+#[test]
+fn courtesy_cancelled_dance_never_acknowledges_even_on_the_last_tick() {
+    let mut renderer = claude_mascot::render::Renderer::new().unwrap();
+    let w = world();
+    for lost_id in [1, 2] {
+        let mut pets = pair();
+        let mut s = SocialCoordinator::new();
+        s.request_for(1, Some(SocialKind::DanceTogether));
+        s.update(0., &mut pets, &w);
+        advance(&mut s, &mut pets, &w, 3.99);
+        pets.retain(|p| p.id != lost_id);
+        s.update(0.05, &mut pets, &w);
+        assert_eq!(s.stats.completed, 0);
+        assert_eq!(s.stats.cancelled, 1);
+        assert_eq!(pets[0].state, State::Idle);
+        for t in [0.1, 0.2, 0.3] {
+            assert!(!sign_off_visible(&mut renderer, &pets[0], &w, t));
+        }
+    }
+}

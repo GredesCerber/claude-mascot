@@ -56,6 +56,15 @@ pub struct SocialActivity {
     pub partner_offset: Vec2,
 }
 
+pub(crate) const SIGN_OFF_DURATION: f64 = 5.0 / 12.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SignOff {
+    pub role: SocialRole,
+    pub started: f64,
+    pub direction: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SocialStats {
     pub started: u64,
@@ -1982,6 +1991,7 @@ impl SocialCoordinator {
                         .is_some_and(|s| s.partner_id == if id == p.a { p.b } else { p.a })
                     {
                         pet.social = None;
+                        pet.sign_off = None;
                         if pet.state == State::Social
                             || (matches!(p.kind, SocialKind::Tag | SocialKind::RoughPlay)
                                 && pet.state == State::Run)
@@ -1990,6 +2000,28 @@ impl SocialCoordinator {
                                 && pet.state == State::Laptop)
                         {
                             pet.set_social_end(world);
+                        }
+                        // Complete the pair first. These five render ticks do not
+                        // extend the game, own the actors or affect their mood.
+                        if completed
+                            && owns_marker
+                            && pet.state == State::Idle
+                            && matches!(
+                                p.kind,
+                                SocialKind::HighFive
+                                    | SocialKind::DanceTogether
+                                    | SocialKind::ShareLaptop
+                            )
+                        {
+                            pet.sign_off = Some(SignOff {
+                                role: if id == p.a {
+                                    SocialRole::Initiator
+                                } else {
+                                    SocialRole::Partner
+                                },
+                                started: pet.time,
+                                direction: pet.facing,
+                            });
                         }
                     }
                 }
