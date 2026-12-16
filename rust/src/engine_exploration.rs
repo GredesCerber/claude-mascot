@@ -58,9 +58,11 @@ impl FavoritePerch {
 const CLIMB_SPEED: f64 = 65.0;
 /// Default ownership limit for short routes.
 const ROUTE_BUDGET: f64 = 45.0;
+const FAVORITE_REST: f64 = 4.0;
 #[derive(Clone, Debug)]
 pub(super) struct ExploreRoute {
     phase: Phase,
+    rest_on_arrival: bool,
     age: f64,
     /// Seconds this route may own the pet before it is abandoned.
     budget: f64,
@@ -203,6 +205,7 @@ impl Pet {
             [((self.random() * candidates.len() as f64) as usize).min(candidates.len() - 1)];
         self.exploration_route = Some(ExploreRoute {
             phase: Phase::UiCrouch(plan),
+            rest_on_arrival: false,
             age: 0.0,
             budget: ROUTE_BUDGET,
             prepared: 0.0,
@@ -270,6 +273,9 @@ impl Pet {
         if self.favorite_perch.is_some() && self.random_chance(0.25) {
             if let Some(plan) = self.favorite_jump(world) {
                 self.begin_exploration_jump(plan, world);
+                if let Some(route) = &mut self.exploration_route {
+                    route.rest_on_arrival = true;
+                }
                 return true;
             }
         }
@@ -285,6 +291,7 @@ impl Pet {
     fn jump_route(&self, plan: JumpPlan, world: &World) -> ExploreRoute {
         ExploreRoute {
             phase: Phase::Crouch(plan),
+            rest_on_arrival: false,
             age: 0.0,
             budget: ROUTE_BUDGET,
             prepared: 0.0,
@@ -346,6 +353,7 @@ impl Pet {
         );
         self.exploration_route = Some(ExploreRoute {
             phase: Phase::ApproachClimb(plan),
+            rest_on_arrival: false,
             age: 0.0,
             budget,
             prepared: 0.0,
@@ -625,6 +633,13 @@ impl Pet {
                 false
             }
             Phase::Flight(plan) => {
+                if route.rest_on_arrival && self.valid_favorite_arrival(plan, &route, world) {
+                    // Ordinary landing physics still owns this tick. Preserve
+                    // the optional rest until the existing landing has settled.
+                    self.target = None;
+                    self.exploration_route = Some(route);
+                    return false;
+                }
                 if !matches!(self.state, State::Jump | State::Fall)
                     || !destination_exists(plan, route.destination, world)
                 {
@@ -689,6 +704,41 @@ impl Pet {
             }
         }
     }
+    fn valid_favorite_arrival(&self, plan: JumpPlan, route: &ExploreRoute, world: &World) -> bool {
+        self.state == State::Land
+            && self.pending_ground.is_none()
+            && self.ui_surface.is_none()
+            && self
+                .favorite_perch
+                .is_some_and(|perch| Some(perch.id) == plan.window_id)
+            && destination_exists(plan, route.destination, world)
+            && self.current_surface_index(world).is_some_and(|i| {
+                let window = &world.windows[i];
+                let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.);
+                Some(window.id) == plan.window_id
+                    && self.has_support(world)
+                    && self.pos.x >= window.rect.x + half
+                    && self.pos.x <= window.rect.right() - half
+                    && !covered(world, Vec2::new(self.pos.x, window.rect.y + 1.), i)
+            })
+    }
+
+    pub(super) fn finish_favorite_landing(&mut self) -> bool {
+        if !self
+            .exploration_route
+            .as_ref()
+            .is_some_and(|r| r.rest_on_arrival)
+        {
+            return false;
+        }
+        // advance_exploration validates the arrival against the current
+        // geometry before update_motion can finish the existing Land pose.
+        self.clear_exploration();
+        self.vel = Vec2::default();
+        self.set_state(State::Sit, FAVORITE_REST);
+        true
+    }
+
     fn source_supported(&self, route: &ExploreRoute, world: &World) -> bool {
         self.has_support(world)
             && self
@@ -1049,6 +1099,171 @@ mod tests {
             assert_eq!(p.surface_id, Some(77));
             assert!((p.pos.x - 612.).abs() < 6.);
         }
+    }
+
+    #[test]
+    fn favorite_arrival_respects_interruption_and_requires_current_support() {
+        let w = world();
+        let mut p = with_favorite(&w, Command::Sit);
+        assert!(p.try_start_window_jump(&w));
+        for _ in 0..600 {
+            p.update(DT, &w);
+            if p.state == State::Land {
+                break;
+            }
+        }
+        assert_eq!(p.surface_id, Some(77));
+        let mut normal = p.clone();
+        for _ in 0..140 {
+            normal.update(DT, &w);
+        }
+        assert_eq!(normal.state, State::Sit);
+        assert_eq!(normal.state_duration, FAVORITE_REST);
+        assert!(normal.exploration_route.is_none());
+        for _ in 0..960 {
+            normal.update(DT, &w);
+            if normal.state == State::Idle {
+                break;
+            }
+        }
+        assert_eq!(
+            normal.state,
+            State::Idle,
+            "rest with an active user is finite"
+        );
+
+        for (cmd, expected) in [(Command::Sit, State::Sit), (Command::Sleep, State::Sleep)] {
+            let mut manual = p.clone();
+            manual.command(cmd, &w);
+            for _ in 0..140 {
+                manual.update(DT, &w);
+            }
+            assert_eq!(manual.state, expected);
+            assert_eq!(manual.state_duration, 0.);
+            assert!(manual.exploration_route.is_none());
+        }
+
+        let mut dragged = p.clone();
+        dragged.frequencies.wandering = 0;
+        dragged.auto_activities = false;
+        let place = Vec2::new(350., 995.);
+        dragged.drag_to(place);
+        dragged.update(DT, &w);
+        assert_eq!(dragged.pos, place);
+        assert!(dragged.exploration_route.is_none());
+        dragged.release_from_pointer(Vec2::default());
+        for _ in 0..220 {
+            dragged.update(DT, &w);
+        }
+        assert_eq!(dragged.state, State::Idle);
+        assert_eq!(dragged.surface, None);
+        assert_eq!(dragged.pos.y, 1000.);
+
+        for remove in [false, true] {
+            let mut invalidated = p.clone();
+            let mut changed = w.clone();
+            if remove {
+                changed.windows.clear();
+            } else {
+                changed.windows[0].rect.x += 1.;
+            }
+            invalidated.update(DT, &changed);
+            assert!(invalidated.exploration_route.is_none());
+            assert!(invalidated.favorite_perch.is_none());
+            for _ in 0..140 {
+                invalidated.update(DT, &changed);
+                assert!(
+                    invalidated.state != State::Sit || invalidated.state_duration != FAVORITE_REST
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn life_cycle_roams_rests_naps_and_roams_again() {
+        // No direct route or state assignments: the window, inputs and
+        // frame clock stand in for the desktop host.
+        let mut w = World {
+            work_areas: vec![Rect::new(0., 0., 1080., 1000.)],
+            windows: vec![window(77, Rect::new(350., 400., 380., 600.))],
+            cursor: Vec2::new(0., 0.),
+            ..World::default()
+        };
+        let dt = 1. / 60.;
+        let mut p = Pet::new(19, Skin::Claude, Vec2::new(520., 390.));
+        p.auto_reactions = false;
+        for _ in 0..60 {
+            p.update(dt, &w);
+            if p.state == State::Land {
+                break;
+            }
+        }
+        assert_eq!(p.surface_id, Some(77));
+        p.command(Command::Sit, &w);
+        assert!(p.favorite_perch.is_some());
+        p.command(Command::Wander, &w);
+        let mut walked_on_floor = false;
+        let mut went_home = false;
+        for _ in 0..48_000 {
+            let before = p.pos;
+            p.update(dt, &w);
+            walked_on_floor |= matches!(p.state, State::Walk | State::Run)
+                && (p.pos.y - 1000.).abs() < 0.01
+                && (p.pos.x - before.x).abs() > 0.1;
+            if walked_on_floor
+                && p.state == State::Sit
+                && p.state_duration == FAVORITE_REST
+                && p.surface_id == Some(77)
+            {
+                went_home = true;
+                break;
+            }
+        }
+        assert!(
+            walked_on_floor && went_home,
+            "pet should make a round trip; last state {:?} at {:?}",
+            p.state,
+            p.pos
+        );
+        let returned_at = p.time;
+        let rest_point = p.pos;
+        for _ in 0..20 {
+            p.update(dt, &w);
+            assert_eq!(p.state, State::Sit);
+            assert_eq!(p.pos, rest_point);
+        }
+        w.idle_seconds = 61.;
+        for _ in 0..150 {
+            p.update(dt, &w);
+            assert_eq!(p.state, State::Sleep);
+            assert_eq!(p.pos, rest_point);
+        }
+        w.idle_seconds = 0.;
+        for _ in 0..45 {
+            p.update(dt, &w);
+            assert_eq!(p.state, State::Stretch);
+            assert_eq!(p.pos, rest_point);
+        }
+        let mut left_rest = false;
+        let mut stretched_again = false;
+        for _ in 0..3600 {
+            p.update(dt, &w);
+            if p.state == State::Stretch && p.state_time < dt {
+                stretched_again = true;
+            }
+            if matches!(p.state, State::Walk | State::Run | State::Approach)
+                && (p.pos.x - rest_point.x).abs() > 1.
+            {
+                left_rest = true;
+                break;
+            }
+        }
+        assert!(left_rest);
+        assert!(!stretched_again);
+        eprintln!(
+            "floor roam -> perch 77 at ({:.1}, {:.1}) after {:.1}s -> sleep -> wake stretch -> {:?} at ({:.1}, {:.1}) after {:.1}s (simulation)",
+            rest_point.x, rest_point.y, returned_at, p.state, p.pos.x, p.pos.y, p.time,
+        );
     }
 
     #[test]

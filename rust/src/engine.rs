@@ -1096,6 +1096,9 @@ impl Pet {
                 if self.state == State::Dizzy {
                     self.finish_dizzy();
                 }
+                if self.state == State::Land && self.finish_favorite_landing() {
+                    return;
+                }
                 let next = self.pending_ground.take().unwrap_or(State::Idle);
                 if next == State::Activity {
                     if let Some(id) = self.pending_activity.take() {
