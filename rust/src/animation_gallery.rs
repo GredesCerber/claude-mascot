@@ -277,6 +277,16 @@ impl AnimationGallery {
             InvalidateRect(self.hwnd, null(), 0);
         }
     }
+    pub fn set_display(&mut self, dpi: f64, font: HFONT) {
+        let mut state = self.state.borrow_mut();
+        state.scroll = (state.scroll as f64 * dpi / state.dpi).round() as i32;
+        state.dpi = dpi;
+        state.font = font;
+        unsafe {
+            state.update_scroll();
+            InvalidateRect(self.hwnd, null(), 0);
+        }
+    }
     pub fn set_color(&mut self, color: u32) {
         let mut state = self.state.borrow_mut();
         if state.color != color {
