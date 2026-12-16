@@ -57,6 +57,7 @@ const ID_RETURN_ALL: i32 = 2022;
 const ID_PET: i32 = 100;
 const ID_LANGUAGE: i32 = 109;
 const ID_FPS: i32 = 101;
+const FPS_PRESETS: [u32; 5] = [30, 60, 120, 144, 240];
 const ID_SCALE: i32 = 102;
 const ID_RESET_SCALE: i32 = 106;
 const ID_HIDE_FULLSCREEN: i32 = 107;
@@ -233,6 +234,7 @@ struct WindowState {
     company_labels: Vec<String>,
     pending_company: Option<String>,
     fps_combo: HWND,
+    custom_fps: Option<u32>,
     scale_slider: HWND,
     scale_value: HWND,
     intensity: HWND,
@@ -282,6 +284,7 @@ impl WindowState {
             company_labels: Vec::new(),
             pending_company: None,
             fps_combo: null_mut(),
+            custom_fps: None,
             scale_slider: null_mut(),
             scale_value: null_mut(),
             intensity: null_mut(),
@@ -986,8 +989,8 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         150,
     )?;
     s.fps_combo = combo(s, ID_FPS, 190, y, 400)?;
-    for item in ["30 FPS", "60 FPS", "120 FPS", "144 FPS", "240 FPS"] {
-        combo_item(s.fps_combo, item);
+    for fps in FPS_PRESETS {
+        combo_item(s.fps_combo, &format!("{fps} FPS"));
     }
     label(
         s,
@@ -1688,15 +1691,17 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         SendMessageW(s.pet_combo, CB_SETCURSEL, selected, 0);
     }
     if force || focused != s.fps_combo {
-        let fps_index = [30, 60, 120, 144, 240]
-            .iter()
-            .position(|&fps| fps == s.data.fps)
+        let fps_index = FPS_PRESETS
+            .into_iter()
+            .chain(s.custom_fps)
+            .position(|fps| fps == s.data.fps)
             .unwrap_or_else(|| {
-                if SendMessageW(s.fps_combo, CB_GETCOUNT, 0, 0) > 5 {
-                    SendMessageW(s.fps_combo, CB_DELETESTRING, 5, 0);
+                // Keep the custom row selectable even after choosing a preset.
+                if s.custom_fps.replace(s.data.fps).is_some() {
+                    SendMessageW(s.fps_combo, CB_DELETESTRING, FPS_PRESETS.len(), 0);
                 }
                 combo_item(s.fps_combo, &format!("{} FPS", s.data.fps));
-                5
+                FPS_PRESETS.len()
             });
         SendMessageW(s.fps_combo, CB_SETCURSEL, fps_index, 0);
     }
@@ -2251,12 +2256,11 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             }
         }
         (ID_FPS, CBN_SELCHANGE) => {
-            let fps = [30, 60, 120, 144, 240]
-                .get(SendMessageW(s.fps_combo, CB_GETCURSEL, 0, 0) as usize)
-                .copied()
-                .unwrap_or(s.data.fps);
-            s.data.fps = fps;
-            s.events.push(PreferencesEvent::SetFps(fps));
+            let index = SendMessageW(s.fps_combo, CB_GETCURSEL, 0, 0) as usize;
+            if let Some(fps) = FPS_PRESETS.into_iter().chain(s.custom_fps).nth(index) {
+                s.data.fps = fps;
+                s.events.push(PreferencesEvent::SetFps(fps));
+            }
         }
         (ID_RESET_SCALE, BN_CLICKED) => {
             s.data.scale = 1.0;
@@ -3405,6 +3409,31 @@ mod tests {
                 );
                 handle_command(&mut panel.state, id as usize, control as LPARAM);
                 assert_eq!(panel.poll(), vec![event]);
+            }
+        }
+    }
+    #[test]
+    fn custom_fps_can_be_reselected_after_a_preset() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        let fps = panel.state.fps_combo;
+        let change = ID_FPS as usize | ((CBN_SELCHANGE as usize) << 16);
+        unsafe {
+            for custom in [75, 90] {
+                panel.sync(PreferencesState {
+                    fps: custom,
+                    ..PreferencesState::default()
+                });
+                assert_eq!(SendMessageW(fps, CB_GETCOUNT, 0, 0), 6);
+                SendMessageW(fps, CB_SETCURSEL, 1, 0);
+                handle_command(&mut panel.state, change, fps as isize);
+                assert_eq!(panel.poll(), vec![PreferencesEvent::SetFps(60)]);
+                panel.sync(PreferencesState::default());
+                SendMessageW(fps, CB_SETCURSEL, 5, 0);
+                handle_command(&mut panel.state, change, fps as isize);
+                assert_eq!(panel.poll(), vec![PreferencesEvent::SetFps(custom)]);
+                SendMessageW(fps, CB_SETCURSEL, usize::MAX, 0);
+                handle_command(&mut panel.state, change, fps as isize);
+                assert!(panel.poll().is_empty());
             }
         }
     }
