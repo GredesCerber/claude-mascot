@@ -419,14 +419,7 @@ impl PreferencesWindow {
     }
     /// Drain actions emitted by native controls since the previous frame.
     pub fn poll(&mut self) -> Vec<PreferencesEvent> {
-        if let Some(gallery) = self.state.gallery.as_mut() {
-            self.state.events.extend(
-                gallery
-                    .take_runs()
-                    .into_iter()
-                    .map(|id| PreferencesEvent::RunAction(100 + id as u16)),
-            );
-        }
+        drain_gallery_runs(&mut self.state);
         std::mem::take(&mut self.state.events)
     }
     /// Update values while preserving actively edited spacing fields.
@@ -2089,9 +2082,25 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
+fn drain_gallery_runs(s: &mut WindowState) {
+    if let Some(gallery) = s.gallery.as_mut() {
+        s.events.extend(
+            gallery
+                .take_runs()
+                .into_iter()
+                .map(|id| PreferencesEvent::RunAction(100 + id as u16)),
+        );
+    }
+}
+
 unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
     let id = (wparam & 0xffff) as i32;
     let code = ((wparam >> 16) & 0xffff) as u32;
+    // Keyboard/double-click plays are queued by the child control. Dispatch them
+    // before the next click or pet switch can change their target in this frame.
+    if matches!(code, BN_CLICKED | CBN_SELCHANGE) {
+        drain_gallery_runs(s);
+    }
     let control = lparam as HWND;
     if matches!(code, EN_SETFOCUS | CBN_SETFOCUS | BN_SETFOCUS) && !control.is_null() {
         if let Some(child) = s
@@ -3117,6 +3126,41 @@ mod tests {
             assert!(panel.poll().is_empty());
         }
     }
+    #[test]
+    fn gallery_replay_precedes_a_pet_switch_in_the_same_frame() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        panel.sync(PreferencesState {
+            pet_ids: vec![1, 2],
+            pet_names: vec!["First".into(), "Second".into()],
+            ..PreferencesState::default()
+        });
+        unsafe {
+            filter_activities(&mut panel.state, "green shield");
+            let first = panel.state.gallery.as_ref().unwrap().selected().unwrap();
+            SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x0D, 0);
+            let combo = panel.state.pet_combo;
+            SendMessageW(combo, CB_SETCURSEL, 1, 0);
+            SendMessageW(
+                panel.hwnd,
+                WM_COMMAND,
+                ID_PET as usize | ((CBN_SELCHANGE as usize) << 16),
+                combo as LPARAM,
+            );
+            filter_activities(&mut panel.state, "green orb");
+            let second = panel.state.gallery.as_ref().unwrap().selected().unwrap();
+            SendMessageW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), BM_CLICK, 0, 0);
+            assert_eq!(
+                panel.poll(),
+                vec![
+                    PreferencesEvent::RunAction(100 + first as u16),
+                    PreferencesEvent::SelectPet(2),
+                    PreferencesEvent::RunAction(100 + second as u16),
+                ]
+            );
+            assert!(panel.poll().is_empty());
+        }
+    }
+
     #[test]
     fn gallery_keyboard_launches_the_filtered_catalog_item() {
         let mut panel = PreferencesWindow::new().unwrap();
