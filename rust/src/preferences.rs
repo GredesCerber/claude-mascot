@@ -19,7 +19,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetActiveWindow, GetFocus, SetFocus,
+    EnableWindow, GetActiveWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -32,6 +32,19 @@ const TITLE: &[u16] = &[
 ];
 const ID_NAV_BASE: i32 = 3000;
 const FIXED: usize = usize::MAX;
+const ACTIONS: usize = 7;
+// Stable page IDs keep scroll positions and command routing independent of
+// the order users see in the sidebar.
+const PAGES: [(usize, &str); 8] = [
+    (0, "Внешний вид"),
+    (ACTIONS, "Действия"),
+    (5, "Галерея"),
+    (1, "Поведение"),
+    (3, "Компания"),
+    (2, "Окна и ярлыки"),
+    (4, "Система и FPS"),
+    (6, "Обновления"),
+];
 const ID_FREQ_BASE: i32 = 2000;
 const ID_PRESET_BASE: i32 = 2010;
 const ID_RENAME_PET: i32 = 2023;
@@ -70,6 +83,7 @@ const ID_DISTINCT_COLORS: i32 = 122;
 const ID_ACTIVITY: i32 = 130;
 const ID_RUN_ACTIVITY: i32 = 131;
 const ID_ACTIVITY_SEARCH: i32 = 132;
+const ID_CLEAR_SEARCH: i32 = 133;
 const ID_PAUSE_ALL: i32 = 3100;
 const ID_QUICK_BASE: i32 = 140;
 const DARK_RGB: u32 = 0x252220;
@@ -185,8 +199,8 @@ struct Child {
 struct WindowState {
     page: usize,
     build_page: usize,
-    page_heights: [i32; 7],
-    page_scroll: [i32; 7],
+    page_heights: [i32; PAGES.len()],
+    page_scroll: [i32; PAGES.len()],
     scope_label: HWND,
     activity_items: Vec<usize>,
     activity_status: HWND,
@@ -209,6 +223,7 @@ struct WindowState {
     color_value: u32,
     dpi: f64,
     scroll: i32,
+    wheel_remainder: i32,
     content_height: i32,
     client_height: i32,
     pet_combo: HWND,
@@ -232,8 +247,8 @@ impl WindowState {
         Self {
             page: 0,
             build_page: FIXED,
-            page_heights: [0; 7],
-            page_scroll: [0; 7],
+            page_heights: [0; PAGES.len()],
+            page_scroll: [0; PAGES.len()],
             scope_label: null_mut(),
             activity_items: Vec::new(),
             activity_status: null_mut(),
@@ -256,6 +271,7 @@ impl WindowState {
             color_value: u32::MAX,
             dpi: 1.0,
             scroll: 0,
+            wheel_remainder: 0,
             content_height: 0,
             client_height: 0,
             pet_combo: null_mut(),
@@ -420,10 +436,10 @@ impl PreferencesWindow {
                 bottom: 900,
             };
             SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0);
-            let avail_w = (area.right - area.left - scale(48, self.state.dpi))
-                .max(scale(120, self.state.dpi));
-            let avail_h = (area.bottom - area.top - scale(48, self.state.dpi))
-                .max(scale(100, self.state.dpi));
+            // Avoid throwing away usable width on small displays: the fixed
+            // controls need the same minimum width as WM_GETMINMAXINFO.
+            let avail_w = (area.right - area.left).max(1);
+            let avail_h = (area.bottom - area.top).max(1);
             let width = scale(850, self.state.dpi).min(avail_w);
             let height = scale(640, self.state.dpi).min(avail_h);
             SetWindowPos(
@@ -541,6 +557,11 @@ unsafe fn release_gdi_resources(s: &WindowState) {
     }
 }
 
+fn adjacent_page(page: usize, backwards: bool) -> usize {
+    let index = PAGES.iter().position(|&(id, _)| id == page).unwrap_or(0);
+    PAGES[(index + if backwards { PAGES.len() - 1 } else { 1 }) % PAGES.len()].0
+}
+
 /// Let the app's existing pump handle Tab and Shift+Tab navigation for this dialog-like window.
 pub fn preprocess_message(msg: &MSG) -> bool {
     let hwnd = PREFERENCES_HWND.load(Ordering::Acquire) as HWND;
@@ -548,7 +569,31 @@ pub fn preprocess_message(msg: &MSG) -> bool {
         return false;
     }
     unsafe {
-        IsWindowVisible(hwnd) != 0 && GetActiveWindow() == hwnd && IsDialogMessageW(hwnd, msg) != 0
+        if IsWindowVisible(hwnd) == 0 || GetActiveWindow() != hwnd {
+            return false;
+        }
+        if msg.message == WM_KEYDOWN && GetKeyState(VK_CONTROL as i32) < 0 {
+            let key = msg.wParam;
+            if key == VK_TAB as usize || key == b'F' as usize {
+                let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const WindowState;
+                if state.is_null() {
+                    return false;
+                }
+                let page = if key == VK_TAB as usize {
+                    adjacent_page((*state).page, GetKeyState(VK_SHIFT as i32) < 0)
+                } else {
+                    5
+                };
+                SendMessageW(hwnd, WM_COMMAND, (ID_NAV_BASE + page as i32) as usize, 0);
+                if key == b'F' as usize {
+                    let search = GetDlgItem(hwnd, ID_ACTIVITY_SEARCH);
+                    SetFocus(search);
+                    SendMessageW(search, EM_SETSEL, 0, -1);
+                }
+                return true;
+            }
+        }
+        IsDialogMessageW(hwnd, msg) != 0
     }
 }
 
@@ -690,29 +735,19 @@ unsafe fn combo_item(hwnd: HWND, text: &str) {
 
 unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     s.build_page = FIXED;
-    heading(s, "Claude Mascot", 20, 18, 200)?;
-    label(s, "Питомец", 210, 22, 100)?;
-    s.pet_combo = combo(s, ID_PET, 320, 18, 300)?;
-    button(s, "Пауза всем", ID_PAUSE_ALL, 650, 18, 150)?;
-    s.scope_label = add_child(s, "STATIC", "", 0, 0, 0, 200, 62, 600, 22);
-    for (index, title) in [
-        "Внешний вид",
-        "Поведение",
-        "Опоры",
-        "Компания",
-        "Производительность",
-        "Галерея",
-        "Обновления",
-    ]
-    .iter()
-    .enumerate()
-    {
+    heading(s, "Claude Mascot", 20, 21, 172)?;
+    label(s, "Ctrl+Tab · разделы", 20, 60, 172)?;
+    label(s, "Питомец", 220, 22, 90)?;
+    s.pet_combo = combo(s, ID_PET, 310, 18, 308)?;
+    button(s, "Пауза всем", ID_PAUSE_ALL, 638, 16, 152)?;
+    s.scope_label = add_child(s, "STATIC", "", 0, 0, 0, 220, 60, 574, 24);
+    for (row, &(page, title)) in PAGES.iter().enumerate() {
         button(
             s,
             title,
-            ID_NAV_BASE + index as i32,
+            ID_NAV_BASE + page as i32,
             14,
-            108 + index as i32 * 42,
+            108 + row as i32 * 34,
             174,
         )?;
     }
@@ -726,7 +761,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         "STATIC",
         "",
         ID_CHOOSE_COLOR,
-        WS_TABSTOP | WS_BORDER,
+        WS_BORDER,
         0,
         190,
         y,
@@ -737,9 +772,9 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         return Err(last_error("CreateWindowExW color swatch"));
     }
     button(s, "Выбрать цвет…", ID_COLOR_BUTTON, 255, y, 150)?;
-    button(s, "Сбросить", ID_RESET_COLOR, 435, y, 120)?;
+    button(s, "Сбросить цвет", ID_RESET_COLOR, 435, y, 120)?;
     y += 46;
-    label(s, "Размер всех", 20, y, 150)?;
+    label(s, "Общий размер", 20, y, 150)?;
     s.scale_slider = add_child(
         s,
         "msctls_trackbar32",
@@ -763,13 +798,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     if s.scale_value.is_null() {
         return Err(last_error("CreateWindowExW size label"));
     }
-    label(
-        s,
-        "75–300%, шаг 5%. Сразу для всей компании.",
-        190,
-        236,
-        400,
-    )?;
+    label(s, "От 75 до 300% с шагом 5%.", 190, 236, 400)?;
     button(s, "Обычный размер (100%)", ID_RESET_SCALE, 20, 276, 260)?;
     button(s, "Всем разные цвета", ID_DISTINCT_COLORS, 300, 276, 260)?;
     s.build_page = 1;
@@ -827,7 +856,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     }
     s.build_page = 4;
     y = 150;
-    heading(s, "Производительность", 20, 112, 400)?;
+    heading(s, "Плавность движения", 20, 112, 400)?;
     label(s, "Частота кадров", 20, y, 150)?;
     s.fps_combo = combo(s, ID_FPS, 190, y, 400)?;
     for item in ["30 FPS", "60 FPS", "120 FPS", "144 FPS", "240 FPS"] {
@@ -847,6 +876,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         232,
         590,
     )?;
+    heading(s, "Запуск и видимость", 20, 282, 500)?;
     s.build_page = 3;
     y = 112;
     heading(s, "Компания", 20, y, 400)?;
@@ -941,14 +971,14 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     heading(s, "Окна и ярлыки", 20, 112, 400)?;
     label(
         s,
-        "Пет исследует достижимые окна и видимые ярлыки.",
+        "Питомец может забираться на окна и ярлыки рабочего стола.",
         20,
         150,
         570,
     )?;
     label(
         s,
-        "Внутри активного окна: поля ввода и разделители (эксперимент).",
+        "Опоры внутри окна — поля ввода и разделители. Это эксперимент.",
         20,
         182,
         590,
@@ -956,7 +986,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     s.build_page = 1;
     label(
         s,
-        "0 — спокойно; 100 — больше самостоятельных занятий",
+        "Чем выше, тем чаще питомцы действуют сами.",
         190,
         188,
         400,
@@ -1006,8 +1036,8 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         let (page, top) = match id {
             ID_MOOD => (0, 324),
             ID_BUBBLES => (0, 361),
-            ID_HIDE_FULLSCREEN => (4, 230),
-            ID_AUTOSTART => (4, 267),
+            ID_HIDE_FULLSCREEN => (4, 320),
+            ID_AUTOSTART => (4, 357),
             ID_REACTIONS => (1, 510),
             ID_ACTIVITIES => (1, 547),
             ID_PAUSED => (1, 584),
@@ -1022,7 +1052,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     }
     s.build_page = 5;
     heading(s, "Галерея анимаций", 20, 112, 500)?;
-    label(s, "Поиск по названию или группе", 20, 150, 570)?;
+    label(s, "Поиск по названию или группе  ·  Ctrl+F", 20, 150, 570)?;
     let search = add_child(
         s,
         "EDIT",
@@ -1032,12 +1062,13 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         WS_EX_CLIENTEDGE,
         20,
         180,
-        570,
+        448,
         30,
     );
     if search.is_null() {
         return Err(last_error("CreateWindowExW gallery search"));
     }
+    button(s, "Очистить", ID_CLEAR_SEARCH, 480, 180, 110)?;
     button(s, "Запустить у питомца", ID_RUN_ACTIVITY, 20, 224, 220)?;
     s.activity_status = add_child(
         s, "STATIC", "", 0, 0x4000, // SS_ENDELLIPSIS
@@ -1045,7 +1076,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     );
     label(
         s,
-        "Выберите карточку. Двойной клик или Enter — запустить.",
+        "Стрелки — выбор. Двойной щелчок, Enter или пробел — запуск.",
         20,
         263,
         590,
@@ -1069,38 +1100,8 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         s.gallery = Some(gallery);
     }
     filter_activities(s, "");
-    s.build_page = 3;
-    s.friends_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 600, 590, 22);
-    y = 644;
-    heading(s, "Совместные игры", 20, y, 400)?;
-    y += 30;
-    for (idx, (text, action)) in [
-        ("Приветствие", 91u16),
-        ("Дать пять", 92),
-        ("Танец", 93),
-        ("Общий ноутбук", 94),
-        ("Утешить", 95),
-        ("Догонялки", 96),
-        ("Башня", 97),
-        ("Чехарда", 98),
-        ("Потасовка", 99),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let col = (idx % 3) as i32;
-        let row = (idx / 3) as i32;
-        button(
-            s,
-            text,
-            ID_QUICK_BASE + action as i32,
-            20 + col * 190,
-            y + row * 38,
-            175,
-        )?;
-    }
-    s.build_page = 1;
-    y = 648;
+    s.build_page = ACTIONS;
+    y = 112;
     heading(s, "Действия питомца", 20, y, 300)?;
     y += 30;
     for (idx, (text, action)) in [
@@ -1131,15 +1132,39 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             175,
         )?;
     }
-    s.content_height = scale(y + row_count(12, 3) * 38 + 24, s.dpi);
+    s.friends_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 362, 570, 22);
+    y = 332;
+    heading(s, "Совместные игры", 20, y, 400)?;
+    y += 66;
+    for (idx, (text, action)) in [
+        ("Приветствие", 91u16),
+        ("Дать пять", 92),
+        ("Танец", 93),
+        ("Общий ноутбук", 94),
+        ("Утешить", 95),
+        ("Догонялки", 96),
+        ("Башня", 97),
+        ("Чехарда", 98),
+        ("Потасовка", 99),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let col = (idx % 3) as i32;
+        let row = (idx / 3) as i32;
+        button(
+            s,
+            text,
+            ID_QUICK_BASE + action as i32,
+            20 + col * 190,
+            y + row * 38,
+            175,
+        )?;
+    }
     s.built = true;
     select_page(s, 0);
     Ok(())
 }
-fn row_count(n: usize, columns: usize) -> i32 {
-    n.div_ceil(columns) as i32
-}
-
 fn activity_matches(index: usize, query: &str) -> bool {
     let spec = &CATALOG[index];
     let text = format!("{} {}", spec.group.label_ru(), spec.title_ru).to_lowercase();
@@ -1170,6 +1195,10 @@ unsafe fn update_activity_status(s: &mut WindowState) {
     );
 }
 unsafe fn filter_activities(s: &mut WindowState, query: &str) {
+    EnableWindow(
+        GetDlgItem(s.hwnd, ID_CLEAR_SEARCH),
+        i32::from(!query.is_empty()),
+    );
     s.activity_items = (0..CATALOG.len())
         .filter(|&i| activity_matches(i, query))
         .collect();
@@ -1357,9 +1386,9 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     set_text(
         s.friends_status,
         if has_friends {
-            "Выберите игру: питомцы подойдут к другу, когда будут свободны."
+            "Свободные питомцы подойдут друг к другу и начнут игру."
         } else {
-            "Для совместных игр добавьте второго питомца через меню пета."
+            "Для игр вдвоём добавьте питомца в разделе «Компания»."
         },
     );
     let pause = GetDlgItem(s.hwnd, ID_PAUSE_ALL);
@@ -1377,7 +1406,16 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     InvalidateRect(s.color_swatch, null(), 1);
 }
 unsafe fn set_text(hwnd: HWND, text: &str) {
+    // The host synchronizes the model every 200 ms. Do not redraw static
+    // labels or reset an edit's selection when its text has not changed.
     let t = wide(text);
+    if GetWindowTextLengthW(hwnd) as usize + 1 == t.len() {
+        let mut current = vec![0; t.len()];
+        GetWindowTextW(hwnd, current.as_mut_ptr(), current.len() as i32);
+        if current == t {
+            return;
+        }
+    }
     SetWindowTextW(hwnd, t.as_ptr());
 }
 fn compact_number(value: f64) -> String {
@@ -1531,7 +1569,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
 
             let delta = ((wparam >> 16) as i16) as i32;
-            scroll(s, if delta > 0 { SB_PAGEUP } else { SB_PAGEDOWN }, 0);
+            // Precision wheels may deliver fractions of one detent.
+            s.wheel_remainder += delta;
+            let steps = s.wheel_remainder / WHEEL_DELTA as i32;
+            s.wheel_remainder %= WHEEL_DELTA as i32;
+            let next = s.scroll - steps * scale(48, s.dpi);
+            scroll_to(
+                s,
+                next.clamp(0, (s.content_height - s.client_height).max(0)),
+            );
+            0
+        }
+        WM_COMMAND if wparam == IDCANCEL as usize && lparam == 0 => {
+            // IsDialogMessage translates Escape to IDCANCEL. Defer closing
+            // to the same path as the caption button.
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
             0
         }
         WM_COMMAND => {
@@ -1716,12 +1768,17 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             s.events.push(PreferencesEvent::TogglePaused(s.data.paused));
             sync_controls(s, false);
         }
+        (ID_CLEAR_SEARCH, BN_CLICKED) => {
+            let search = GetDlgItem(s.hwnd, ID_ACTIVITY_SEARCH);
+            SetFocus(search);
+            set_text(search, "");
+        }
         (ID_ACTIVITY_SEARCH, EN_CHANGE) => {
             let mut query = [0u16; 256];
             let n = GetWindowTextW(control, query.as_mut_ptr(), 256);
             filter_activities(s, &String::from_utf16_lossy(&query[..n.max(0) as usize]));
         }
-        (id, BN_CLICKED) if (ID_NAV_BASE..ID_NAV_BASE + 7).contains(&id) => {
+        (id, BN_CLICKED) if (ID_NAV_BASE..ID_NAV_BASE + PAGES.len() as i32).contains(&id) => {
             select_page(s, (id - ID_NAV_BASE) as usize);
         }
         (id, BN_CLICKED) if id == ID_QUICK_BASE + 60 || id == ID_QUICK_BASE + 63 => {
@@ -1765,9 +1822,12 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             if focused == s.min_edit || focused == s.max_edit {
                 return;
             }
-            let min = parse_edit(s.min_edit, s.data.min_gap);
-            let max = parse_edit(s.max_edit, s.data.max_gap);
+            let min = parse_edit(s.min_edit, f64::NAN);
+            let max = parse_edit(s.max_edit, f64::NAN);
             if crate::settings::valid_personal_space(min, max) {
+                if min == s.data.min_gap && max == s.data.max_gap {
+                    return;
+                }
                 s.data.min_gap = min;
                 s.data.max_gap = max;
                 set_text(s.spacing_status, "Расстояние обновлено для всех питомцев.");
@@ -1775,7 +1835,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             } else {
                 set_text(
                     s.spacing_status,
-                    "Проверьте диапазон: минимум 8–256, максимум от min + 8 до 512.",
+                    "Минимум 8–256 px. Максимум до 512 px и на 8 px больше минимума.",
                 );
             }
         }
@@ -1873,13 +1933,15 @@ unsafe fn draw_button(s: &WindowState, item: &DRAWITEMSTRUCT) {
         focus.top += scale(4, s.dpi);
         focus.right -= scale(4, s.dpi);
         focus.bottom -= scale(4, s.dpi);
-        FrameRect(item.hDC, &focus, s.accent_brush);
+        DrawFocusRect(item.hDC, &focus);
     }
     SetBkMode(item.hDC, TRANSPARENT as i32);
     SetTextColor(
         item.hDC,
         colorref(if item.itemState & ODS_DISABLED != 0 {
             0xA59D94
+        } else if selected {
+            DARK_RGB
         } else {
             CREAM_RGB
         }),
@@ -1891,7 +1953,7 @@ unsafe fn draw_button(s: &WindowState, item: &DRAWITEMSTRUCT) {
     rect.left += pad;
     rect.right -= pad;
     let nav = GetDlgCtrlID(item.hwndItem) - ID_NAV_BASE;
-    if (0..7).contains(&nav) {
+    if (0..PAGES.len() as i32).contains(&nav) {
         // Tiny pixel glyphs use GDI rectangles: no emoji font or runtime SVG.
         let pieces: &[(i32, i32, i32, i32)] = match nav {
             0 => &[(1, 1, 6, 6), (9, 1, 6, 6), (1, 9, 6, 6), (9, 9, 6, 6)],
@@ -1899,6 +1961,7 @@ unsafe fn draw_button(s: &WindowState, item: &DRAWITEMSTRUCT) {
             2 => &[(0, 4, 16, 3), (3, 11, 13, 3)],
             3 => &[(1, 1, 5, 5), (10, 1, 5, 5), (0, 8, 7, 7), (9, 8, 7, 7)],
             4 => &[(1, 10, 3, 6), (6, 6, 3, 10), (11, 1, 3, 15)],
+            7 => &[(6, 0, 4, 6), (1, 6, 14, 4), (6, 10, 4, 6)],
             5 => &[(3, 1, 3, 14), (6, 3, 3, 10), (9, 5, 3, 6), (12, 7, 3, 2)],
             _ => &[
                 (6, 0, 4, 9),
@@ -1919,7 +1982,11 @@ unsafe fn draw_button(s: &WindowState, item: &DRAWITEMSTRUCT) {
                     right: left + scale(w, s.dpi),
                     bottom: top + scale(h, s.dpi),
                 },
-                GetStockObject(WHITE_BRUSH) as HBRUSH,
+                if selected {
+                    s.dark_brush
+                } else {
+                    GetStockObject(WHITE_BRUSH) as HBRUSH
+                },
             );
         }
         rect.left += scale(27, s.dpi);
@@ -1929,7 +1996,7 @@ unsafe fn draw_button(s: &WindowState, item: &DRAWITEMSTRUCT) {
         text.as_ptr(),
         len,
         &mut rect,
-        (if (0..7).contains(&nav) {
+        (if (0..PAGES.len() as i32).contains(&nav) {
             DT_LEFT
         } else {
             DT_CENTER
@@ -1943,11 +2010,11 @@ unsafe fn parse_edit(hwnd: HWND, fallback: f64) -> f64 {
     let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
         .trim()
+        .replace(',', ".")
         .parse::<f64>()
         .ok()
         .filter(|v| v.is_finite())
         .unwrap_or(fallback)
-        .clamp(0.0, 512.0)
 }
 unsafe fn update_scroll(s: &mut WindowState) {
     s.content_height = s.page_heights[s.page];
@@ -2000,9 +2067,11 @@ unsafe fn scroll_to(s: &mut WindowState, pos: i32) {
         GetWindowRect(child.hwnd, &mut bounds);
         let height = bounds.bottom - bounds.top;
         let clip = (scale(100, s.dpi) - top).max(0);
-        let visible = child.page == FIXED || (child.page == s.page && clip < height);
+        // Keep clipped controls in the active tab chain. Hiding them makes
+        // Shift+Tab skip previous rows after scrolling down.
+        let visible = child.page == FIXED || child.page == s.page;
         if child.page != FIXED && visible && clip > 0 {
-            let region = CreateRectRgn(0, clip, child.w, height);
+            let region = CreateRectRgn(0, clip.min(height), child.w, height);
             if SetWindowRgn(child.hwnd, region, 1) == 0 {
                 DeleteObject(region as HGDIOBJ);
             }
@@ -2031,6 +2100,7 @@ unsafe fn select_page(s: &mut WindowState, page: usize) {
     SetFocus(GetDlgItem(s.hwnd, ID_NAV_BASE + page as i32));
     s.page_scroll[s.page] = s.scroll.max(0);
     s.page = page;
+    s.wheel_remainder = 0;
     layout_gallery(s);
     let pos = s.page_scroll[page].min((s.page_heights[page] - s.client_height).max(0));
     s.scroll = -1;
@@ -2039,18 +2109,22 @@ unsafe fn select_page(s: &mut WindowState, page: usize) {
         gallery.set_active(page == 5 && IsWindowVisible(s.hwnd) != 0);
     }
 
-    EnableWindow(s.pet_combo, i32::from(matches!(page, 0 | 1 | 3 | 5)));
+    EnableWindow(s.pet_combo, i32::from(matches!(page, 0 | 3 | 5 | ACTIONS)));
     set_text(
         s.scope_label,
         match page {
             0 => "Цвет — выбранному питомцу. Масштаб и видимость — всем.",
-            1 => "Настройки — всем. Команды — выбранному питомцу.",
-            3 => "Расстояние — всем. Игры — с участием выбранного питомца.",
-            5 => "Галерея: превью в цвете выбранного питомца. Запуск — только по команде.",
+            ACTIONS => "Команды — выбранному питомцу. Для игр нужен друг.",
+            1 => "Частота и интенсивность общие для всей компании.",
+            3 => "Здесь можно переименовать питомца или сохранить компанию.",
+            5 => "Анимацию выполнит выбранный питомец.",
             _ => "Общие настройки для всех питомцев",
         },
     );
     update_scroll(s);
+    for &(id, _) in &PAGES {
+        InvalidateRect(GetDlgItem(s.hwnd, ID_NAV_BASE + id as i32), null(), 1);
+    }
     InvalidateRect(s.hwnd, null(), 1);
 }
 
@@ -2058,9 +2132,27 @@ unsafe fn select_page(s: &mut WindowState, page: usize) {
 mod tests {
     use super::*;
     #[test]
-    fn expanded_behavior_and_company_controls_do_not_overlap() {
+    fn sidebar_order_matches_keyboard_navigation_in_both_directions() {
         let panel = PreferencesWindow::new().unwrap();
-        for page in [1, 3] {
+        let mut current = 0;
+        for (row, &(id, _)) in PAGES.iter().enumerate() {
+            assert_eq!(current, id);
+            let child = panel
+                .state
+                .children
+                .iter()
+                .find(|c| unsafe { GetDlgCtrlID(c.hwnd) == ID_NAV_BASE + id as i32 })
+                .unwrap();
+            assert_eq!(child.y, scale(108 + row as i32 * 34, panel.state.dpi));
+            current = adjacent_page(id, false);
+            assert_eq!(adjacent_page(current, true), id);
+        }
+        assert_eq!(current, 0);
+    }
+    #[test]
+    fn every_settings_page_has_non_overlapping_controls() {
+        let panel = PreferencesWindow::new().unwrap();
+        for page in (0..panel.state.page_heights.len()).chain([FIXED]) {
             let children: Vec<_> = panel
                 .state
                 .children
@@ -2204,24 +2296,41 @@ mod tests {
                 scale(420, panel.state.dpi),
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             );
-            select_page(&mut panel.state, 1);
-            let button = GetDlgItem(panel.hwnd, ID_QUICK_BASE + 76);
+            select_page(&mut panel.state, ACTIONS);
+            let button = GetDlgItem(panel.hwnd, ID_QUICK_BASE + 99);
             handle_command(
                 &mut panel.state,
-                (ID_QUICK_BASE + 76) as usize | ((BN_SETFOCUS as usize) << 16),
+                (ID_QUICK_BASE + 99) as usize | ((BN_SETFOCUS as usize) << 16),
                 button as isize,
             );
             assert!(panel.state.scroll > 0);
             assert!(panel.state.events.is_empty());
             handle_command(
                 &mut panel.state,
-                (ID_QUICK_BASE + 76) as usize,
+                (ID_QUICK_BASE + 99) as usize,
                 button as isize,
             );
             assert_eq!(
                 panel.state.events.pop(),
-                Some(PreferencesEvent::RunAction(76))
+                Some(PreferencesEvent::RunAction(99))
             );
+        }
+    }
+    #[test]
+    fn clearing_gallery_search_restores_all_cards_without_playing_a_scene() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            select_page(&mut panel.state, 5);
+            let search = GetDlgItem(panel.hwnd, ID_ACTIVITY_SEARCH);
+            let clear = GetDlgItem(panel.hwnd, ID_CLEAR_SEARCH);
+            set_text(search, "гантель");
+            assert_eq!(panel.state.activity_items.len(), 1);
+            assert_eq!(GetWindowLongW(clear, GWL_STYLE) as u32 & WS_DISABLED, 0);
+            SendMessageW(clear, BM_CLICK, 0, 0);
+            assert_eq!(GetWindowTextLengthW(search), 0);
+            assert_ne!(GetWindowLongW(clear, GWL_STYLE) as u32 & WS_DISABLED, 0);
+            assert_eq!(panel.state.activity_items.len(), CATALOG.len());
+            assert!(panel.poll().is_empty());
         }
     }
     #[test]
@@ -2294,6 +2403,7 @@ mod tests {
             );
             select_page(&mut panel.state, 1);
             assert_eq!(panel.state.scroll, 60);
+            select_page(&mut panel.state, ACTIONS);
             assert_eq!(
                 GetWindowLongW(panel.state.pet_combo, GWL_STYLE) as u32 & WS_DISABLED,
                 0
@@ -2312,6 +2422,83 @@ mod tests {
                 panel.state.events.pop(),
                 Some(PreferencesEvent::TogglePaused(false))
             );
+        }
+    }
+    #[test]
+    fn invalid_spacing_text_is_not_silently_saved_or_clamped() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            for invalid in ["", "oops", "513", "NaN", "1e999"] {
+                set_text(panel.state.min_edit, "30");
+                set_text(panel.state.max_edit, invalid);
+                handle_command(
+                    &mut panel.state,
+                    ID_MAX_GAP as usize | ((EN_KILLFOCUS as usize) << 16),
+                    0,
+                );
+                assert!(panel.poll().is_empty(), "invalid gap: {invalid}");
+            }
+        }
+    }
+    #[test]
+    fn earlier_rows_remain_in_the_tab_chain_after_scrolling() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            select_page(&mut panel.state, 3);
+            scroll_to(&mut panel.state, 300);
+            let first = GetDlgItem(panel.hwnd, ID_ADD_PET);
+            assert_ne!(GetWindowLongW(first, GWL_STYLE) as u32 & WS_VISIBLE, 0);
+            let region = CreateRectRgn(0, 0, 0, 0);
+            assert_eq!(GetWindowRgn(first, region), NULLREGION);
+            DeleteObject(region as HGDIOBJ);
+            handle_command(
+                &mut panel.state,
+                ID_ADD_PET as usize | ((BN_SETFOCUS as usize) << 16),
+                first as LPARAM,
+            );
+            assert!(panel.state.scroll <= scale(40, panel.state.dpi));
+            assert!(panel.poll().is_empty());
+        }
+    }
+    #[test]
+    fn high_resolution_wheel_scrolls_by_lines_not_whole_pages() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            SetWindowPos(
+                panel.hwnd,
+                null_mut(),
+                0,
+                0,
+                scale(850, panel.state.dpi),
+                scale(420, panel.state.dpi),
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            select_page(&mut panel.state, 3);
+            let wheel = |delta: i16| {
+                SendMessageW(panel.hwnd, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0);
+            };
+            wheel(-60);
+            assert_eq!(panel.state.scroll, 0);
+            wheel(-60);
+            assert_eq!(panel.state.scroll, scale(48, panel.state.dpi));
+            wheel(120);
+            assert_eq!(panel.state.scroll, 0);
+        }
+    }
+    #[test]
+    fn decimal_comma_is_supported_and_unchanged_spacing_is_not_rewritten() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            set_text(panel.state.min_edit, "24,5");
+            set_text(panel.state.max_edit, "72");
+            for _ in 0..2 {
+                handle_command(
+                    &mut panel.state,
+                    ID_MIN_GAP as usize | ((EN_KILLFOCUS as usize) << 16),
+                    0,
+                );
+            }
+            assert_eq!(panel.poll(), vec![PreferencesEvent::SetSpacing(24.5, 72.0)]);
         }
     }
     #[test]
