@@ -2646,8 +2646,11 @@ impl Pet {
                     return false;
                 }
                 let area = world.area_at(self.pos);
-                let target_x =
-                    target_x.clamp(area.x + BODY_HALF_WIDTH, area.right() - BODY_HALF_WIDTH);
+                // Match clamp_to_area: an unscaled goal beyond a large pet's
+                // reachable edge leaves it running in place until the catch.
+                let inset =
+                    (BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)).min(area.w * 0.5);
+                let target_x = target_x.clamp(area.x + inset, area.right() - inset);
                 let dx = target_x - self.pos.x;
                 if dx.abs() <= 8.0 {
                     self.vel = Vec2::default();

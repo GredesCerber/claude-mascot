@@ -33,6 +33,38 @@ fn step(c: &mut SocialCoordinator, pets: &mut [Pet], w: &World, frames: usize) {
 }
 
 #[test]
+fn scaled_tag_runner_stops_running_at_the_desktop_edge_before_the_catch() {
+    let w = world();
+    for scale in [2.0, 3.0] {
+        for mirror in [false, true] {
+            let mut pets = pair();
+            for (pet, x) in pets.iter_mut().zip([100.0, 450.0]) {
+                pet.display_scale = scale;
+                pet.pos.x = if mirror { 1000.0 - x } else { x };
+            }
+            let mut c = SocialCoordinator::new();
+            c.request_tag(Some(1));
+            step(&mut c, &mut pets, &w, 3 * 240);
+            let runner = &pets[1];
+            assert_eq!(runner.social.unwrap().kind, SocialKind::Tag);
+            let edge = if mirror {
+                runner.pos.x
+            } else {
+                1000.0 - runner.pos.x
+            };
+            assert!((edge - 24.0 * scale).abs() <= 8.0);
+            assert_eq!(
+                runner.state,
+                State::Social,
+                "scale={scale}, mirror={mirror}"
+            );
+            step(&mut c, &mut pets, &w, 5 * 240);
+            assert_eq!(c.stats.completed, 1);
+        }
+    }
+}
+
+#[test]
 fn tag_runs_swaps_chaser_and_stays_on_the_shared_runway() {
     let w = world();
     let mut pets = pair();
