@@ -312,14 +312,28 @@ impl Renderer {
                 );
             }
         }
-        if pet.state == State::Sleep {
-            self.text(
-                "z z Z",
-                FEET_X + 20.0,
-                FEET_Y - 90.0 - (animation_time * 2.0).sin() * 3.0,
-                15.0,
-                0xFFDDD7CA,
-            );
+        if pet.state == State::Sleep && !pet.dragging {
+            // A short trail forms and drifts away on the stepped sleep clock.
+            let t = pose_time(pet.state_time);
+            let period = [3.5, 2.75, 4.5, 3.0][pet.motion_profile()];
+            let phase = (t / period).fract();
+            if (0.06..0.94).contains(&phase) {
+                let label = if phase < 0.3 {
+                    "z"
+                } else if phase < 0.6 {
+                    "z z"
+                } else {
+                    "z z Z"
+                };
+                let drift = (phase * 4.0).floor() * UNIT;
+                self.text(
+                    label,
+                    FEET_X + 20.0 + drift,
+                    FEET_Y - 64.0 - drift * 2.0,
+                    15.0,
+                    0xFFDDD7CA,
+                );
+            }
         }
         if show_bubbles && speech_visible(pet) {
             if let Some(text) = &pet.bubble {
@@ -612,18 +626,26 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         && !p.dragging
         && p.social.is_none()
         && state_time >= 0.5;
+    // Fixed traits change *cadence* as well as phase. They never consume the
+    // simulation RNG, affect collision boxes, or override a deliberate look.
+    let profile = p.motion_profile();
     let breath_period = if p.state == State::Sleep {
-        52
+        [55, 45, 67, 51][profile]
     } else {
-        38 + p.id % 5
+        [40, 29, 51, 34][profile]
     };
-    let inhale = resting && (tick % breath_period + offset) % breath_period < breath_period / 3;
+    let cycle = (tick % breath_period + offset) % breath_period;
+    let inhale = resting && cycle < breath_period / 3;
     let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
     let glance = if resting && p.state != State::Sleep && free_look {
-        match (tick % 120 + offset) % 120 {
-            24..=31 => 1.0,
-            85..=89 => -1.0,
-            _ => 0.0,
+        let span = [111, 85, 144, 67][profile];
+        let beat = (tick % span + offset) % span;
+        if (10..10 + [7, 4, 12, 8][profile]).contains(&beat) {
+            1.0
+        } else if (span / 2..span / 2 + [4, 6, 7, 10][profile]).contains(&beat) {
+            -1.0
+        } else {
+            0.0
         }
     } else {
         0.0
@@ -646,9 +668,17 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let vy = p.vel.y - crate::engine::GRAVITY * (p.state_time - state_time);
     let rising = p.state == State::Jump && vy < -95.0;
     let descending = matches!(p.state, State::Jump | State::Fall) && vy > 95.0;
-    let stride = (tick % 4 + offset) % 4;
+    // A slow walk has longer contacts. Running covers more ground per
+    // step, so we never strobe between the same two poses at 150 px/s.
+    let quarter = if running {
+        [13., 12.5, 16., 14.][profile]
+    } else {
+        [8., 6., 10., 7.][profile]
+    };
+    let stride = ((p.sampled_walk_distance / quarter + 1e-8).floor() as u64) % 4;
+    let passing = stride % 2 == 1;
     let phase = (stride / 2) as usize;
-    let push_off = running && stride % 2 == 1;
+    let push_off = running && passing;
     let climbing = p.state == State::Climb && !p.dragging;
     let climb_phase = (state_time * 4.0).floor() as usize % 4;
     let edge_climbing = climbing && !p.climb_front;
@@ -715,8 +745,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let activity_malware = activity_slug == "malware-detection-window" && !replacement_props;
     let activity_ninja = activity_slug == "stealth-ninja-security" && !replacement_props;
     let dancing = p.state == State::Dance || social_dance;
-    let waving =
-        p.state == State::Wave || (social_greeting && (0.0..1.35).contains(&greeting_time));
+    let wave_left = p.state_duration - state_time;
+    let manual_wave = p.state == State::Wave
+        && !p.dragging
+        && (p.state_duration <= 0.0 || wave_left > 1.0 / 12.0);
+    let waving = manual_wave || (social_greeting && (0.0..1.35).contains(&greeting_time));
     let typing = p.state == State::Laptop && !p.dragging;
     let typing_pose = typing || activity_coding;
     let laptop_front = typing || activity_laptop;
@@ -749,8 +782,15 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } else {
             -1.0
         }
-    } else if inhale || push_off || (moving && !running && phase == 1) {
+    } else if inhale || push_off || (moving && !running && passing) {
         -1.0
+    } else {
+        0.0
+    };
+    // Lower the torso over three poses. Use the full-height body as
+    // support until the last pixel settles; never move the feet anchor.
+    let tuck = if p.state == State::Sit && !p.dragging {
+        (2.0 - (state_time * 12.0).floor()).max(0.0)
     } else {
         0.0
     };
@@ -758,7 +798,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         -8.0
     } else {
         -11.0
-    } + bob;
+    } + bob
+        - tuck;
     let upper_shift = std::cell::Cell::new(0.0);
     let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
         let sx = 1.0
@@ -859,7 +900,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             } else if running && lifted {
                 (*lx + if push_off { 1.0 } else { -1.0 }, -4.0, 2.0)
             } else if moving && lifted {
-                (*lx, -3.0 + bob, 2.0 - bob)
+                let reach = if passing { 1.0 } else { -1.0 };
+                let extra_lift = f64::from(profile == 1 && passing);
+                (*lx + reach, -3.0 + bob, 2.0 - bob - extra_lift)
             } else {
                 // Keep planted feet touching the floor and joined to the
                 // torso even on the raised half of a stride.
@@ -914,8 +957,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     };
     let torso_height = if crouching {
         7.0
-    } else if sitting && inhale {
-        9.0
+    } else if sitting {
+        8.0 + tuck + f64::from(inhale)
     } else {
         8.0
     };
@@ -1010,9 +1053,16 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
         px(-8.0, top + drop, 2.0, 2.0, palette.body);
         px(6.0, top + drop, 2.0, 2.0, palette.body);
-    } else if running {
-        // Opposite arms and legs make the faster gait readable at a glance.
-        let swing = if phase == 0 { 1.0 } else { -1.0 };
+    } else if moving && !p.dragging {
+        // Counterbalance the advancing feet; arms pass neutral on contact.
+        let reach = if running && profile == 1 {
+            2.0
+        } else if passing || running {
+            1.0
+        } else {
+            0.0
+        };
+        let swing = if phase == 0 { reach } else { -reach };
         px(-8.0, top + 3.0 + swing, 2.0, 2.0, palette.body);
         px(6.0, top + 3.0 - swing, 2.0, 2.0, palette.body);
     } else if p.state == State::Jump || p.state == State::Fall {
@@ -1189,17 +1239,45 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(raised, top - 2.0, 2.0, 3.0, palette.body);
         px(lowered, top + 2.0, 2.0, 2.0, palette.body);
     } else if waving {
-        let wave = step_wave(
-            if social_greeting {
-                greeting_time
-            } else {
-                state_time
-            },
-            6.0,
-        );
-        px(5.0, top - 1.0 + wave, 2.0, 2.0 - wave, palette.body);
-        px(6.0, top - 2.0 + wave, 2.0, 2.0, palette.body);
+        // Raise from the shoulder, hold an expressive wave, then return
+        // to the neutral hand pose before the next action takes ownership.
+        let wave = if social_greeting {
+            step_wave(greeting_time, 6.0)
+        } else {
+            step_wave(state_time, [6., 9., 4., 7.][profile])
+        };
+        let lower = manual_wave
+            && (state_time < 2.0 / 12.0 || (p.state_duration > 0.0 && wave_left <= 0.25));
+        if lower {
+            px(6.0, top + 1.0, 2.0, 2.0, palette.body);
+        } else {
+            px(5.0, top - 1.0 + wave, 2.0, 2.0 - wave, palette.body);
+            px(6.0, top - 2.0 + wave, 2.0, 2.0, palette.body);
+        }
         px(-8.0, top + 3.0, 2.0, 2.0, palette.body);
+    } else if p.state == State::Sleep && !p.dragging {
+        let height = if inhale { 5.0 } else { 4.0 };
+        px(-7.0, top + height, 2.0, 2.0, palette.body);
+        px(5.0, top + height, 2.0, 2.0, palette.body);
+        px(-6.0, top + height, 2.0, 1.0, palette.highlight);
+        px(4.0, top + height, 2.0, 1.0, palette.highlight);
+    } else if resting && p.state != State::Sleep && free_look && profile == 2 && glance != 0.0 {
+        // Thoughtful: pause with one hand tucked under the face.
+        px(-8.0, arm, 2.0, 2.0, palette.body);
+        px(5.0, top + 5.0, 2.0, 2.0, palette.body);
+        px(4.0, top + 5.0, 2.0, 1.0, palette.highlight);
+    } else if resting && p.state == State::Idle && profile == 1 && cycle < 4 {
+        px(-8.0, arm - 2.0, 2.0, 2.0, palette.body);
+        px(6.0, arm - 2.0, 2.0, 2.0, palette.body);
+    } else if resting && p.state != State::Sleep && profile == 3 && glance != 0.0 {
+        let side = if glance * p.facing.signum() > 0.0 {
+            6.0
+        } else {
+            -8.0
+        };
+        px(side, top - 1.0, 2.0, 3.0, palette.body);
+        px(side - side.signum(), top - 1.0, 2.0, 1.0, palette.highlight);
+        px(-2.0 - side, arm, 2.0, 2.0, palette.body);
     } else {
         let dangling = p.state == State::Hold || p.dragging;
         let swing = if dangling {
@@ -1481,6 +1559,66 @@ mod tests {
         assert!(!speech_visible(&pet));
     }
     #[test]
+    fn motion_profiles_read_differently_even_without_different_colors() {
+        let mut renderer = Renderer::new().unwrap();
+        renderer.show_mood = false;
+        let mut sequences = std::collections::HashSet::new();
+        for id in 1..=4 {
+            let mut pet = Pet::new(id, Skin::Claude, crate::Vec2::default());
+            pet.body_color = crate::palette::DEFAULT_BODY_COLOR;
+            let mut poses = Vec::new();
+            for state in [State::Walk, State::Run, State::Sit, State::Sleep] {
+                pet.state = state;
+                for tick in 0..24 {
+                    pet.time = f64::from(tick) / 12.;
+                    pet.state_time = pet.time;
+                    pet.sampled_walk_distance = pet.time * 55.;
+                    let frame = renderer.frame(&pet, false);
+                    let bottom = frame.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
+                    assert_eq!(bottom, FEET_Y as usize - 1, "{id} {state:?} at {tick}");
+                    poses.push(frame.pixels.iter().filter(|&&c| c != 0).count());
+                }
+            }
+            assert!(sequences.insert(poses));
+        }
+    }
+    #[test]
+    fn walk_uses_sampled_distance_instead_of_wall_time() {
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
+        p.state = State::Walk;
+        p.state_time = 0.7;
+        p.walk_distance = 20.0;
+        p.sampled_walk_distance = 18.0;
+        let mut renderer = Renderer::new().unwrap();
+        renderer.show_mood = false;
+        p.time = 0.25;
+        let held = renderer.frame(&p, false).pixels.clone();
+        p.time = 0.5;
+        assert!(
+            held == renderer.frame(&p, false).pixels,
+            "feet must stay planted without travel"
+        );
+        p.sampled_walk_distance = 26.0;
+        assert!(
+            held != renderer.frame(&p, false).pixels,
+            "a step advances after travel"
+        );
+    }
+    #[test]
+    fn gestures_have_a_neutral_finish_and_ignore_ambient_phase() {
+        let mut p = Pet::new(2, Skin::Claude, crate::Vec2::default());
+        let mut renderer = Renderer::new().unwrap();
+        renderer.show_mood = false;
+        p.state = State::Idle;
+        let neutral = renderer.frame(&p, false).pixels.clone();
+        p.state = State::Wave;
+        p.state_duration = 1.8;
+        p.state_time = 1.77;
+        assert!(neutral == renderer.frame(&p, false).pixels);
+        p.state_time = 0.5;
+        assert!(neutral != renderer.frame(&p, false).pixels);
+    }
+    #[test]
     fn blinks_have_individual_timing_and_idle_breath_never_lifts_the_feet() {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
@@ -1495,6 +1633,8 @@ mod tests {
             for t in 6..56 {
                 pet.time = f64::from(t) / 12.0;
                 pet.state_time = pet.time;
+                pet.sampled_walk_distance =
+                    pet.time * if state == State::Run { 150.0 } else { 55.0 };
                 let canvas = renderer.frame(&pet, false);
                 let top = canvas.pixels.iter().position(|&c| c != 0).unwrap() / WIDTH;
                 let bottom = canvas.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
@@ -1523,6 +1663,7 @@ mod tests {
             pet.state = State::Run;
             for tick in 0..4 {
                 pet.time = f64::from(tick) / 12.;
+                pet.sampled_walk_distance = 13.0 * f64::from(tick);
                 canvas.clear();
                 draw_claude(&mut canvas, &pet);
                 assert!(poses.insert(canvas.pixels.clone()));

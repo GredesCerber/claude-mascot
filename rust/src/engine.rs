@@ -145,6 +145,10 @@ pub struct Pet {
     pub activity: Option<crate::activities::ActivityId>,
     pub auto_activities: bool,
     pub(crate) auto_activity_cooldown: f64,
+    last_idle_gesture: Option<usize>,
+    pub(crate) walk_distance: f64,
+    pub(crate) sampled_walk_distance: f64,
+    settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
     pub(crate) cursor_dwell: f64,
@@ -248,6 +252,11 @@ impl CursorGreeting {
 }
 
 impl Pet {
+    /// Cosmetic personality derived from stable identity, not from simulation RNG.
+    pub(crate) fn motion_profile(&self) -> usize {
+        self.id.wrapping_sub(1) as usize % 4
+    }
+
     pub fn new(id: u64, skin: Skin, pos: Vec2) -> Self {
         let pos = if valid_vec(pos) {
             pos
@@ -290,6 +299,10 @@ impl Pet {
             activity: None,
             auto_activities: true,
             auto_activity_cooldown: 12.0,
+            last_idle_gesture: None,
+            walk_distance: 0.0,
+            sampled_walk_distance: 0.0,
+            settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
             cursor_dwell: 0.0,
@@ -356,6 +369,34 @@ impl Pet {
         } else {
             0.0
         };
+        let gait = |p: &Pet| {
+            !p.dragging
+                && matches!(
+                    p.state,
+                    State::Walk | State::Run | State::Approach | State::Chase
+                )
+        };
+        let before = gait(self);
+        let x = self.pos.x;
+        let time = self.time;
+        self.update_frame(dt, world);
+        if !before || !gait(self) {
+            self.walk_distance = 0.0;
+            self.sampled_walk_distance = 0.0;
+        } else if dt > 0.0 {
+            // Ground motion is often kinematic with zero stored velocity.
+            // Sample actual travel and reject large monitor-layout jumps.
+            let distance = (self.pos.x - x).abs().min(400.0 * dt);
+            let pose = crate::render::pose_time(self.time);
+            if pose > crate::render::pose_time(time) {
+                let step = ((pose - time) / dt).clamp(0.0, 1.0);
+                self.sampled_walk_distance = self.walk_distance + distance * step;
+            }
+            self.walk_distance += distance;
+        }
+    }
+
+    fn update_frame(&mut self, dt: f64, world: &World) {
         self.time += dt;
         self.behavior_manual_lock = (self.behavior_manual_lock - dt).max(0.0);
         self.behavior_velocity_ttl = (self.behavior_velocity_ttl - dt).max(0.0);
@@ -622,6 +663,7 @@ impl Pet {
                 0.0,
             );
         }
+        self.settling_to_sleep = false;
         if command != Command::Sleep {
             self.forced_sleep = false;
             self.forced_sleep_armed = false;
@@ -1808,6 +1850,17 @@ impl Pet {
     }
 
     fn update_idle_sleep(&mut self, world: &World) {
+        const SETTLE_TIME: f64 = 0.65;
+        if self.settling_to_sleep
+            && (self.state != State::Sit
+                || world.idle_seconds < IDLE_SLEEP
+                || world.video_window.is_some())
+        {
+            self.settling_to_sleep = false;
+            if self.state == State::Sit {
+                self.set_state(State::Idle, 0.0);
+            }
+        }
         // Wait for a natural break. In particular, replacing Land here
         // would strand a scene requested while the pet was airborne.
         if !self.forced_sleep
@@ -1824,6 +1877,20 @@ impl Pet {
             )
             && self.has_support(world)
         {
+            if matches!(self.state, State::Walk | State::Run | State::Chase) {
+                if self.behavior_manual_lock > 0.0 {
+                    return;
+                }
+                self.cancel_auto_pursuit();
+                self.vel = Vec2::default();
+                self.set_state(State::Sit, SETTLE_TIME);
+                self.settling_to_sleep = true;
+                return;
+            }
+            if self.settling_to_sleep && self.state_time < SETTLE_TIME {
+                return;
+            }
+            self.settling_to_sleep = false;
             self.cancel_auto_pursuit();
             self.vel = Vec2::default();
             self.set_state(State::Sleep, 0.0);
@@ -1856,6 +1923,24 @@ impl Pet {
         available.nth(index).unwrap_or(&CATALOG[0]).id
     }
 
+    fn pick_idle_gesture(&mut self, roll: f64) -> usize {
+        // Laptop, stretch, look around. Steady, bouncy, thoughtful, curious.
+        let mut weights = [[3, 3, 3], [1, 5, 2], [5, 2, 1], [1, 2, 5]][self.motion_profile()];
+        if let Some(previous) = self.last_idle_gesture {
+            weights[previous] = 0;
+        }
+        let mut target = (roll * f64::from(weights.iter().sum::<i32>())) as i32;
+        let selected = weights
+            .iter()
+            .position(|&weight| {
+                target -= weight;
+                target < 0
+            })
+            .unwrap_or_else(|| weights.iter().rposition(|&weight| weight > 0).unwrap());
+        self.last_idle_gesture = Some(selected);
+        selected
+    }
+
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
         if self.state != State::Idle
             || !self.auto_activities
@@ -1881,7 +1966,8 @@ impl Pet {
         if !self.random_chance(dt * 0.01 * self.activity_intensity.min(100) as f64 / 50.0) {
             return;
         }
-        match (self.random() * 3.0) as u8 {
+        let roll = self.random();
+        match self.pick_idle_gesture(roll) {
             0 => {
                 self.set_state(State::Laptop, 10.0);
                 self.speak(SpeechEvent::Laptop, 2.0);
@@ -3032,6 +3118,38 @@ mod responsive_engine_tests {
             assert!(!pet.recent_activities.contains(&Some(next)));
             assert_ne!(next.spec().group, pet.activity.unwrap().spec().group);
             pet.begin_activity(next);
+        }
+    }
+
+    #[test]
+    fn gait_samples_kinematic_walk_only_at_pose_ticks() {
+        let world = World::default();
+        let mut pet = Pet::new(1, Skin::Claude, Vec2::new(500.0, 1040.0));
+        pet.set_state(State::Walk, 5.0);
+        pet.update(0.05, &world);
+        assert!(pet.walk_distance > 0.0);
+        assert_eq!(pet.sampled_walk_distance, 0.0);
+        pet.update(0.05, &world);
+        let sampled = pet.sampled_walk_distance;
+        assert!(sampled > 0.0 && sampled < pet.walk_distance);
+        pet.update(0.05, &world);
+        assert_eq!(pet.sampled_walk_distance, sampled);
+        pet.set_state(State::Sit, 1.0);
+        pet.update(0.05, &world);
+        assert_eq!(pet.sampled_walk_distance, 0.0);
+    }
+
+    #[test]
+    fn stable_profiles_weight_ambient_gestures_without_consecutive_repeats() {
+        for (id, expected) in [(2, 1), (3, 0), (4, 2), (6, 1)] {
+            let mut pet = Pet::new(id, Skin::Claude, Vec2::default());
+            assert_eq!(pet.pick_idle_gesture(0.5), expected);
+            let mut previous = expected;
+            for i in 0..100 {
+                let next = pet.pick_idle_gesture(f64::from(i) / 100.0);
+                assert_ne!(next, previous);
+                previous = next;
+            }
         }
     }
 
