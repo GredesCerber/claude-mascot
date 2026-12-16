@@ -1396,8 +1396,8 @@ mod native {
                         save = true;
                     }
                     31 => running = false,
-                    40 => {
-                        settings.paused = !settings.paused;
+                    platform::RESUME_COMMAND_ID if settings.paused => {
+                        settings.paused = false;
                         save = true;
                     }
                     41 => {

@@ -26,6 +26,7 @@ const CLASS_NAME: &[u16] = &[
     99, 108, 97, 117, 100, 101, 45, 109, 97, 115, 99, 111, 116, 45, 110, 97, 116, 105, 118, 101, 0,
 ];
 const TRAY_MESSAGE: u32 = WM_APP + 23;
+pub const RESUME_COMMAND_ID: u16 = 40;
 const TRAY_ICON: &[u8] = include_bytes!("../assets/claude-icon.ico");
 // Always return to the frame loop even if mouse input keeps arriving faster
 // than it can be dispatched. The next iteration resumes draining the queue.
@@ -723,6 +724,16 @@ unsafe fn append_submenu(parent: HMENU, child: MenuGuard, label: &str) -> bool {
 
 unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
     let root = MenuGuard::popup()?;
+    if s.paused
+        && (!append_item(
+            root.raw(),
+            RESUME_COMMAND_ID,
+            crate::language::text("Resume", "Продолжить"),
+            0,
+        ) || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0)
+    {
+        return None;
+    }
     let activities = MenuGuard::popup()?;
     for (id, label) in [
         (70, crate::language::text("Jump", "Прыгнуть")),
@@ -1440,6 +1451,45 @@ mod tests {
         assert_eq!(wait_millis_ceil(Duration::from_millis(1)), 1);
         assert_eq!(wait_millis_ceil(Duration::from_micros(1_001)), 2);
         assert_eq!(wait_millis_ceil(Duration::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn context_menu_offers_resume_at_the_top_only_while_paused() {
+        use super::*;
+        use crate::language::{self, Language};
+
+        unsafe {
+            let running = build_menu_tree(MenuState::default()).unwrap();
+            assert_eq!(
+                GetMenuState(running.raw(), RESUME_COMMAND_ID as u32, MF_BYCOMMAND),
+                u32::MAX
+            );
+            for (language, expected) in [
+                (Language::English, "Resume"),
+                (Language::Russian, "Продолжить"),
+            ] {
+                language::set(language);
+                let paused = build_menu_tree(MenuState {
+                    paused: true,
+                    ..MenuState::default()
+                })
+                .unwrap();
+                assert_eq!(GetMenuItemID(paused.raw(), 0), RESUME_COMMAND_ID as u32);
+                let state = GetMenuState(paused.raw(), RESUME_COMMAND_ID as u32, MF_BYCOMMAND);
+                assert_eq!(state & (MF_DISABLED | MF_GRAYED), 0);
+                let mut label = [0u16; 32];
+                let len = GetMenuStringW(
+                    paused.raw(),
+                    RESUME_COMMAND_ID as u32,
+                    label.as_mut_ptr(),
+                    label.len() as i32,
+                    MF_BYCOMMAND,
+                );
+                assert!(len > 0);
+                assert_eq!(String::from_utf16_lossy(&label[..len as usize]), expected);
+            }
+            language::set(Language::English);
+        }
     }
 
     #[cfg(windows)]

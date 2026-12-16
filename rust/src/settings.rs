@@ -537,6 +537,42 @@ mod tests {
         assert_eq!(s.update_repo, DEFAULT_UPDATE_REPOSITORY);
     }
     #[test]
+    fn startup_defaults_to_play_and_keeps_a_saved_pause() {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "mascot-startup-play-{}-{timestamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("settings.json");
+
+        assert!(!Settings::load(&path).unwrap().paused);
+        assert!(!path.exists(), "loading defaults must not create a profile");
+
+        for (source, paused) in [
+            (r#"{"target_fps":240}"#, false),
+            (r#"{"target_fps":240,"paused":false}"#, false),
+            (r#"{"target_fps":240,"paused":true}"#, true),
+        ] {
+            std::fs::write(&path, source).unwrap();
+            let settings = Settings::load(&path).unwrap();
+            assert_eq!(settings.target_fps, 240);
+            assert_eq!(settings.paused, paused, "{source}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+            // A subsequent normal startup save must not reset an explicit Pause.
+            settings.save(&path).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().paused, paused);
+        }
+
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
     fn legacy_update_channel_migrates_without_resetting_preferences() {
         let path = std::env::temp_dir().join(format!(
             "mascot-channel-migration-{}.json",

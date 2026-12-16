@@ -142,6 +142,11 @@ to switch to **Русский** or back to **English**. The change takes effect
 immediately and is saved. Gallery search understands both languages.
 
 
+On first launch with no saved profile, the mascot starts unpaused. Installed
+copies and downloaded executables share the same per-user preferences; a
+saved pause is kept after an update or reinstall. While paused, right-click
+the mascot or its tray icon and choose **Resume** / **Продолжить**.
+
 Preferences: `%LOCALAPPDATA%\claude-mascot-rust\settings.json`,
 separate from Python. Legacy pet selections now load as Claude.
 The old custom-atlas field is ignored and omitted on the next save.
