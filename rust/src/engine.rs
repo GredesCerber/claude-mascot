@@ -196,6 +196,8 @@ pub struct Pet {
     pub(crate) behavior_velocity: Option<f64>,
     pub(crate) behavior_velocity_ttl: f64,
     pub(crate) behavior_manual_lock: f64,
+    /// Short, interruptible pause while another walker crosses overhead.
+    pub(crate) yield_time: f64,
     exploration_route: Option<ExploreRoute>,
     /// Visual body rotation in radians (clockwise on screen). Zero when upright.
     pub tilt: f64,
@@ -352,6 +354,7 @@ impl Pet {
             behavior_velocity: None,
             behavior_velocity_ttl: 0.0,
             behavior_manual_lock: 0.0,
+            yield_time: 0.0,
             exploration_route: None,
             tilt: 0.0,
             visual_tilt: 0.0,
@@ -418,6 +421,11 @@ impl Pet {
     fn update_frame(&mut self, dt: f64, world: &World) {
         self.time += dt;
         self.behavior_manual_lock = (self.behavior_manual_lock - dt).max(0.0);
+        self.yield_time = if self.state == State::Walk && self.social.is_none() {
+            (self.yield_time - dt).max(0.0)
+        } else {
+            0.0
+        };
         self.behavior_velocity_ttl = (self.behavior_velocity_ttl - dt).max(0.0);
         if self.behavior_velocity_ttl == 0.0 {
             self.behavior_velocity = None;
@@ -671,6 +679,7 @@ impl Pet {
         self.placement_look = false;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
+        self.yield_time = 0.0;
         self.behavior_velocity = None;
         self.behavior_velocity_ttl = 0.0;
         self.cancel_leapfrog();
@@ -1273,6 +1282,12 @@ impl Pet {
         }
         if self.state == State::Walk || self.state == State::Run {
             if self.state == State::Walk {
+                // Support and contacts still run. Only pause this walk's own
+                // horizontal step; never queue an action to resume later.
+                if self.yield_time > 0.0 {
+                    self.vel.x = 0.0;
+                    return;
+                }
                 if let Some(vx) = self
                     .behavior_velocity
                     .filter(|_| self.behavior_velocity_ttl > 0.0)
