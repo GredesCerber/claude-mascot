@@ -79,6 +79,7 @@ const ID_CHOOSE_COLOR: i32 = 120;
 const ID_COLOR_BUTTON: i32 = 140;
 const ID_RESET_COLOR: i32 = 121;
 const ID_DISTINCT_COLORS: i32 = 122;
+const ID_QUIET_MODE: i32 = 123;
 const ID_ACTIVITY: i32 = 130;
 const ID_RUN_ACTIVITY: i32 = 131;
 const ID_ACTIVITY_SEARCH: i32 = 132;
@@ -108,6 +109,7 @@ pub struct PreferencesState {
     pub fps: u32,
     pub scale: f64,
     pub intensity: u8,
+    pub quiet_mode: bool,
     pub frequencies: Frequencies,
     pub min_gap: f64,
     pub max_gap: f64,
@@ -135,6 +137,7 @@ impl Default for PreferencesState {
             fps: 60,
             scale: 1.0,
             intensity: 50,
+            quiet_mode: false,
             frequencies: Frequencies::default(),
             min_gap: 24.0,
             max_gap: 96.0,
@@ -178,6 +181,7 @@ pub enum PreferencesEvent {
     ToggleDesktop(bool),
     ToggleUiPerches(bool),
     TogglePaused(bool),
+    ToggleQuietMode(bool),
     ToggleHideFullscreen(bool),
     ToggleAutostart(bool),
     ToggleAutoUpdates(bool),
@@ -879,7 +883,17 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         260,
     )?;
     s.build_page = 1;
-    y = 150;
+    checkbox(
+        s,
+        crate::language::text(
+            "Quiet mode: fewer distractions, commands still work",
+            "Тихий режим: меньше движений, команды работают",
+        ),
+        ID_QUIET_MODE,
+        20,
+        150,
+    )?;
+    y = 188;
     heading(
         s,
         crate::language::text("Behavior", "Поведение"),
@@ -928,7 +942,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             title,
             ID_PRESET_BASE + index as i32,
             20 + index as i32 * 180,
-            230,
+            268,
             165,
         )?;
     }
@@ -942,7 +956,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     .iter()
     .enumerate()
     {
-        let row = 280 + index as i32 * 42;
+        let row = 318 + index as i32 * 42;
         label(s, title, 20, row, 280)?;
         let control = combo(s, ID_FREQ_BASE + index as i32, 320, row, 220)?;
         for item in [
@@ -1220,7 +1234,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             "Чем выше, тем чаще питомцы действуют сами.",
         ),
         190,
-        188,
+        226,
         400,
     )?;
     s.build_page = 6;
@@ -1336,9 +1350,9 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             ID_BUBBLES => (0, 361),
             ID_HIDE_FULLSCREEN => (4, 370),
             ID_AUTOSTART => (4, 407),
-            ID_REACTIONS => (1, 510),
-            ID_ACTIVITIES => (1, 547),
-            ID_PAUSED => (1, 584),
+            ID_REACTIONS => (1, 548),
+            ID_ACTIVITIES => (1, 585),
+            ID_PAUSED => (1, 622),
             ID_SOCIAL => (3, 555),
             ID_DESKTOP => (2, 230),
             ID_UI_PERCHES => (2, 267),
@@ -1756,6 +1770,7 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         (ID_DESKTOP, s.data.desktop_perches),
         (ID_UI_PERCHES, s.data.ui_perches),
         (ID_PAUSED, s.data.paused),
+        (ID_QUIET_MODE, s.data.quiet_mode),
         (ID_AUTO_UPDATES, s.data.auto_updates),
         (ID_AUTO_INSTALL, s.data.auto_install_updates),
     ] {
@@ -2330,6 +2345,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 || id == ID_DESKTOP
                 || id == ID_UI_PERCHES
                 || id == ID_PAUSED
+                || id == ID_QUIET_MODE
                 || id == ID_AUTO_UPDATES
                 || id == ID_AUTO_INSTALL =>
         {
@@ -2350,6 +2366,10 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 ID_BUBBLES => {
                     s.data.show_bubbles = value;
                     s.events.push(PreferencesEvent::ToggleBubbles(value));
+                }
+                ID_QUIET_MODE => {
+                    s.data.quiet_mode = value;
+                    s.events.push(PreferencesEvent::ToggleQuietMode(value));
                 }
                 ID_REACTIONS => {
                     s.data.auto_reactions = value;
@@ -3007,6 +3027,53 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn pacing_quiet_checkbox_is_bilingual_and_does_not_overwrite_presets() {
+        use crate::language::{self, Language};
+        let previous = language::current();
+        for (lang, prefix) in [
+            (Language::English, "Quiet mode"),
+            (Language::Russian, "Тихий режим"),
+        ] {
+            language::set(lang);
+            let mut panel = PreferencesWindow::new().unwrap();
+            unsafe {
+                select_page(&mut panel.state, 1);
+                let control = GetDlgItem(panel.hwnd, ID_QUIET_MODE);
+                assert!(!control.is_null());
+                let mut title = [0u16; 120];
+                let n = GetWindowTextW(control, title.as_mut_ptr(), 120);
+                assert!(String::from_utf16_lossy(&title[..n as usize]).starts_with(prefix));
+                assert_eq!(SendMessageW(control, BM_GETCHECK, 0, 0), 0);
+                for enabled in [true, false] {
+                    SendMessageW(control, BM_SETCHECK, usize::from(enabled), 0);
+                    SendMessageW(
+                        panel.hwnd,
+                        WM_COMMAND,
+                        ID_QUIET_MODE as usize,
+                        control as isize,
+                    );
+                    assert_eq!(panel.poll(), [PreferencesEvent::ToggleQuietMode(enabled)]);
+                    assert_eq!(panel.state.data.quiet_mode, enabled);
+                    assert_eq!(panel.state.data.frequencies, Frequencies::default());
+                    assert!(!panel.state.data.paused);
+                }
+                let calm = GetDlgItem(panel.hwnd, ID_PRESET_BASE);
+                SendMessageW(
+                    panel.hwnd,
+                    WM_COMMAND,
+                    ID_PRESET_BASE as usize,
+                    calm as isize,
+                );
+                assert_eq!(
+                    panel.poll(),
+                    [PreferencesEvent::SetFrequencies(Frequencies::uniform(25))]
+                );
+            }
+        }
+        language::set(previous);
+    }
+
     #[test]
     fn distinct_colors_button_dispatches_only_on_click() {
         let mut panel = PreferencesWindow::new().unwrap();

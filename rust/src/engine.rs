@@ -106,6 +106,7 @@ pub struct Pet {
     pub skin: Skin,
     pub body_color: u32,
     pub activity_intensity: u8,
+    pub(crate) quiet_mode: bool,
     pub frequencies: crate::settings::Frequencies,
     pub pos: Vec2,
     pub vel: Vec2,
@@ -278,6 +279,7 @@ impl Pet {
             skin,
             body_color: crate::palette::DEFAULT_BODY_COLOR,
             activity_intensity: 50,
+            quiet_mode: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
             vel: Vec2::default(),
@@ -677,7 +679,8 @@ impl Pet {
         // Only a confirmed media session enables peeking; a title match alone
         // never creates a video target in the engine.
         if let Some(video_id) = world.video_window {
-            if matches!(self.state, State::Idle | State::Walk | State::Sit)
+            if !self.quiet_mode
+                && matches!(self.state, State::Idle | State::Walk | State::Sit)
                 && world.windows.iter().any(|w| w.id == video_id)
                 && self.peek_goal.is_none()
                 && self.random_chance(0.0005)

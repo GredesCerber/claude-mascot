@@ -814,6 +814,7 @@ mod native {
             fps: settings.target_fps,
             scale: settings.scale,
             intensity: settings.activity_intensity,
+            quiet_mode: settings.quiet_mode,
             frequencies: settings.frequencies,
             min_gap: settings.personal_space_min,
             max_gap: settings.personal_space_max,
@@ -852,8 +853,7 @@ mod native {
             .iter()
             .find(|p| p.id == pet.id)
             .map_or(settings.body_color, |p| p.color);
-        pet.activity_intensity = settings.activity_intensity;
-        pet.frequencies = settings.frequencies;
+        settings.apply_behavior(&mut pet);
         Ok(Entry {
             pet,
             host: host(settings, tray)?,
@@ -928,8 +928,6 @@ mod native {
             settings.save(&o.config)?;
         }
         for entry in &mut entries {
-            entry.pet.auto_activities = settings.auto_activities;
-            entry.pet.auto_reactions = settings.auto_reactions;
             entry.pet.display_scale = settings.scale;
             if let Some(activity) = o.activity {
                 entry.pet.command(Command::Activity(activity), &world);
@@ -937,7 +935,7 @@ mod native {
         }
         let mut social = claude_mascot::social::SocialCoordinator::new();
         social.enabled = settings.social_enabled;
-        social.frequency = settings.frequencies.social;
+        social.frequency = settings.effective_frequencies().social;
         let mut behavior = BehaviorCoordinator::new(behavior_settings(
             settings.personal_space_min,
             settings.personal_space_max,
@@ -1272,7 +1270,7 @@ mod native {
                             contacts = claude_mascot::contacts::ContactCoordinator::new();
                             social = claude_mascot::social::SocialCoordinator::new();
                             social.enabled = settings.social_enabled;
-                            social.frequency = settings.frequencies.social;
+                            social.frequency = settings.effective_frequencies().social;
                             behavior = BehaviorCoordinator::new(behavior_settings(
                                 settings.personal_space_min,
                                 settings.personal_space_max,
@@ -1318,6 +1316,10 @@ mod native {
                         ToggleAutostart(value) => {
                             settings::set_autostart(value)?;
                             autostart = value;
+                        }
+                        ToggleQuietMode(value) => {
+                            settings.quiet_mode = value;
+                            save = true;
                         }
                         TogglePaused(value) => {
                             settings.paused = value;
@@ -1577,7 +1579,7 @@ mod native {
                 contacts = claude_mascot::contacts::ContactCoordinator::new();
                 social = claude_mascot::social::SocialCoordinator::new();
                 social.enabled = settings.social_enabled;
-                social.frequency = settings.frequencies.social;
+                social.frequency = settings.effective_frequencies().social;
                 behavior = BehaviorCoordinator::new(behavior_settings(
                     settings.personal_space_min,
                     settings.personal_space_max,
@@ -1741,17 +1743,14 @@ mod native {
                 }
             }
             social.enabled = settings.social_enabled;
-            social.frequency = settings.frequencies.social;
+            social.frequency = settings.effective_frequencies().social;
             behavior.set_settings(behavior_settings(
                 settings.personal_space_min,
                 settings.personal_space_max,
             ));
             for entry in &mut entries {
-                entry.pet.auto_activities = settings.auto_activities;
-                entry.pet.auto_reactions = settings.auto_reactions;
+                settings.apply_behavior(&mut entry.pet);
                 entry.pet.display_scale = settings.scale;
-                entry.pet.activity_intensity = settings.activity_intensity;
-                entry.pet.frequencies = settings.frequencies;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
             let hidden = settings.hide_fullscreen && world.fullscreen_active();

@@ -103,6 +103,9 @@ separate dark preferences window.
   Group activities need at least two pets.
 - **Behavior:** Adjust overall activity and how often pets wander, play, explore,
   chase, and talk. Pick from three presets, from calm to chaotic.
+  **Quiet mode** turns off new automatic walks, activities, cursor chases and
+  game invitations for all pets. Unlike Pause, it still lets you pet, drag or
+  give commands. Switch it off to use your saved rates again.
 - **Friends:** Add, remove, or rename pets, save lineups, adjust spacing, and
   bring every pet back on screen.
 - **Windows & icons:** Let pets jump onto desktop shortcuts and try
