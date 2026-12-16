@@ -1509,20 +1509,48 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     select_page(s, 0);
     Ok(())
 }
-fn activity_matches(index: usize, query: &str) -> bool {
-    let spec = &CATALOG[index];
-    let text = format!(
-        "{} {} {} {}",
-        spec.group.label_ru(),
-        spec.title_ru,
-        spec.group.label_en(),
-        spec.title_en
-    )
-    .to_lowercase();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|term| text.contains(term))
+fn gallery_search_key(text: &str) -> String {
+    text.to_lowercase().replace('ё', "е")
+}
+
+fn matching_activities(query: &str) -> Vec<usize> {
+    // Titles and groups are fixed in both languages, independent of the UI locale.
+    static INDEX: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        CATALOG
+            .iter()
+            .map(|spec| {
+                let text = gallery_search_key(&format!(
+                    "{} {} {} {}",
+                    spec.group.label_ru(),
+                    spec.title_ru,
+                    spec.group.label_en(),
+                    spec.title_en
+                ));
+                let joined = spec.title_en.to_ascii_lowercase().replace([' ', '-'], "");
+                (text, joined)
+            })
+            .collect()
+    });
+    let key = gallery_search_key(query);
+    let terms = key.split_whitespace();
+    let find = |allow_joined: bool| {
+        (0..index.len())
+            .filter(|&i| {
+                let (text, joined) = &index[i];
+                terms
+                    .clone()
+                    .all(|term| text.contains(term) || (allow_joined && joined.contains(term)))
+            })
+            .collect::<Vec<_>>()
+    };
+    // Accept "checkmark" and "onscreen" without polluting ordinary substring results.
+    let matches = find(false);
+    if matches.is_empty() {
+        find(true)
+    } else {
+        matches
+    }
 }
 unsafe fn update_activity_status(s: &mut WindowState) {
     let selected = s.gallery.as_ref().and_then(|g| g.selected());
@@ -1555,9 +1583,7 @@ unsafe fn filter_activities(s: &mut WindowState, query: &str) {
         GetDlgItem(s.hwnd, ID_CLEAR_SEARCH),
         i32::from(!query.is_empty()),
     );
-    s.activity_items = (0..CATALOG.len())
-        .filter(|&i| activity_matches(i, query))
-        .collect();
+    s.activity_items = matching_activities(query);
     if let Some(gallery) = s.gallery.as_mut() {
         gallery.set_items(s.activity_items.clone());
     }
@@ -2881,6 +2907,52 @@ mod tests {
                 panel.state.events.pop(),
                 Some(PreferencesEvent::RunAction(99))
             );
+        }
+    }
+    #[test]
+    fn gallery_search_keeps_literal_hits_for_all_titles_and_substrings() {
+        for (id, spec) in CATALOG.iter().enumerate() {
+            for title in [spec.title_ru, spec.title_en] {
+                assert!(matching_activities(title).contains(&id), "{title}");
+            }
+        }
+        let has_title = |title: &str| {
+            matching_activities("es")
+                .iter()
+                .any(|&id| CATALOG[id].title_en == title)
+        };
+        assert!(has_title("Tiny trees"));
+        assert!(!has_title("Blue suit")); // "es" only spans the space in "bluesuit".
+    }
+
+    #[test]
+    fn gallery_search_accepts_common_spellings_without_playing_a_scene() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            select_page(&mut panel.state, 5);
+            let search = GetDlgItem(panel.hwnd, ID_ACTIVITY_SEARCH);
+            for (query, title) in [
+                ("зеленый щит", "Green shield"),
+                ("ЗЕЛЁНЫЙ щит", "Green shield"),
+                ("  nature  зеленый    лист ", "Green leaf"),
+                ("пузырек мыслей", "Thought bubble"),
+                ("on-screen note", "On-screen note"),
+                ("onscreen note", "On-screen note"),
+                ("checkmark", "Green check mark"),
+                ("lightbulb", "Light bulb moment"),
+            ] {
+                set_text(search, query);
+                let expected = CATALOG
+                    .iter()
+                    .position(|item| item.title_en == title)
+                    .unwrap();
+                assert_eq!(panel.state.activity_items, vec![expected], "{query}");
+                assert_eq!(
+                    panel.state.gallery.as_ref().unwrap().selected(),
+                    Some(expected)
+                );
+            }
+            assert!(panel.poll().is_empty());
         }
     }
     #[test]
