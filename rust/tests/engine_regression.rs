@@ -504,6 +504,28 @@ fn moving_window_carries_pet_and_large_shake_throws_it() {
 }
 
 #[test]
+fn manual_rest_resumes_after_a_window_shake_and_landing() {
+    for (command, resting) in [(Command::Sit, State::Sit), (Command::Sleep, State::Sleep)] {
+        let mut w = world();
+        w.windows
+            .push(window(10, Rect::new(100.0, 600.0, 500.0, 100.0)));
+        let mut p = Pet::new(5, Skin::Claude, Vec2::new(200.0, 600.0));
+        p.surface = Some(0);
+        p.state = State::Idle;
+        p.update(1.0 / 60.0, &w);
+        p.command(command, &w);
+        assert_eq!(p.state, resting);
+        w.windows[0].rect.x += 80.0;
+        p.update(1.0 / 60.0, &w);
+        assert_eq!(p.state, State::Thrown);
+        assert_eq!(p.surface, None);
+        w.windows.clear();
+        step(&mut p, &w, 300);
+        assert_eq!(p.state, resting);
+    }
+}
+
+#[test]
 fn surface_stays_with_window_when_enumeration_order_changes() {
     let mut w = world();
     w.windows

@@ -1615,8 +1615,9 @@ impl Pet {
                 self.pos.x += dx;
                 self.pos.y += dy;
                 if (dx.abs() + dy.abs()) > 45.0 {
-                    self.surface = None;
-                    self.surface_prev = None;
+                    // Preserve explicit rest across lost support, just as
+                    // when the supporting window disappears.
+                    self.detach_lost_support();
                     self.vel = Vec2::new(dx * 8.0, -180.0 - dy.abs() * 2.0);
                     self.set_state(State::Thrown, 0.0);
                 } else {
