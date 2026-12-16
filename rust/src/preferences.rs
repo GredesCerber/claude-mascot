@@ -189,6 +189,8 @@ pub enum PreferencesEvent {
 
 #[derive(Clone, Copy)]
 struct Child {
+    logical: [i32; 4],
+    logical_bottom: i32,
     page: usize,
     hwnd: HWND,
     x: i32,
@@ -629,13 +631,14 @@ unsafe fn add_child(
     );
     if !hwnd.is_null() {
         SendMessageW(hwnd, WM_SETFONT, s.font as usize, 1);
+        let logical_bottom = y + if class == wide("COMBOBOX") { 40 } else { h } + 24;
         if s.build_page != FIXED {
-            s.page_heights[s.build_page] = s.page_heights[s.build_page].max(scale(
-                y + if class == wide("COMBOBOX") { 40 } else { h } + 24,
-                s.dpi,
-            ));
+            s.page_heights[s.build_page] =
+                s.page_heights[s.build_page].max(scale(logical_bottom, s.dpi));
         }
         s.children.push(Child {
+            logical: [x + if s.build_page == FIXED { 0 } else { 200 }, y, w, h],
+            logical_bottom,
             page: s.build_page,
             hwnd,
             x: scale(x + if s.build_page == FIXED { 0 } else { 200 }, s.dpi),
@@ -1089,6 +1092,8 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         let gallery = AnimationGallery::new(s.hwnd, ID_ACTIVITY, x, y, w, h, s.dpi, s.font)?;
         s.activity_gallery = gallery.hwnd();
         s.children.push(Child {
+            logical: [220, 292, 570, 270],
+            logical_bottom: 582,
             page: 5,
             hwnd: s.activity_gallery,
             x,
@@ -1471,6 +1476,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 gallery.set_active(false);
             }
             ShowWindow(hwnd, SW_HIDE);
+            0
+        }
+        WM_DPICHANGED if lparam != 0 && !s.font.is_null() => {
+            change_dpi(
+                s,
+                ((wparam & 0xffff) as f64 / 96.0).max(1.0),
+                *(lparam as *const RECT),
+            );
             0
         }
         WM_GETMINMAXINFO => {
@@ -2016,6 +2029,66 @@ unsafe fn parse_edit(hwnd: HWND, fallback: f64) -> f64 {
         .filter(|v| v.is_finite())
         .unwrap_or(fallback)
 }
+// Always scale from the original logical coordinates. Repeated moves across
+// fractional display scales must not cumulatively round the controls.
+unsafe fn change_dpi(s: &mut WindowState, dpi: f64, rect: RECT) {
+    if dpi != s.dpi {
+        let font = make_font(dpi, FW_NORMAL);
+        let bold = make_font(dpi, FW_BOLD as i32);
+        if font.is_null() || bold.is_null() {
+            for f in [font, bold] {
+                if !f.is_null() {
+                    DeleteObject(f as HGDIOBJ);
+                }
+            }
+            return;
+        }
+        let old_fonts = [s.font, s.bold_font];
+        let ratio = dpi / s.dpi;
+        s.font = font;
+        s.bold_font = bold;
+        s.dpi = dpi;
+        s.scroll = scale(s.scroll, ratio);
+        for pos in &mut s.page_scroll {
+            *pos = scale(*pos, ratio);
+        }
+        s.page_heights = [0; PAGES.len()];
+        for c in &mut s.children {
+            [c.x, c.y, c.w, c.h] = c.logical.map(|v| scale(v, dpi));
+            if c.page != FIXED {
+                s.page_heights[c.page] = s.page_heights[c.page].max(scale(c.logical_bottom, dpi));
+            }
+            let face = if s.section_headers.contains(&c.hwnd) {
+                bold
+            } else {
+                font
+            };
+            SendMessageW(c.hwnd, WM_SETFONT, face as usize, 0);
+        }
+        if let Some(gallery) = s.gallery.as_mut() {
+            gallery.set_display(dpi, font);
+        }
+        for f in old_fonts {
+            DeleteObject(f as HGDIOBJ);
+        }
+    }
+    SetWindowPos(
+        s.hwnd,
+        null_mut(),
+        rect.left,
+        rect.top,
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        SWP_NOZORDER | SWP_NOACTIVATE,
+    );
+    layout_gallery(s);
+    update_scroll(s);
+    let pos = s.scroll;
+    s.scroll = -1;
+    scroll_to(s, pos);
+    InvalidateRect(s.hwnd, null(), 1);
+}
+
 unsafe fn update_scroll(s: &mut WindowState) {
     s.content_height = s.page_heights[s.page];
     let visible = (s.content_height - s.client_height).max(0);
@@ -2131,6 +2204,52 @@ unsafe fn select_page(s: &mut WindowState, page: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moving_between_monitor_scales_reflows_existing_controls_without_drift() {
+        let panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            let selected = panel.state.gallery.as_ref().unwrap().selected();
+            for dpi in [120usize, 192, 96, 144, 120] {
+                let factor = dpi as f64 / 96.0;
+                let bounds = RECT {
+                    left: 0,
+                    top: 0,
+                    right: scale(850, factor),
+                    bottom: scale(640, factor),
+                };
+                SendMessageW(
+                    panel.hwnd,
+                    WM_DPICHANGED,
+                    dpi | (dpi << 16),
+                    &bounds as *const _ as isize,
+                );
+                assert_eq!(panel.state.dpi, factor);
+                let gallery = panel
+                    .state
+                    .children
+                    .iter()
+                    .find(|c| c.hwnd == panel.state.activity_gallery)
+                    .unwrap();
+                assert_eq!(
+                    (gallery.x, gallery.y),
+                    (scale(220, factor), scale(292, factor))
+                );
+                assert_eq!(panel.state.gallery.as_ref().unwrap().selected(), selected);
+                assert_eq!(
+                    SendMessageW(panel.state.pet_combo, WM_GETFONT, 0, 0),
+                    panel.state.font as isize
+                );
+                // The OS may clamp the suggested size to the test display.
+                let mut client: RECT = std::mem::zeroed();
+                GetClientRect(panel.hwnd, &mut client);
+                assert_eq!(panel.state.client_height, client.bottom);
+                assert_eq!(
+                    gallery.w,
+                    (client.right - scale(220, factor) - scale(20, factor)).max(scale(180, factor))
+                );
+            }
+        }
+    }
     #[test]
     fn sidebar_order_matches_keyboard_navigation_in_both_directions() {
         let panel = PreferencesWindow::new().unwrap();
