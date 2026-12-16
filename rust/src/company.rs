@@ -9,9 +9,17 @@ pub fn available_name<'a>(pets: impl IntoIterator<Item = (u64, Option<&'a str>)>
                 .unwrap_or_else(|| crate::localized_format!("Claude #{id}", "Клод №{id}"))
         })
         .collect();
+    // Saved names are literal, even after a language switch. Reserve each
+    // default number in both languages without rewriting anyone's name.
     (1..=used.len() + 1)
-        .map(|number| crate::localized_format!("Claude #{number}", "Клод №{number}"))
-        .find(|name| !used.contains(name))
+        .find_map(|number| {
+            let en = format!("Claude #{number}");
+            let ru = format!("Клод №{number}");
+            if used.contains(&en) || used.contains(&ru) {
+                return None;
+            }
+            Some(if crate::language::russian() { ru } else { en })
+        })
         .unwrap()
 }
 /// Arrange up to eight pets without body contacts when the work area permits.
@@ -55,6 +63,25 @@ mod tests {
         assert_eq!(
             available_name([(100, Some("Claude #1")), (101, Some("Claude #2"))]),
             "Claude #3"
+        );
+    }
+    #[test]
+    fn switching_languages_preserves_number_slots_but_not_custom_name_suffixes() {
+        use crate::language::{set, Language};
+
+        set(Language::Russian);
+        assert_eq!(
+            available_name([(1, None), (15, Some("Claude #2"))]),
+            "Клод №3"
+        );
+        set(Language::English);
+        assert_eq!(
+            available_name([(1, None), (21, Some("Клод №2"))]),
+            "Claude #3"
+        );
+        assert_eq!(
+            available_name([(1, None), (21, Some("Клод №2 мой")), (7, Some("Клод №3"))]),
+            "Claude #2"
         );
     }
     #[test]
