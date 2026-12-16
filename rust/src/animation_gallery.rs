@@ -164,6 +164,7 @@ struct GalleryState {
     scroll: i32,
     width: i32,
     height: i32,
+    pet_id: u64,
     color: u32,
     start: Instant,
     selected_at: Instant,
@@ -194,7 +195,7 @@ impl AnimationGallery {
         let pets = CATALOG
             .iter()
             .map(|spec| {
-                let mut p = Pet::new(spec.id.index() as u64 + 1, Skin::Claude, Vec2::default());
+                let mut p = Pet::new(1, Skin::Claude, Vec2::default());
                 p.state = State::Activity;
                 p.activity = Some(spec.id);
                 p
@@ -213,6 +214,7 @@ impl AnimationGallery {
             scroll: 0,
             width: w,
             height: h,
+            pet_id: 1,
             color: 0xD97757,
             start: Instant::now(),
             selected_at: Instant::now(),
@@ -295,10 +297,14 @@ impl AnimationGallery {
             InvalidateRect(self.hwnd, null(), 0);
         }
     }
-    pub fn set_color(&mut self, color: u32) {
+    pub fn set_pet(&mut self, pet_id: u64, color: u32) {
         let mut state = self.state.borrow_mut();
-        if state.color != color {
+        if state.pet_id != pet_id || state.color != color {
+            state.pet_id = pet_id;
             state.color = color;
+            for pet in &mut state.pets {
+                pet.id = pet_id;
+            }
             unsafe {
                 InvalidateRect(self.hwnd, null(), 0);
             }
@@ -791,6 +797,15 @@ mod tests {
             assert!(!parent.is_null());
             let mut gallery =
                 AnimationGallery::new(parent, 1, 0, 0, 300, 250, 1.0, null_mut()).unwrap();
+            let selected_since = gallery.state.borrow().selected_at;
+            let colors = 0xD97757;
+            for id in [4, 2] {
+                gallery.set_pet(id, colors);
+                let state = gallery.state.borrow();
+                assert_eq!(state.selected_at, selected_since);
+                assert_eq!(state.pets.len(), CATALOG.len());
+                assert!(state.pets.iter().all(|pet| pet.id == id));
+            }
             for key in 0x21..=0x24 {
                 let mut message: MSG = std::mem::zeroed();
                 message.wParam = key;

@@ -1591,7 +1591,7 @@ unsafe fn layout_gallery(s: &mut WindowState) {
 
 unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     if let Some(gallery) = s.gallery.as_mut() {
-        gallery.set_color(s.data.body_color);
+        gallery.set_pet(s.data.selected_pet_id, s.data.body_color);
     }
     let focused = GetFocus();
     if force
