@@ -445,9 +445,14 @@ fn failed_manual_invitation_explains_busy_friends_once() {
 fn zero_social_frequency_preserves_manual_requests() {
     let w = world();
     let mut pets = pair();
+    pets[1].pos.x = 410.0;
     let mut c = SocialCoordinator::new();
     c.frequency = 0;
-    step(&mut c, &mut pets, &w, 30 * 240);
+    // Hold both pets in greeting range so the frequency setting is the only
+    // reason they don't interact during the first thirty seconds.
+    for _ in 0..600 {
+        c.update(0.05, pets.iter_mut(), &w);
+    }
     assert_eq!(c.stats.started, 0);
     c.request_for(1, Some(SocialKind::Greeting));
     c.update(0.0, pets.iter_mut(), &w);
@@ -483,4 +488,68 @@ fn cancelled_leapfrog_releases_the_crouching_jumper() {
         .iter()
         .all(|p| p.social.is_none() && p.social_motion.is_none()));
     assert!(pets.iter().all(|p| p.state != State::Crouch));
+}
+
+#[test]
+fn resized_leapfrog_cancels_its_old_arc_during_crouch_and_flight() {
+    for airborne in [false, true] {
+        for changed in 0..2 {
+            for scale in [0.75, 3.0] {
+                let w = world();
+                let mut pets = pair();
+                let mut c = SocialCoordinator::new();
+                c.frequency = 0;
+                c.request_for(1, Some(SocialKind::Leapfrog));
+                c.update(0.0, pets.iter_mut(), &w);
+                if airborne {
+                    for _ in 0..240 {
+                        step(&mut c, &mut pets, &w, 1);
+                        if pets[0].state == State::Jump && pets[0].pos.y < 650.0 {
+                            break;
+                        }
+                    }
+                    assert_eq!(pets[0].state, State::Jump);
+                }
+                pets[changed].display_scale = scale;
+                let positions: Vec<_> = pets.iter().map(|p| p.pos).collect();
+                c.update(1.0 / 240.0, pets.iter_mut(), &w);
+                assert_eq!(
+                    c.stats.cancelled, 1,
+                    "airborne={airborne} changed={changed} scale={scale}"
+                );
+                for (p, pos) in pets.iter().zip(positions) {
+                    assert_eq!(p.pos, pos);
+                    assert!(p.social.is_none() && p.social_motion.is_none());
+                    assert_ne!(p.state, State::Crouch);
+                }
+                step(&mut c, &mut pets, &w, 5 * 240);
+                assert!(pets
+                    .iter()
+                    .all(|p| (p.pos.y - 700.0).abs() < 3.0 && p.state != State::Crouch));
+                assert_eq!(c.stats.completed, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn tower_and_leapfrog_cancel_when_the_stationary_friend_loses_support() {
+    for kind in [SocialKind::Tower, SocialKind::Leapfrog] {
+        let w = world();
+        let mut pets = pair();
+        let mut c = SocialCoordinator::new();
+        c.request_for(1, Some(kind));
+        c.update(0.0, pets.iter_mut(), &w);
+        let stationary = if kind == SocialKind::Tower { 0 } else { 1 };
+        // A displacement can leave the old ledge present while the friend is falling.
+        pets[stationary].pos.y -= 80.0;
+        pets[stationary].state = State::Fall;
+        c.update(1.0 / 240.0, pets.iter_mut(), &w);
+        assert_eq!(c.stats.cancelled, 1, "{kind:?}");
+        assert!(pets
+            .iter()
+            .all(|p| p.social.is_none() && p.social_motion.is_none()));
+        assert_ne!(pets[0].state, State::Crouch);
+        assert_eq!(pets[stationary].state, State::Fall);
+    }
 }

@@ -109,6 +109,48 @@ fn walking_pet_turns_at_outer_wall_instead_of_walking_in_place() {
 }
 
 #[test]
+fn manual_chase_waits_at_mouse_then_runs_off_the_ledge_under_gravity() {
+    let mut w = world();
+    w.windows.push(window(3, Rect::new(200., 400., 300., 150.)));
+    w.cursor = Vec2::new(450., 550.);
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(425., 400.));
+    p.state = State::Idle;
+    p.surface = Some(0);
+    p.command(Command::Chase, &w);
+    step(&mut p, &w, 60);
+    assert!(p.chase);
+    assert_eq!(p.state, State::Idle);
+    assert_eq!(p.pos, Vec2::new(450., 400.));
+    assert_eq!(p.facing, 1.);
+    w.cursor.x = 990.;
+    step(&mut p, &w, 35);
+    assert_eq!(p.state, State::Fall);
+    assert!(p.pos.y > 400. && p.vel.y > 0. && p.vel.x > 0.);
+    assert!(p.surface.is_none());
+}
+
+#[test]
+fn hand_anchor_and_gaze_follow_scale_even_during_a_hold() {
+    let mut w = world();
+    let mut p = Pet::new(9, Skin::Claude, Vec2::new(400., 700.));
+    p.state = State::Idle;
+    p.display_scale = 3.;
+    p.activity_intensity = 0;
+    w.cursor = Vec2::new(450., 580.);
+    step(&mut p, &w, 30);
+    assert!(p.gaze.x > 0.95 && p.gaze.y.abs() < 0.01);
+    w.cursor = Vec2::new(400., 490.);
+    p.command(Command::Chase, &w);
+    step(&mut p, &w, 1);
+    assert_eq!(p.state, State::Hold);
+    for scale in [3., 1., 0.75, 2.] {
+        p.display_scale = scale;
+        step(&mut p, &w, 1);
+        assert_eq!(p.pos.y - w.cursor.y, 70. * scale);
+    }
+}
+
+#[test]
 fn cursor_chase_jumps_toward_cursor_above_and_returns_to_chasing_after_landing() {
     let mut w = world();
     w.cursor = Vec2::new(700.0, 400.0);
@@ -509,6 +551,24 @@ fn idle_sleep_starts_at_sixty_seconds_and_wakes_on_input() {
 }
 
 #[test]
+fn inactivity_lets_a_requested_scene_land_and_finish_before_sleep() {
+    let mut w = world();
+    w.idle_seconds = 90.0;
+    let mut p = Pet::new(7, Skin::Claude, Vec2::new(250., 500.));
+    let id = claude_mascot::activities::CATALOG[0].id;
+    p.command(Command::Activity(id), &w);
+    step(&mut p, &w, 90);
+    assert_eq!(p.state, State::Activity);
+    assert_eq!(p.activity, Some(id));
+    step(&mut p, &w, (id.duration() * 60.0).ceil() as usize);
+    assert_eq!(p.state, State::Sleep);
+    assert_eq!(p.activity, None);
+    w.idle_seconds = 0.0;
+    p.update(0.01, &w);
+    assert_eq!(p.state, State::Idle);
+}
+
+#[test]
 fn manual_sleep_persists_until_a_new_input_after_sleep_begins() {
     let mut w = world();
     let mut p = Pet::new(70, Skin::Claude, Vec2::new(100.0, 700.0));
@@ -767,4 +827,24 @@ fn airborne_pose_waits_for_landing_and_drag_cancels_pending_pose() {
     pending.release(Vec2::default());
     step(&mut pending, &w, 180);
     assert_ne!(pending.state, State::Laptop);
+}
+
+#[test]
+fn replaying_a_gesture_restarts_its_full_timeline() {
+    let w = world();
+    for (command, state, duration) in [
+        (Command::Wave, State::Wave, 2.0),
+        (Command::Dance, State::Dance, 3.0),
+    ] {
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(200.0, 700.0));
+        p.command(command, &w);
+        step(&mut p, &w, 90);
+        assert_eq!(p.state, state);
+        p.command(command, &w);
+        assert_eq!(p.state_time, 0.0, "{state:?} must restart on replay");
+        step(&mut p, &w, (duration * 60.0) as usize - 2);
+        assert_eq!(p.state, state, "{state:?} stopped early");
+        step(&mut p, &w, 4);
+        assert_ne!(p.state, state, "{state:?} never ended");
+    }
 }

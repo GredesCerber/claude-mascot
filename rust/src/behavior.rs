@@ -243,6 +243,7 @@ impl BehaviorCoordinator {
                     let min_gap = spacing.min_free_gap_px * (a.scale + b.scale) * 0.5;
                     let center_gap = a.half + b.half + min_gap;
                     let max_gap = spacing.max_free_gap_px * (a.scale + b.scale) * 0.5;
+                    let preferred = a.half + b.half + (min_gap + max_gap) * 0.5;
                     let was_steering = self
                         .stored
                         .iter()
@@ -330,7 +331,7 @@ impl BehaviorCoordinator {
                                 2.0,
                             );
                         }
-                    } else if d < center_gap || (was_steering && d < a.half + b.half + max_gap) {
+                    } else if d < center_gap || (was_steering && d < preferred - 2.0) {
                         steer = true;
                         let side = if a.x < b.x {
                             -1.0
@@ -341,8 +342,11 @@ impl BehaviorCoordinator {
                         } else {
                             1.0
                         };
-                        let preferred = a.half + b.half + (min_gap + max_gap) * 0.5;
-                        vx = side * ((preferred - d) * 1.2).clamp(0.0, 55.0);
+                        // Release near the target. The easing velocity tends to
+                        // zero here, so waiting for max_gap would hold forever.
+                        // Remain above the 3 px/s walk-to-idle threshold until
+                        // we enter the release band, even with a tiny gap.
+                        vx = side * ((preferred - d) * 1.2).clamp(5.0, 55.0);
                         if decision {
                             self.record(
                                 a.id,
@@ -449,7 +453,7 @@ impl BehaviorCoordinator {
         world: &World,
     ) {
         let Some(p) = pets[i].as_deref() else { return };
-        if !a.movable || !p.auto_reactions || p.state != State::Idle {
+        if !a.movable || !p.auto_reactions || p.state != State::Idle || p.attention_time > 0.0 {
             return;
         }
         let state = self
@@ -467,12 +471,27 @@ impl BehaviorCoordinator {
                 && w.rect.is_valid()
                 && (w.rect.x + w.rect.w * 0.5 - p.pos.x).abs() < 260.0
         });
-        let explorer = explorer_window.is_some();
-        let friend = pets.iter().take(count).flatten().any(|q| {
-            q.id != a.id
-                && (q.pos.x - p.pos.x).abs() < 300.0
-                && q.behavior_support_key(world) == Some(a.key)
-        });
+        // Spread glances across decision ticks. A group shouldn't turn in
+        // unison whenever one new friend walks onto the same surface.
+        let glance_due = self.decision_count % 9 == (a.id % 9 * 5) % 9;
+        let friend = pets
+            .iter()
+            .take(count)
+            .flatten()
+            .filter(|q| {
+                glance_due
+                    && q.id != a.id
+                    && !q.dragging
+                    && (q.pos.x - p.pos.x).abs() < 300.0
+                    && q.behavior_support_key(world) == Some(a.key)
+            })
+            .min_by(|q, r| {
+                (q.pos.x - p.pos.x)
+                    .abs()
+                    .total_cmp(&(r.pos.x - p.pos.x).abs())
+                    .then(q.id.cmp(&r.id))
+            })
+            .map(|q| q.eye_position());
         let visible = world
             .windows
             .iter()
@@ -481,17 +500,18 @@ impl BehaviorCoordinator {
         let busy = visible >= 6 && world.area_at(p.pos).w < 500.0 && world.idle_seconds < 20.0;
         let (reason, intent) = if p.satisfaction < 32.0 {
             (BehaviorReason::LowMood, BehaviorIntent::Rest)
-        } else if explorer {
+        } else if explorer_window.is_some() {
             (BehaviorReason::ExplorerNearby, BehaviorIntent::Observe)
-        } else if friend {
+        } else if friend.is_some() {
             (BehaviorReason::FriendNearby, BehaviorIntent::CalmActivity)
         } else if busy && p.satisfaction < 50.0 {
             (BehaviorReason::BusyDesktop, BehaviorIntent::Rest)
         } else {
             return;
         };
-        let target =
-            explorer_window.map(|w| crate::Vec2::new(w.rect.x + w.rect.w * 0.5, w.rect.y + 30.0));
+        let target = explorer_window
+            .map(|w| crate::Vec2::new(w.rect.x + w.rect.w * 0.5, w.rect.y + 30.0))
+            .or(friend);
         if let Some(pet) = pets[i].as_deref_mut() {
             pet.behavior_context(intent, target);
         }

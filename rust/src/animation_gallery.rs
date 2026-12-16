@@ -242,6 +242,7 @@ impl AnimationGallery {
         }
         state.borrow_mut().hwnd = hwnd;
         unsafe {
+            state.borrow().update_accessible_name();
             SetWindowTheme(hwnd, wide("DarkMode_Explorer").as_ptr(), null());
         }
         Ok(Self { hwnd, state })
@@ -271,6 +272,8 @@ impl AnimationGallery {
         state.scroll = 0;
         unsafe {
             state.update_scroll();
+            state.ensure_selected_visible();
+            state.update_accessible_name();
             InvalidateRect(self.hwnd, null(), 0);
         }
     }
@@ -349,17 +352,7 @@ impl GalleryState {
         if reset {
             self.selected_at = Instant::now();
         }
-        let spec = &CATALOG[id];
-        SetWindowTextW(
-            self.hwnd,
-            wide(&format!(
-                "{} · {} · {:.1} с",
-                spec.title_ru,
-                spec.group.label_ru(),
-                spec.duration
-            ))
-            .as_ptr(),
-        );
+        self.update_accessible_name();
         InvalidateRect(self.hwnd, null(), 0);
         PostMessageW(
             self.parent,
@@ -367,6 +360,21 @@ impl GalleryState {
             self.id as usize | ((CHANGED as usize) << 16),
             self.hwnd as LPARAM,
         );
+    }
+    unsafe fn update_accessible_name(&self) {
+        let name = self.selected.map_or_else(
+            || "Галерея анимаций: ничего не найдено".to_owned(),
+            |id| {
+                let spec = &CATALOG[id];
+                format!(
+                    "{} · {} · {:.1} с",
+                    spec.title_ru,
+                    spec.group.label_ru(),
+                    spec.duration
+                )
+            },
+        );
+        SetWindowTextW(self.hwnd, wide(&name).as_ptr());
     }
     unsafe fn ensure_selected_visible(&mut self) {
         if let Some(row) = self
@@ -384,6 +392,10 @@ impl GalleryState {
     unsafe fn key(&mut self, key: u32) {
         if key == 0x0D || key == 0x20 {
             if let Some(id) = self.selected {
+                // Restart the preview just like a double click. A replay
+                // should not begin half way through a looping gallery card.
+                self.select(id, true);
+                self.ensure_selected_visible();
                 self.runs.push(id);
             }
             return;
@@ -664,7 +676,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             } else {
                 0
             };
-            if key == 0x0D || key == 0x20 {
+            if matches!(key, 0x0D | 0x20 | 0x21..=0x24) {
                 DLGC_WANTMESSAGE as LRESULT
             } else {
                 DLGC_WANTARROWS as LRESULT
@@ -712,6 +724,64 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn filtering_keeps_selection_visible_and_updates_its_name() {
+        unsafe {
+            let parent = CreateWindowExW(
+                0,
+                wide("STATIC").as_ptr(),
+                wide("test").as_ptr(),
+                WS_OVERLAPPED,
+                0,
+                0,
+                600,
+                400,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            assert!(!parent.is_null());
+            let mut gallery =
+                AnimationGallery::new(parent, 1, 0, 0, 300, 250, 1.0, null_mut()).unwrap();
+            for key in 0x21..=0x24 {
+                let mut message: MSG = std::mem::zeroed();
+                message.wParam = key;
+                let code = SendMessageW(
+                    gallery.hwnd(),
+                    WM_GETDLGCODE,
+                    key,
+                    &message as *const MSG as LPARAM,
+                );
+                assert_ne!(code & DLGC_WANTMESSAGE as isize, 0);
+            }
+            let last = CATALOG.len() - 1;
+            gallery.select(last);
+            gallery.set_items((0..CATALOG.len()).collect());
+            let state = gallery.state.borrow();
+            let rect = state.layout().bounds(last, state.scroll);
+            assert!(rect.bottom <= state.height);
+            drop(state);
+            let mut name = [0u16; 256];
+            let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
+            assert!(String::from_utf16_lossy(&name[..n as usize]).contains(CATALOG[last].title_ru));
+            for key in [0x0D, 0x20] {
+                let old = Instant::now() - std::time::Duration::from_secs(2);
+                gallery.state.borrow_mut().selected_at = old;
+                SendMessageW(gallery.hwnd(), WM_KEYDOWN, key, 0);
+                let replay = gallery.state.borrow().selected_at;
+                assert!(replay > old);
+                SendMessageW(gallery.hwnd(), WM_KEYDOWN, key, 1 << 30);
+                assert_eq!(gallery.state.borrow().selected_at, replay);
+                assert_eq!(gallery.take_runs(), vec![last]);
+            }
+            gallery.set_items(Vec::new());
+            let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
+            assert!(String::from_utf16_lossy(&name[..n as usize]).contains("ничего не найдено"));
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
     #[test]
     fn card_hit_testing_respects_gaps_and_scroll() {
         let l = Layout::new(570, 1.0);

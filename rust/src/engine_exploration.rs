@@ -116,7 +116,18 @@ impl Pet {
         if choice < 0.08 && self.try_start_ui_jump(world) {
             return true;
         }
-        if choice < 0.17 {
+        // Don't strand an unlucky pet on the floor for minutes. Increase
+        // interest only after several eligible decisions, keeping the same
+        // random choice of route, landing point and window.
+        let on_floor = !world.windows.is_empty()
+            && self.ui_surface.is_none()
+            && self.current_surface_index(world).is_none();
+        let mut chance = 0.17;
+        if on_floor {
+            chance += f64::from(self.floor_explore_misses.saturating_sub(3)) * 0.14;
+            self.floor_explore_misses = (self.floor_explore_misses + 1).min(9);
+        }
+        if choice < chance {
             if self.random() < 0.6 {
                 let roll = self.random();
                 if let Some(plan) = exploration_climb::plan_climb(self, world, roll) {

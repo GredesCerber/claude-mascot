@@ -1,5 +1,6 @@
 use claude_mascot::{
-    engine::{Pet, Skin, State},
+    dialogue::SpeechEvent,
+    engine::{Command, Pet, Skin, State},
     social::{SocialCoordinator, SocialKind, SocialRole},
     Rect, Vec2, World,
 };
@@ -24,6 +25,25 @@ fn advance(c: &mut SocialCoordinator, p: &mut [Pet], w: &World, secs: f64) {
     }
     for _ in 0..n {
         c.update(1.0 / 240.0, p.iter_mut(), w);
+    }
+}
+
+#[test]
+fn shared_props_use_the_real_partner_position_even_when_approached_from_the_right() {
+    let w = world();
+    for (kind, gap) in [(SocialKind::HighFive, 90.), (SocialKind::ShareLaptop, 150.)] {
+        let mut pets = pair();
+        pets[0].pos.x = 410. + gap;
+        let mut c = SocialCoordinator::new();
+        c.request_for(1, Some(kind));
+        c.update(0., &mut pets, &w);
+        assert_eq!(pets[0].social.unwrap().role, SocialRole::Initiator);
+        assert_eq!(pets[0].social.unwrap().partner_offset.x, -gap);
+        assert_eq!(pets[1].social.unwrap().partner_offset.x, gap);
+        pets[0].pos.x -= 5.;
+        c.update(0.02, pets.iter_mut().rev(), &w);
+        assert_eq!(pets[0].social.unwrap().partner_offset.x, 5. - gap);
+        assert_eq!(pets[1].social.unwrap().partner_offset.x, gap - 5.);
     }
 }
 
@@ -210,6 +230,126 @@ fn request_for_uses_nearest_friend_and_manual_laptop_is_excluded() {
     c.request(Some(SocialKind::Greeting));
     advance(&mut c, &mut p, &w, 3.0);
     assert!(p.iter().all(|x| x.social.is_none()));
+}
+
+#[test]
+fn invitations_try_the_next_friend_when_the_nearest_cannot_play() {
+    let w = world();
+    for target in [None, Some(1)] {
+        let mut pets = pair();
+        let mut close = Pet::new(3, Skin::Claude, Vec2::new(335.0, 700.0));
+        close.state = State::Idle;
+        pets.insert(1, close);
+        let mut social = SocialCoordinator::new();
+        social.frequency = 0;
+        if let Some(id) = target {
+            social.request_for(id, Some(SocialKind::Greeting));
+        } else {
+            social.request(Some(SocialKind::Greeting));
+        }
+        advance(&mut social, &mut pets, &w, 0.0);
+        assert_eq!(pets[0].social.unwrap().partner_id, 2);
+        assert_eq!(pets[2].social.unwrap().kind, SocialKind::Greeting);
+        assert!(pets[1].social.is_none());
+    }
+}
+
+#[test]
+fn partners_reply_after_the_initiator_and_keep_facing_each_other() {
+    let w = world();
+    let mut pets = pair();
+    let mut social = SocialCoordinator::new();
+    social.request_for(1, Some(SocialKind::Greeting));
+    advance(&mut social, &mut pets, &w, 0.0);
+    assert!(SpeechEvent::Greeting
+        .lines()
+        .contains(&pets[0].bubble.as_deref().unwrap()));
+    assert_eq!([pets[0].facing, pets[1].facing], [1.0, -1.0]);
+    advance(&mut social, &mut pets, &w, 0.3);
+    assert!(pets[1].bubble.is_none());
+    advance(&mut social, &mut pets, &w, 0.35);
+    assert!(SpeechEvent::GreetingReply
+        .lines()
+        .contains(&pets[1].bubble.as_deref().unwrap()));
+}
+
+#[test]
+fn autonomous_pairs_rotate_partners_in_small_and_large_groups() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    for size in [3, 8] {
+        // A low ceiling keeps the stationary fixture focused on pair selection
+        // without launching a tower that needs the physics loop to land.
+        let mut w = world();
+        w.work_areas[0].h = 160.0;
+        let mut pets: Vec<_> = (0..size)
+            .map(|i| {
+                let mut p = Pet::new(
+                    i + 1,
+                    Skin::Claude,
+                    Vec2::new(70.0 + 105.0 * i as f64, 160.0),
+                );
+                p.state = State::Idle;
+                p.auto_activities = false;
+                p
+            })
+            .collect();
+        let mut social = SocialCoordinator::new();
+        let mut partners = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut first_pair = None;
+        let mut repeated_pair = None;
+        let mut meetings = Vec::new();
+        for frame in 0..(150 * 20) {
+            // Keep placement fixed so coverage depends on choosing different
+            // friends, independent of the pet's random walks.
+            if frame % 5 == 0 {
+                pets.reverse();
+            }
+            social.update(0.05, pets.iter_mut(), &w);
+            for p in &pets {
+                let Some(s) = p.social.filter(|s| {
+                    s.role == SocialRole::Initiator
+                        && s.kind != SocialKind::Tower
+                        && s.elapsed == 0.0
+                }) else {
+                    continue;
+                };
+                meetings.push((frame as f64 / 20.0, p.id, s.partner_id, s.kind));
+                partners.entry(p.id).or_default().insert(s.partner_id);
+                partners.entry(s.partner_id).or_default().insert(p.id);
+                let directed = (p.id, s.partner_id);
+                if first_pair.is_none() {
+                    first_pair = Some(directed);
+                } else if first_pair.is_some_and(|(a, b)| {
+                    a.min(b) == p.id.min(s.partner_id) && a.max(b) == p.id.max(s.partner_id)
+                }) {
+                    repeated_pair.get_or_insert(directed);
+                }
+            }
+        }
+        assert_eq!(partners.len(), size as usize, "{partners:?}");
+        assert!(
+            partners.values().all(|friends| friends.len() >= 2),
+            "{partners:?} {meetings:?}"
+        );
+        if size == 3 {
+            let (a, b) = first_pair.unwrap();
+            assert_eq!(repeated_pair, Some((b, a)));
+        }
+    }
+}
+
+#[test]
+fn automatic_play_respects_the_manual_walk_lock() {
+    let w = world();
+    let mut pets = pair();
+    pets[0].command(Command::Wander, &w);
+    let mut social = SocialCoordinator::new();
+    advance(&mut social, &mut pets, &w, 2.5);
+    assert!(pets.iter().all(|pet| pet.social.is_none()));
+    social.request_for(1, Some(SocialKind::Greeting));
+    advance(&mut social, &mut pets, &w, 0.0);
+    assert_eq!(social.stats.started, 1);
 }
 
 #[test]
