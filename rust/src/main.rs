@@ -1634,9 +1634,10 @@ mod native {
                         Pet::new(
                             next_id,
                             skin,
-                            Vec2::new(
-                                (world.cursor.x + 50.0).clamp(area.x + 60.0, area.right() - 60.0),
-                                area.y + 60.0,
+                            claude_mascot::company::spawn_position(
+                                area,
+                                world.cursor.x,
+                                settings.scale,
                             ),
                         ),
                         &settings,
