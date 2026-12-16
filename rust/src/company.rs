@@ -6,11 +6,11 @@ pub fn available_name<'a>(pets: impl IntoIterator<Item = (u64, Option<&'a str>)>
         .into_iter()
         .map(|(id, name)| {
             name.map(str::to_owned)
-                .unwrap_or_else(|| format!("Клод №{id}"))
+                .unwrap_or_else(|| crate::localized_format!("Claude #{id}", "Клод №{id}"))
         })
         .collect();
     (1..=used.len() + 1)
-        .map(|number| format!("Клод №{number}"))
+        .map(|number| crate::localized_format!("Claude #{number}", "Клод №{number}"))
         .find(|name| !used.contains(name))
         .unwrap()
 }
@@ -43,15 +43,18 @@ mod tests {
     use super::*;
     #[test]
     fn names_fill_gaps_without_reusing_identity_or_overwriting_custom_names() {
-        assert_eq!(available_name([(28, None), (30, None)]), "Клод №1");
+        assert_eq!(available_name([(28, None), (30, None)]), "Claude #1");
         assert_eq!(
-            available_name([(91, Some("Клод №1")), (3, None)]),
-            "Клод №2"
+            available_name([(91, Some("Claude #1")), (3, None)]),
+            "Claude #2"
         );
-        assert_eq!(available_name([(91, Some("Мятный")), (2, None)]), "Клод №1");
         assert_eq!(
-            available_name([(100, Some("Клод №1")), (101, Some("Клод №2"))]),
-            "Клод №3"
+            available_name([(91, Some("Мятный")), (2, None)]),
+            "Claude #1"
+        );
+        assert_eq!(
+            available_name([(100, Some("Claude #1")), (101, Some("Claude #2"))]),
+            "Claude #3"
         );
     }
     #[test]

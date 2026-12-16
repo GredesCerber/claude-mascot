@@ -34,7 +34,7 @@ foreach ($folder in @($desktop, $programs)) {
     $shortcut.WorkingDirectory = $destination
     $shortcut.Save()
 }
-$removeShortcut = $shell.CreateShortcut((Join-Path $programs 'Удалить Claude Mascot Rust.lnk'))
+$removeShortcut = $shell.CreateShortcut((Join-Path $programs 'Uninstall Claude Mascot Rust.lnk'))
 $removeShortcut.TargetPath = $powerShellPath
 $removeShortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $uninstaller + '"'
 $removeShortcut.WorkingDirectory = $destination

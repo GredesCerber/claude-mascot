@@ -12,6 +12,7 @@ pub mod engine;
 pub(crate) mod exploration;
 pub(crate) mod exploration_climb;
 pub(crate) mod exploration_descent;
+pub mod language;
 pub(crate) mod leapfrog;
 #[cfg(windows)]
 pub mod media;

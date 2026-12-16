@@ -12,17 +12,17 @@ AUTOSTART=0
 for arg in "$@"; do
     case "$arg" in
         --autostart) AUTOSTART=1 ;;
-        *) echo "Неизвестный параметр: $arg"; exit 1 ;;
+        *) echo "Unknown option: $arg"; exit 1 ;;
     esac
 done
 
 if ! command -v python3 >/dev/null; then
-    echo "Нужен python3 (3.9+). Поставь его через пакетный менеджер и запусти ещё раз."
+    echo "Python 3.9 or newer is required. Install it with your package manager, then try again."
     exit 1
 fi
 
 if ! ldconfig -p 2>/dev/null | grep libxcb-cursor >/dev/null; then
-    echo "⚠ Не нашёл libxcb-cursor — без неё Qt может не запуститься. Поставь пакет:"
+    echo "⚠ libxcb-cursor was not found; Qt may need it to start. Install the package for your distribution:"
     echo "    Fedora/Nobara: sudo dnf install xcb-util-cursor"
     echo "    Ubuntu/Debian: sudo apt install libxcb-cursor0"
     echo "    Arch:          sudo pacman -S xcb-util-cursor"
@@ -44,16 +44,15 @@ stop_running() {
     done
 }
 
-echo "→ Копирую файлы в $DEST"
+echo "→ Copying files to $DEST"
 mkdir -p "$DEST"
 cp "$SRC/mascot.py" "$SRC/platform_linux.py" "$SRC/kwin_windows.js" "$DEST/"
-mkdir -p "$DEST/assets" && cp "$SRC/assets/tagilla_frames.png" "$SRC/assets/tagilla_frames.json" "$DEST/assets/"
 
 if [ ! -x "$DEST/venv/bin/python" ]; then
-    echo "→ Создаю виртуальное окружение"
+    echo "→ Creating a virtual environment"
     python3 -m venv "$DEST/venv"
 fi
-echo "→ Ставлю PyQt6 (первый раз ~1 минута)"
+echo "→ Installing PyQt6 (about a minute the first time)"
 "$DEST/venv/bin/pip" install -q --disable-pip-version-check --upgrade PyQt6
 
 ENTRY="[Desktop Entry]
@@ -72,17 +71,17 @@ DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 if [ -d "$DESKTOP_DIR" ] && [ "$DESKTOP_DIR" != "$HOME" ]; then
     printf '%s\n' "$ENTRY" > "$DESKTOP_DIR/Claude-маскот.desktop"
     chmod +x "$DESKTOP_DIR/Claude-маскот.desktop"
-    echo "→ Ярлык на рабочем столе: $DESKTOP_DIR/Claude-маскот.desktop"
+    echo "→ Desktop shortcut: $DESKTOP_DIR/Claude-маскот.desktop"
 fi
 
 if [ "$AUTOSTART" = 1 ]; then
     mkdir -p "$AUTOSTART_DIR"
     printf '%s\n' "$ENTRY" > "$AUTOSTART_DIR/claude-mascot.desktop"
-    echo "→ Добавил в автозапуск"
+    echo "→ Enabled launch at sign-in"
 fi
 
-echo "→ Запускаю"
+echo "→ Launching"
 stop_running
 sleep 0.5
 setsid nohup "$DEST/venv/bin/python" "$DEST/mascot.py" >/dev/null 2>&1 &
-echo "Готово! Маскот должен упасть сверху на экран."
+echo "Done! The mascot should drop onto your screen."

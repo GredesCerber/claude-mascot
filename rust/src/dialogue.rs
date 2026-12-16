@@ -118,6 +118,326 @@ impl SpeechEvent {
     }
 
     pub fn lines(self) -> &'static [&'static str] {
+        if crate::language::russian() {
+            return self.lines_ru();
+        }
+        match self {
+            Self::Wake => &[
+                "I'm awake!",
+                "I'm here!",
+                "So, what'd I miss?",
+                "Back in action!",
+                "Oh, you're back!",
+                "Crab checking in!",
+                "Shall we keep going?",
+                "All rested :)",
+            ],
+            Self::Wander => &[
+                "Going for a stroll",
+                "Time to stretch my legs",
+                "I'll run around a bit",
+                "What's beyond the edge?",
+                "I won't go far",
+            ],
+            Self::Laptop => &[
+                "Almost done typing",
+                "Where's my keyboard?",
+                "Claws on the keys!",
+                "I've got a little idea",
+                "This line goes here...",
+                "Crab in focus mode",
+            ],
+            Self::Stretch => &[
+                "Time for a stretch",
+                "My legs fell asleep",
+                "Thaaat's better!",
+                "Biiig stretch",
+                "Crab calisthenics",
+            ],
+            Self::LookAround => &[
+                "What's interesting here?",
+                "Let's have a look around",
+                "Well, well...",
+                "What's the buzz?",
+                "I see everything!",
+            ],
+            Self::RoughThrow => &[
+                "Hey, careful!",
+                "I'm not a ball!",
+                "Easy on the little crab",
+                "What a jolt!",
+                "Watch the claws!",
+            ],
+            Self::Petted => &[
+                "That's nice :) ",
+                "Purr-r... crab-r-r",
+                "A little more?",
+                "That's the spot",
+                "Happy claws!",
+                "I'm nicer already",
+            ],
+            Self::Falling => &[
+                "Aaaah!",
+                "I'm flyyying!",
+                "Cleared to land?",
+                "Where are the brakes?!",
+                "Catch the crab!",
+            ],
+            Self::FolderOpened => &[
+                "Ooh, a folder!",
+                "Folder's open!",
+                "Whoa, what's inside?",
+                "What are we looking for?",
+                "Show me too!",
+                "So, what's opening?",
+                "Looking for something important?",
+                "Folders galore!",
+                "I'm curious...",
+            ],
+            Self::NewWindow => &[
+                "Ooh, a new window!",
+                "Who's in here?",
+                "What did we open?",
+                "Whoa!",
+                "I wonder what's in there?",
+            ],
+            Self::VideoPeek => &[
+                "What are we watching?",
+                "I'll watch too",
+                "Movie time for the crab?",
+                "Can I sit at the edge?",
+                "I'll get comfy",
+            ],
+            Self::CursorHold => &[
+                "I'm hanging on!",
+                "Caught the cursor!",
+                "Hanging on by my claws!",
+                "Give me a ride!",
+                "I'm hooked on!",
+            ],
+            Self::Dance => &[
+                "These legs just want to dance",
+                "Cue the music!",
+                "Crab dance!",
+                "One-two, one-two!",
+                "And now, my big number",
+            ],
+            Self::Wave => &[
+                "Hiya!",
+                "Here I am!",
+                "Waving a claw!",
+                "I see you!",
+                "This crab says hi",
+            ],
+            Self::Chase => &[
+                "Hey, wait up!",
+                "I'll catch that cursor!",
+                "Go, little legs!",
+                "Where are you off to?",
+                "Follow that arrow!",
+            ],
+            Self::Jump => &[
+                "Boing!",
+                "Higher!",
+                "Claws off the ground!",
+                "Watch what I can do!",
+                "Taking off!",
+            ],
+            Self::Greeting => &[
+                "Hi!",
+                "Hey, buddy!",
+                "How are the claws?",
+                "Good to see you!",
+                "Hey, little crab!",
+            ],
+            Self::GreetingReply => &[
+                "Hi :) ",
+                "Hi right back!",
+                "I'm here!",
+                "All good!",
+                "Nice to have company!",
+            ],
+            Self::HighFive => &["High five!", "Claw bump!", "Crab five!", "Up top!"],
+            Self::HighFiveReply => &["Five!", "Here you go!", "Catch this claw!", "Made contact!"],
+            Self::DanceTogether => &[
+                "Care to dance?",
+                "Claws to the beat!",
+                "We're up!",
+                "One-two!",
+                "Now that's a beat!",
+            ],
+            Self::ShareLaptop => &[
+                "Look here",
+                "I've got an idea!",
+                "Take a look at the code",
+                "This line here?",
+                "We'll figure it out together",
+            ],
+            Self::WatchLaptop => &[
+                "I see it!",
+                "Aha, got it!",
+                "Interesting!",
+                "Show me more",
+                "Let's think it through",
+            ],
+            Self::Comfort => &[
+                "I'm here with you",
+                "Things will get better",
+                "Hang in there, buddy",
+                "Need a helping claw?",
+                "Let's take a breather",
+            ],
+            Self::ComfortReply => &[
+                "Thanks!",
+                "I feel better now",
+                "Glad you're here",
+                "Deep breath...",
+                "A friendly claw :)",
+            ],
+            Self::TagChaser => &[
+                "I'll catch you!",
+                "Are you it?",
+                "Gotcha!",
+                "Catch the crab!",
+                "I'm gonna get you!",
+            ],
+            Self::TagRunner => &[
+                "You can't catch me!",
+                "I'm faster!",
+                "I'm outta here!",
+                "Don't fail me now, legs!",
+                "Catch me first!",
+            ],
+            Self::TowerTop => &[
+                "I'm on top!",
+                "Higher than everyone!",
+                "I'm holding on!",
+                "What a view!",
+                "Made it to the top!",
+            ],
+            Self::LeapfrogJump => &["I'm jumping!", "Hop, skip!", "My turn!", "I'm flying!"],
+            Self::LeapfrogWait => &["Jump!", "I'm waiting!", "Go on!", "Your turn!"],
+            Self::SocialInvite => &[
+                "Who's with me?",
+                "Wanna play?",
+                "Any takers?",
+                "Friends, over here!",
+                "Crab crew!",
+            ],
+            Self::SocialBusy => &[
+                "My friends are busy right now",
+                "No one's free to play",
+                "I'll wait for my friends",
+                "Everyone's busy just now",
+            ],
+            Self::SocialSelfBusy => &[
+                "I'm busy right now",
+                "Can't play right now",
+                "Let's play a bit later",
+                "I need a breather",
+            ],
+            Self::SocialTooFar => &[
+                "My friends are on another platform",
+                "I can't reach my friends",
+                "We're too far apart",
+                "We need to share a platform",
+            ],
+            Self::SocialNoRoom => &[
+                "Not much room to play here",
+                "We need more space",
+                "It's too cramped to play here",
+                "Let's try somewhere roomier",
+            ],
+            Self::TowerLowCeiling => &[
+                "The ceiling's too low",
+                "A tower won't fit here",
+                "We need a higher ceiling",
+                "I'll bump my head on the ceiling",
+            ],
+            Self::TowerNoRoom => &[
+                "Not enough room for a tower",
+                "We need a wider platform",
+                "It's a little crowded here",
+                "A tower needs a wider base",
+            ],
+            Self::FolderFocused => &[
+                "Back to the folders?",
+                "What are we looking for?",
+                "I'll look too",
+                "What have we got here?",
+                "Find anything?",
+                "Folder business!",
+            ],
+            Self::Climb => &[
+                "I'll try to climb up",
+                "Claws up!",
+                "What's up there?",
+                "I'll find a clawhold",
+            ],
+            Self::Rest => &[
+                "I'll sit for a bit",
+                "Time to rest my claws",
+                "I'm comfy right here",
+                "I'll get comfy",
+            ],
+            Self::Sleep => &[
+                "Wake me up later?",
+                "Off to crab dreamland",
+                "Resting my claws",
+                "Five more minutes...",
+            ],
+            Self::Knocked => &[
+                "Oh nooo!",
+                "I got knocked over!",
+                "Somersault!",
+                "Here we gooo!",
+                "Oof, what a hit!",
+                "He-hey, easy there!",
+            ],
+            Self::Dizzy => &[
+                "Everything's spinning...",
+                "Which way is up?",
+                "I see stars...",
+                "My head is spinning",
+                "Let me catch my breath...",
+            ],
+            Self::Recovered => &[
+                "I'm okay!",
+                "Safe and sound",
+                "All claws accounted for",
+                "Back in action",
+                "Phew, I landed",
+            ],
+            Self::RoughPlay => &[
+                "Let's wrestle!",
+                "Here comes a shove!",
+                "Side bump incoming!",
+                "Play fight!",
+                "Defend yourself!",
+            ],
+            Self::RoughPlayReply => &[
+                "Bring it on!",
+                "I'm ready!",
+                "You can't budge me!",
+                "Just try it!",
+                "I'm holding tight!",
+            ],
+            Self::PlayTumble => &[
+                "Wheee!",
+                "Ha, a somersault!",
+                "I'm flyyying!",
+                "Hehe, knocked you over!",
+            ],
+            Self::PlayLaugh => &[
+                "One more time!",
+                "That was fun!",
+                "Haha, you got me!",
+                "Rematch!",
+                "I'm not even tired",
+            ],
+        }
+    }
+    fn lines_ru(self) -> &'static [&'static str] {
         match self {
             Self::Wake => &[
                 "Проснулся!",
@@ -479,7 +799,7 @@ impl Dialogue {
         self.select(event as usize, event.lines(), now, event.ambient(), refusal)
     }
     pub fn activity(&mut self, id: ActivityId, now: f64) -> Option<&'static str> {
-        let bank = crate::activity_dialogue::ACTIVITY_LINES.get(id.index())?;
+        let bank = crate::activity_dialogue::lines().get(id.index())?;
         self.select(EVENT_COUNT + id.index(), bank, now, false, false)
     }
     fn select(
@@ -553,7 +873,7 @@ mod tests {
     #[test]
     fn every_activity_uses_its_bank_and_keeps_recent_choices_varied() {
         for spec in crate::activities::CATALOG {
-            let bank = crate::activity_dialogue::ACTIVITY_LINES[spec.id.index()];
+            let bank = crate::activity_dialogue::lines()[spec.id.index()];
             assert!(bank.len() >= 4, "{}", spec.slug);
             assert!(bank
                 .iter()

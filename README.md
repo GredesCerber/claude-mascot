@@ -2,154 +2,152 @@
 
 # Claude Mascot Rust
 
-**Маленькая пиксельная компания на твоём рабочем столе.**
+**A little pixel company for your desktop.**
 
-Клодики гуляют, смотрят за курсором, достают ноутбук,
-играют друг с другом и иногда строят башню.
+Your Claudes wander around, watch the cursor, pull out their laptops,
+play together, and sometimes build a tower.
 
-![Восемь разноцветных клодиков: приветствие, ноутбук, танец, потягивание и отдых](docs/images/claude-company.png)
+![Eight colorful Claudes waving, typing, dancing, stretching, and resting](docs/images/claude-company.png)
 
-[**Скачать для Windows**](https://github.com/GredesCerber/claude-mascot/releases/latest) ·
-[Сообщить об ошибке](https://github.com/GredesCerber/claude-mascot/issues) ·
-[Документация и сборка](rust/README.md)
+[**Download for Windows**](https://github.com/GredesCerber/claude-mascot/releases/latest) ·
+[Report a bug](https://github.com/GredesCerber/claude-mascot/issues) ·
+[Documentation and build instructions](rust/README.md)
 
-Windows 10/11 x64 · Нативный Rust · До 8 петов · Без API-ключей
+Windows 10/11 x64 · Native Rust · Up to 8 pets · No API keys required
 
 </div>
 
-## Знакомься с компанией
+## Meet the company
 
-Один Claude или целая компания — каждый со своим именем и цветом.
-Состав, палитра и настройки сохраняются после перезапуска и обновления.
-В окне настроек можно сохранить несколько компаний и переключаться между ними.
+Keep one Claude or a whole crew, each with its own name and color.
+Your lineup, palette, and settings survive restarts and updates.
+You can save several lineups in Settings and switch between them.
 
-| Пора поработать | А потом собрать башню |
+| Time to work | Time to stack up |
 | :---: | :---: |
-| ![Клод печатает на своём ноутбуке](docs/images/claude-laptop.png) | ![Четыре клодика разных цветов построили башню](docs/images/claude-tower.png) |
-| Ноутбук открывается, Claude печатает и убирает его. | Петы по очереди запрыгивают наверх, затем спускаются. |
+| ![Claude typing on a laptop](docs/images/claude-laptop.png) | ![Four Claudes of different colors forming a tower](docs/images/claude-tower.png) |
+| Claude opens a laptop, types for a bit, then puts it away. | The pets jump up one at a time, then climb back down. |
 
-*Это кадры настоящего рендера приложения. Башня на картинке получена
-в симуляции с физикой, а не составлена из отдельных поз.*
+*These are frames from the app itself. The tower was built by the physics simulation, not assembled from separate poses.*
 
-| Флаг | Конфетти | Два повторения |
+| Flag wave | Confetti | Two reps |
 | :---: | :---: | :---: |
-| ![Клод машет флагом](docs/images/claude-flag.gif) | ![Клод топает и бросает конфетти](docs/images/claude-confetti.gif) | ![Клод поднимает и возвращает гантель](docs/images/claude-workout.gif) |
+| ![Claude waving a flag](docs/images/claude-flag.gif) | ![Claude stomping and tossing confetti](docs/images/claude-confetti.gif) | ![Claude lifting and lowering a dumbbell](docs/images/claude-workout.gif) |
 
-*GIF выше экспортированы из renderer приложения.*
+*The GIFs above were exported from the app’s renderer.*
 
-## Что они умеют
+## What they do
 
-Все 75 сцен из исходного пака имеют свои действия и завершение. Дополнительно
-можно махать флагом, топать с конфетти и тренироваться с гантелью.
+All 75 scenes from the original pack have their own actions and endings. Three
+extra scenes add flag waving, confetti stomps, and dumbbell workouts.
 
-- **Жить на рабочем столе.** Гулять, отдыхать, дремать, танцевать,
-  потягиваться и заниматься одним из 78 занятий.
-- **Замечать тебя.** Следить глазами за близким курсором и отвечать на
-  приветственный жест мышью. Иногда — сыграть в погоню за курсором: 1–3 забега, затем отдых.
-- **Исследовать окна.** Выбирать разные точки посадки, приседать перед прыжком,
-  карабкаться по краю или поверхности окна и спрыгивать вниз.
-- **Играть вместе.** Давать пять, танцевать, играть в догонялки и чехарду
-  по 2–10 прыжков, строить башни из 2–8 свободных участников.
-- **Дружить с физикой.** Сталкиваться, передавать импульс, отскакивать от стен
-  и потолка. Появляющаяся панель задач подбрасывает стоящего пета как мягкий батут.
-- **Объяснять, что не так.** Если для игры мало места, низкий потолок
-  или друзья заняты, пет отвечает короткой репликой.
+- **Live on your desktop.** Wander, rest, nap, dance, stretch, or pick from 78 activities.
+- **Notice you.** Watch the nearby cursor and wave back when you wiggle the mouse.
+  Sometimes they chase the cursor for one to three short runs, then rest.
+- **Explore windows.** Pick different landing spots, crouch before jumping,
+  climb along window edges or surfaces, and hop back down.
+- **Play together.** High-five, dance, play tag, leapfrog for 2–10 jumps, or build
+  towers with 2–8 available pets.
+- **Bounce around.** Bump into each other, pass along momentum, and bounce off
+  walls or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
+- **Tell you why they can’t play.** If the ceiling is too low, space is tight, or
+  friends are busy, the pet says so.
 
-![Клодики машут, спят, танцуют и карабкаются по краю окна](docs/images/claude-moments.png)
+![Claudes waving, sleeping, dancing, and climbing a window edge](docs/images/claude-moments.png)
 
-## Установить и запустить
+## Install and run
 
-1. Открой [последний релиз](https://github.com/GredesCerber/claude-mascot/releases/latest).
-2. Скачай **`claude-mascot-<версия>-x64.msi`** и установи его.
-3. Запусти **Claude Mascot** из меню «Пуск».
+1. Open the [latest release](https://github.com/GredesCerber/claude-mascot/releases/latest).
+2. Download and install **`claude-mascot-<version>-x64.msi`**.
+3. Launch **Claude Mascot** from the Start menu.
 
-Python, установленный Rust и отдельная среда выполнения не нужны.
-Удалить приложение можно через параметры Windows или ярлык удаления в «Пуске».
-Автозапуск выключен по умолчанию.
+You don’t need Python, Rust, or a separate runtime. Uninstall from Windows
+Settings or use the Start menu uninstall shortcut. Launch at startup is off by default.
 
-**Без установки:** скачай `claude-mascot-windows-x64.zip`, распакуй
-и запусти `claude-mascot.exe`.
+**Portable option:** Download `claude-mascot-windows-x64.zip`, extract it, and run
+`claude-mascot.exe`.
 
-### Обновления
+### Updates
 
-Приложение проверяет новые версии в релизах этого репозитория.
-Для MSI достаточно одного подтверждения **«Обновить сейчас»**:
-пет скачает и проверит пакет, установит его и перезапустится.
-Полностью автоматическая установка включается отдельно в настройках.
-Индивидуальные цвета, имена и состав компании сохраняются.
+The app checks this repository’s releases for new versions. On an MSI install,
+confirm **Update now** once and the app downloads and verifies the package,
+installs it, and restarts. You can opt in to fully automatic installation in
+Settings. Your pets’ colors, names, and lineup are preserved.
 
-У portable-версии свой механизм замены EXE с подтверждением.
-Подробнее: [как устроены обновления](rust/docs/updates.md).
+The portable edition has its own confirmation flow for replacing the EXE.
+See [how updates work](rust/docs/updates.md).
 
-## Управление
+## Controls
 
-| Действие | Что произойдёт |
+| Action | What happens |
 | --- | --- |
-| Клик ЛКМ | Погладить пета |
-| Зажать ЛКМ и потянуть | Взять и перетащить |
-| Быстро отпустить после движения | Бросить с инерцией |
-| Двойной клик | Прыжок |
-| ПКМ по пету или значку в трее | Открыть команды и настройки |
-| Несколько движений курсором влево-вправо рядом | Пет может помахать в ответ |
+| Left-click | Pet your Claude |
+| Hold the left button and drag | Pick up and move the pet |
+| Release quickly while moving | Throw the pet |
+| Double-click | Jump |
+| Right-click a pet or the tray icon | Open commands and settings |
+| Wiggle the cursor from side to side near a pet | The pet may wave back |
 
-Ручные команды позволяют выбрать занятие сразу. Автоматическая погоня
-за курсором остаётся редкой; постоянная погоня включается отдельно командой.
+Manual commands start an activity on demand. Automatic cursor chases are rare;
+a separate command starts a continuous chase.
 
-## Настроить под себя
+## Make it yours
 
-Размер всей компании меняется ползунком от 75% до 300% с шагом 5%.
-Открыть окно можно одним пунктом «Открыть настройки…» в ПКМ.
+Use the size slider to scale the whole crew from 75% to 300% in 5% steps.
+Right-click a pet or the tray icon and choose **Open settings…** to open the
+separate dark preferences window.
 
-В отдельном тёмном окне настроек есть:
+- **Appearance:** Change individual colors, scale, speech, and mood display.
+  Assign different palette colors to the whole crew in one click.
+- **Actions:** Give the selected pet a command or start a group activity.
+  Group activities need at least two pets.
+- **Behavior:** Adjust overall activity and how often pets wander, play, explore,
+  chase, and talk. Pick from three presets, from calm to chaotic.
+- **Friends:** Add, remove, or rename pets, save lineups, adjust spacing, and
+  bring every pet back on screen.
+- **Windows & icons:** Let pets jump onto desktop shortcuts and try
+  experimental perches inside windows.
+- **System & FPS:** Launch at startup, hide in fullscreen, or set a frame limit
+  from 30 to 240 FPS. Physics runs independently of rendering. The interface
+  defaults to English. To switch to Russian, choose **Language → Русский** here.
+- **Gallery:** Browse 78 animations with live previews in the selected pet’s color.
+  Search by name or group and see each scene’s duration. Double-click, press Enter,
+  or use the play button to start the selected animation.
+- **Updates:** Check for a new version and choose how to install it.
 
-- **Внешний вид:** личный цвет, масштаб, реплики и настроение.
-  Кнопка **«Всем разные цвета»** назначает компании разные цвета из палитры.
-- **Действия:** команды выбранному питомцу и совместные игры. Для игр нужны хотя бы два питомца.
-- **Поведение:** общая интенсивность, отдельные частоты прогулок, игр,
-  исследования, погони и речи; пресеты **«Спокойные»**, **«Живые»**, **«Хаос»**.
-- **Компания:** добавление и удаление петов, имена, сохранённые наборы,
-  расстояние между друзьями и кнопка **«Вернуть всех на экран»**.
-- **Окна и ярлыки:** прыжки на ярлыки и экспериментальные опоры внутри окон.
-- **Система и FPS:** автозагрузка, скрытие в полноэкранном режиме и частота от 30 до 240 FPS.
-  Физика работает отдельно от частоты отрисовки.
-- **Галерея:** 78 анимаций с живыми превью в цвете выбранного питомца,
-  поиском по названию и группе, длительностью каждой сцены. Двойной клик,
-  Enter или кнопка запускают выбранную анимацию у этого питомца.
-- **Обновления:** проверка версии и выбор способа установки.
+Ctrl+Tab and Ctrl+Shift+Tab switch sections. Ctrl+F opens the gallery search;
+**Clear** restores the full list. Esc closes Settings without stopping the pets.
+Changes apply immediately. Spacing values accept either a decimal point or comma.
+Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
 
-Ctrl+Tab и Ctrl+Shift+Tab переключают разделы, Ctrl+F открывает поиск анимаций.
-Кнопка «Очистить» возвращает полный список. Esc закрывает настройки, не завершая питомцев.
-Изменения применяются сразу. Для расстояний подходят десятичная точка и запятая.
-Настройки хранятся в `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
+### Experimental perches inside windows
 
-### Экспериментальные опоры внутри окон
+The perch settings let pets land on supported input fields and separators in
+the active window. This is off by default and depends on the geometry the
+application exposes through Windows UI Automation. The app reads geometry,
+not field text.
 
-В разделе **«Опоры»** можно отдельно включить посадку на доступные
-поля ввода и разделители активного окна. Эта возможность выключена по умолчанию
-и зависит от того, какую геометрию предоставляет приложение через Windows UI Automation.
-Сборщик использует геометрию, а не текст полей.
+Chat messages, virtualized lists, and arbitrary panels aren’t supported.
+Standard perches on windows and desktop shortcuts work independently.
 
-Чатовые сообщения, виртуализированные списки и произвольные панели пока
-не поддерживаются. Основные опоры — окна и ярлыки рабочего стола — работают отдельно.
+## Development
 
-## Для разработчиков
+Windows source code lives in [`rust/`](rust/README.md). The Claudes are drawn
+in code: pixel poses and details share one visual style, while movement and
+physics stay smooth. The gallery here comes from the same renderer and
+[can be regenerated with one command](docs/images/README.md).
 
-Исходники Windows-приложения находятся в [`rust/`](rust/README.md).
-Клодики рисуются кодом: пиксельные позы и детали используют один общий стиль,
-а перемещение и физика остаются плавными. Галерея в этом README получена
-тем же рендером; [её можно пересоздать одной командой](docs/images/README.md).
+[Build and verification](rust/README.md#build-and-verification) ·
+[Architecture](rust/docs/architecture.md) ·
+[Behavior and collisions](rust/docs/behavior-model.md) ·
+[Social play](rust/docs/social-play.md) ·
+[Contributing](CONTRIBUTING.md)
 
-[Сборка и проверки](rust/README.md#build-and-verification) ·
-[Архитектура](rust/docs/architecture.md) ·
-[Поведение и коллизии](rust/docs/behavior-model.md) ·
-[Социальные игры](rust/docs/social-play.md) ·
-[Участие в проекте](CONTRIBUTING.md)
+## Project origins
 
-## Откуда проект
+The Windows version grew out of [kerimovernes’s claude-mascot](https://github.com/kerimovernes/claude-mascot).
+This is an independent community project, not an official Anthropic product.
+The original Python/Linux implementation is preserved. Its instructions are in
+[LEGACY-PYTHON.md](LEGACY-PYTHON.md).
 
-Windows-версия выросла из [claude-mascot от kerimovernes](https://github.com/kerimovernes/claude-mascot).
-Это независимый проект сообщества, не официальный продукт Anthropic.
-Исходная Python/Linux-реализация сохранена; её инструкции находятся
-в [LEGACY-PYTHON.md](LEGACY-PYTHON.md).
-
-Авторство и происхождение материалов: [ATTRIBUTION.md](ATTRIBUTION.md).
+See [ATTRIBUTION.md](ATTRIBUTION.md) for credits and asset provenance.

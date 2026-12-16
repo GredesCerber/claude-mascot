@@ -52,15 +52,18 @@ foreach ($folder in @($desktop, $programs)) {
         Remove-Item -LiteralPath $shortcut -Force
     }
 }
-$uninstallShortcut = Join-Path $programs 'Удалить Claude Mascot Rust.lnk'
-if (Test-Path -LiteralPath $uninstallShortcut -PathType Leaf) {
-    try {
-        $link = $shell.CreateShortcut($uninstallShortcut)
-        $fileArg = [regex]::Match([string]$link.Arguments, '(?i)(?:^|\s)-File\s+"(?<path>[^"]+)"(?:\s|$)')
-        if ($fileArg.Success -and [IO.Path]::GetFullPath($fileArg.Groups['path'].Value).Equals($uninstaller, [StringComparison]::OrdinalIgnoreCase)) {
-            Remove-Item -LiteralPath $uninstallShortcut -Force
-        }
-    } catch { }
+# Accept shortcuts from current and legacy installations; verify their targets.
+foreach ($name in @('Uninstall Claude Mascot Rust.lnk', 'Удалить Claude Mascot Rust.lnk')) {
+    $uninstallShortcut = Join-Path $programs $name
+    if (Test-Path -LiteralPath $uninstallShortcut -PathType Leaf) {
+        try {
+            $link = $shell.CreateShortcut($uninstallShortcut)
+            $fileArg = [regex]::Match([string]$link.Arguments, '(?i)(?:^|\s)-File\s+"(?<path>[^"]+)"(?:\s|$)')
+            if ($fileArg.Success -and [IO.Path]::GetFullPath($fileArg.Groups['path'].Value).Equals($uninstaller, [StringComparison]::OrdinalIgnoreCase)) {
+                Remove-Item -LiteralPath $uninstallShortcut -Force
+            }
+        } catch { }
+    }
 }
 foreach ($file in @($exe, $uninstaller)) {
     if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }

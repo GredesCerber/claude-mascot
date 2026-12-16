@@ -225,7 +225,11 @@ impl AnimationGallery {
             CreateWindowExW(
                 0,
                 CLASS.as_ptr(),
-                wide("Галерея анимаций").as_ptr(),
+                wide(crate::language::text(
+                    "Animation gallery",
+                    "Галерея анимаций",
+                ))
+                .as_ptr(),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL,
                 x,
                 y,
@@ -238,7 +242,11 @@ impl AnimationGallery {
             )
         };
         if hwnd.is_null() {
-            return Err("Не удалось открыть галерею анимаций".into());
+            return Err(crate::language::text(
+                "Could not open the animation gallery",
+                "Не удалось открыть галерею анимаций",
+            )
+            .into());
         }
         state.borrow_mut().hwnd = hwnd;
         unsafe {
@@ -373,13 +381,20 @@ impl GalleryState {
     }
     unsafe fn update_accessible_name(&self) {
         let name = self.selected.map_or_else(
-            || "Галерея анимаций: ничего не найдено".to_owned(),
+            || {
+                crate::language::text(
+                    "Animation gallery: no matches",
+                    "Галерея анимаций: ничего не найдено",
+                )
+                .to_owned()
+            },
             |id| {
                 let spec = &CATALOG[id];
-                format!(
+                crate::localized_format!(
+                    "{} · {} · {:.1} s",
                     "{} · {} · {:.1} с",
-                    spec.title_ru,
-                    spec.group.label_ru(),
+                    spec.title(),
+                    spec.group.label(),
                     spec.duration
                 )
             },
@@ -461,7 +476,10 @@ impl GalleryState {
         if self.items.is_empty() {
             text(
                 target,
-                "Ничего не найдено. Попробуйте другое название.",
+                crate::language::text(
+                    "No matches. Try a different name.",
+                    "Ничего не найдено. Попробуйте другое название.",
+                ),
                 RECT {
                     left: 16,
                     top: 24,
@@ -545,7 +563,7 @@ impl GalleryState {
             );
             text(
                 target,
-                spec.title_ru,
+                spec.title(),
                 RECT {
                     left: rect.left + pad,
                     top: rect.top + picture_h + pad,
@@ -557,7 +575,12 @@ impl GalleryState {
             );
             text(
                 target,
-                &format!("{} · {:.1} с", spec.group.label_ru(), spec.duration),
+                &crate::localized_format!(
+                    "{} · {:.1} s",
+                    "{} · {:.1} с",
+                    spec.group.label(),
+                    spec.duration
+                ),
                 RECT {
                     left: rect.left + pad,
                     top: rect.top + picture_h + pad + (25.0 * self.dpi) as i32,
@@ -608,7 +631,11 @@ fn ensure_class() -> Result<(), String> {
                 lpszClassName: CLASS.as_ptr(),
             };
             if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
-                return Err("Не удалось зарегистрировать галерею".into());
+                return Err(crate::language::text(
+                    "Could not register the gallery",
+                    "Не удалось зарегистрировать галерею",
+                )
+                .into());
             }
             Ok(())
         })
@@ -774,7 +801,7 @@ mod tests {
             drop(state);
             let mut name = [0u16; 256];
             let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
-            assert!(String::from_utf16_lossy(&name[..n as usize]).contains(CATALOG[last].title_ru));
+            assert!(String::from_utf16_lossy(&name[..n as usize]).contains(CATALOG[last].title()));
             for key in [0x0D, 0x20] {
                 let old = Instant::now() - std::time::Duration::from_secs(2);
                 gallery.state.borrow_mut().selected_at = old;
@@ -787,7 +814,7 @@ mod tests {
             }
             gallery.set_items(Vec::new());
             let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
-            assert!(String::from_utf16_lossy(&name[..n as usize]).contains("ничего не найдено"));
+            assert!(String::from_utf16_lossy(&name[..n as usize]).contains("no matches"));
             drop(gallery);
             DestroyWindow(parent);
         }

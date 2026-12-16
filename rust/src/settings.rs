@@ -69,6 +69,7 @@ pub const DEFAULT_UPDATE_REPOSITORY: &str = match option_env!("MASCOT_UPDATE_REP
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: crate::language::Language,
     pub version: u32,
     pub skin: Skin,
     pub scale: f64,
@@ -101,6 +102,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: crate::language::Language::English,
             version: 1,
             skin: Skin::Claude,
             scale: 1.0,
@@ -604,6 +606,7 @@ mod tests {
         s.skin = Skin::Claude;
         s.scale = 1.5;
         s.target_fps = 144;
+        s.language = crate::language::Language::Russian;
         s.save(&p).unwrap();
         assert_eq!(Settings::load(&p).unwrap().skin, Skin::Claude);
         assert_eq!(Settings::load(&p).unwrap().target_fps, 144);
@@ -615,6 +618,7 @@ mod tests {
         s.personal_space_max = 112.0;
         s.save(&p).unwrap();
         let toggled = Settings::load(&p).unwrap();
+        assert_eq!(toggled.language, crate::language::Language::Russian);
         assert!(!toggled.social_enabled);
         assert!(!toggled.auto_activities);
         assert!(!toggled.auto_reactions);
@@ -639,6 +643,8 @@ mod tests {
         .unwrap();
         let migrated = Settings::load(&path).unwrap();
         assert_eq!(migrated.skin, Skin::Claude);
+        assert_eq!(migrated.language, crate::language::Language::English);
+        assert_eq!(migrated.startup_pets(None).len(), 1);
         assert_eq!(migrated.target_fps, 120);
         migrated.save(&path).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
