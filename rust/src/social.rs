@@ -9,6 +9,10 @@ const TICK: f64 = 0.1;
 const INITIAL_DELAY: f64 = 2.0;
 const MAX_DISTANCE: f64 = 600.0;
 const GRAVITY: f64 = crate::engine::GRAVITY;
+const PAIR_CAP: usize = CAP * (CAP - 1) / 2;
+pub(crate) const REPLY_DELAY: f64 = 0.55;
+const GREETING_DISTANCE: f64 = 300.0;
+const NEARBY_APPROACH_DISTANCE: f64 = 440.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SocialKind {
@@ -48,7 +52,7 @@ pub struct SocialActivity {
     pub role: SocialRole,
     pub partner_id: u64,
     pub elapsed: f64,
-    /// Position relative to the partner for renderers that need a shared pose.
+    /// Vector from this pet's feet to its partner's feet, in desktop pixels.
     pub partner_offset: Vec2,
 }
 
@@ -72,6 +76,7 @@ struct Pair {
     upper: u64,
     tower_anchor_dx: f64,
     leapfrog_jumps: u8,
+    scales: [f64; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +96,7 @@ struct TowerGroup {
     active_target: Vec2,
     active_vx: f64,
     horizontal_started: bool,
+    scales: [f64; CAP],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +119,7 @@ impl Default for Pair {
             upper: 0,
             tower_anchor_dx: 0.0,
             leapfrog_jumps: 4,
+            scales: [1.0; 2],
         }
     }
 }
@@ -139,6 +146,16 @@ struct Approach {
     support: Rect,
     target_x: f64,
     elapsed: f64,
+    scales: [f64; 2],
+    manual: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Encounter {
+    initiator: u64,
+    partner: u64,
+    kind: SocialKind,
+    at: f64,
 }
 
 /// Fixed-size social scheduler. Pet identity is always resolved by stable id.
@@ -153,6 +170,7 @@ pub struct SocialCoordinator {
     approach: Option<Approach>,
     tower_invitation_at: f64,
     cooldowns: [Cooldown; CAP],
+    encounters: [Option<Encounter>; PAIR_CAP],
     request: Option<(Option<u64>, Option<SocialKind>)>,
     request_age: f64,
     refusal: Option<crate::dialogue::SpeechEvent>,
@@ -176,6 +194,7 @@ impl SocialCoordinator {
             approach: None,
             tower_invitation_at: 20.0,
             cooldowns: [Cooldown::default(); CAP],
+            encounters: [None; PAIR_CAP],
             request: None,
             request_age: 0.0,
             refusal: None,
@@ -241,25 +260,28 @@ impl SocialCoordinator {
             return;
         }
         if self.request_age > 3.0
-            || self.request.is_some_and(|(id, _)| {
+            || self.request.is_some_and(|(id, kind)| {
                 id.is_some_and(|target| {
                     find(&refs, count, target).is_none_or(|i| {
                         refs[i].as_deref().is_some_and(|p| {
-                            matches!(
-                                p.state,
-                                State::Sit
-                                    | State::Sleep
-                                    | State::Climb
-                                    | State::Fall
-                                    | State::Jump
-                                    | State::Thrown
-                                    | State::Hold
-                                    | State::Peek
-                                    | State::Dance
-                                    | State::Wave
-                                    | State::Activity
-                                    | State::Dizzy
-                            )
+                            let tower_resting = kind == Some(SocialKind::Tower)
+                                && matches!(p.state, State::Sit | State::Dance | State::Wave);
+                            !tower_resting
+                                && matches!(
+                                    p.state,
+                                    State::Sit
+                                        | State::Sleep
+                                        | State::Climb
+                                        | State::Fall
+                                        | State::Jump
+                                        | State::Thrown
+                                        | State::Hold
+                                        | State::Peek
+                                        | State::Dance
+                                        | State::Wave
+                                        | State::Activity
+                                        | State::Dizzy
+                                )
                         })
                     })
                 })
@@ -297,15 +319,27 @@ impl SocialCoordinator {
         self.advance_approach(&mut refs, count, world, step);
         self.advance_pairs(&mut refs, count, world, step);
         self.advance_tower(&mut refs, count, world, step);
-        if step == 0.0 {
-            if self.request.is_some() {
-                self.tick(&mut refs, count, world)
-            }
-            return;
+        if step == 0.0 && self.request.is_some() {
+            self.tick(&mut refs, count, world);
         }
         while self.accumulator >= TICK {
             self.accumulator -= TICK;
             self.tick(&mut refs, count, world);
+        }
+        // Movement, collisions and new games have all settled for this step.
+        // Both renderers now use the same midpoint, even if the initiator is
+        // on the right or the user has reordered their pets.
+        for i in 0..count {
+            let Some(scene) = refs[i].as_deref().and_then(|p| p.social) else {
+                continue;
+            };
+            let Some(j) = find(&refs, count, scene.partner_id) else {
+                continue;
+            };
+            let peer = refs[j].as_deref().unwrap().pos;
+            let p = refs[i].as_deref_mut().unwrap();
+            p.social.as_mut().unwrap().partner_offset =
+                Vec2::new(peer.x - p.pos.x, peer.y - p.pos.y);
         }
     }
 
@@ -335,6 +369,28 @@ impl SocialCoordinator {
                             && !pb.dragging
                             && !pa.chase
                             && !pb.chase
+                            && [pa.display_scale, pb.display_scale] == pair.scales
+                            && [(pa, pair.a), (pb, pair.b)].into_iter().all(|(p, id)| {
+                                let grounded = p.socially_supported(world)
+                                    && support_rect_matches(p, pair.support, world);
+                                if id != pair.upper {
+                                    p.state == State::Social && grounded
+                                } else {
+                                    match p.social_motion {
+                                        Some(SocialMotion::Leap { .. }) => {
+                                            matches!(
+                                                p.state,
+                                                State::Crouch | State::Jump | State::Fall
+                                            ) && (p.state != State::Crouch || grounded)
+                                        }
+                                        Some(SocialMotion::Perch { .. }) => {
+                                            p.state == State::Social
+                                        }
+                                        None => p.state == State::Social && grounded,
+                                        _ => false,
+                                    }
+                                }
+                            })
                             && support_exists(
                                 pair.support,
                                 world,
@@ -582,6 +638,7 @@ impl SocialCoordinator {
                 self.finish_pair(pair, refs, n, world, false);
                 continue;
             }
+            let reply_now = pair.elapsed < REPLY_DELAY && pair.elapsed + dt >= REPLY_DELAY;
             pair.elapsed += dt;
             for (idx, id) in [(ai.unwrap(), pair.a), (bi.unwrap(), pair.b)] {
                 if let Some(pet) = refs[idx].as_deref_mut() {
@@ -589,6 +646,9 @@ impl SocialCoordinator {
                         if s.partner_id == if id == pair.a { pair.b } else { pair.a } {
                             s.elapsed = pair.elapsed;
                         }
+                    }
+                    if reply_now && id == pair.b && has_delayed_reply(pair.kind) {
+                        pet.say_social(pair.kind, SocialRole::Partner);
                     }
                 }
             }
@@ -827,6 +887,7 @@ impl SocialCoordinator {
             active_target: Vec2::default(),
             active_vx: 0.0,
             horizontal_started: false,
+            scales: std::array::from_fn(|k| scales.get(k).copied().unwrap_or(1.0)),
         };
         if !tower_path_fits(refs, n, &group) {
             if manual {
@@ -903,6 +964,11 @@ impl SocialCoordinator {
                 let p = refs[i].as_deref().unwrap();
                 !p.dragging
                     && !p.chase
+                    && p.display_scale.clamp(0.5, 3.0) == g.scales[k]
+                    && (k != 0
+                        || (p.state == State::Social
+                            && p.socially_supported(world)
+                            && support_rect_matches(p, g.support, world)))
                     && active_marker(
                         p,
                         Pair {
@@ -1174,9 +1240,6 @@ impl SocialCoordinator {
     }
 
     fn tick(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, world: &World) {
-        if self.tower.is_some() || self.approach.is_some() {
-            return;
-        }
         if let Some((target, Some(SocialKind::Tower))) = self.request {
             if self.start_tower(target, refs, n, world, true) {
                 self.request = None;
@@ -1206,120 +1269,275 @@ impl SocialCoordinator {
             }
         }
         ids[..n].sort_by_key(|x| x.0);
-        let req = self.request;
-        if let Some((Some(target), requested_kind)) = req {
+        if let Some((target, kind)) = self.request {
+            if self.try_request(target, kind, &ids[..n], refs, world) {
+                self.request = None;
+            }
+        } else {
+            self.start_autonomous_pair(&ids[..n], refs, world);
+        }
+    }
+
+    fn try_request(
+        &mut self,
+        target: Option<u64>,
+        requested_kind: Option<SocialKind>,
+        ids: &[(u64, usize)],
+        refs: &mut [Option<&mut Pet>; CAP],
+        world: &World,
+    ) -> bool {
+        let n = ids.len();
+        if let Some(target) = target {
             if let Some(i) =
                 find(refs, n, target).filter(|&i| free_eligible(refs, i, world, self, true))
             {
                 let a = refs[i].as_deref().unwrap();
-                let mut best: Option<(f64, u64, usize)> = None;
-                for j in 0..n {
-                    if i == j || !free_eligible(refs, j, world, self, true) {
-                        continue;
-                    }
+                let mut nearby = [(0.0, 0, 0); CAP];
+                let mut count = 0;
+                for &(id, j) in ids {
                     let b = refs[j].as_deref().unwrap();
-                    if b.id == a.id {
-                        continue;
-                    }
-                    let d = (a.pos.x - b.pos.x).hypot(a.pos.y - b.pos.y);
-                    if (a.pos.y - b.pos.y).abs() > 20.0 || !same_support(a, b, world) {
-                        continue;
-                    }
-                    let candidate = (d, b.id, j);
-                    if best.is_none_or(|old| {
-                        candidate.0 < old.0 || (candidate.0 == old.0 && candidate.1 < old.1)
-                    }) {
-                        best = Some(candidate)
+                    if id != target
+                        && near_on_support(a, b, world)
+                        && free_eligible(refs, j, world, self, true)
+                    {
+                        nearby[count] = (pair_distance(a, b), id, j);
+                        count += 1;
                     }
                 }
-                if let Some((_, _, j)) = best {
-                    let mut kind = requested_kind.unwrap_or_else(|| {
-                        choose(
-                            a,
-                            refs[j].as_deref().unwrap(),
-                            self.age,
-                            self.last_kind,
-                            (a.pos.x - refs[j].as_deref().unwrap().pos.x)
-                                .hypot(a.pos.y - refs[j].as_deref().unwrap().pos.y),
-                        )
+                nearby[..count]
+                    .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                for &(distance, _, j) in &nearby[..count] {
+                    let a = refs[i].as_deref().unwrap();
+                    let b = refs[j].as_deref().unwrap();
+                    let kind = requested_kind.unwrap_or_else(|| {
+                        if distance > MAX_DISTANCE {
+                            SocialKind::Greeting
+                        } else {
+                            choose(a, b, self.age, self.last_kind, distance)
+                        }
                     });
-                    let distance = (a.pos.x - refs[j].as_deref().unwrap().pos.x).abs();
-                    if requested_kind.is_none() && distance > MAX_DISTANCE {
-                        kind = SocialKind::Greeting;
-                    }
-                    let scale = a
-                        .display_scale
-                        .max(refs[j].as_deref().unwrap().display_scale)
-                        .clamp(0.5, 3.0);
-                    let (_, mut max) = social_distance_range(kind, scale);
-                    if kind == SocialKind::HighFive {
-                        max = max.min(96.0 * scale);
-                    }
+                    let max = invitation_max_distance(kind, pair_scale(a, b));
                     if (distance <= max && self.start(i, j, kind, refs, world))
                         || ((distance > max || kind == SocialKind::Leapfrog)
-                            && self.begin_approach(i, j, kind, refs, n, world))
+                            && self.begin_approach(i, j, kind, refs, world, true))
                     {
-                        self.request = None;
+                        return true;
                     }
-                    return;
                 }
             }
-            return;
+            return false;
         }
-        'outer: for x in 0..n {
-            let i = ids[x].1;
-            if ids[x].0 == u64::MAX || !free_eligible(refs, i, world, self, req.is_some()) {
+        for &(a_id, i) in ids {
+            if !free_eligible(refs, i, world, self, true) {
                 continue;
             }
-            for y in 0..n {
-                let j = ids[y].1;
-                if i == j
-                    || ids[y].0 == u64::MAX
-                    || ids[x].0 == ids[y].0
-                    || !free_eligible(refs, j, world, self, req.is_some())
-                {
+            for &(b_id, j) in ids {
+                if a_id == b_id || !free_eligible(refs, j, world, self, true) {
                     continue;
                 }
                 let a = refs[i].as_deref().unwrap();
                 let b = refs[j].as_deref().unwrap();
-                let requested = self.request.and_then(|(_, k)| k);
-                if !same_support(a, b, world)
-                    || (a.pos.y - b.pos.y).abs() > 20.0
-                    || !distance_allowed(
-                        requested,
-                        (a.pos.x - b.pos.x).abs()
-                            / a.display_scale.max(b.display_scale).clamp(0.5, 3.0),
-                    )
+                let distance = pair_distance(a, b);
+                let scale = pair_scale(a, b);
+                if !near_on_support(a, b, world)
+                    || !distance_allowed(requested_kind, distance / scale)
                 {
                     continue;
                 }
-                let mut kind = self.request.take().and_then(|(_, k)| k).unwrap_or_else(|| {
-                    choose(
-                        a,
-                        b,
-                        self.age,
-                        self.last_kind,
-                        (a.pos.x - b.pos.x).hypot(a.pos.y - b.pos.y),
-                    )
-                });
-                if kind == SocialKind::HighFive && (a.pos.x - b.pos.x).abs() > 96.0 {
-                    if let Some(request) = req {
-                        self.request = Some(request);
-                        continue;
-                    } else {
-                        kind = SocialKind::Greeting;
-                    }
-                }
-                // An autonomous shove without enough landing room becomes a
-                // greeting instead of blocking this pair until the hash changes.
-                if self.start(i, j, kind, refs, world)
-                    || (kind == SocialKind::RoughPlay
-                        && req.is_none()
-                        && self.start(i, j, SocialKind::Greeting, refs, world))
+                let kind = requested_kind
+                    .unwrap_or_else(|| choose(a, b, self.age, self.last_kind, distance));
+                if distance <= invitation_max_distance(kind, scale)
+                    && self.start(i, j, kind, refs, world)
                 {
-                    break 'outer;
+                    return true;
                 }
             }
+        }
+        false
+    }
+
+    fn start_autonomous_pair(
+        &mut self,
+        ids: &[(u64, usize)],
+        refs: &mut [Option<&mut Pet>; CAP],
+        world: &World,
+    ) {
+        let mut candidates = [(0.0, 0, 0); PAIR_CAP];
+        let mut count = 0;
+        let mut eligible_slots = [false; CAP];
+        for (rank, &(_, i)) in ids.iter().enumerate() {
+            eligible_slots[rank] = free_eligible(refs, i, world, self, false);
+        }
+        for (x, &(a_id, i)) in ids.iter().enumerate() {
+            if !eligible_slots[x] {
+                continue;
+            }
+            for (y, &(b_id, j)) in ids.iter().enumerate().skip(x + 1) {
+                if a_id == b_id || !eligible_slots[y] {
+                    continue;
+                }
+                let a = refs[i].as_deref().unwrap();
+                let b = refs[j].as_deref().unwrap();
+                let distance = pair_distance(a, b) / pair_scale(a, b);
+                if !near_on_support(a, b, world) || distance > NEARBY_APPROACH_DISTANCE {
+                    continue;
+                }
+                // A recent partner loses up to 280 px of priority. Neighbours
+                // can still meet again when the other friends are too far away.
+                let recent = self.last_encounter(a_id, b_id).map_or(0.0, |meeting| {
+                    (1.0 - (self.age - meeting.at) / 90.0).max(0.0) * 280.0
+                });
+                candidates[count] = (distance + recent, x, y);
+                count += 1;
+            }
+        }
+        candidates[..count].sort_unstable_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then_with(|| (a.1, a.2).cmp(&(b.1, b.2)))
+        });
+        for &(_, x, y) in &candidates[..count] {
+            let (a_id, mut i) = ids[x];
+            let (b_id, mut j) = ids[y];
+            let last = self.last_encounter(a_id, b_id);
+            if last.map_or((a_id ^ b_id ^ self.stats.started) & 1 == 0, |m| {
+                m.initiator == a_id
+            }) {
+                std::mem::swap(&mut i, &mut j);
+            }
+            let a = refs[i].as_deref().unwrap();
+            let b = refs[j].as_deref().unwrap();
+            let distance = pair_distance(a, b);
+            let scale = pair_scale(a, b);
+            if distance > GREETING_DISTANCE * scale {
+                continue;
+            }
+            if last.is_some_and(|m| self.age - m.at < 35.0)
+                && a.satisfaction >= 35.0
+                && b.satisfaction >= 35.0
+                && self.fresh_partner_is_recovering([a, b], refs, world)
+            {
+                continue;
+            }
+            let previous = last.map(|m| m.kind);
+            let preferred = choose(a, b, self.age, previous, distance);
+            let alternatives = [
+                SocialKind::Greeting,
+                SocialKind::HighFive,
+                SocialKind::DanceTogether,
+                SocialKind::ShareLaptop,
+                SocialKind::Tag,
+                SocialKind::Comfort,
+            ];
+            let offset = ((a_id ^ b_id).wrapping_add(self.stats.started)
+                % alternatives.len() as u64) as usize;
+            let kinds = std::iter::once(preferred)
+                .chain(
+                    alternatives
+                        .into_iter()
+                        .cycle()
+                        .skip(offset)
+                        .take(alternatives.len())
+                        .filter(|&kind| kind != preferred && Some(kind) != previous),
+                )
+                .chain(previous.filter(|&kind| alternatives.contains(&kind) && kind != preferred));
+            for kind in kinds {
+                if distance <= invitation_max_distance(kind, scale)
+                    && self.start(i, j, kind, refs, world)
+                {
+                    return;
+                }
+            }
+        }
+        // A short walk makes an invitation readable when no nearby activity
+        // can start. Let walking friends keep their routes in this case.
+        if self.approach.is_none() && self.tower.is_none() {
+            for &(_, x, y) in &candidates[..count] {
+                let (a_id, i) = ids[x];
+                let (b_id, j) = ids[y];
+                let a = refs[i].as_deref().unwrap();
+                let b = refs[j].as_deref().unwrap();
+                let distance = pair_distance(a, b) / pair_scale(a, b);
+                let recently_invited = self
+                    .last_encounter(a_id, b_id)
+                    .is_some_and(|m| self.age - m.at < 25.0);
+                if distance > GREETING_DISTANCE
+                    && !recently_invited
+                    && [a, b]
+                        .into_iter()
+                        .all(|p| matches!(p.state, State::Idle | State::Happy))
+                {
+                    let kind = if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
+                        SocialKind::Comfort
+                    } else {
+                        SocialKind::Greeting
+                    };
+                    if self.begin_approach(i, j, kind, refs, world, false)
+                        || self.begin_approach(j, i, kind, refs, world, false)
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    fn fresh_partner_is_recovering(
+        &self,
+        pair: [&Pet; 2],
+        refs: &[Option<&mut Pet>; CAP],
+        world: &World,
+    ) -> bool {
+        // Give an almost-ready neighbour a chance before immediately playing
+        // with the same partner again.
+        refs.iter().enumerate().any(|(i, slot)| {
+            let Some(p) = slot.as_deref() else {
+                return false;
+            };
+            pair.iter().all(|a| a.id != p.id)
+                && self
+                    .cooldowns
+                    .iter()
+                    .any(|c| c.id == p.id && c.remaining > 0.0 && c.remaining <= 3.0)
+                && willing_to_socialize(p)
+                && free_eligible(refs, i, world, self, true)
+                && pair.iter().any(|a| {
+                    near_on_support(a, p, world)
+                        && (104.0..=GREETING_DISTANCE)
+                            .contains(&(pair_distance(a, p) / pair_scale(a, p)))
+                        && self
+                            .last_encounter(a.id, p.id)
+                            .is_none_or(|m| self.age - m.at >= 60.0)
+                })
+        })
+    }
+
+    fn last_encounter(&self, a: u64, b: u64) -> Option<Encounter> {
+        self.encounters
+            .iter()
+            .flatten()
+            .copied()
+            .find(|m| (m.initiator == a && m.partner == b) || (m.initiator == b && m.partner == a))
+    }
+
+    fn remember_encounter(&mut self, a: u64, b: u64, kind: SocialKind) {
+        let slot = self.encounters.iter_mut().find(|entry| {
+            entry.is_some_and(|m| {
+                (m.initiator == a && m.partner == b) || (m.initiator == b && m.partner == a)
+            })
+        });
+        let entry = Some(Encounter {
+            initiator: a,
+            partner: b,
+            kind,
+            at: self.age,
+        });
+        if let Some(slot) = slot {
+            *slot = entry;
+        } else if let Some(slot) = self.encounters.iter_mut().min_by(|a, b| {
+            a.map_or(f64::NEG_INFINITY, |m| m.at)
+                .total_cmp(&b.map_or(f64::NEG_INFINITY, |m| m.at))
+        }) {
+            *slot = entry;
         }
     }
     fn begin_approach(
@@ -1328,9 +1546,12 @@ impl SocialCoordinator {
         j: usize,
         kind: SocialKind,
         refs: &mut [Option<&mut Pet>; CAP],
-        n: usize,
         world: &World,
+        manual: bool,
     ) -> bool {
+        if self.approach.is_some() {
+            return false;
+        }
         let a = refs[i].as_deref().unwrap();
         let b = refs[j].as_deref().unwrap();
         let scale = a.display_scale.max(b.display_scale).clamp(0.5, 3.0);
@@ -1362,27 +1583,31 @@ impl SocialCoordinator {
             support,
             target_x,
             elapsed: 0.0,
+            scales: [a.display_scale, b.display_scale],
+            manual,
         };
+        let direction = (b.pos.x - a.pos.x).signum();
         if (a.pos.x - target_x).abs() > 1500.0
             || target_x < support.x + 40.0 * scale
             || target_x > support.right() - 40.0 * scale
-            || !approach_path_clear(refs, n, approach, a.pos.x)
+            || !approach_path_clear(refs, CAP, approach, a.pos.x)
         {
             return false;
         }
-        for (index, role, partner) in [
-            (i, SocialRole::Initiator, approach.b),
-            (j, SocialRole::Partner, approach.a),
+        for (index, role, partner, facing) in [
+            (i, SocialRole::Initiator, approach.b, direction),
+            (j, SocialRole::Partner, approach.a, -direction),
         ] {
             let pet = refs[index].as_deref_mut().unwrap();
             pet.social = Some(SocialActivity {
-                kind,
+                kind: SocialKind::Greeting,
                 role,
                 partner_id: partner,
                 elapsed: 0.0,
                 partner_offset: Vec2::default(),
             });
             pet.vel = Vec2::default();
+            pet.facing = facing;
             pet.state = State::Social;
             pet.state_time = 0.0;
         }
@@ -1395,6 +1620,9 @@ impl SocialCoordinator {
             .unwrap()
             .speak(crate::dialogue::SpeechEvent::SocialInvite, 2.0);
         self.approach = Some(approach);
+        if !manual {
+            self.remember_encounter(approach.a, approach.b, kind);
+        }
         true
     }
     fn clear_approach(
@@ -1408,7 +1636,7 @@ impl SocialCoordinator {
             if let Some(i) = find(refs, n, id) {
                 let p = refs[i].as_deref_mut().unwrap();
                 if p.social
-                    .is_some_and(|s| s.partner_id == other && s.kind == a.kind)
+                    .is_some_and(|s| s.partner_id == other && s.kind == SocialKind::Greeting)
                 {
                     p.social = None;
                     p.social_motion = None;
@@ -1427,15 +1655,17 @@ impl SocialCoordinator {
         dt: f64,
     ) {
         let Some(mut a) = self.approach else { return };
+        let reply_now = a.elapsed < REPLY_DELAY && a.elapsed + dt >= REPLY_DELAY;
         a.elapsed += dt;
         let positions = find(refs, n, a.a).zip(find(refs, n, a.b));
         let valid = positions.is_some_and(|(i, j)| {
             let p = refs[i].as_deref().unwrap();
             let q = refs[j].as_deref().unwrap();
             p.social
-                .is_some_and(|s| s.kind == a.kind && s.partner_id == a.b)
+                .is_some_and(|s| s.kind == SocialKind::Greeting && s.partner_id == a.b)
                 && q.social
-                    .is_some_and(|s| s.kind == a.kind && s.partner_id == a.a)
+                    .is_some_and(|s| s.kind == SocialKind::Greeting && s.partner_id == a.a)
+                && [p.display_scale, q.display_scale] == a.scales
                 && matches!(p.social_motion, Some(SocialMotion::Run { .. }))
                 && matches!(p.state, State::Social | State::Run)
                 && q.state == State::Social
@@ -1451,10 +1681,15 @@ impl SocialCoordinator {
         let blocked = positions.is_some_and(|(i, _)| {
             !approach_path_clear(refs, n, a, refs[i].as_deref().unwrap().pos.x)
         });
-        if !valid || a.elapsed > 12.0 || blocked || self.request.is_some() {
+        if !valid
+            || a.elapsed > 12.0
+            || blocked
+            || self.request.is_some()
+            || (!a.manual && self.frequency == 0)
+        {
             self.approach = None;
             self.clear_approach(a, refs, n, world);
-            if valid && (a.elapsed > 12.0 || blocked) && self.request.is_none() {
+            if a.manual && valid && (a.elapsed > 12.0 || blocked) && self.request.is_none() {
                 if let Some(i) = find(refs, n, a.a) {
                     refs[i]
                         .as_deref_mut()
@@ -1468,13 +1703,24 @@ impl SocialCoordinator {
         if (refs[i].as_deref().unwrap().pos.x - a.target_x).abs() <= 9.0 {
             self.approach = None;
             self.clear_approach(a, refs, n, world);
-            if !self.start(i, j, a.kind, refs, world) {
+            if !self.start(i, j, a.kind, refs, world) && a.manual {
                 refs[i]
                     .as_deref_mut()
                     .unwrap()
                     .speak(crate::dialogue::SpeechEvent::SocialNoRoom, 2.5);
             }
         } else {
+            for index in [i, j] {
+                if let Some(social) = refs[index].as_deref_mut().and_then(|p| p.social.as_mut()) {
+                    social.elapsed = a.elapsed;
+                }
+            }
+            if reply_now {
+                refs[j]
+                    .as_deref_mut()
+                    .unwrap()
+                    .say_social(SocialKind::Greeting, SocialRole::Partner);
+            }
             self.approach = Some(a);
         }
     }
@@ -1495,10 +1741,6 @@ impl SocialCoordinator {
         refs: &mut [Option<&mut Pet>; CAP],
         world: &World,
     ) -> bool {
-        if kind == SocialKind::Tower {
-            let id = refs[i].as_deref().unwrap().id;
-            return self.start_tower(Some(id), refs, CAP, world, false);
-        }
         if !can_start_kind(
             kind,
             refs[i].as_deref().unwrap(),
@@ -1506,6 +1748,10 @@ impl SocialCoordinator {
             world,
         ) {
             return false;
+        }
+        if kind == SocialKind::Tower {
+            let id = refs[i].as_deref().unwrap().id;
+            return self.start_tower(Some(id), refs, CAP, world, false);
         }
         if kind == SocialKind::Leapfrog {
             let a = refs[i].as_deref().unwrap();
@@ -1538,31 +1784,12 @@ impl SocialCoordinator {
             (j, SocialRole::Partner, a_id, ax),
         ] {
             let p = refs[idx].as_deref_mut().unwrap();
-            let offset = match kind {
-                SocialKind::ShareLaptop => Vec2::new(
-                    if role == SocialRole::Initiator {
-                        42.0
-                    } else {
-                        -42.0
-                    },
-                    0.0,
-                ),
-                SocialKind::HighFive => Vec2::new(
-                    if role == SocialRole::Initiator {
-                        30.0
-                    } else {
-                        -30.0
-                    },
-                    0.0,
-                ),
-                _ => Vec2::default(),
-            };
             p.social = Some(SocialActivity {
                 kind,
                 role,
                 partner_id: partner,
                 elapsed: 0.0,
-                partner_offset: offset,
+                partner_offset: Vec2::default(),
             });
             p.vel = Vec2::default();
             p.facing = if p.pos.x < other_x { 1.0 } else { -1.0 };
@@ -1570,7 +1797,7 @@ impl SocialCoordinator {
             if kind == SocialKind::Tower && role == SocialRole::Initiator {
                 p.bubble = None;
                 p.bubble_time = 0.0;
-            } else {
+            } else if role == SocialRole::Initiator || !has_delayed_reply(kind) {
                 p.say_social(kind, role);
             }
         }
@@ -1600,6 +1827,10 @@ impl SocialCoordinator {
             },
             tower_anchor_dx: 0.0,
             leapfrog_jumps,
+            scales: [
+                refs[i].as_deref().unwrap().display_scale,
+                refs[j].as_deref().unwrap().display_scale,
+            ],
         });
         let pair = self.pairs[slot].unwrap();
         if kind == SocialKind::Tag {
@@ -1635,17 +1866,14 @@ impl SocialCoordinator {
         let intensity = (refs[i].as_deref().unwrap().activity_intensity as f64
             + refs[j].as_deref().unwrap().activity_intensity as f64)
             * 0.5;
-        let frequency_factor = self.frequency_factor();
-        cooldown(
-            &mut self.cooldowns,
-            a_id,
-            (12.0 + (a_id % 19) as f64) * (1.5 - intensity.min(100.0) / 100.0) * frequency_factor,
-        );
-        cooldown(
-            &mut self.cooldowns,
-            b_id,
-            (12.0 + (b_id % 19) as f64) * (1.5 - intensity.min(100.0) / 100.0) * frequency_factor,
-        );
+        // Release both friends together. With separate ID-based timers, the
+        // first one to recover can keep claiming the only other free friend.
+        let cooldown_time = (12.0 + (a_id % 19 + b_id % 19) as f64 * 0.5)
+            * (1.5 - intensity.min(100.0) / 100.0)
+            * self.frequency_factor();
+        cooldown(&mut self.cooldowns, a_id, cooldown_time);
+        cooldown(&mut self.cooldowns, b_id, cooldown_time);
+        self.remember_encounter(a_id, b_id, kind);
         self.last_kind = Some(kind);
         self.stats.started += 1;
         true
@@ -1812,6 +2040,30 @@ fn cooldown(c: &mut [Cooldown; CAP], id: u64, seconds: f64) {
 fn cooling(c: &[Cooldown; CAP], id: u64) -> bool {
     c.iter().any(|x| x.id == id && x.remaining > 0.0)
 }
+fn has_delayed_reply(kind: SocialKind) -> bool {
+    matches!(
+        kind,
+        SocialKind::Greeting
+            | SocialKind::HighFive
+            | SocialKind::DanceTogether
+            | SocialKind::ShareLaptop
+            | SocialKind::Comfort
+    )
+}
+
+fn available_on_support(p: &Pet, world: &World) -> bool {
+    p.skin == Skin::Claude
+        && !p.dragging
+        && !p.chase
+        && !p.auto_pursuit
+        && !p.forced_sleep
+        && p.pending_ground.is_none()
+        && p.social.is_none()
+        && p.social_motion.is_none()
+        && p.activity.is_none()
+        && p.socially_supported(world)
+}
+
 fn tower_eligible(
     refs: &[Option<&mut Pet>; CAP],
     i: usize,
@@ -1822,13 +2074,8 @@ fn tower_eligible(
     let p = refs[i].as_deref().unwrap();
     // The generic pair gate only admits Idle/Walk/Happy. That accidentally
     // excludes most friends when they are resting or looking around.
-    p.skin == Skin::Claude
-        && !p.dragging
-        && !p.chase
-        && p.social.is_none()
-        && p.activity.is_none()
-        && p.socially_supported(w)
-        && (manual || (p.activity_intensity > 0 && p.behavior_manual_lock <= 0.0))
+    available_on_support(p, w)
+        && (manual || willing_to_socialize(p))
         && matches!(
             p.state,
             State::Idle
@@ -1857,32 +2104,25 @@ fn free_eligible(
     i: usize,
     w: &World,
     s: &SocialCoordinator,
-    bypass_cooldown: bool,
+    manual: bool,
 ) -> bool {
     let p = refs[i].as_deref().unwrap();
-    eligible(p, w, false)
-        && (bypass_cooldown || p.activity_intensity > 0)
+    available_on_support(p, w)
+        && matches!(p.state, State::Idle | State::Walk | State::Happy)
+        && (manual || willing_to_socialize(p))
         && !s.pairs.iter().flatten().any(|x| x.a == p.id || x.b == p.id)
         && !s.tower.is_some_and(|g| g.ids[..g.len].contains(&p.id))
-        && (bypass_cooldown || !cooling(&s.cooldowns, p.id))
+        && (manual || !cooling(&s.cooldowns, p.id))
 }
-fn eligible(p: &Pet, w: &World, active: bool) -> bool {
-    p.skin == Skin::Claude
-        && !p.dragging
-        && !p.chase
-        && p.social.is_some() == active
-        && p.socially_supported(w)
-        && if active {
-            matches!(p.state, State::Social | State::Laptop | State::Idle)
-        } else {
-            matches!(p.state, State::Idle | State::Walk | State::Happy)
-        }
+fn willing_to_socialize(p: &Pet) -> bool {
+    p.activity_intensity > 0 && p.behavior_manual_lock <= 0.0 && !p.has_exploration_route()
 }
+
 fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f64) -> SocialKind {
     // Rough play is a rare, separately hashed choice so the established mix of
     // calmer interactions keeps its usual frequencies.
-    let rough_play = rough_play_willing(a)
-        && rough_play_willing(b)
+    let playful = active_play_willing(a) && active_play_willing(b);
+    let rough_play = playful
         && (a.id.wrapping_mul(0x9E37) ^ b.id.wrapping_mul(0x85EB))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(13);
@@ -1898,6 +2138,7 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
             3..=7 => SocialKind::HighFive,
             8..=12 => SocialKind::DanceTogether,
             13..=17 => SocialKind::ShareLaptop,
+            18 if playful => SocialKind::Leapfrog,
             _ => SocialKind::Comfort,
         }
     };
@@ -1926,7 +2167,7 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
 fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
     match kind {
         SocialKind::Greeting | SocialKind::Comfort | SocialKind::DanceTogether => {
-            (104.0 * scale, 300.0 * scale)
+            (104.0 * scale, GREETING_DISTANCE * scale)
         }
         SocialKind::HighFive => (74.0 * scale, 110.0 * scale),
         SocialKind::ShareLaptop => (100.0 * scale, 160.0 * scale),
@@ -1937,8 +2178,8 @@ fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
     }
 }
 
-/// Autonomous rough play needs two content Claudes with random activities on.
-fn rough_play_willing(p: &Pet) -> bool {
+/// Energetic automatic games need two content Claudes with random activities on.
+fn active_play_willing(p: &Pet) -> bool {
     p.auto_activities
         && p.activity_intensity >= 25
         && p.satisfaction >= 55.0
@@ -1969,6 +2210,26 @@ fn same_support(a: &Pet, b: &Pet, w: &World) -> bool {
     }
 }
 
+fn near_on_support(a: &Pet, b: &Pet, world: &World) -> bool {
+    (a.pos.y - b.pos.y).abs() <= 20.0 && same_support(a, b, world)
+}
+
+fn pair_distance(a: &Pet, b: &Pet) -> f64 {
+    (a.pos.x - b.pos.x).hypot(a.pos.y - b.pos.y)
+}
+
+fn pair_scale(a: &Pet, b: &Pet) -> f64 {
+    a.display_scale.max(b.display_scale).clamp(0.5, 3.0)
+}
+
+fn invitation_max_distance(kind: SocialKind, scale: f64) -> f64 {
+    if kind == SocialKind::HighFive {
+        96.0 * scale
+    } else {
+        social_distance_range(kind, scale).1
+    }
+}
+
 fn distance_allowed(kind: Option<SocialKind>, distance: f64) -> bool {
     match kind {
         Some(SocialKind::Tag) => distance <= 480.0,
@@ -1986,8 +2247,8 @@ fn can_start_kind(kind: SocialKind, a: &Pet, b: &Pet, w: &World) -> bool {
         return false;
     }
     let support = support_rect(a, w);
-    let scale = a.display_scale.max(b.display_scale).clamp(0.5, 3.0);
-    let d = (a.pos.x - b.pos.x).hypot(a.pos.y - b.pos.y);
+    let scale = pair_scale(a, b);
+    let d = pair_distance(a, b);
     let range = social_distance_range(kind, scale);
     if d < range.0 || d > range.1 {
         return false;

@@ -12,6 +12,19 @@ fn pet(id: u64, x: f64, y: f64) -> Pet {
 }
 
 #[test]
+fn resolving_a_midair_overlap_cannot_push_the_lower_pet_through_the_floor() {
+    let world = World::default();
+    let mut a = pet(1, 500., 1000.);
+    let mut b = pet(2, 500., 1035.);
+    a.state = State::Fall;
+    b.state = State::Fall;
+    let mut c = ContactCoordinator::new();
+    c.update(1. / 240., [&mut a, &mut b], &world);
+    assert!(a.pos.y < 1000.);
+    assert!(b.pos.y > 1035. && b.pos.y <= 1040.);
+}
+
+#[test]
 fn strong_horizontal_hit_transfers_inertia_and_cancels_idle_pose() {
     let world = World::default();
     let mut a = pet(1, 400.0, 1040.0);

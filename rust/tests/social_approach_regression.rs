@@ -93,6 +93,39 @@ fn far_invitation_walks_safely_then_starts_requested_game_at_each_scale() {
         }
     }
 }
+
+#[test]
+fn idle_friends_can_notice_each_other_and_meet_without_a_manual_request() {
+    let (w, mut pets, mut s, mut c, mut b) = setup(1.0);
+    pets[1].pos.x = 690.0;
+    pets[1].facing = 1.0;
+    s.frequency = 50;
+    for _ in 0..44 {
+        s.update(0.05, pets.iter_mut(), &w);
+    }
+    assert_eq!(s.stats.started, 0);
+    assert!(matches!(
+        pets[0].social_motion,
+        Some(SocialMotion::Run { .. })
+    ));
+    assert_eq!(pets[1].facing, -1.0);
+    assert!(SpeechEvent::SocialInvite
+        .lines()
+        .contains(&pets[0].bubble.as_deref().unwrap()));
+    assert!(pets[1].bubble.is_none());
+
+    for _ in 0..(3 * 240) {
+        frame(&w, &mut pets, &mut s, &mut c, &mut b);
+        if s.stats.started > 0 {
+            break;
+        }
+    }
+    assert_eq!(s.stats.started, 1);
+    assert!(pets.iter().all(|p| p.social.is_some()));
+    assert!(pets[0].pos.x > 400.0);
+    assert_eq!(c.strong_impacts, 0);
+}
+
 #[test]
 fn manual_command_or_drag_cancels_both_reservations_without_overriding_the_command() {
     for drag in [false, true] {

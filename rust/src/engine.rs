@@ -15,6 +15,7 @@ pub use impact_runtime::Knock;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
+use crate::activities::{ActivityId, CATALOG};
 use crate::dialogue::{Dialogue, SpeechEvent};
 use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
@@ -161,10 +162,9 @@ pub struct Pet {
     pub(crate) prior_reaction_windows: Vec<(usize, bool, bool, u64)>,
     pub(crate) current_reaction_windows: Vec<(usize, bool, bool, u64)>,
     pub(crate) reaction_baselined: bool,
-    pub(crate) last_activity: Option<crate::activities::ActivityId>,
+    recent_activities: [Option<ActivityId>; 4],
     pub(crate) pending_activity: Option<crate::activities::ActivityId>,
     pub(crate) rng: u64,
-    pub(crate) idle_for: f64,
     pub(crate) forced_sleep: bool,
     pub(crate) forced_sleep_max: f64,
     pub(crate) forced_sleep_armed: bool,
@@ -183,6 +183,7 @@ pub struct Pet {
     pub(crate) cooldown: f64,
     pub(crate) grab_cooldown: f64,
     pub(crate) explore_cooldown: f64,
+    floor_explore_misses: u8,
     pub(crate) peek_goal: Option<(usize, Vec2)>,
     pub(crate) peek_route_age: f64,
     pub(crate) behavior_velocity: Option<f64>,
@@ -306,10 +307,9 @@ impl Pet {
             prior_reaction_windows: Vec::with_capacity(256),
             current_reaction_windows: Vec::with_capacity(256),
             reaction_baselined: false,
-            last_activity: None,
+            recent_activities: [None; 4],
             pending_activity: None,
             rng: id.wrapping_mul(0x9e3779b97f4a7c15).max(1),
-            idle_for: 0.0,
             forced_sleep: false,
             forced_sleep_max: 0.0,
             forced_sleep_armed: false,
@@ -328,6 +328,7 @@ impl Pet {
             cooldown: 0.0,
             grab_cooldown: 0.0,
             explore_cooldown: 0.0,
+            floor_explore_misses: 0,
             peek_goal: None,
             peek_route_age: 0.0,
             behavior_velocity: None,
@@ -365,6 +366,9 @@ impl Pet {
         self.cooldown = (self.cooldown - dt).max(0.0);
         self.grab_cooldown = (self.grab_cooldown - dt).max(0.0);
         self.explore_cooldown = (self.explore_cooldown - dt).max(0.0);
+        if self.explore_cooldown > 0.0 || world.windows.is_empty() {
+            self.floor_explore_misses = 0;
+        }
         self.auto_activity_cooldown = (self.auto_activity_cooldown - dt).max(0.0);
         self.reaction_scan = (self.reaction_scan - dt).max(0.0);
         self.reaction_cooldown = (self.reaction_cooldown - dt).max(0.0);
@@ -586,6 +590,7 @@ impl Pet {
         self.behavior_manual_lock = 3.0;
         self.behavior_velocity = None;
         self.behavior_velocity_ttl = 0.0;
+        self.cancel_leapfrog();
         self.social_motion = None;
         self.cancel_auto_pursuit();
         self.cursor_dwell = 0.0;
@@ -603,6 +608,7 @@ impl Pet {
                 | State::Stretch
                 | State::LookAround
                 | State::Social
+                | State::Crouch
                 | State::Activity
                 | State::Dizzy
         ) {
@@ -702,9 +708,7 @@ impl Pet {
                 self.target = None;
                 if self.has_support(world) {
                     self.vel = Vec2::default();
-                    self.activity = Some(id);
-                    self.set_state(State::Activity, id.spec().duration);
-                    self.say_activity(id, id.spec().duration.min(3.0));
+                    self.begin_activity(id);
                 } else {
                     self.pending_activity = Some(id);
                     self.pending_ground = Some(State::Activity);
@@ -751,6 +755,7 @@ impl Pet {
         self.attention_target = None;
         self.attention_time = 0.0;
         self.cursor_dwell = 0.0;
+        self.cancel_leapfrog();
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -772,6 +777,7 @@ impl Pet {
         self.cancel_auto_pursuit();
         self.attention_target = None;
         self.attention_time = 0.0;
+        self.cancel_leapfrog();
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -813,6 +819,7 @@ impl Pet {
         self.cancel_auto_pursuit();
         self.attention_target = None;
         self.attention_time = 0.0;
+        self.cancel_leapfrog();
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -825,7 +832,13 @@ impl Pet {
         self.speak(SpeechEvent::Petted, 1.8);
         if matches!(
             self.state,
-            State::Idle | State::Walk | State::Sit | State::Social | State::Activity | State::Dizzy
+            State::Idle
+                | State::Walk
+                | State::Sit
+                | State::Social
+                | State::Crouch
+                | State::Activity
+                | State::Dizzy
         ) {
             self.set_state(State::Happy, 1.1);
         }
@@ -836,6 +849,7 @@ impl Pet {
         self.cancel_auto_pursuit();
         self.attention_target = None;
         self.attention_time = 0.0;
+        self.cancel_leapfrog();
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -940,11 +954,11 @@ impl Pet {
                 }
                 let next = self.pending_ground.take().unwrap_or(State::Idle);
                 if next == State::Activity {
-                    self.activity = self.pending_activity.take();
-                    if let Some(id) = self.activity {
-                        self.say_activity(id, id.spec().duration.min(3.0));
+                    if let Some(id) = self.pending_activity.take() {
+                        self.begin_activity(id);
+                    } else {
+                        self.set_state(State::Idle, 0.0);
                     }
-                    self.set_state(next, self.activity.map_or(0.0, |id| id.spec().duration));
                 } else {
                     self.set_state(next, pose_duration(next));
                 }
@@ -1661,7 +1675,17 @@ impl Pet {
         }
     }
 
+    pub(crate) fn has_exploration_route(&self) -> bool {
+        self.exploration_route.is_some()
+    }
+
     fn update_chase(&mut self, dt: f64, world: &World) {
+        if !valid_vec(world.cursor) {
+            if self.auto_pursuit {
+                self.finish_cursor_game();
+            }
+            return;
+        }
         let dx = world.cursor.x - self.pos.x;
         if self.auto_pursuit {
             self.auto_pursuit_time = (self.auto_pursuit_time - dt).max(0.0);
@@ -1707,12 +1731,11 @@ impl Pet {
         }
         // Hop toward a cursor that is well above us. The grounded check and
         // cooldown keep the chase from repeatedly launching in midair.
-        if self.cooldown <= 0.0 && self.has_support(world) && self.pos.y - world.cursor.y > 130.0 {
-            let rise = (self.pos.y - world.cursor.y - CURSOR_HOLD_DY).clamp(100.0, 650.0);
-            self.vel = Vec2::new(
-                (dx * 1.4).clamp(-320.0, 320.0),
-                -(2.0 * GRAVITY * rise).sqrt(),
-            );
+        let above_grip = self.pos.y - self.grip_height() - world.cursor.y;
+        if self.cooldown <= 0.0 && self.has_support(world) && above_grip > 40.0 {
+            let rise = above_grip.clamp(45.0, 650.0);
+            let launch = (2.0 * GRAVITY * rise).sqrt();
+            self.vel = Vec2::new((dx * GRAVITY / launch).clamp(-320.0, 320.0), -launch);
             self.surface = None;
             self.surface_id = None;
             self.surface_prev = None;
@@ -1721,15 +1744,39 @@ impl Pet {
             self.set_state(State::Jump, 0.0);
             return;
         }
-        self.facing = if dx < 0.0 { -1.0 } else { 1.0 };
-        self.pos.x += self.facing * RUN_SPEED * self.skin_speed() * dt;
-        self.set_state(State::Chase, 0.0);
+        let speed = RUN_SPEED * self.skin_speed();
+        let start = self.pos.x;
+        if dx.abs() > 1.0 {
+            self.facing = dx.signum();
+            self.pos.x += dx.clamp(-speed * dt, speed * dt);
+            self.clamp_to_area(world);
+        }
+        if !self.has_support(world) {
+            self.surface = None;
+            self.surface_id = None;
+            self.surface_prev = None;
+            self.vel = Vec2::new(self.facing * speed, 20.0);
+            self.set_state(State::Fall, 0.0);
+        } else if self.pos.x == start {
+            // Keep watching the pointer without running in place or rapidly
+            // flipping direction under an unreachable stationary cursor.
+            self.set_state(State::Idle, 0.0);
+        } else {
+            self.set_state(State::Chase, 0.0);
+        }
+    }
+
+    fn grip_height(&self) -> f64 {
+        CURSOR_HOLD_DY * self.display_scale.clamp(0.75, 3.0)
     }
 
     fn track_hold(&mut self, world: &World, dt: f64) {
         let cursor = world.cursor;
         if valid_vec(cursor) {
+            self.hold_offset.y = self.grip_height();
             self.pos = Vec2::new(cursor.x + self.hold_offset.x, cursor.y + self.hold_offset.y);
+        } else {
+            return;
         }
         let delta = Vec2::new(cursor.x - self.last_cursor.x, cursor.y - self.last_cursor.y);
         let movement = self
@@ -1760,25 +1807,61 @@ impl Pet {
     }
 
     fn update_idle_sleep(&mut self, world: &World) {
-        if world.idle_seconds >= IDLE_SLEEP {
-            self.idle_for = world.idle_seconds;
-        } else {
-            self.idle_for = 0.0;
-        }
+        // Wait for a natural break. In particular, replacing Land here
+        // would strand a scene requested while the pet was airborne.
         if !self.forced_sleep
-            && self.idle_for >= IDLE_SLEEP
+            && world.idle_seconds >= IDLE_SLEEP
             && world.video_window.is_none()
             && !self.dragging
+            && self.pending_ground.is_none()
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && !self.has_exploration_route()
+            && matches!(
+                self.state,
+                State::Idle | State::Walk | State::Run | State::Sit | State::Chase
+            )
             && self.has_support(world)
-            && !matches!(self.state, State::Fall | State::Jump | State::Thrown)
         {
+            self.cancel_auto_pursuit();
             self.vel = Vec2::default();
             self.set_state(State::Sleep, 0.0);
         }
     }
 
+    fn begin_activity(&mut self, id: ActivityId) {
+        // A manual replay counts once. Cancelled requests in mid-air don't
+        // displace activities the user actually saw.
+        let end = self
+            .recent_activities
+            .iter()
+            .position(|&v| v == Some(id))
+            .unwrap_or(self.recent_activities.len() - 1);
+        self.recent_activities[..=end].rotate_right(1);
+        self.recent_activities[0] = Some(id);
+        self.activity = Some(id);
+        let duration = id.spec().duration;
+        self.set_state(State::Activity, duration);
+        self.say_activity(id, duration.min(3.0));
+    }
+
+    fn next_activity(&mut self) -> ActivityId {
+        let roll = self.random();
+        let previous_group = self.recent_activities[0].map(|id| id.spec().group);
+        let mut available = CATALOG.iter().filter(|spec| {
+            Some(spec.group) != previous_group && !self.recent_activities.contains(&Some(spec.id))
+        });
+        let index = (roll * available.clone().count() as f64) as usize;
+        available.nth(index).unwrap_or(&CATALOG[0]).id
+    }
+
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
         if self.state != State::Idle
+            || !self.auto_activities
+            || self.behavior_manual_lock > 0.0
+            || self.social.is_some()
+            || self.social_motion.is_some()
+            || self.has_exploration_route()
             || self.dragging
             || self.chase
             || self.cursor_play_runs_left > 0
@@ -1786,26 +1869,13 @@ impl Pet {
         {
             return;
         }
-        if self.auto_activities
-            && self.auto_activity_cooldown <= 0.0
+        if self.auto_activity_cooldown <= 0.0
             && self.random_chance(dt * 0.1 * self.activity_intensity.min(100) as f64 / 50.0)
         {
-            let len = crate::activities::CATALOG.len();
-            let mut index = (self.random() * len as f64) as usize;
-            if self
-                .last_activity
-                .is_some_and(|last| len > 1 && crate::activities::CATALOG[index].id == last)
-            {
-                index = (index + 1) % len;
-            }
-            if let Some(spec) = crate::activities::CATALOG.get(index) {
-                self.last_activity = Some(spec.id);
-                self.activity = Some(spec.id);
-                self.auto_activity_cooldown = 20.0 + self.random() * 15.0;
-                self.set_state(State::Activity, spec.duration);
-                self.say_activity(spec.id, spec.duration.min(3.0));
-                return;
-            }
+            let id = self.next_activity();
+            self.auto_activity_cooldown = 20.0 + self.random() * 15.0;
+            self.begin_activity(id);
+            return;
         }
         if !self.random_chance(dt * 0.01 * self.activity_intensity.min(100) as f64 / 50.0) {
             return;
@@ -1945,8 +2015,12 @@ impl Pet {
             return;
         }
         match intent {
-            crate::behavior::BehaviorIntent::Observe
-            | crate::behavior::BehaviorIntent::CalmActivity => {
+            crate::behavior::BehaviorIntent::CalmActivity => {
+                // A passing glance doesn't take over the walking scheduler.
+                self.attention_target = target;
+                self.attention_time = 0.65 + (self.id % 4) as f64 * 0.12;
+            }
+            crate::behavior::BehaviorIntent::Observe => {
                 self.attention_target = target;
                 self.attention_time = 1.8;
                 self.set_state(State::LookAround, 1.0);
@@ -1958,9 +2032,13 @@ impl Pet {
 
     pub(crate) fn contact_position(&mut self, position: Vec2, world: &World, body_half_width: f64) {
         if !self.dragging && position.x.is_finite() && position.y.is_finite() {
-            self.pos = position;
+            // Overlap correction happens after the physics step. It can push
+            // the lower of two airborne pets through the floor in a pile-up.
+            self.pos.x = position.x;
             let area = world.area_at(self.pos);
+            self.pos.y = position.y;
             if valid_rect(area) {
+                self.pos.y = self.pos.y.min(area.bottom());
                 let inset = body_half_width.max(0.0).min(area.w * 0.5);
                 let (left_connected, right_connected) =
                     horizontal_neighbors(area, self.pos.y, world);
@@ -2081,8 +2159,20 @@ impl Pet {
         true
     }
 
+    pub(crate) fn eye_position(&self) -> Vec2 {
+        let low = matches!(
+            self.state,
+            State::Sit | State::Sleep | State::Ledge | State::Laptop | State::Crouch
+        );
+        let height = if low { 25.0 } else { 40.0 };
+        Vec2::new(
+            self.pos.x,
+            self.pos.y - height * self.display_scale.clamp(0.75, 3.0),
+        )
+    }
+
     fn update_gaze(&mut self, dt: f64, world: &World) {
-        let eye = Vec2::new(self.pos.x, self.pos.y - 40.0);
+        let eye = self.eye_position();
         let dx = world.cursor.x - eye.x;
         let dy = world.cursor.y - eye.y;
         let length = dx.hypot(dy);
@@ -2810,25 +2900,34 @@ impl Pet {
         }
         self.vel = Vec2::default();
         self.set_state(state, duration);
+        // Explicit replay starts a new gesture, even when set_state keeps the
+        // current state. Do not reset the clock for ordinary physics updates.
+        self.state_time = 0.0;
     }
 
     fn try_catch_cursor(&mut self, world: &World) -> bool {
-        if self.grab_cooldown > 0.0 || self.state == State::Hold || self.skin != Skin::Claude {
+        if self.grab_cooldown > 0.0
+            || self.state == State::Hold
+            || self.skin != Skin::Claude
+            || !valid_vec(world.cursor)
+        {
             return false;
         }
-        let grip = Vec2::new(self.pos.x, self.pos.y - CURSOR_HOLD_DY);
+        let height = self.grip_height();
+        let grip = Vec2::new(self.pos.x, self.pos.y - height);
         if distance(world.cursor, grip) > 40.0 {
             return false;
         }
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;
+        self.ui_surface = None;
         self.vel = Vec2::default();
         self.shake_samples.clear();
         self.shake_samples.push_back((self.time, world.cursor));
         self.last_cursor = world.cursor;
-        self.hold_offset = Vec2::new(0.0, CURSOR_HOLD_DY);
-        self.pos = Vec2::new(world.cursor.x, world.cursor.y + CURSOR_HOLD_DY);
+        self.hold_offset = Vec2::new(0.0, height);
+        self.pos = Vec2::new(world.cursor.x, world.cursor.y + height);
         self.set_state(State::Hold, 0.0);
         self.speak(SpeechEvent::CursorHold, 1.5);
         true
@@ -2914,6 +3013,69 @@ fn direction_reversals(samples: &VecDeque<(f64, Vec2)>) -> usize {
 #[cfg(test)]
 mod responsive_engine_tests {
     use super::*;
+
+    #[test]
+    fn automatic_scenes_rotate_groups_and_remember_manual_replays() {
+        let world = World::default();
+        let mut pet = Pet::new(8, Skin::Claude, Vec2::new(500., 1040.));
+        pet.state = State::Idle;
+        for index in [2, 3, 4, 5, 4] {
+            pet.command(Command::Activity(CATALOG[index].id), &world);
+        }
+        assert_eq!(
+            pet.recent_activities,
+            [4, 5, 3, 2].map(|i| Some(CATALOG[i].id))
+        );
+        for _ in 0..500 {
+            let next = pet.next_activity();
+            assert!(!pet.recent_activities.contains(&Some(next)));
+            assert_ne!(next.spec().group, pet.activity.unwrap().spec().group);
+            pet.begin_activity(next);
+        }
+    }
+
+    #[test]
+    fn disabled_random_activities_also_suppress_legacy_idle_scenes() {
+        let mut pet = Pet::new(17, Skin::Claude, Vec2::new(500., 1040.));
+        pet.state = State::Idle;
+        pet.auto_activities = false;
+        pet.activity_intensity = 100;
+        let world = World::default();
+        for _ in 0..12000 {
+            pet.update_idle_animation(0.05, &world);
+            assert_eq!(pet.state, State::Idle);
+        }
+    }
+
+    #[test]
+    fn manual_actions_cancel_prepared_leapfrog() {
+        let world = World {
+            work_areas: vec![Rect::new(0., 0., 1000., 700.)],
+            ..World::default()
+        };
+        for action in 0..5 {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(300., 700.));
+            pet.prepare_leapfrog(
+                Vec2::new(500., 700.),
+                2,
+                crate::leapfrog::Arc {
+                    launch: 600.,
+                    vx: 200.,
+                    start_y: 600.,
+                },
+            );
+            match action {
+                0 => pet.command(Command::Climb, &world),
+                1 => pet.pet(),
+                2 => pet.drag_to(Vec2::new(320., 600.)),
+                3 => pet.release(Vec2::new(100., -200.)),
+                _ => pet.jump(),
+            }
+            assert!(pet.leapfrog_arc.is_none(), "action {action}");
+            assert!(pet.social_motion.is_none(), "action {action}");
+            assert_ne!(pet.state, State::Crouch, "action {action}");
+        }
+    }
 
     fn cursor_perch_world() -> World {
         World {

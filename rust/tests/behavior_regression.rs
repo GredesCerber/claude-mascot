@@ -26,6 +26,67 @@ fn crowded_pets_are_smoothly_spaced_and_ids_survive_reordering() {
 }
 
 #[test]
+fn settled_neighbors_resume_their_own_plans_on_an_empty_desktop() {
+    let world = World::default();
+    let mut pets = [pet(1, 500., 1040.), pet(2, 510., 1040.)];
+    for p in &mut pets {
+        p.auto_activities = false;
+        p.auto_reactions = false;
+        p.activity_intensity = 0;
+    }
+    let mut c = BehaviorCoordinator::new(BehaviorSettings::default());
+    for _ in 0..120 {
+        for p in &mut pets {
+            p.update(0.05, &world);
+        }
+        c.update(0.05, &mut pets, &world);
+    }
+    assert!((pets[0].pos.x - pets[1].pos.x).abs() > 125.);
+    assert!(pets.iter().all(|p| p.state == State::Idle));
+    assert!(!c.events().any(|e| e.reason == BehaviorReason::Crowded));
+    let mut resumed = [false; 2];
+    for _ in 0..1200 {
+        for (i, p) in pets.iter_mut().enumerate() {
+            p.activity_intensity = 70;
+            p.update(0.05, &world);
+            resumed[i] |= matches!(p.state, State::Walk | State::Run | State::Jump | State::Sit);
+        }
+        c.update(0.05, &mut pets, &world);
+    }
+    assert_eq!(resumed, [true, true]);
+}
+
+#[test]
+fn neighbors_exchange_staggered_glances_without_interrupting_idle() {
+    let world = World::default();
+    let mut pets = [
+        pet(1, 500., 1040.),
+        pet(2, 680., 1040.),
+        pet(3, 925., 1040.),
+    ];
+    let mut first = [None; 3];
+    let mut c = BehaviorCoordinator::new(BehaviorSettings::default());
+    for frame in 0..45 {
+        for p in &mut pets {
+            p.activity_intensity = 0;
+            p.update(0.05, &world);
+        }
+        c.update(0.05, pets.iter_mut().rev(), &world);
+        for (i, p) in pets.iter().enumerate() {
+            assert_eq!(p.state, State::Idle);
+            if let Some(point) = p.attention_target {
+                assert_eq!(point, Vec2::new([680., 500., 680.][i], 1000.));
+                first[i].get_or_insert(frame);
+            }
+        }
+    }
+    assert!(first.iter().all(Option::is_some));
+    assert_ne!(first[0], first[1]);
+    assert_ne!(first[1], first[2]);
+    assert!(pets.iter().all(|p| p.attention_target.is_none()));
+}
+
+#[test]
 fn manual_and_different_level_pets_are_untouched() {
     let world = World::default();
     let mut a = pet(1, 500.0, 1040.0);

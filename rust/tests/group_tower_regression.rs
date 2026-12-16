@@ -271,3 +271,103 @@ fn grabbing_active_tower_jumper_does_not_apply_planned_velocity() {
     assert!(ps.iter().all(|p| p.social.is_none()));
     assert_eq!(c.stats.cancelled, 1);
 }
+
+#[test]
+fn selected_resting_friend_can_accept_a_manual_tower_invitation() {
+    for state in [State::Sit, State::Dance, State::Wave] {
+        let w = world(1040.0);
+        let mut ps = pets(3, 1040.0, 1.0);
+        ps[0].state = state;
+        let mut c = SocialCoordinator::new();
+        c.request_tower(Some(ps[0].id));
+        c.update(0.0, ps.iter_mut(), &w);
+        assert_eq!(c.stats.started, 1, "selected friend was {state:?}");
+        assert!(ps.iter().all(|p| p.social.is_some()));
+    }
+}
+
+#[test]
+fn resizing_a_forming_or_held_tower_releases_every_level_without_teleporting() {
+    for held in [false, true] {
+        for changed in 0..3 {
+            for scale in [0.75, 3.0] {
+                let w = world(1040.0);
+                let mut ps = pets(3, 1040.0, 1.0);
+                let mut c = SocialCoordinator::new();
+                c.frequency = 0;
+                c.request_tower(Some(1));
+                c.update(0.0, ps.iter_mut(), &w);
+                if held {
+                    for _ in 0..2400 {
+                        for p in &mut ps {
+                            p.update(1.0 / 240.0, &w);
+                        }
+                        c.update(1.0 / 240.0, ps.iter_mut(), &w);
+                        if ps
+                            .iter()
+                            .filter(|p| matches!(p.social_motion, Some(SocialMotion::Perch { .. })))
+                            .count()
+                            == 2
+                        {
+                            break;
+                        }
+                    }
+                    assert_eq!(
+                        ps.iter()
+                            .filter(|p| matches!(p.social_motion, Some(SocialMotion::Perch { .. })))
+                            .count(),
+                        2
+                    );
+                }
+                ps[changed].display_scale = scale;
+                let positions: Vec<_> = ps.iter().map(|p| p.pos).collect();
+                let perched: Vec<_> = ps
+                    .iter()
+                    .map(|p| matches!(p.social_motion, Some(SocialMotion::Perch { .. })))
+                    .collect();
+                c.update(1.0 / 240.0, ps.iter_mut(), &w);
+                assert_eq!(
+                    c.stats.cancelled, 1,
+                    "held={held} changed={changed} scale={scale}"
+                );
+                for ((p, pos), was_perched) in ps.iter().zip(positions).zip(perched) {
+                    assert_eq!(
+                        p.pos, pos,
+                        "cancellation must preserve the current position"
+                    );
+                    assert!(p.social.is_none() && p.social_motion.is_none());
+                    if was_perched {
+                        assert_eq!(p.state, State::Fall);
+                    }
+                }
+                for _ in 0..2400 {
+                    for p in &mut ps {
+                        p.update(1.0 / 240.0, &w);
+                    }
+                    c.update(1.0 / 240.0, ps.iter_mut(), &w);
+                }
+                assert!(ps
+                    .iter()
+                    .all(|p| (p.pos.y - 1040.0).abs() < 3.0 && p.state != State::Crouch));
+                // A new invitation must plan with the new participant dimensions.
+                for p in &mut ps {
+                    p.state = State::Idle;
+                }
+                c.request_tower(Some(1));
+                c.update(0.0, ps.iter_mut(), &w);
+                assert_eq!(c.stats.started, 2);
+                let jumper = ps
+                    .iter()
+                    .find(|p| matches!(p.social_motion, Some(SocialMotion::Leap { .. })))
+                    .unwrap();
+                if let Some(SocialMotion::Leap { target, owner_id }) = jumper.social_motion {
+                    let owner = ps.iter().find(|p| p.id == owner_id).unwrap();
+                    assert_eq!(
+                        target.y,
+                        1039.0 - 55.0 * jumper.display_scale.max(owner.display_scale)
+                    );
+                }
+            }
+        }
+    }
+}
