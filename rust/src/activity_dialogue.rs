@@ -544,6 +544,559 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
         "Всё, теперь отдыхаю",
     ],
 ];
+const ENGLISH: [&[&str]; 78] = [
+    // angry-at-laptop
+    &[
+        "Typing angry code!",
+        "My code is grumpy too",
+        "What kind of line is that?",
+        "Let's talk, laptop",
+    ],
+    // angry-pixel-coffee
+    &[
+        "Coffee will wake me up!",
+        "A sip for a little pep",
+        "My claws need coffee",
+        "Now I'm awake",
+    ],
+    // angry-powerful-lightning
+    &[
+        "What a jolt!",
+        "There goes a spark!",
+        "Nothing can stop me today",
+        "Claws all charged",
+    ],
+    // api-success-pixel
+    &[
+        "I'll draw the API response!",
+        "The reply's in my window",
+        "A check mark on the mockup!",
+        "That turned out nicely",
+    ],
+    // artboard-24cla
+    &[
+        "Time for a little party!",
+        "My own little party",
+        "Hooray, a golden moment!",
+        "That calls for a celebration",
+    ],
+    // artboard-24cla2
+    &[
+        "A little rest...",
+        "Five more minutes",
+        "My eyes are closing",
+        "I'll just rest my eyes",
+    ],
+    // artboard-24cla3
+    &[
+        "Holding my shield tight!",
+        "This shield's bigger than me!",
+        "It's cozy behind this shield",
+        "Little crab on guard",
+    ],
+    // artboard-25cla
+    &[
+        "One step at a time!",
+        "Tap, tap, tap!",
+        "Keep up, little feet",
+        "I'll walk there and back",
+    ],
+    // artboard-25cla2
+    &[
+        "Time for pixel games!",
+        "One more round!",
+        "Here comes a high score",
+        "Come on, pixels!",
+    ],
+    // artboard-25cla3
+    &[
+        "My garden's growing!",
+        "Here's my little garden",
+        "Look at these little sprouts",
+        "You can never have too much green",
+    ],
+    // artboard-2cla
+    &[
+        "I'll make a chart!",
+        "A bar here, a bar there",
+        "That's a nice-looking chart",
+        "I like a tidy chart",
+    ],
+    // artboard-2cla2
+    &[
+        "Oops, a pixel error!",
+        "Oh, the icon turned red",
+        "Well, that's a twist",
+        "I don't like that little X",
+    ],
+    // artboard-2cla3
+    &[
+        "A new look today!",
+        "How do you like my outfit?",
+        "I'm all dressed up today",
+        "Does blue suit me?",
+    ],
+    // artboard-3cla
+    &[
+        "Let's talk in bubbles!",
+        "We've got things to discuss",
+        "Your turn, little bubble",
+        "Claws can only say so much",
+    ],
+    // artboard-3cla2
+    &[
+        "Sparks are flying!",
+        "Look at those sparks!",
+        "Fireworks for a little crab",
+        "I can't reach that spark",
+    ],
+    // artboard-3cla3
+    &[
+        "Let me think of an idea!",
+        "A little light gave me an idea",
+        "I think I've got something",
+        "A bright idea!",
+    ],
+    // artboard-4cla
+    &[
+        "I'm keeping this idea safe!",
+        "This idea's close to my heart",
+        "I'll hold it gently",
+        "I like this one",
+    ],
+    // artboard-4cla2
+    &[
+        "The pixels are spinning!",
+        "Where'd all the pixels go?",
+        "What a commotion!",
+        "Now to put it all together",
+    ],
+    // artboard-4cla3
+    &[
+        "I'll wait one more moment!",
+        "The sand's trickling down",
+        "A little patience",
+        "No rush, little clock",
+    ],
+    // baking-steaming-pie
+    &[
+        "The pie's almost ready!",
+        "Can you smell it?",
+        "Careful not to burn my claws",
+        "Who wants a slice?",
+    ],
+    // broken-heart-sad
+    &[
+        "I'll hug this little heart.",
+        "Hang in there, little heart",
+        "I could use a friendly claw",
+        "It's okay. This will pass",
+    ],
+    // building-colorful-blocks
+    &[
+        "Block by block!",
+        "And one more on top",
+        "Just don't fall",
+        "My colorful little build",
+    ],
+    // confusion-spiral-pixel
+    &[
+        "I'll untangle this thought!",
+        "My thoughts are all knotted up",
+        "One loose end at a time",
+        "My head's spinning with ideas",
+    ],
+    // crying-sad-reaction
+    &[
+        "The tears will dry soon.",
+        "I'm a little sad",
+        "I'll sit quietly for a bit",
+        "I'll breathe out and let it pass",
+    ],
+    // data-blocks-pixel
+    &[
+        "I'll put these blocks in place!",
+        "A spot for every block",
+        "Tidying up my blocks",
+        "That's much clearer",
+    ],
+    // debugging-system-bugs
+    &[
+        "Looking for a bug in the picture!",
+        "Where's that little bug hiding?",
+        "This bug's just in the picture",
+        "Come on out, little bug",
+    ],
+    // developer-pair-programming-scene
+    &[
+        "Let's code together!",
+        "Writing code is more fun together",
+        "Let's think through this line",
+        "Claws to the keyboard!",
+    ],
+    // disconnected-plug-pixel
+    &[
+        "I'll check the plug in the picture!",
+        "Where did the outlet go?",
+        "The plug's looking for its home",
+        "Don't get tangled, little cord",
+    ],
+    // dizzy-failed-state
+    &[
+        "I need to catch my breath!",
+        "Everything's spinning a bit",
+        "Wait, which way is up?",
+        "A little break for my head",
+    ],
+    // error-state-pixel
+    &[
+        "Oops, something went wrong!",
+        "That pink icon surprised me",
+        "Oops, let's try again",
+        "Easy now, we'll figure it out",
+    ],
+    // examining-green-globe
+    &[
+        "Let's look at this ball up close!",
+        "So round and green",
+        "I'll turn it around",
+        "I want a closer look",
+    ],
+    // failed-process-error
+    &[
+        "I'll try again!",
+        "The first try doesn't count",
+        "I'll get it this time",
+        "No worries. Starting over",
+    ],
+    // fast-performance-trail
+    &[
+        "Quick, quick!",
+        "My feet are a blur",
+        "Try and catch me!",
+        "Look at me go",
+    ],
+    // fine-under-pressure
+    &[
+        "Breathing slow and steady.",
+        "I'm calm. Mostly",
+        "No need to rush",
+        "In, out, claws steady",
+    ],
+    // growing-pixel-nature
+    &[
+        "Let it all grow!",
+        "Another little green leaf",
+        "Grow, little ones",
+        "Look how green it is now",
+    ],
+    // happy-pixel-celebrating
+    &[
+        "Hooray, it worked!",
+        "I did it! I did it!",
+        "Even my claws are cheering",
+        "A little crab victory",
+    ],
+    // holding-ancient-scroll
+    &[
+        "Reading an old scroll!",
+        "What's in this scroll?",
+        "These letters look ancient",
+        "I'm reading very carefully",
+    ],
+    // holding-green-leaf
+    &[
+        "Holding the leaf gently.",
+        "This leaf is almost an umbrella",
+        "Hello, little green friend",
+        "Holding it by the very edge",
+    ],
+    // idea-lightbulb-pixel
+    &[
+        "I think I've got it!",
+        "Oh, the light bulb lit up!",
+        "I've got an idea!",
+        "What if I try it this way?",
+    ],
+    // in-constant-loop
+    &[
+        "One pixel at a time!",
+        "Here goes that same circle again",
+        "Round and round we go",
+        "Crab déjà vu",
+    ],
+    // in-glowing-aura
+    &[
+        "I'm glowing a little!",
+        "Just a little light from me",
+        "I'm in a glowing mood today",
+        "A warm little cloud around me",
+    ],
+    // infrastructure-server-stacks
+    &[
+        "I'll build a block tower!",
+        "These blocks look like servers",
+        "This little tower will be straight",
+        "A rack for my mockup",
+    ],
+    // it-depends-sign
+    &[
+        "It all depends on the context!",
+        "Depends how you look at it",
+        "There's a little nuance here",
+        "Better think it through first",
+    ],
+    // lab-science-testing
+    &[
+        "Setting up my experiment!",
+        "What's brewing in the flask?",
+        "A little crab experiment",
+        "My lab claws are ready",
+    ],
+    // lifting-heavy-barbell
+    &[
+        "I'll lift on three!",
+        "Whew, that's heavy!",
+        "One, two... lift!",
+        "My claws are getting stronger",
+    ],
+    // love-cloud-pixel
+    &[
+        "Sending a warm hello!",
+        "Here comes a cloud of kindness",
+        "Catch this little heart",
+        "With love from a little crab",
+    ],
+    // malware-detection-window
+    &[
+        "Looking at a pixel window.",
+        "The bugs are only in the picture",
+        "What are those icons?",
+        "I'll take a closer look at this mockup",
+    ],
+    // managing-server-rack
+    &[
+        "I'll line up these blocks!",
+        "This rack likes tidy rows",
+        "This block goes a little left",
+        "Everything on its own shelf",
+    ],
+    // marking-critical-error
+    &[
+        "I'll mark this detail!",
+        "An important mark on the mockup",
+        "I'll keep an eye on this line",
+        "Don't get lost, little icon",
+    ],
+    // multi-window-workflow
+    &[
+        "Switching windows!",
+        "So many windows!",
+        "This goes here, that goes there",
+        "I need another pair of claws",
+    ],
+    // nature-growth-mushrooms
+    &[
+        "The mushrooms are growing!",
+        "Just look at those mushrooms",
+        "A little mushroom forest",
+        "What a cap on that mushroom",
+    ],
+    // planting-small-trees
+    &[
+        "I'll plant another sprout!",
+        "One more little tree",
+        "Hang in there, little sprout!",
+        "There'll be a forest here someday",
+    ],
+    // processing-logic-symbols
+    &[
+        "I'll line up the symbols!",
+        "This icon goes with that one",
+        "The logic is coming together",
+        "Let's put everything in order",
+    ],
+    // professional-documentation-audit
+    &[
+        "Checking the notes in the picture.",
+        "Letters like to be neat",
+        "I'll check these drawn notes",
+        "A place for every note",
+    ],
+    // reading-data-document
+    &[
+        "Reading a pixel page!",
+        "Now, what's on this page?",
+        "Interesting little pixel letters",
+        "I'll turn the page again",
+    ],
+    // refresh-sync-pixel
+    &[
+        "Spinning a pixel loop!",
+        "The arrows go round and round",
+        "Lap after lap",
+        "Another turn!",
+    ],
+    // repairing-with-tools
+    &[
+        "I'll fix this toy part!",
+        "Where's my little wrench?",
+        "Hold on tight, little part",
+        "The crab repair crew is here",
+    ],
+    // reviewing-long-data-log
+    &[
+        "Scrolling through a long feed!",
+        "Wow, this feed is long",
+        "Another line, then another",
+        "Where does this roll end?",
+    ],
+    // rocket-launch-success
+    &[
+        "Three, two, one, liftoff!",
+        "Crab rocket ready to launch!",
+        "The countdown's started",
+        "Off to the pixel stars",
+    ],
+    // secure-access-padlock
+    &[
+        "I'll lock it up!",
+        "The little key fits",
+        "Click, all locked!",
+        "This toy lock has its own key",
+    ],
+    // server-stack-pixel
+    &[
+        "Counting a stack of blocks!",
+        "One block, two blocks",
+        "Hope I don't lose count",
+        "That's a tidy stack",
+    ],
+    // sleeping-soundly
+    &[
+        "Sleeping quietly...",
+        "I'm a crab in my own dream",
+        "Shh, crab dreams",
+        "My claws are resting too",
+    ],
+    // stealth-ninja-security
+    &[
+        "Stepping softly on the pixels!",
+        "You can barely see me",
+        "Very quiet, on little feet",
+        "The shadow of a little crab",
+    ],
+    // success-achievement-milestone
+    &[
+        "What an achievement!",
+        "Another little summit",
+        "That's a well-earned check mark!",
+        "I should be proud of myself",
+    ],
+    // system-error-alert
+    &[
+        "Looking at the card.",
+        "This card needs attention",
+        "A pink signal in the picture",
+        "What's that little mark?",
+    ],
+    // system-monitoring-dashboard
+    &[
+        "Watching the panel lights!",
+        "The lights are winking",
+        "My little control panel",
+        "I like watching the lights",
+    ],
+    // thinking-in-code
+    &[
+        "Thinking about a line of code.",
+        "I can't get that line out of my head",
+        "What if the bracket goes here?",
+        "I need to think a little longer",
+    ],
+    // thinking-pixel-bubble
+    &[
+        "A thought popped up!",
+        "My thought floats into a bubble",
+        "I think I've almost got it",
+        "I'll catch that idea by the tail",
+    ],
+    // tracking-multiple-locations
+    &[
+        "I'll mark some spots on the map!",
+        "One dot here, another over here",
+        "Plotting a pixel route",
+        "A map for little crab walks",
+    ],
+    // trending-up-pixel
+    &[
+        "The arrow's creeping up!",
+        "Up, a little higher",
+        "The arrow's growing!",
+        "If only my mood went up like that",
+    ],
+    // user-profile-settings
+    &[
+        "Picking avatar colors!",
+        "This color suits the avatar",
+        "Maybe a different shade?",
+        "I'll put together a nice look",
+    ],
+    // visualizing-tree-data
+    &[
+        "Drawing data branches!",
+        "Branch by branch, leaf by leaf",
+        "It's a tree made of data",
+        "Hope I don't get tangled in the branches",
+    ],
+    // welcome-pixel-banner
+    &[
+        "Good to see you!",
+        "Come on in, I'm already here!",
+        "Glad to have company!",
+        "Make yourself comfortable",
+    ],
+    // with-success-checkmark
+    &[
+        "Done! Check mark time!",
+        "The check mark's in place",
+        "Now it's ready!",
+        "One little job done",
+    ],
+    // writing-software-code
+    &[
+        "Typing pixel code!",
+        "The keys won't press themselves",
+        "My claws are typing a story",
+        "One more line of code",
+    ],
+    &[
+        "Raising our flag!",
+        "Wind in the pixels",
+        "Little flag, big cheer",
+        "Can everyone see?",
+    ],
+    &[
+        "A party for both claws!",
+        "Confetti to the right! Now the left!",
+        "Tap, tap, hooray!",
+        "Another handful of joy",
+    ],
+    &[
+        "Two more reps!",
+        "My claws are getting stronger",
+        "Lift, hold, lower",
+        "That's it. Time to rest",
+    ],
+];
+pub fn lines() -> &'static [&'static [&'static str]; 78] {
+    if crate::language::russian() {
+        &ACTIVITY_LINES
+    } else {
+        &ENGLISH
+    }
+}
+
 pub const ACTIVITY_SLUGS: [&str; 78] = [
     "angry-at-laptop",
     "angry-pixel-coffee",

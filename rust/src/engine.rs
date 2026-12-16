@@ -48,8 +48,9 @@ impl<'de> Deserialize<'de> for Skin {
     {
         let skin = String::deserialize(deserializer)?;
         match skin.as_str() {
+            // This retired value is read-only compatibility for old saves.
             "Claude" | "Tagilla" => Ok(Self::Claude),
-            _ => Err(de::Error::unknown_variant(&skin, &["Claude", "Tagilla"])),
+            _ => Err(de::Error::unknown_variant(&skin, &["Claude"])),
         }
     }
 }

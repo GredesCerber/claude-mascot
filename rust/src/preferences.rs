@@ -26,24 +26,21 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const CLASS: &[u16] = &[
     67, 108, 97, 117, 100, 101, 77, 97, 115, 99, 111, 116, 80, 114, 101, 102, 115, 0,
 ];
-const TITLE: &[u16] = &[
-    67, 108, 97, 117, 100, 101, 32, 77, 97, 115, 99, 111, 116, 32, 8212, 32, 1053, 1072, 1089,
-    1090, 1088, 1086, 1081, 1082, 1080, 0,
-];
+
 const ID_NAV_BASE: i32 = 3000;
 const FIXED: usize = usize::MAX;
 const ACTIONS: usize = 7;
 // Stable page IDs keep scroll positions and command routing independent of
 // the order users see in the sidebar.
-const PAGES: [(usize, &str); 8] = [
-    (0, "Внешний вид"),
-    (ACTIONS, "Действия"),
-    (5, "Галерея"),
-    (1, "Поведение"),
-    (3, "Компания"),
-    (2, "Окна и ярлыки"),
-    (4, "Система и FPS"),
-    (6, "Обновления"),
+const PAGES: [(usize, (&str, &str)); 8] = [
+    (0, ("Appearance", "Внешний вид")),
+    (ACTIONS, ("Actions", "Действия")),
+    (5, ("Gallery", "Галерея")),
+    (1, ("Behavior", "Поведение")),
+    (3, ("Friends", "Компания")),
+    (2, ("Windows & icons", "Окна и ярлыки")),
+    (4, ("System & FPS", "Система и FPS")),
+    (6, ("Updates", "Обновления")),
 ];
 const ID_FREQ_BASE: i32 = 2000;
 const ID_PRESET_BASE: i32 = 2010;
@@ -58,6 +55,7 @@ const ID_ADD_PET: i32 = 2020;
 const ID_REMOVE_PET: i32 = 2021;
 const ID_RETURN_ALL: i32 = 2022;
 const ID_PET: i32 = 100;
+const ID_LANGUAGE: i32 = 109;
 const ID_FPS: i32 = 101;
 const ID_SCALE: i32 = 102;
 const ID_RESET_SCALE: i32 = 106;
@@ -130,7 +128,7 @@ impl Default for PreferencesState {
         Self {
             selected_pet_id: 1,
             pet_ids: vec![1],
-            pet_names: vec!["Клод №1".into()],
+            pet_names: vec![crate::language::text("Claude #1", "Клод №1").into()],
             company_names: Vec::new(),
             body_color: 0xD97757,
             fps: 60,
@@ -157,6 +155,7 @@ impl Default for PreferencesState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreferencesEvent {
+    SetLanguage(crate::language::Language),
     SelectPet(u64),
     SetFps(u32),
     SetScale(f64),
@@ -308,7 +307,11 @@ impl PreferencesWindow {
             CreateWindowExW(
                 WS_EX_APPWINDOW | WS_EX_CONTROLPARENT,
                 CLASS.as_ptr(),
-                TITLE.as_ptr(),
+                wide(crate::language::text(
+                    "Claude Mascot · Settings",
+                    "Claude Mascot · Настройки",
+                ))
+                .as_ptr(),
                 WS_OVERLAPPEDWINDOW | WS_VSCROLL | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -395,6 +398,12 @@ impl PreferencesWindow {
             if let Some(gallery) = self.state.gallery.as_mut() {
                 gallery.set_active(self.state.page == 5);
             }
+        }
+    }
+    pub fn focus_language(&mut self) {
+        unsafe {
+            select_page(&mut self.state, 4);
+            SetFocus(GetDlgItem(self.hwnd, ID_LANGUAGE));
         }
     }
     pub fn company_message(&mut self, message: &str) {
@@ -739,15 +748,28 @@ unsafe fn combo_item(hwnd: HWND, text: &str) {
 unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     s.build_page = FIXED;
     heading(s, "Claude Mascot", 20, 21, 172)?;
-    label(s, "Ctrl+Tab · разделы", 20, 60, 172)?;
-    label(s, "Питомец", 220, 22, 90)?;
+    label(
+        s,
+        crate::language::text("Ctrl+Tab · sections", "Ctrl+Tab · разделы"),
+        20,
+        60,
+        172,
+    )?;
+    label(s, crate::language::text("Pet", "Питомец"), 220, 22, 90)?;
     s.pet_combo = combo(s, ID_PET, 310, 18, 308)?;
-    button(s, "Пауза всем", ID_PAUSE_ALL, 638, 16, 152)?;
+    button(
+        s,
+        crate::language::text("Pause all", "Пауза всем"),
+        ID_PAUSE_ALL,
+        638,
+        16,
+        152,
+    )?;
     s.scope_label = add_child(s, "STATIC", "", 0, 0, 0, 220, 60, 574, 24);
     for (row, &(page, title)) in PAGES.iter().enumerate() {
         button(
             s,
-            title,
+            crate::language::text(title.0, title.1),
             ID_NAV_BASE + page as i32,
             14,
             108 + row as i32 * 34,
@@ -756,9 +778,21 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     }
     s.build_page = 0;
     let mut y = 112;
-    heading(s, "Внешний вид", 20, y, 400)?;
+    heading(
+        s,
+        crate::language::text("Appearance", "Внешний вид"),
+        20,
+        y,
+        400,
+    )?;
     y += 38;
-    label(s, "Цвет тела", 20, y, 150)?;
+    label(
+        s,
+        crate::language::text("Body color", "Цвет тела"),
+        20,
+        y,
+        150,
+    )?;
     s.color_swatch = add_child(
         s,
         "STATIC",
@@ -774,14 +808,34 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     if s.color_swatch.is_null() {
         return Err(last_error("CreateWindowExW color swatch"));
     }
-    button(s, "Выбрать цвет…", ID_COLOR_BUTTON, 255, y, 150)?;
-    button(s, "Сбросить цвет", ID_RESET_COLOR, 435, y, 120)?;
+    button(
+        s,
+        crate::language::text("Choose color…", "Выбрать цвет…"),
+        ID_COLOR_BUTTON,
+        255,
+        y,
+        150,
+    )?;
+    button(
+        s,
+        crate::language::text("Reset color", "Сбросить цвет"),
+        ID_RESET_COLOR,
+        435,
+        y,
+        120,
+    )?;
     y += 46;
-    label(s, "Общий размер", 20, y, 150)?;
+    label(
+        s,
+        crate::language::text("Pet size", "Общий размер"),
+        20,
+        y,
+        150,
+    )?;
     s.scale_slider = add_child(
         s,
         "msctls_trackbar32",
-        "Размер всех питомцев",
+        crate::language::text("Size for all pets", "Размер всех питомцев"),
         ID_SCALE,
         TBS_AUTOTICKS | TBS_HORZ | WS_TABSTOP,
         0,
@@ -801,13 +855,45 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     if s.scale_value.is_null() {
         return Err(last_error("CreateWindowExW size label"));
     }
-    label(s, "От 75 до 300% с шагом 5%.", 190, 236, 400)?;
-    button(s, "Обычный размер (100%)", ID_RESET_SCALE, 20, 276, 260)?;
-    button(s, "Всем разные цвета", ID_DISTINCT_COLORS, 300, 276, 260)?;
+    label(
+        s,
+        crate::language::text("75% to 300% in 5% steps.", "От 75 до 300% с шагом 5%."),
+        190,
+        236,
+        400,
+    )?;
+    button(
+        s,
+        crate::language::text("Default size (100%)", "Обычный размер (100%)"),
+        ID_RESET_SCALE,
+        20,
+        276,
+        260,
+    )?;
+    button(
+        s,
+        crate::language::text("Give each pet a color", "Всем разные цвета"),
+        ID_DISTINCT_COLORS,
+        300,
+        276,
+        260,
+    )?;
     s.build_page = 1;
     y = 150;
-    heading(s, "Поведение", 20, 112, 400)?;
-    label(s, "Интенсивность", 20, y, 120)?;
+    heading(
+        s,
+        crate::language::text("Behavior", "Поведение"),
+        20,
+        112,
+        400,
+    )?;
+    label(
+        s,
+        crate::language::text("Intensity", "Интенсивность"),
+        20,
+        y,
+        120,
+    )?;
     s.intensity_value = add_child(s, "STATIC", "50%", 0, 0, 0, 140, y, 40, 22);
     if s.intensity_value.is_null() {
         return Err(last_error("CreateWindowExW intensity label"));
@@ -829,7 +915,14 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     }
     SendMessageW(s.intensity, TBM_SETRANGEMIN, 1, 0);
     SendMessageW(s.intensity, TBM_SETRANGEMAX, 1, 100);
-    for (index, title) in ["Спокойные", "Живые", "Хаос"].iter().enumerate() {
+    for (index, title) in [
+        crate::language::text("Calm", "Спокойные"),
+        crate::language::text("Lively", "Живые"),
+        crate::language::text("Chaos", "Хаос"),
+    ]
+    .iter()
+    .enumerate()
+    {
         button(
             s,
             title,
@@ -840,11 +933,11 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         )?;
     }
     for (index, title) in [
-        "Прогулки",
-        "Игры с друзьями",
-        "Исследование и лазание",
-        "Погоня за курсором",
-        "Речь",
+        crate::language::text("Walks", "Прогулки"),
+        crate::language::text("Games with friends", "Игры с друзьями"),
+        crate::language::text("Exploring and climbing", "Исследование и лазание"),
+        crate::language::text("Chasing the cursor", "Погоня за курсором"),
+        crate::language::text("Speech", "Речь"),
     ]
     .iter()
     .enumerate()
@@ -852,41 +945,107 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         let row = 280 + index as i32 * 42;
         label(s, title, 20, row, 280)?;
         let control = combo(s, ID_FREQ_BASE + index as i32, 320, row, 220)?;
-        for item in ["Выключено", "Редко", "Обычно", "Часто", "Очень часто"]
-        {
+        for item in [
+            crate::language::text("Off", "Выключено"),
+            crate::language::text("Rarely", "Редко"),
+            crate::language::text("Normal", "Обычно"),
+            crate::language::text("Often", "Часто"),
+            crate::language::text("Very often", "Очень часто"),
+        ] {
             combo_item(control, item);
         }
     }
     s.build_page = 4;
-    y = 150;
-    heading(s, "Плавность движения", 20, 112, 400)?;
-    label(s, "Частота кадров", 20, y, 150)?;
+    label(s, "Language / Язык", 20, 116, 155)?;
+    let lang = combo(s, ID_LANGUAGE, 190, 112, 400)?;
+    combo_item(lang, "English");
+    combo_item(lang, "Русский");
+    SendMessageW(
+        lang,
+        CB_SETCURSEL,
+        usize::from(crate::language::russian()),
+        0,
+    );
+    y = 200;
+    heading(
+        s,
+        crate::language::text("Motion smoothness", "Плавность движения"),
+        20,
+        162,
+        400,
+    )?;
+    label(
+        s,
+        crate::language::text("Frame rate", "Частота кадров"),
+        20,
+        y,
+        150,
+    )?;
     s.fps_combo = combo(s, ID_FPS, 190, y, 400)?;
     for item in ["30 FPS", "60 FPS", "120 FPS", "144 FPS", "240 FPS"] {
         combo_item(s.fps_combo, item);
     }
     label(
         s,
-        "FPS меняет плавность движения, а не скорость питомцев.",
+        crate::language::text(
+            "FPS changes how smooth movement looks, not how fast pets move.",
+            "FPS меняет плавность движения, а не скорость питомцев.",
+        ),
         20,
-        200,
+        250,
         590,
     )?;
     label(
         s,
-        "60 — обычный режим; 120–240 — для быстрых мониторов.",
+        crate::language::text(
+            "60 for most displays; 120–240 for high refresh rates.",
+            "60 — обычный режим; 120–240 — для быстрых мониторов.",
+        ),
         20,
-        232,
+        282,
         590,
     )?;
-    heading(s, "Запуск и видимость", 20, 282, 500)?;
+    heading(
+        s,
+        crate::language::text("Startup and visibility", "Запуск и видимость"),
+        20,
+        332,
+        500,
+    )?;
     s.build_page = 3;
     y = 112;
-    heading(s, "Компания", 20, y, 400)?;
-    button(s, "Добавить", ID_ADD_PET, 20, 150, 160)?;
-    button(s, "Убрать выбранного", ID_REMOVE_PET, 200, 150, 200)?;
-    button(s, "Вернуть всех на экран", ID_RETURN_ALL, 20, 190, 240)?;
-    label(s, "Имя выбранного", 20, 235, 150)?;
+    heading(s, crate::language::text("Friends", "Компания"), 20, y, 400)?;
+    button(
+        s,
+        crate::language::text("Add", "Добавить"),
+        ID_ADD_PET,
+        20,
+        150,
+        160,
+    )?;
+    button(
+        s,
+        crate::language::text("Remove selected", "Убрать выбранного"),
+        ID_REMOVE_PET,
+        200,
+        150,
+        200,
+    )?;
+    button(
+        s,
+        crate::language::text("Bring all back on screen", "Вернуть всех на экран"),
+        ID_RETURN_ALL,
+        20,
+        190,
+        240,
+    )?;
+    label(
+        s,
+        crate::language::text("Selected pet’s name", "Имя выбранного"),
+        20,
+        235,
+        150,
+    )?;
     add_child(
         s,
         "EDIT",
@@ -899,8 +1058,21 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         200,
         28,
     );
-    button(s, "Переименовать", ID_RENAME_PET, 390, 230, 160)?;
-    label(s, "Название набора", 20, 278, 150)?;
+    button(
+        s,
+        crate::language::text("Rename", "Переименовать"),
+        ID_RENAME_PET,
+        390,
+        230,
+        160,
+    )?;
+    label(
+        s,
+        crate::language::text("Group name", "Название набора"),
+        20,
+        278,
+        150,
+    )?;
     add_child(
         s,
         "EDIT",
@@ -913,19 +1085,52 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         200,
         28,
     );
-    button(s, "Сохранить", ID_SAVE_SET, 390, 273, 160)?;
+    button(
+        s,
+        crate::language::text("Save", "Сохранить"),
+        ID_SAVE_SET,
+        390,
+        273,
+        160,
+    )?;
     let sets = combo(s, ID_SET_COMBO, 20, 316, 350)?;
     let _ = sets;
-    button(s, "Загрузить", ID_LOAD_SET, 390, 316, 160)?;
-    button(s, "Удалить набор", ID_DELETE_SET, 390, 355, 160)?;
+    button(
+        s,
+        crate::language::text("Load", "Загрузить"),
+        ID_LOAD_SET,
+        390,
+        316,
+        160,
+    )?;
+    button(
+        s,
+        crate::language::text("Delete group", "Удалить набор"),
+        ID_DELETE_SET,
+        390,
+        355,
+        160,
+    )?;
     s.company_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 355, 350, 42);
     if s.company_status.is_null() {
         return Err(last_error("CreateWindowExW company status"));
     }
     y = 415;
-    heading(s, "Расстояние между питомцами", 20, y, 400)?;
+    heading(
+        s,
+        crate::language::text("Space between pets", "Расстояние между питомцами"),
+        20,
+        y,
+        400,
+    )?;
     y += 30;
-    label(s, "Минимальный свободный зазор (px)", 20, y, 300)?;
+    label(
+        s,
+        crate::language::text("Minimum gap (px)", "Минимальный свободный зазор (px)"),
+        20,
+        y,
+        300,
+    )?;
     s.min_edit = add_child(
         s,
         "EDIT",
@@ -942,7 +1147,13 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         return Err(last_error("CreateWindowExW min edit"));
     }
     y += 36;
-    label(s, "Максимальный зазор (px)", 20, y, 300)?;
+    label(
+        s,
+        crate::language::text("Maximum gap (px)", "Максимальный зазор (px)"),
+        20,
+        y,
+        300,
+    )?;
     s.max_edit = add_child(
         s,
         "EDIT",
@@ -961,7 +1172,10 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     s.spacing_status = add_child(
         s,
         "STATIC",
-        "8–256 px; максимум до 512 px, на 8 px больше минимума.",
+        crate::language::text(
+            "Min: 8–256 px. Max: up to 512 px, at least 8 px above min.",
+            "8–256 px; максимум до 512 px, на 8 px больше минимума.",
+        ),
         0,
         0,
         0,
@@ -971,17 +1185,29 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         22,
     );
     s.build_page = 2;
-    heading(s, "Окна и ярлыки", 20, 112, 400)?;
+    heading(
+        s,
+        crate::language::text("Windows & icons", "Окна и ярлыки"),
+        20,
+        112,
+        400,
+    )?;
     label(
         s,
-        "Питомец может забираться на окна и ярлыки рабочего стола.",
+        crate::language::text(
+            "Pets can climb onto windows and desktop icons.",
+            "Питомец может забираться на окна и ярлыки рабочего стола.",
+        ),
         20,
         150,
         570,
     )?;
     label(
         s,
-        "Опоры внутри окна — поля ввода и разделители. Это эксперимент.",
+        crate::language::text(
+            "Perching on text fields and dividers is experimental.",
+            "Опоры внутри окна — поля ввода и разделители. Это эксперимент.",
+        ),
         20,
         182,
         590,
@@ -989,58 +1215,127 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     s.build_page = 1;
     label(
         s,
-        "Чем выше, тем чаще питомцы действуют сами.",
+        crate::language::text(
+            "Higher intensity makes pets act on their own more often.",
+            "Чем выше, тем чаще питомцы действуют сами.",
+        ),
         190,
         188,
         400,
     )?;
     s.build_page = 6;
-    heading(s, "Обновления", 20, 112, 400)?;
+    heading(
+        s,
+        crate::language::text("Updates", "Обновления"),
+        20,
+        112,
+        400,
+    )?;
     label(
         s,
-        &format!("Установлена версия {}", env!("CARGO_PKG_VERSION")),
+        &crate::localized_format!(
+            "Installed version: {}",
+            "Установлена версия {}",
+            env!("CARGO_PKG_VERSION")
+        ),
         20,
         150,
         500,
     )?;
-    button(s, "Проверить обновления", ID_QUICK_BASE + 60, 20, 270, 260)?;
-    button(s, "Последний результат", ID_QUICK_BASE + 63, 300, 270, 260)?;
+    button(
+        s,
+        crate::language::text("Check for updates", "Проверить обновления"),
+        ID_QUICK_BASE + 60,
+        20,
+        270,
+        260,
+    )?;
+    button(
+        s,
+        crate::language::text("Last result", "Последний результат"),
+        ID_QUICK_BASE + 63,
+        300,
+        270,
+        260,
+    )?;
     label(
         s,
-        "Обычно установка начинается после «Обновить сейчас».",
+        crate::language::text(
+            "Installation normally starts when you select Update now.",
+            "Обычно установка начинается после «Обновить сейчас».",
+        ),
         20,
         322,
         590,
     )?;
     label(
         s,
-        "Включите автоустановку, только если подтверждение не нужно.",
+        crate::language::text(
+            "Enable automatic installation only if you want to skip confirmation.",
+            "Включите автоустановку, только если подтверждение не нужно.",
+        ),
         20,
         354,
         590,
     )?;
     for (id, text) in [
-        (ID_HIDE_FULLSCREEN, "Скрывать в полноэкранном режиме"),
-        (ID_AUTOSTART, "Запускать вместе с Windows"),
-        (ID_MOOD, "Показывать настроение"),
-        (ID_BUBBLES, "Показывать реплики"),
-        (ID_REACTIONS, "Реакции на рабочий стол"),
-        (ID_ACTIVITIES, "Автоматические занятия"),
-        (ID_SOCIAL, "Взаимодействия между питомцами"),
-        (ID_DESKTOP, "Прыжки на ярлыки"),
-        (ID_UI_PERCHES, "Опоры на элементах окон"),
-        (ID_PAUSED, "Пауза"),
-        (ID_AUTO_UPDATES, "Проверять обновления автоматически"),
+        (
+            ID_HIDE_FULLSCREEN,
+            crate::language::text("Hide in full screen", "Скрывать в полноэкранном режиме"),
+        ),
+        (
+            ID_AUTOSTART,
+            crate::language::text("Start with Windows", "Запускать вместе с Windows"),
+        ),
+        (
+            ID_MOOD,
+            crate::language::text("Show mood", "Показывать настроение"),
+        ),
+        (
+            ID_BUBBLES,
+            crate::language::text("Show speech bubbles", "Показывать реплики"),
+        ),
+        (
+            ID_REACTIONS,
+            crate::language::text("React to desktop events", "Реакции на рабочий стол"),
+        ),
+        (
+            ID_ACTIVITIES,
+            crate::language::text("Automatic activities", "Автоматические занятия"),
+        ),
+        (
+            ID_SOCIAL,
+            crate::language::text("Let pets interact", "Взаимодействия между питомцами"),
+        ),
+        (
+            ID_DESKTOP,
+            crate::language::text("Jump onto desktop icons", "Прыжки на ярлыки"),
+        ),
+        (
+            ID_UI_PERCHES,
+            crate::language::text("Perch on window controls", "Опоры на элементах окон"),
+        ),
+        (ID_PAUSED, crate::language::text("Pause", "Пауза")),
+        (
+            ID_AUTO_UPDATES,
+            crate::language::text(
+                "Check for updates automatically",
+                "Проверять обновления автоматически",
+            ),
+        ),
         (
             ID_AUTO_INSTALL,
-            "Устанавливать обновления без подтверждения",
+            crate::language::text(
+                "Install updates without confirmation",
+                "Устанавливать обновления без подтверждения",
+            ),
         ),
     ] {
         let (page, top) = match id {
             ID_MOOD => (0, 324),
             ID_BUBBLES => (0, 361),
-            ID_HIDE_FULLSCREEN => (4, 320),
-            ID_AUTOSTART => (4, 357),
+            ID_HIDE_FULLSCREEN => (4, 370),
+            ID_AUTOSTART => (4, 407),
             ID_REACTIONS => (1, 510),
             ID_ACTIVITIES => (1, 547),
             ID_PAUSED => (1, 584),
@@ -1054,8 +1349,23 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         checkbox(s, text, id, 25, top)?;
     }
     s.build_page = 5;
-    heading(s, "Галерея анимаций", 20, 112, 500)?;
-    label(s, "Поиск по названию или группе  ·  Ctrl+F", 20, 150, 570)?;
+    heading(
+        s,
+        crate::language::text("Animation gallery", "Галерея анимаций"),
+        20,
+        112,
+        500,
+    )?;
+    label(
+        s,
+        crate::language::text(
+            "Search by name or group  ·  Ctrl+F",
+            "Поиск по названию или группе  ·  Ctrl+F",
+        ),
+        20,
+        150,
+        570,
+    )?;
     let search = add_child(
         s,
         "EDIT",
@@ -1071,15 +1381,32 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     if search.is_null() {
         return Err(last_error("CreateWindowExW gallery search"));
     }
-    button(s, "Очистить", ID_CLEAR_SEARCH, 480, 180, 110)?;
-    button(s, "Запустить у питомца", ID_RUN_ACTIVITY, 20, 224, 220)?;
+    button(
+        s,
+        crate::language::text("Clear", "Очистить"),
+        ID_CLEAR_SEARCH,
+        480,
+        180,
+        110,
+    )?;
+    button(
+        s,
+        crate::language::text("Play on selected pet", "Запустить у питомца"),
+        ID_RUN_ACTIVITY,
+        20,
+        224,
+        220,
+    )?;
     s.activity_status = add_child(
         s, "STATIC", "", 0, 0x4000, // SS_ENDELLIPSIS
         0, 255, 230, 335, 22,
     );
     label(
         s,
-        "Стрелки — выбор. Двойной щелчок, Enter или пробел — запуск.",
+        crate::language::text(
+            "Use arrows to select. Double-click or press Enter or Space to play.",
+            "Стрелки — выбор. Двойной щелчок, Enter или пробел — запуск.",
+        ),
         20,
         263,
         590,
@@ -1107,21 +1434,27 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     filter_activities(s, "");
     s.build_page = ACTIONS;
     y = 112;
-    heading(s, "Действия питомца", 20, y, 300)?;
+    heading(
+        s,
+        crate::language::text("Pet actions", "Действия питомца"),
+        20,
+        y,
+        300,
+    )?;
     y += 30;
     for (idx, (text, action)) in [
-        ("Погулять", 1u16),
-        ("Сесть", 2),
-        ("Спать", 3),
-        ("Залезть", 4),
-        ("Бежать за мышкой", 5),
-        ("Прыжок", 70),
-        ("Погладить", 71),
-        ("Танец", 72),
-        ("Помахать", 73),
-        ("Ноутбук", 74),
-        ("Потянуться", 75),
-        ("Оглядеться", 76),
+        (crate::language::text("Walk", "Погулять"), 1u16),
+        (crate::language::text("Sit", "Сесть"), 2),
+        (crate::language::text("Sleep", "Спать"), 3),
+        (crate::language::text("Climb", "Залезть"), 4),
+        (crate::language::text("Chase cursor", "Бежать за мышкой"), 5),
+        (crate::language::text("Jump", "Прыжок"), 70),
+        (crate::language::text("Pet", "Погладить"), 71),
+        (crate::language::text("Dance", "Танец"), 72),
+        (crate::language::text("Wave", "Помахать"), 73),
+        (crate::language::text("Laptop", "Ноутбук"), 74),
+        (crate::language::text("Stretch", "Потянуться"), 75),
+        (crate::language::text("Look around", "Оглядеться"), 76),
     ]
     .into_iter()
     .enumerate()
@@ -1139,18 +1472,24 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     }
     s.friends_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 362, 570, 22);
     y = 332;
-    heading(s, "Совместные игры", 20, y, 400)?;
+    heading(
+        s,
+        crate::language::text("Group games", "Совместные игры"),
+        20,
+        y,
+        400,
+    )?;
     y += 66;
     for (idx, (text, action)) in [
-        ("Приветствие", 91u16),
-        ("Дать пять", 92),
-        ("Танец", 93),
-        ("Общий ноутбук", 94),
-        ("Утешить", 95),
-        ("Догонялки", 96),
-        ("Башня", 97),
-        ("Чехарда", 98),
-        ("Потасовка", 99),
+        (crate::language::text("Say hello", "Приветствие"), 91u16),
+        (crate::language::text("High five", "Дать пять"), 92),
+        (crate::language::text("Dance", "Танец"), 93),
+        (crate::language::text("Share laptop", "Общий ноутбук"), 94),
+        (crate::language::text("Comfort", "Утешить"), 95),
+        (crate::language::text("Tag", "Догонялки"), 96),
+        (crate::language::text("Tower", "Башня"), 97),
+        (crate::language::text("Leapfrog", "Чехарда"), 98),
+        (crate::language::text("Play fight", "Потасовка"), 99),
     ]
     .into_iter()
     .enumerate()
@@ -1172,7 +1511,14 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
 }
 fn activity_matches(index: usize, query: &str) -> bool {
     let spec = &CATALOG[index];
-    let text = format!("{} {}", spec.group.label_ru(), spec.title_ru).to_lowercase();
+    let text = format!(
+        "{} {} {} {}",
+        spec.group.label_ru(),
+        spec.title_ru,
+        spec.group.label_en(),
+        spec.title_en
+    )
+    .to_lowercase();
     query
         .to_lowercase()
         .split_whitespace()
@@ -1188,14 +1534,19 @@ unsafe fn update_activity_status(s: &mut WindowState) {
     set_text(
         s.activity_status,
         &if let Some(id) = selected {
-            format!(
+            crate::localized_format!(
+                "{} of {} · {:.1} s",
                 "{} из {} · {:.1} с",
                 count,
                 CATALOG.len(),
                 CATALOG[id].duration
             )
         } else {
-            "Ничего не найдено. Измените запрос.".into()
+            crate::language::text(
+                "No matches. Try a different search.",
+                "Ничего не найдено. Измените запрос.",
+            )
+            .into()
         },
     );
 }
@@ -1254,7 +1605,7 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
                 .pet_names
                 .get(index)
                 .cloned()
-                .unwrap_or_else(|| format!("Клод №{id}"));
+                .unwrap_or_else(|| crate::localized_format!("Claude #{id}", "Клод №{id}"));
             combo_item(s.pet_combo, &name);
         }
         s.pet_items.clone_from(&s.data.pet_ids);
@@ -1391,16 +1742,22 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     set_text(
         s.friends_status,
         if has_friends {
-            "Свободные питомцы подойдут друг к другу и начнут игру."
+            crate::language::text(
+                "Available pets will meet up and start playing.",
+                "Свободные питомцы подойдут друг к другу и начнут игру.",
+            )
         } else {
-            "Для игр вдвоём добавьте питомца в разделе «Компания»."
+            crate::language::text(
+                "Add a pet in Friends to play together.",
+                "Для игр вдвоём добавьте питомца в разделе «Компания».",
+            )
         },
     );
     let pause = GetDlgItem(s.hwnd, ID_PAUSE_ALL);
     let title = if s.data.paused {
-        "Продолжить"
+        crate::language::text("Resume", "Продолжить")
     } else {
-        "Пауза всем"
+        crate::language::text("Pause all", "Пауза всем")
     };
     let mut current = [0u16; 64];
     let n = GetWindowTextW(pause, current.as_mut_ptr(), 64);
@@ -1715,11 +2072,17 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 .trim()
                 .to_owned();
             if name.is_empty() {
-                set_text(s.company_status, "Введите имя.");
+                set_text(
+                    s.company_status,
+                    crate::language::text("Enter a name.", "Введите имя."),
+                );
             } else if name.chars().count() > 64 || name.chars().any(char::is_control) {
                 set_text(
                     s.company_status,
-                    "Имя: до 64 символов, без управляющих знаков.",
+                    crate::language::text(
+                        "Use up to 64 characters without control codes.",
+                        "Имя: до 64 символов, без управляющих знаков.",
+                    ),
                 );
             } else if id == ID_SAVE_SET
                 && s.data.company_names.len() >= 8
@@ -1727,7 +2090,10 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             {
                 set_text(
                     s.company_status,
-                    "До 8 наборов. Удалите или замените существующий.",
+                    crate::language::text(
+                        "Up to 8 groups. Delete or replace an existing group.",
+                        "До 8 наборов. Удалите или замените существующий.",
+                    ),
                 );
             } else {
                 s.events.push(if id == ID_RENAME_PET {
@@ -1746,7 +2112,10 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                     PreferencesEvent::DeleteCompany(index as usize)
                 });
             } else {
-                set_text(s.company_status, "Выберите сохранённый набор.");
+                set_text(
+                    s.company_status,
+                    crate::language::text("Choose a saved group.", "Выберите сохранённый набор."),
+                );
             }
         }
         (ID_SET_COMBO, CBN_SELCHANGE) => {
@@ -1805,6 +2174,17 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 s.events.push(PreferencesEvent::SelectPet(*id));
             }
         }
+        (ID_LANGUAGE, CBN_SELCHANGE) => {
+            use crate::language::Language;
+            let language = match SendMessageW(control, CB_GETCURSEL, 0, 0) {
+                0 => Language::English,
+                1 => Language::Russian,
+                _ => return,
+            };
+            if language != crate::language::current() {
+                s.events.push(PreferencesEvent::SetLanguage(language));
+            }
+        }
         (ID_FPS, CBN_SELCHANGE) => {
             let fps = [30, 60, 120, 144, 240]
                 .get(SendMessageW(s.fps_combo, CB_GETCURSEL, 0, 0) as usize)
@@ -1843,12 +2223,21 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 }
                 s.data.min_gap = min;
                 s.data.max_gap = max;
-                set_text(s.spacing_status, "Расстояние обновлено для всех питомцев.");
+                set_text(
+                    s.spacing_status,
+                    crate::language::text(
+                        "Spacing updated for all pets.",
+                        "Расстояние обновлено для всех питомцев.",
+                    ),
+                );
                 s.events.push(PreferencesEvent::SetSpacing(min, max));
             } else {
                 set_text(
                     s.spacing_status,
-                    "Минимум 8–256 px. Максимум до 512 px и на 8 px больше минимума.",
+                    crate::language::text(
+                        "Min: 8–256 px. Max: up to 512 px, at least 8 px above min.",
+                        "Минимум 8–256 px. Максимум до 512 px и на 8 px больше минимума.",
+                    ),
                 );
             }
         }
@@ -2015,6 +2404,7 @@ unsafe fn draw_button(s: &WindowState, item: &DRAWITEMSTRUCT) {
             DT_CENTER
         }) | DT_VCENTER
             | DT_SINGLELINE
+            | DT_NOPREFIX
             | DT_END_ELLIPSIS,
     );
 }
@@ -2186,12 +2576,29 @@ unsafe fn select_page(s: &mut WindowState, page: usize) {
     set_text(
         s.scope_label,
         match page {
-            0 => "Цвет — выбранному питомцу. Масштаб и видимость — всем.",
-            ACTIONS => "Команды — выбранному питомцу. Для игр нужен друг.",
-            1 => "Частота и интенсивность общие для всей компании.",
-            3 => "Здесь можно переименовать питомца или сохранить компанию.",
-            5 => "Анимацию выполнит выбранный питомец.",
-            _ => "Общие настройки для всех питомцев",
+            0 => crate::language::text(
+                "Color applies to the selected pet. Size and visibility apply to all.",
+                "Цвет — выбранному питомцу. Масштаб и видимость — всем.",
+            ),
+            ACTIONS => crate::language::text(
+                "Actions control the selected pet. Group games need a friend.",
+                "Команды — выбранному питомцу. Для игр нужен друг.",
+            ),
+            1 => crate::language::text(
+                "Frequency and intensity apply to all pets.",
+                "Частота и интенсивность общие для всей компании.",
+            ),
+            3 => crate::language::text(
+                "Rename a pet or save a group of friends.",
+                "Здесь можно переименовать питомца или сохранить компанию.",
+            ),
+            5 => crate::language::text(
+                "The selected pet will play the animation.",
+                "Анимацию выполнит выбранный питомец.",
+            ),
+            _ => {
+                crate::language::text("Settings for all pets", "Общие настройки для всех питомцев")
+            }
         },
     );
     update_scroll(s);
@@ -2204,6 +2611,47 @@ unsafe fn select_page(s: &mut WindowState, page: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn language_switch_rebuilds_labels_and_keeps_bilingual_gallery_search() {
+        use crate::language::{self, Language};
+        for (from, to, expected) in [
+            (Language::English, Language::Russian, "Actions"),
+            (Language::Russian, Language::English, "Действия"),
+        ] {
+            language::set(from);
+            let mut panel = PreferencesWindow::new().unwrap();
+            unsafe {
+                select_page(&mut panel.state, 4);
+                let language = GetDlgItem(panel.hwnd, ID_LANGUAGE);
+                let button = GetDlgItem(panel.hwnd, ID_NAV_BASE + ACTIONS as i32);
+                let mut title = [0u16; 64];
+                let n = GetWindowTextW(button, title.as_mut_ptr(), 64);
+                assert_eq!(String::from_utf16_lossy(&title[..n as usize]), expected);
+                assert_eq!(
+                    SendMessageW(language, CB_GETCURSEL, 0, 0),
+                    isize::from(from == Language::Russian)
+                );
+                SendMessageW(
+                    language,
+                    CB_SETCURSEL,
+                    usize::from(to == Language::Russian),
+                    0,
+                );
+                SendMessageW(
+                    panel.hwnd,
+                    WM_COMMAND,
+                    ((CBN_SELCHANGE as usize) << 16) | ID_LANGUAGE as usize,
+                    language as isize,
+                );
+                assert_eq!(panel.poll(), vec![PreferencesEvent::SetLanguage(to)]);
+                for query in ["dumbbell", "гантель"] {
+                    filter_activities(&mut panel.state, query);
+                    assert_eq!(panel.state.activity_items, vec![77]);
+                }
+            }
+        }
+        language::set(Language::English);
+    }
     #[test]
     fn moving_between_monitor_scales_reflows_existing_controls_without_drift() {
         let panel = PreferencesWindow::new().unwrap();

@@ -239,15 +239,12 @@ pub(super) fn install_and_restart(
         }
         Ok(())
     })();
-    let status = match &result {
-        Ok(()) => "Обновление установлено".to_string(),
-        Err(e) => format!("Не удалось установить обновление: {e}"),
-    };
+    // The helper has no active UI locale. Localize only at display time.
     if let Some(parent) = target.parent() {
         let _ = std::fs::write(
             parent.join("update-result.json"),
             serde_json::to_vec(
-                &serde_json::json!({"ok":result.is_ok(),"version":plan.version,"message":status}),
+                &serde_json::json!({"ok":result.is_ok(),"version":plan.version,"error":result.as_ref().err()}),
             )
             .unwrap_or_default(),
         );

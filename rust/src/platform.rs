@@ -457,6 +457,25 @@ impl NativeHost {
         Ok(())
     }
 
+    pub fn refresh_tray_language(&self) {
+        if self.state.tray_icon.is_null() {
+            return;
+        }
+        let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
+        data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        data.hWnd = self.state.hwnd;
+        data.uID = self.state.tray_id;
+        data.uFlags = NIF_TIP;
+        let tip = wide(crate::language::text(
+            "Claude · Desktop pet",
+            "Клод — питомец рабочего стола",
+        ));
+        let n = tip.len().min(data.szTip.len());
+        data.szTip[..n].copy_from_slice(&tip[..n]);
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
+    }
     fn add_tray(&mut self) -> Result<(), String> {
         let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
         data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
@@ -469,7 +488,10 @@ impl NativeHost {
             return Err("embedded tray icon could not be decoded".into());
         }
         data.hIcon = icon;
-        let tip = wide("Клод — питомец рабочего стола");
+        let tip = wide(crate::language::text(
+            "Claude · Desktop pet",
+            "Клод — питомец рабочего стола",
+        ));
         let n = tip.len().min(data.szTip.len());
         data.szTip[..n].copy_from_slice(&tip[..n]);
         if unsafe { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
@@ -703,13 +725,16 @@ unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
     let root = MenuGuard::popup()?;
     let activities = MenuGuard::popup()?;
     for (id, label) in [
-        (70, "Прыгнуть"),
-        (71, "Погладить"),
-        (72, "Потанцевать"),
-        (73, "Помахать"),
-        (74, "Печатать на ноутбуке"),
-        (75, "Потянуться"),
-        (76, "Осмотреться"),
+        (70, crate::language::text("Jump", "Прыгнуть")),
+        (71, crate::language::text("Pet", "Погладить")),
+        (72, crate::language::text("Dance", "Потанцевать")),
+        (73, crate::language::text("Wave", "Помахать")),
+        (
+            74,
+            crate::language::text("Type on laptop", "Печатать на ноутбуке"),
+        ),
+        (75, crate::language::text("Stretch", "Потянуться")),
+        (76, crate::language::text("Look around", "Осмотреться")),
     ] {
         if !append_item(activities.raw(), id, label, 0) {
             return None;
@@ -732,51 +757,61 @@ unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
             .filter(|scene| scene.group == spec.group)
         {
             let command = 100 + scene.id.0 as u16;
-            if !append_item(group.raw(), command, scene.title_ru, 0) {
+            if !append_item(group.raw(), command, scene.title(), 0) {
                 return None;
             }
             check_menu(group.raw(), command, s.selected_action == command);
         }
-        if !append_submenu(scenes.raw(), group, spec.group.label_ru()) {
+        if !append_submenu(scenes.raw(), group, spec.group.label()) {
             return None;
         }
     }
     if !append_submenu(
         activities.raw(),
         scenes,
-        &format!("Все занятия ({})", crate::activities::CATALOG.len()),
+        &crate::localized_format!(
+            "All activities ({})",
+            "Все занятия ({})",
+            crate::activities::CATALOG.len()
+        ),
     ) {
         return None;
     }
-    if !append_submenu(root.raw(), activities, "Заняться")
-        || !append_item(
-            root.raw(),
-            0,
-            &format!(
-                "Настроение: {} · {}%",
-                if s.satisfaction >= 70 {
-                    "доволен"
-                } else if s.satisfaction >= 35 {
-                    "спокоен"
-                } else {
-                    "сердится"
-                },
-                s.satisfaction.min(100)
-            ),
-            MF_GRAYED,
-        )
-        || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0
+    if !append_submenu(
+        root.raw(),
+        activities,
+        crate::language::text("Activities", "Заняться"),
+    ) || !append_item(
+        root.raw(),
+        0,
+        &crate::localized_format!(
+            "Mood: {} · {}%",
+            "Настроение: {} · {}%",
+            if s.satisfaction >= 70 {
+                crate::language::text("happy", "доволен")
+            } else if s.satisfaction >= 35 {
+                crate::language::text("calm", "спокоен")
+            } else {
+                crate::language::text("angry", "сердится")
+            },
+            s.satisfaction.min(100)
+        ),
+        MF_GRAYED,
+    ) || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0
     {
         return None;
     }
 
     let actions = MenuGuard::popup()?;
     for (id, label) in [
-        (1, "Гулять"),
-        (2, "Сидеть"),
-        (3, "Спать"),
-        (4, "Карабкаться"),
-        (5, "Бегать за курсором"),
+        (1, crate::language::text("Walk", "Гулять")),
+        (2, crate::language::text("Sit", "Сидеть")),
+        (3, crate::language::text("Sleep", "Спать")),
+        (4, crate::language::text("Climb", "Карабкаться")),
+        (
+            5,
+            crate::language::text("Chase cursor", "Бегать за курсором"),
+        ),
     ] {
         if !append_item(actions.raw(), id, label, 0) {
             return None;
@@ -790,44 +825,94 @@ unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
         }
     }
     check_menu(actions.raw(), 5, s.chase);
-    if !append_submenu(root.raw(), actions, "Поведение") {
+    if !append_submenu(
+        root.raw(),
+        actions,
+        crate::language::text("Behavior", "Поведение"),
+    ) {
         return None;
     }
 
     let friends = MenuGuard::popup()?;
     let together = MenuGuard::popup()?;
     for (id, label) in [
-        (90, "Выбрать вместе"),
-        (91, "Поздороваться"),
-        (92, "Дать пять"),
-        (93, "Потанцевать вместе"),
-        (94, "Посидеть за ноутбуком"),
-        (95, "Подбодрить друга"),
-        (96, "Поиграть в догонялки"),
-        (97, "Построить башню всем вместе"),
-        (98, "Поиграть в чехарду"),
-        (99, "Устроить дружескую потасовку"),
+        (
+            90,
+            crate::language::text("Choose together", "Выбрать вместе"),
+        ),
+        (91, crate::language::text("Say hello", "Поздороваться")),
+        (92, crate::language::text("High five", "Дать пять")),
+        (
+            93,
+            crate::language::text("Dance together", "Потанцевать вместе"),
+        ),
+        (
+            94,
+            crate::language::text("Share a laptop", "Посидеть за ноутбуком"),
+        ),
+        (
+            95,
+            crate::language::text("Cheer up a friend", "Подбодрить друга"),
+        ),
+        (
+            96,
+            crate::language::text("Play tag", "Поиграть в догонялки"),
+        ),
+        (
+            97,
+            crate::language::text("Build a tower together", "Построить башню всем вместе"),
+        ),
+        (
+            98,
+            crate::language::text("Play leapfrog", "Поиграть в чехарду"),
+        ),
+        (
+            99,
+            crate::language::text("Start a play fight", "Устроить дружескую потасовку"),
+        ),
     ] {
         if !append_item(together.raw(), id, label, 0) {
             return None;
         }
     }
-    if !append_item(friends.raw(), 20, "Позвать Claude", 0)
-        || !append_submenu(friends.raw(), together, "Вместе с другом")
-        || !append_item(friends.raw(), 45, "Взаимодействовать с друзьями", 0)
-    {
+    if !append_item(
+        friends.raw(),
+        20,
+        crate::language::text("Invite Claude", "Позвать Claude"),
+        0,
+    ) || !append_submenu(
+        friends.raw(),
+        together,
+        crate::language::text("With a friend", "Вместе с другом"),
+    ) || !append_item(
+        friends.raw(),
+        45,
+        crate::language::text("Interact with friends", "Взаимодействовать с друзьями"),
+        0,
+    ) {
         return None;
     }
     check_menu(friends.raw(), 45, s.social_enabled);
-    if !append_item(friends.raw(), 30, "Убрать этого питомца", 0)
-        || !append_submenu(root.raw(), friends, "Друзья")
-    {
+    if !append_item(
+        friends.raw(),
+        30,
+        crate::language::text("Remove this pet", "Убрать этого питомца"),
+        0,
+    ) || !append_submenu(
+        root.raw(),
+        friends,
+        crate::language::text("Friends", "Друзья"),
+    ) {
         return None;
     }
 
-    if !append_item(root.raw(), 49, "Открыть настройки…", 0)
-        || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0
-        || !append_item(root.raw(), 31, "Выход", 0)
+    if !append_item(
+        root.raw(),
+        49,
+        crate::language::text("Open settings…", "Открыть настройки…"),
+        0,
+    ) || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0
+        || !append_item(root.raw(), 31, crate::language::text("Exit", "Выход"), 0)
     {
         return None;
     }
@@ -964,7 +1049,10 @@ unsafe fn add_tray_icon(state: &HostState) {
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = TRAY_MESSAGE;
     data.hIcon = state.tray_icon;
-    let tip = wide("Клод — питомец рабочего стола");
+    let tip = wide(crate::language::text(
+        "Claude · Desktop pet",
+        "Клод — питомец рабочего стола",
+    ));
     let n = tip.len().min(data.szTip.len());
     data.szTip[..n].copy_from_slice(&tip[..n]);
     Shell_NotifyIconW(NIM_ADD, &data);

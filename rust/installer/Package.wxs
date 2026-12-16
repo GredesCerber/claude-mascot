@@ -51,7 +51,7 @@
           <RegistryValue Root="HKCU" Key="Software\ClaudeMascotRust\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
         </Component>
         <Component Id="UninstallShortcut" Guid="*">
-          <Shortcut Id="UninstallShortcutLink" Name="Удалить Claude Mascot Rust" Target="[System64Folder]msiexec.exe" Arguments="/x [ProductCode]" />
+          <Shortcut Id="UninstallShortcutLink" Name="Uninstall Claude Mascot Rust" Target="[System64Folder]msiexec.exe" Arguments="/x [ProductCode]" />
           <RegistryValue Root="HKCU" Key="Software\ClaudeMascotRust\Installer" Name="UninstallShortcut" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>

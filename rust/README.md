@@ -137,8 +137,13 @@ Actual frame rate depends on desktop load and hardware.
 
 ## Settings and migration
 
+English is the default. Open **Settings → System & FPS → Language / Язык**
+to switch to **Русский** or back to **English**. The change takes effect
+immediately and is saved. Gallery search understands both languages.
+
+
 Preferences: `%LOCALAPPDATA%\claude-mascot-rust\settings.json`,
-separate from Python. Legacy settings selecting Tagilla load as Claude.
+separate from Python. Legacy pet selections now load as Claude.
 The old custom-atlas field is ignored and omitted on the next save.
 Other preferences, including FPS and scale, are retained.
 The Rust port no longer includes character switching, combat or atlas loading.

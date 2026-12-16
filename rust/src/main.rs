@@ -11,8 +11,12 @@ use std::path::PathBuf;
 #[cfg(any(windows, test))]
 const MSI_INSTALL_MARKER: &str = "install-mode-msi.marker";
 #[cfg(windows)]
-const MSI_UPDATE_MESSAGE: &str =
-    "Это MSI-установка. Обновляйте её новым установочным пакетом через Windows Installer.";
+fn msi_update_message() -> &'static str {
+    claude_mascot::language::text(
+    "This copy was installed with an MSI. Use Windows Installer to update it with a new package.",
+    "Это MSI-установка. Обновляйте её новым установочным пакетом через Windows Installer.",
+)
+}
 
 #[cfg(windows)]
 enum UpdateChoice {
@@ -212,10 +216,14 @@ fn main() {
         {
             unsafe {
                 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-                let msg = format!("{e}\n\nПодробности: {}", p.display())
-                    .encode_utf16()
-                    .chain(Some(0))
-                    .collect::<Vec<_>>();
+                let msg = claude_mascot::localized_format!(
+                    "{e}\n\nDetails: {}",
+                    "{e}\n\nПодробности: {}",
+                    p.display()
+                )
+                .encode_utf16()
+                .chain(Some(0))
+                .collect::<Vec<_>>();
                 let title = "Claude Mascot Rust"
                     .encode_utf16()
                     .chain(Some(0))
@@ -258,7 +266,7 @@ fn run() -> Result<(), String> {
         let args = std::env::args_os().skip(1).collect::<Vec<_>>();
         if args.first().is_some_and(|a| a == "--apply-update") {
             if msi_mode {
-                return Err(MSI_UPDATE_MESSAGE.into());
+                return Err(msi_update_message().into());
             }
             if args.len() != 2 {
                 return Err("--apply-update requires one plan file".into());
@@ -379,8 +387,8 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let catalog: Vec<_> = claude_mascot::activities::CATALOG.iter().map(|scene|
         serde_json::json!({"id":scene.id.0,"source":format!("{}.svg",scene.slug),
-            "title":scene.title_ru,"category":scene.group.label_ru(),
-            "duration_seconds":scene.duration,"phrase":scene.phrase,"phrases":claude_mascot::activity_dialogue::ACTIVITY_LINES[scene.id.index()],"menu_command":100+scene.id.0 as u16})
+            "title":scene.title(),"category":scene.group.label(),
+            "duration_seconds":scene.duration,"phrase":scene.caption(),"phrases":claude_mascot::activity_dialogue::lines()[scene.id.index()],"menu_command":100+scene.id.0 as u16})
     ).collect();
     std::fs::write(
         dir.join("catalog.json"),
@@ -414,7 +422,13 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
             p.state = state;
             p.time = 0.5;
             p.state_time = 0.5;
-            p.bubble = Some("Привет! Что кодим сегодня?".into());
+            p.bubble = Some(
+                claude_mascot::language::text(
+                    "Hi! What are we coding today?",
+                    "Привет! Что кодим сегодня?",
+                )
+                .into(),
+            );
             p.bubble_time = 3.0;
             if state == State::Thrown {
                 p.vel = Vec2::new(650.0, -180.0);
@@ -735,10 +749,11 @@ mod native {
     fn update_dialog(text: &str, question: bool) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let text = text.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
-        let title = "Claude Mascot — обновления"
-            .encode_utf16()
-            .chain(Some(0))
-            .collect::<Vec<_>>();
+        let title =
+            claude_mascot::language::text("Claude Mascot · Updates", "Claude Mascot — обновления")
+                .encode_utf16()
+                .chain(Some(0))
+                .collect::<Vec<_>>();
         // SAFETY: both nul-terminated buffers live for this synchronous call.
         unsafe {
             MessageBoxW(
@@ -785,7 +800,9 @@ mod native {
                         .pet_names
                         .get(&e.pet.id)
                         .cloned()
-                        .unwrap_or_else(|| format!("Клод №{}", e.pet.id))
+                        .unwrap_or_else(|| {
+                            claude_mascot::localized_format!("Claude #{}", "Клод №{}", e.pet.id)
+                        })
                 })
                 .collect(),
             company_names: settings
@@ -854,6 +871,7 @@ mod native {
             return Ok(());
         };
         let mut settings = Settings::load(&o.config)?;
+        claude_mascot::language::set(settings.language);
         if let Some(fps) = o.fps {
             settings.target_fps = fps;
             settings.save(&o.config)?;
@@ -930,12 +948,22 @@ mod native {
         if msi_mode && o.skip_update_check {
             if let Some(result) = claude_mascot::update_apply::last_msi_result() {
                 entries[0].pet.bubble = Some(if result["ok"].as_bool() == Some(true) {
-                    format!(
+                    claude_mascot::localized_format!(
+                        "Updated to {}!",
                         "Обновился до {}!",
-                        result["version"].as_str().unwrap_or("новой версии")
+                        result["version"]
+                            .as_str()
+                            .unwrap_or(claude_mascot::language::text(
+                                "the latest version",
+                                "новой версии"
+                            ))
                     )
                 } else {
-                    "Обновление не установилось. Подробности в меню настроек".into()
+                    claude_mascot::language::text(
+                        "Update failed. See Settings for details.",
+                        "Обновление не установилось. Подробности в меню настроек",
+                    )
+                    .into()
                 });
                 entries[0].pet.bubble_time = 4.0;
             }
@@ -999,11 +1027,11 @@ mod native {
                                     let automatic = msi_mode
                                         && settings.auto_updates
                                         && settings.auto_install_updates;
-                                    if automatic || update_dialog(&format!("Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.",release.version,env!("CARGO_PKG_VERSION")),true) {
+                                    if automatic || update_dialog(&claude_mascot::localized_format!("Version {} is available. Installed: {}.\n\nDownload, install and restart your pet? Your settings will be kept.", "Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.",release.version,env!("CARGO_PKG_VERSION")),true) {
                                         update_in_progress = true;
                                         update_was_automatic = automatic;
                                         updates.request_download_with_mode(release, !automatic);
-                                        entries[0].pet.bubble = Some("Скачиваю обновление…".into());
+                                        entries[0].pet.bubble = Some(claude_mascot::language::text("Downloading update…", "Скачиваю обновление…").into());
                                         entries[0].pet.bubble_time = 3.0;
                                     } else { declined_update=Some(release.version); }
                                 }
@@ -1017,7 +1045,7 @@ mod native {
                         release: None,
                         manual: true,
                     } => {
-                        let status = format!("Установлена версия {}. Более новой опубликованной Windows-версии не найдено. Режим установки: {}.", env!("CARGO_PKG_VERSION"), if msi_mode { "MSI" } else { "portable" });
+                        let status = claude_mascot::localized_format!("Version {} installed. No newer Windows release was found. Installation type: {}.", "Установлена версия {}. Более новой опубликованной Windows-версии не найдено. Режим установки: {}.", env!("CARGO_PKG_VERSION"), if msi_mode { "MSI" } else { "portable" });
                         update_dialog(&status, false);
                     }
                     UpdateEvent::Downloaded(staged) => {
@@ -1029,12 +1057,20 @@ mod native {
                         update_in_progress = false;
                         if manual {
                             update_dialog(
-                                &format!("Не удалось обновить приложение:\n{message}"),
+                                &claude_mascot::localized_format!(
+                                    "Could not update the app:\n{message}",
+                                    "Не удалось обновить приложение:\n{message}"
+                                ),
                                 false,
                             );
                         } else {
-                            entries[0].pet.bubble =
-                                Some("Обновление не получилось. Попробую позже".into());
+                            entries[0].pet.bubble = Some(
+                                claude_mascot::language::text(
+                                    "Update failed. I'll try again later.",
+                                    "Обновление не получилось. Попробую позже",
+                                )
+                                .into(),
+                            );
                             entries[0].pet.bubble_time = 3.0;
                         }
                     }
@@ -1094,6 +1130,7 @@ mod native {
             let mut spawn_skins = Vec::new();
             let mut rebuild = false;
             let mut save = false;
+            let mut language_changed = false;
             let mut distinct_colors = false;
             let mut load_company = None;
             if let Some(panel) = preferences.as_mut() {
@@ -1105,6 +1142,12 @@ mod native {
                         .unwrap_or(0);
                     match event {
                         SelectPet(id) => selected_pet_id = id,
+                        SetLanguage(language) => {
+                            settings.language = language;
+                            claude_mascot::language::set(language);
+                            language_changed = true;
+                            save = true;
+                        }
                         SetFps(fps) => {
                             settings.target_fps = fps;
                             pacer = claude_mascot::timing::FramePacer::new(Instant::now(), fps);
@@ -1134,7 +1177,10 @@ mod native {
                         }
                         RenamePet(name) => {
                             settings.pet_names.insert(entries[selected].pet.id, name);
-                            panel.company_message("Имя питомца изменено.");
+                            panel.company_message(claude_mascot::language::text(
+                                "Pet renamed.",
+                                "Имя питомца изменено.",
+                            ));
                             save = true;
                         }
                         SaveCompany(name) => {
@@ -1155,29 +1201,47 @@ mod native {
                                 .find(|set| set.name == name)
                             {
                                 *existing = company;
-                                panel.company_message("Набор обновлён.");
+                                panel.company_message(claude_mascot::language::text(
+                                    "Group updated.",
+                                    "Набор обновлён.",
+                                ));
                                 save = true;
                             } else if settings.company_sets.len() < 8 {
                                 settings.company_sets.push(company);
-                                panel.company_message("Набор сохранён.");
+                                panel.company_message(claude_mascot::language::text(
+                                    "Group saved.",
+                                    "Набор сохранён.",
+                                ));
                                 save = true;
                             } else {
-                                panel.company_message("Можно сохранить до 8 наборов.");
+                                panel.company_message(claude_mascot::language::text(
+                                    "You can save up to 8 groups.",
+                                    "Можно сохранить до 8 наборов.",
+                                ));
                             }
                         }
                         LoadCompany(index) => {
                             load_company = settings.company_sets.get(index).cloned();
                             if load_company.is_none() {
-                                panel.company_message("Набор больше не существует.");
+                                panel.company_message(claude_mascot::language::text(
+                                    "This group no longer exists.",
+                                    "Набор больше не существует.",
+                                ));
                             }
                         }
                         DeleteCompany(index) => {
                             if index < settings.company_sets.len() {
                                 settings.company_sets.remove(index);
-                                panel.company_message("Набор удалён.");
+                                panel.company_message(claude_mascot::language::text(
+                                    "Group deleted.",
+                                    "Набор удалён.",
+                                ));
                                 save = true;
                             } else {
-                                panel.company_message("Набор больше не существует.");
+                                panel.company_message(claude_mascot::language::text(
+                                    "This group no longer exists.",
+                                    "Набор больше не существует.",
+                                ));
                             }
                         }
                         AddPet => {
@@ -1408,11 +1472,17 @@ mod native {
                         };
                         e.pet.command(Command::Wander, &world);
                         let prompt = if !settings.social_enabled {
-                            "включи взаимодействия в меню друзей"
+                            claude_mascot::language::text(
+                                "Enable interactions in Friends",
+                                "включи взаимодействия в меню друзей",
+                            )
                         } else if friend_count < 2 {
-                            "позови ещё одного Клода :)"
+                            claude_mascot::language::text(
+                                "Invite another Claude :)",
+                                "позови ещё одного Клода :)",
+                            )
                         } else {
-                            "кто со мной?"
+                            claude_mascot::language::text("Who's joining me?", "кто со мной?")
                         };
                         e.pet.bubble = Some(prompt.into());
                         e.pet.bubble_time = 2.0;
@@ -1465,12 +1535,10 @@ mod native {
                     }
                     63 => {
                         let result = claude_mascot::update_apply::last_msi_result();
-                        let message = result
-                            .as_ref()
-                            .and_then(|v| v["message"].as_str())
-                            .unwrap_or("Встроенный установщик ещё не запускался.");
+                        let message = claude_mascot::language::update_result(result.as_ref());
                         update_dialog(
-                            &format!(
+                            &claude_mascot::localized_format!(
+                                "Installed version: {}.\n\n{message}",
                                 "Установлена версия {}.\n\n{message}",
                                 env!("CARGO_PKG_VERSION")
                             ),
@@ -1515,7 +1583,10 @@ mod native {
                     settings.personal_space_max,
                 ));
                 if let Some(panel) = preferences.as_mut() {
-                    panel.company_message("Набор загружен.");
+                    panel.company_message(claude_mascot::language::text(
+                        "Group loaded.",
+                        "Набор загружен.",
+                    ));
                 }
                 remove.clear();
                 spawn_skins.clear();
@@ -1595,6 +1666,16 @@ mod native {
                 settings.remember_pets(entries.iter().map(|e| (e.pet.id, e.pet.body_color)));
                 settings.save(&o.config)?;
             }
+            if language_changed {
+                // Rebuild labels only after dispatch has finished, never from
+                // inside the combo box callback. Leave the simulation running.
+                preferences = None;
+                entries[0].host.refresh_tray_language();
+                for e in &mut entries {
+                    e.pet.bubble = None;
+                }
+                open_preferences = true;
+            }
             if open_preferences {
                 if preferences.is_none() {
                     match claude_mascot::preferences::PreferencesWindow::new() {
@@ -1606,6 +1687,9 @@ mod native {
                 }
                 if let Some(panel) = preferences.as_mut() {
                     panel.show(panel_state(&settings, &entries, selected_pet_id, autostart));
+                    if language_changed {
+                        panel.focus_language();
+                    }
                 }
                 open_preferences = false;
             }
@@ -1645,7 +1729,13 @@ mod native {
                     Err(e) => {
                         update_in_progress = false;
                         pending_update = None;
-                        update_dialog(&format!("Не удалось запустить обновление: {e}"), false);
+                        update_dialog(
+                            &claude_mascot::localized_format!(
+                                "Could not start the update: {e}",
+                                "Не удалось запустить обновление: {e}"
+                            ),
+                            false,
+                        );
                     }
                 }
             }

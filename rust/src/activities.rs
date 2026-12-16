@@ -70,6 +70,23 @@ impl ActivityGroup {
             Self::Strength => "Спорт",
         }
     }
+    pub const fn label_en(self) -> &'static str {
+        match self {
+            Self::Mood => "Mood",
+            Self::Coding => "Work and coding",
+            Self::Building => "Workshop",
+            Self::Nature => "Nature",
+            Self::Food => "Food",
+            Self::Celebration => "Celebrations",
+            Self::Error => "Funny mishaps",
+            Self::Security => "Adventures",
+            Self::Reflection => "Reflections",
+            Self::Strength => "Sports",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        crate::language::text(self.label_en(), self.label_ru())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,6 +94,8 @@ pub struct ActivitySpec {
     pub id: ActivityId,
     pub slug: &'static str,
     pub title_ru: &'static str,
+    pub title_en: &'static str,
+    pub phrase_en: &'static str,
     pub group: ActivityGroup,
     /// Short cosmetic bubble text. It describes the illustration, never a
     /// real system scan, network action, or security result.
@@ -84,12 +103,22 @@ pub struct ActivitySpec {
     pub duration: f64,
 }
 
+impl ActivitySpec {
+    pub fn title(&self) -> &'static str {
+        crate::language::text(self.title_en, self.title_ru)
+    }
+    pub fn caption(&self) -> &'static str {
+        crate::language::text(self.phrase_en, self.phrase)
+    }
+}
 macro_rules! entry {
-    ($index:literal, $slug:literal, $title:literal, $group:ident, $phrase:literal, $duration:literal) => {
+    ($index:literal, $slug:literal, $title_en:literal, $title:literal, $group:ident, $phrase_en:literal, $phrase:literal, $duration:literal) => {
         ActivitySpec {
             id: ActivityId($index),
             slug: $slug,
             title_ru: $title,
+            title_en: $title_en,
+            phrase_en: $phrase_en,
             group: ActivityGroup::$group,
             phrase: $phrase,
             duration: $duration,
@@ -102,624 +131,780 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         0,
         "angry-at-laptop",
+        "Angry laptop",
         "Сердитый ноутбук",
         Coding,
+        "Typing furious code!",
         "Печатаю сердитый код!",
         3.8
     ),
     entry!(
         1,
         "angry-pixel-coffee",
+        "Strong coffee",
         "Крепкий кофе",
         Food,
+        "Coffee will wake me up!",
         "Кофе поможет проснуться!",
         3.5
     ),
     entry!(
         2,
         "angry-powerful-lightning",
+        "Lightning boost",
         "Молния энергии",
         Mood,
+        "What a jolt!",
         "Вот это заряд!",
         3.4
     ),
     entry!(
         3,
         "api-success-pixel",
+        "API success",
         "Удачный API",
         Coding,
+        "Drawing an API response!",
         "Нарисую ответ API!",
         3.0
     ),
     entry!(
         4,
         "artboard-24cla",
+        "Golden celebration",
         "Золотое торжество",
         Celebration,
+        "Time for a little party!",
         "Устрою маленький праздник!",
         4.1
     ),
     entry!(
         5,
         "artboard-24cla2",
+        "Sleepy smile",
         "Сонная улыбка",
         Mood,
+        "Just resting a bit...",
         "Немного отдыха...",
         3.6
     ),
     entry!(
         6,
         "artboard-24cla3",
+        "Green shield",
         "Зелёный щит",
         Security,
+        "Holding my shield tight!",
         "Держу щит крепко!",
         3.8
     ),
     entry!(
         7,
         "artboard-25cla",
+        "Quick steps",
         "Быстрые шаги",
         Strength,
+        "One step at a time!",
         "Шаг за шагом!",
         3.6
     ),
     entry!(
         8,
         "artboard-25cla2",
+        "Pixel game",
         "Пиксельная игра",
         Coding,
+        "Time for some pixels!",
         "Поиграю в пиксели!",
         3.9
     ),
     entry!(
         9,
         "artboard-25cla3",
+        "Tiny garden",
         "Маленький сад",
         Nature,
+        "My garden is growing!",
         "Растёт мой сад!",
         4.0
     ),
     entry!(
         10,
         "artboard-2cla",
+        "Green chart",
         "Зелёная диаграмма",
         Coding,
+        "Building a chart!",
         "Соберу диаграмму!",
         3.8
     ),
     entry!(
         11,
         "artboard-2cla2",
+        "Error sign",
         "Знак ошибки",
         Error,
+        "Oops, a pixel error!",
         "Ой, пиксельная ошибка!",
         3.5
     ),
     entry!(
         12,
         "artboard-2cla3",
+        "Blue suit",
         "Синий костюм",
         Mood,
+        "Trying a new look!",
         "Сегодня новый образ!",
         3.9
     ),
     entry!(
         13,
         "artboard-3cla",
+        "Two bubbles",
         "Два пузырька",
         Coding,
+        "Chatting with bubbles!",
         "Поговорю с пузырьками!",
         3.8
     ),
     entry!(
         14,
         "artboard-3cla2",
+        "Colorful sparks",
         "Цветные искры",
         Celebration,
+        "Watch the sparks fly!",
         "Искры летят!",
         3.6
     ),
     entry!(
         15,
         "artboard-3cla3",
+        "Ray of light",
         "Луч света",
         Reflection,
+        "Thinking up an idea!",
         "Подумаю над идеей!",
         3.8
     ),
     entry!(
         16,
         "artboard-4cla",
+        "Heart of an idea",
         "Сердце идеи",
         Celebration,
+        "Keeping this idea safe!",
         "Берегу эту идею!",
         4.0
     ),
     entry!(
         17,
         "artboard-4cla2",
+        "Pixel frenzy",
         "Пиксельный переполох",
         Mood,
+        "Spinning pixels!",
         "Пиксели кружатся!",
         3.7
     ),
     entry!(
         18,
         "artboard-4cla3",
+        "Hourglass",
         "Песочные часы",
         Reflection,
+        "Just one more moment!",
         "Подожду ещё миг!",
         3.9
     ),
     entry!(
         19,
         "baking-steaming-pie",
+        "Pixel pie",
         "Пирог из пикселей",
         Food,
+        "The pie is almost ready!",
         "Пирог почти готов!",
         4.2
     ),
     entry!(
         20,
         "broken-heart-sad",
+        "Sad heart",
         "Грустное сердечко",
         Mood,
+        "This heart needs a hug.",
         "Обниму сердечко.",
         3.7
     ),
     entry!(
         21,
         "building-colorful-blocks",
+        "Colorful blocks",
         "Цветные кубики",
         Building,
+        "One block at a time!",
         "Сложу кубик к кубику!",
         4.0
     ),
     entry!(
         22,
         "confusion-spiral-pixel",
+        "Spiral of thoughts",
         "Спираль мыслей",
         Reflection,
+        "Untangling a thought!",
         "Распутаю эту мысль!",
         3.8
     ),
     entry!(
         23,
         "crying-sad-reaction",
+        "Teardrops",
         "Капли грусти",
         Mood,
+        "These tears will dry soon.",
         "Слёзы скоро высохнут.",
         3.8
     ),
     entry!(
         24,
         "data-blocks-pixel",
+        "Data blocks",
         "Блоки данных",
         Coding,
+        "Sorting my blocks!",
         "Разложу блоки по местам!",
         3.7
     ),
     entry!(
         25,
         "debugging-system-bugs",
+        "Pixel debugging",
         "Пиксельная отладка",
         Coding,
+        "Spot the bug in my drawing!",
         "Ищу жучка в рисунке!",
         4.0
     ),
     entry!(
         26,
         "developer-pair-programming-scene",
+        "Pair programming",
         "Парное программирование",
         Coding,
+        "Coding together!",
         "Пишем код вместе!",
         4.1
     ),
     entry!(
         27,
         "disconnected-plug-pixel",
+        "Plug and socket",
         "Вилка и розетка",
         Coding,
+        "Checking my pixel plug!",
         "Проверю соединение на рисунке!",
         3.1
     ),
     entry!(
         28,
         "dizzy-failed-state",
+        "Dizzy glitch",
         "Головокружительный сбой",
         Error,
+        "Catching my breath!",
         "Нужно отдышаться!",
         3.7
     ),
     entry!(
         29,
         "error-state-pixel",
+        "Pink alert",
         "Розовое предупреждение",
         Error,
+        "Oops, that went wrong!",
         "Ой, что-то пошло не так!",
         3.0
     ),
     entry!(
         30,
         "examining-green-globe",
+        "Green orb",
         "Зелёный шар",
         Reflection,
+        "Taking a closer look!",
         "Рассмотрю шар поближе!",
         3.7
     ),
     entry!(
         31,
         "failed-process-error",
+        "Failed attempt",
         "Неудачная попытка",
         Error,
+        "Trying again!",
         "Попробую ещё раз!",
         3.8
     ),
     entry!(
         32,
         "fast-performance-trail",
+        "Speed trail",
         "Скоростной след",
         Strength,
+        "Quick, quick!",
         "Быстро-быстро!",
         3.5
     ),
     entry!(
         33,
         "fine-under-pressure",
+        "Calm in the flames",
         "Спокойствие в огне",
         Mood,
+        "Slow, steady breaths.",
         "Дышу ровно и спокойно.",
         4.0
     ),
     entry!(
         34,
         "growing-pixel-nature",
+        "Pixel greenery",
         "Пиксельная зелень",
         Nature,
+        "Let it grow!",
         "Пусть всё растёт!",
         4.1
     ),
     entry!(
         35,
         "happy-pixel-celebrating",
+        "Happy dance",
         "Радостный танец",
         Celebration,
+        "Yay, I did it!",
         "Ура, получилось!",
         4.0
     ),
     entry!(
         36,
         "holding-ancient-scroll",
+        "Ancient scroll",
         "Древний свиток",
         Reflection,
+        "Reading an old scroll!",
         "Читаю старый свиток!",
         3.9
     ),
     entry!(
         37,
         "holding-green-leaf",
+        "Green leaf",
         "Зелёный лист",
         Nature,
+        "Holding this leaf gently.",
         "Бережно держу листочек.",
         3.7
     ),
     entry!(
         38,
         "idea-lightbulb-pixel",
+        "Light bulb moment",
         "Лампочка идеи",
         Reflection,
+        "I think I've got it!",
         "Кажется, придумал!",
         4.0
     ),
     entry!(
         39,
         "in-constant-loop",
+        "Ring of pixels",
         "Кольцо пикселей",
         Coding,
+        "Pixel by pixel!",
         "Пиксель за пикселем!",
         3.8
     ),
     entry!(
         40,
         "in-glowing-aura",
+        "Soft glow",
         "Мягкое сияние",
         Mood,
+        "Glowing a little!",
         "Сияю понемногу!",
         3.7
     ),
     entry!(
         41,
         "infrastructure-server-stacks",
+        "Colorful servers",
         "Цветные серверы",
         Security,
+        "Building a block tower!",
         "Соберу башню из кубиков!",
         4.0
     ),
     entry!(
         42,
         "it-depends-sign",
+        "Dependency sign",
         "Знак зависимости",
         Reflection,
+        "It depends on context!",
         "Тут всё зависит от контекста!",
         3.8
     ),
     entry!(
         43,
         "lab-science-testing",
+        "Pixel lab",
         "Пиксельная лаборатория",
         Building,
+        "Setting up an experiment!",
         "Ставлю опыт на стол!",
         3.9
     ),
     entry!(
         44,
         "lifting-heavy-barbell",
+        "Pixel barbell",
         "Пиксельная штанга",
         Strength,
+        "Lifting on three!",
         "Подниму на счёт три!",
         4.1
     ),
     entry!(
         45,
         "love-cloud-pixel",
+        "Love cloud",
         "Облачко любви",
         Celebration,
+        "Sending a warm hello!",
         "Посылаю тёплый привет!",
         4.0
     ),
     entry!(
         46,
         "malware-detection-window",
+        "Pixel window",
         "Окошко с пикселями",
         Security,
+        "Looking at my pixel window.",
         "Разглядываю пиксельное окно.",
         3.9
     ),
     entry!(
         47,
         "managing-server-rack",
+        "Block rack",
         "Стойка из кубиков",
         Security,
+        "Lining up my blocks!",
         "Расставлю кубики ровно!",
         4.0
     ),
     entry!(
         48,
         "marking-critical-error",
+        "On-screen note",
         "Заметка на экране",
         Error,
+        "Jotting that down!",
         "Отмечу эту деталь!",
         3.8
     ),
     entry!(
         49,
         "multi-window-workflow",
+        "Many windows",
         "Много окошек",
         Coding,
+        "Switching windows!",
         "Переключаю окошки!",
         3.9
     ),
     entry!(
         50,
         "nature-growth-mushrooms",
+        "Pixel mushrooms",
         "Пиксельные грибочки",
         Nature,
+        "My mushrooms are growing!",
         "Грибочки подрастают!",
         4.1
     ),
     entry!(
         51,
         "planting-small-trees",
+        "Tiny trees",
         "Маленькие деревца",
         Nature,
+        "Planting another sprout!",
         "Посажу ещё росток!",
         4.0
     ),
     entry!(
         52,
         "processing-logic-symbols",
+        "Logic symbols",
         "Знаки логики",
         Coding,
+        "Lining up symbols!",
         "Сложу знаки в ряд!",
         3.9
     ),
     entry!(
         53,
         "professional-documentation-audit",
+        "Tidy notes",
         "Аккуратные заметки",
         Coding,
+        "Checking my pixel notes.",
         "Проверю записи в рисунке.",
         3.8
     ),
     entry!(
         54,
         "reading-data-document",
+        "Reading a document",
         "Чтение документа",
         Coding,
+        "Reading a pixel page!",
         "Читаю пиксельную страницу!",
         3.8
     ),
     entry!(
         55,
         "refresh-sync-pixel",
+        "Refresh loop",
         "Круг обновления",
         Coding,
+        "Spinning a pixel loop!",
         "Кручу пиксельный цикл!",
         3.7
     ),
     entry!(
         56,
         "repairing-with-tools",
+        "Repair tools",
         "Инструменты ремонта",
         Building,
+        "Fixing my toy!",
         "Починю игрушечную деталь!",
         4.0
     ),
     entry!(
         57,
         "reviewing-long-data-log",
+        "Long feed",
         "Длинная лента",
         Coding,
+        "Scrolling through a long feed!",
         "Листаю длинную ленту!",
         3.9
     ),
     entry!(
         58,
         "rocket-launch-success",
+        "Pixel rocket",
         "Пиксельная ракета",
         Celebration,
+        "Three, two, one, lift off!",
         "Три, два, один, полёт!",
         4.1
     ),
     entry!(
         59,
         "secure-access-padlock",
+        "Lock and key",
         "Замочек с ключом",
         Security,
+        "Locking my padlock!",
         "Закрою замочек!",
         3.9
     ),
     entry!(
         60,
         "server-stack-pixel",
+        "Server stack",
         "Стопка серверов",
         Security,
+        "Counting my blocks!",
         "Считаю стопку кубиков!",
         3.9
     ),
     entry!(
         61,
         "sleeping-soundly",
+        "Deep sleep",
         "Крепкий сон",
         Mood,
+        "Sleeping quietly...",
         "Тихо сплю...",
         4.2
     ),
     entry!(
         62,
         "stealth-ninja-security",
+        "Silent ninja",
         "Тихий ниндзя",
         Security,
+        "Tiptoeing across pixels!",
         "Тихо ступаю по пикселям!",
         3.9
     ),
     entry!(
         63,
         "success-achievement-milestone",
+        "New milestone",
         "Новый рубеж",
         Celebration,
+        "What an achievement!",
         "Вот это достижение!",
         4.0
     ),
     entry!(
         64,
         "system-error-alert",
+        "Pink card",
         "Розовая карточка",
         Error,
+        "Studying this card.",
         "Смотрю на карточку.",
         3.8
     ),
     entry!(
         65,
         "system-monitoring-dashboard",
+        "Pixel dashboard",
         "Пиксельная панель",
         Coding,
+        "Watching the lights!",
         "Смотрю на огоньки панели!",
         3.9
     ),
     entry!(
         66,
         "thinking-in-code",
+        "Thinking in code",
         "Мысли в коде",
         Reflection,
+        "Pondering a line of code.",
         "Думаю над строкой кода.",
         3.9
     ),
     entry!(
         67,
         "thinking-pixel-bubble",
+        "Thought bubble",
         "Пузырёк мыслей",
         Reflection,
+        "A thought popped up!",
         "Мысль всплыла!",
         3.8
     ),
     entry!(
         68,
         "tracking-multiple-locations",
+        "Map markers",
         "Точки на карте",
         Reflection,
+        "Marking the map!",
         "Поставлю точки на карту!",
         3.9
     ),
     entry!(
         69,
         "trending-up-pixel",
+        "Rising arrow",
         "Растущая стрелка",
         Celebration,
+        "Up goes the arrow!",
         "Стрелка ползёт вверх!",
         3.9
     ),
     entry!(
         70,
         "user-profile-settings",
+        "Avatar settings",
         "Настройки аватара",
         Coding,
+        "Picking avatar colors!",
         "Подберу цвета аватару!",
         3.9
     ),
     entry!(
         71,
         "visualizing-tree-data",
+        "Data tree",
         "Дерево данных",
         Coding,
+        "Drawing data branches!",
         "Рисую ветви данных!",
         3.9
     ),
     entry!(
         72,
         "welcome-pixel-banner",
+        "Welcome",
         "Добро пожаловать",
         Celebration,
+        "Good to see you!",
         "Рад тебя видеть!",
         3.2
     ),
     entry!(
         73,
         "with-success-checkmark",
+        "Green check mark",
         "Зелёная галочка",
         Celebration,
+        "Done, check it off!",
         "Готово, ставлю галочку!",
         3.9
     ),
     entry!(
         74,
         "writing-software-code",
+        "Pixel code",
         "Пиксельный код",
         Coding,
+        "Typing pixel code!",
         "Печатаю пиксельный код!",
         3.9
     ),
     entry!(
         75,
         "pixel-flag-waver",
+        "Flag wave",
         "Махать флагом",
         Celebration,
+        "Raising our flag!",
         "Поднимаю наш флаг!",
         6.0
     ),
     entry!(
         76,
         "pixel-confetti-stomp",
+        "Confetti stomp",
         "Топать с конфетти",
         Celebration,
+        "A party on both feet!",
         "Праздник на обе лапки!",
         5.0
     ),
     entry!(
         77,
         "pixel-dumbbell-workout",
+        "Dumbbell workout",
         "Тренировка с гантелью",
         Strength,
+        "Two more reps!",
         "Ещё два повторения!",
         8.0
     ),
