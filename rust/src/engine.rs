@@ -573,7 +573,22 @@ impl Pet {
             }
         } else if self.state == State::Sleep && world.idle_seconds < IDLE_SLEEP {
             self.speak(SpeechEvent::Wake, 2.0);
-            self.set_state(State::Idle, 0.0);
+            // Two beats of the existing stretch, once, at the natural wake
+            // transition. Ignore brief idle-threshold flicker and manual wakes.
+            if self.state_time >= 2.0
+                && self.auto_activities
+                && self.activity_intensity > 0
+                && self.hearts <= 0.0
+                && !self.chase
+                && self.pending_ground.is_none()
+                && self.ui_surface.is_none()
+                && self.has_support(world)
+                && !world.fullscreen_active()
+            {
+                self.set_state(State::Stretch, 1.0);
+            } else {
+                self.set_state(State::Idle, 0.0);
+            }
         }
         if self.state == State::Sleep {
             // Sleeping pets still stand on the desktop floor. The early
@@ -3164,6 +3179,47 @@ mod responsive_engine_tests {
                 previous = next;
             }
         }
+    }
+
+    #[test]
+    fn wake_stretch_follows_a_real_nap_once_and_yields_to_input() {
+        let mut world = World {
+            idle_seconds: IDLE_SLEEP,
+            work_areas: vec![Rect::new(0., 0., 1000., 700.)],
+            ..World::default()
+        };
+        let mut pet = Pet::new(7, Skin::Claude, Vec2::new(200., 700.));
+        pet.state = State::Idle;
+        pet.auto_reactions = false;
+        pet.update(0.05, &world);
+        assert_eq!(pet.state, State::Sleep);
+        let mut brief = pet.clone();
+        for _ in 0..50 {
+            pet.update(0.05, &world);
+        }
+        world.idle_seconds = 0.;
+        brief.update(0.05, &world);
+        assert_eq!(brief.state, State::Idle);
+        let mut quiet = pet.clone();
+        quiet.auto_activities = false;
+        quiet.update(0.05, &world);
+        assert_eq!(quiet.state, State::Idle);
+
+        pet.update(0.05, &world);
+        assert_eq!(pet.state, State::Stretch);
+        let mut stopped = pet.clone();
+        stopped.command(Command::Sleep, &world);
+        stopped.update(0.05, &world);
+        assert_eq!(stopped.state, State::Sleep);
+        for _ in 0..12 {
+            pet.update(0.05, &world);
+            assert_eq!(pet.state, State::Stretch);
+        }
+        for _ in 0..8 {
+            pet.update(0.05, &world);
+        }
+        assert_eq!(pet.state, State::Idle);
+        assert_eq!(pet.pos, Vec2::new(200., 700.));
     }
 
     #[test]
