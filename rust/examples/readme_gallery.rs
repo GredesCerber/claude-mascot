@@ -161,7 +161,6 @@ fn main() -> Result<(), String> {
     let dir = Path::new(&dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut renderer = Renderer::new()?;
-    renderer.show_mood = false;
     company(&mut renderer, dir)?;
     laptop(&mut renderer, dir)?;
     moments(&mut renderer, dir)?;

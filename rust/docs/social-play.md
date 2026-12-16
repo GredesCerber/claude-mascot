@@ -75,7 +75,7 @@ cooldown prevents a second launch from the same collision. The body stays below
 the top of the work area and inside its walls. Petting, jumping, dragging and
 commands interrupt the tumble or dizziness. The renderer rotates only the body
 sprite, sampled on the shared 12 Hz pose clock in 15 degree nearest-neighbor
-steps; speech and the mood meter stay upright.
+steps; speech stays upright.
 
 All interactions are cancelled when actor identity, support, or manual input
 becomes invalid. No pair may claim a ghost actor after list compaction because

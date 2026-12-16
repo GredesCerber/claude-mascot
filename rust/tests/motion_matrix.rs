@@ -60,7 +60,6 @@ fn every_state_renders_at_min_default_and_max_scale() {
         State::Dizzy,
     ];
     let mut render = Renderer::new().unwrap();
-    render.show_mood = false;
     for state in states {
         for id in 1..=4 {
             let mut pet = Pet::new(id, Skin::Claude, Vec2::default());
@@ -86,7 +85,6 @@ fn every_state_renders_at_min_default_and_max_scale() {
 #[test]
 fn every_catalog_scene_renders_its_first_middle_and_last_pose() {
     let mut render = Renderer::new().unwrap();
-    render.show_mood = false;
     for spec in CATALOG {
         for id in 1..=4 {
             let mut pet = Pet::new(id, Skin::Claude, Vec2::default());

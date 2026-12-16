@@ -15,7 +15,7 @@ const BODY_PIVOT_Y: f64 = 27.5;
 /// Rotations snap to 15 degree steps so nearest-neighbor pixels stay crisp.
 const ROTATION_STEP: f64 = std::f64::consts::PI / 12.0;
 
-/// Quantized on-screen body rotation for a pet. Speech and meters never rotate.
+/// Quantized on-screen body rotation for a pet. Speech never rotates.
 pub(crate) fn body_angle(p: &Pet) -> f64 {
     // `visual_tilt` is the physical tilt sampled on the 12 Hz pose clock, so
     // the sprite holds each rotated pose like every other pixel pose.
@@ -209,8 +209,6 @@ pub struct Renderer {
     body: Canvas,
     font: Option<Font>,
     glyphs: BTreeMap<(char, u16), (fontdue::Metrics, Vec<u8>)>,
-    /// Controls the small satisfaction meter below speech bubbles.
-    pub show_mood: bool,
 }
 impl Renderer {
     pub fn new() -> Result<Self, String> {
@@ -230,7 +228,6 @@ impl Renderer {
             body: Canvas::new(WIDTH, HEIGHT),
             font,
             glyphs: BTreeMap::new(),
-            show_mood: true,
         })
     }
     pub fn frame(&mut self, pet: &Pet, show_bubbles: bool) -> &Canvas {
@@ -255,7 +252,7 @@ impl Renderer {
             draw_claude(&mut self.canvas, pet);
         } else {
             // The same canonical sprite is drawn once, then rotated with
-            // nearest-neighbor sampling. Speech and meters stay upright.
+            // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
             draw_claude(&mut self.body, pet);
             blit_rotated(&self.body, &mut self.canvas, angle);
@@ -273,30 +270,6 @@ impl Renderer {
         }
         if pet.state == State::Dizzy && !pet.dragging {
             dizzy_stars(&mut self.canvas, pose_time(pet.state_time));
-        }
-        if self.show_mood {
-            let width = 42.0;
-            let in_tower = pet.social.is_some_and(|s| s.kind == SocialKind::Tower);
-            let x = FEET_X - width / 2.0 - if in_tower { 72.0 } else { 0.0 };
-            let y = if in_tower { FEET_Y - 30.0 } else { 139.0 };
-            self.canvas.rect(x, y, width, 4.0, 0xCC211B1B);
-            self.canvas
-                .rect(x + 1.0, y + 1.0, width - 2.0, 2.0, 0xFF493B35);
-            let satisfaction = pet.satisfaction.clamp(0.0, 100.0);
-            let color = if satisfaction < 30.0 {
-                0xFFE86B59
-            } else if satisfaction < 70.0 {
-                0xFFE5B85C
-            } else {
-                0xFF77C88A
-            };
-            self.canvas.rect(
-                x + 1.0,
-                y + 1.0,
-                (width - 2.0) * satisfaction / 100.0,
-                2.0,
-                color,
-            );
         }
         if pet.hearts > 0.0 {
             for n in 0..3 {
@@ -1656,7 +1629,6 @@ mod tests {
     #[test]
     fn motion_profiles_read_differently_even_without_different_colors() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut sequences = std::collections::HashSet::new();
         for id in 1..=4 {
             let mut pet = Pet::new(id, Skin::Claude, crate::Vec2::default());
@@ -1685,7 +1657,6 @@ mod tests {
         p.walk_distance = 20.0;
         p.sampled_walk_distance = 18.0;
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         p.time = 0.25;
         let held = renderer.frame(&p, false).pixels.clone();
         p.time = 0.5;
@@ -1703,7 +1674,6 @@ mod tests {
     fn gestures_have_a_neutral_finish_and_ignore_ambient_phase() {
         let mut p = Pet::new(2, Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         p.state = State::Idle;
         let neutral = renderer.frame(&p, false).pixels.clone();
         p.state = State::Wave;
@@ -1717,7 +1687,6 @@ mod tests {
     fn blinks_have_individual_timing_and_idle_breath_never_lifts_the_feet() {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         for id in 1..=8 {
             assert_eq!((0..264).filter(|&t| blinks(id, t)).count(), 6);
             assert!((0..264).any(|t| blinks(id, t) != blinks(id + 1, t)));
@@ -1811,7 +1780,6 @@ mod tests {
         use super::*;
         let mut pet = Pet::new(1, crate::engine::Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         for state in [
             State::Walk,
             State::Dance,
@@ -1838,7 +1806,6 @@ mod tests {
     #[test]
     fn document_keeps_its_page_and_glasses_when_facing_either_direction() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Activity;
         pet.activity = crate::activities::ActivityId::new(54);
@@ -2022,7 +1989,6 @@ mod tests {
     #[test]
     fn cursor_glance_visibly_tracks_world_direction_when_facing_either_way() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Idle;
         pet.time = 1.0;
@@ -2179,7 +2145,6 @@ mod tests {
         let mut body = Canvas::new(WIDTH, HEIGHT);
         draw_claude(&mut body, &pet);
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let frame = renderer.frame(&pet, false);
         assert_ne!(body.pixels, frame.pixels);
         for (&original, &combined) in body.pixels.iter().zip(&frame.pixels) {
@@ -2240,7 +2205,6 @@ mod tests {
     #[test]
     fn high_five_reaches_toward_friend_when_facing_left_or_right() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.time = 1.0;
         pet.state = State::Social;
@@ -2287,7 +2251,6 @@ mod tests {
     #[test]
     fn high_five_lifts_and_returns_the_hand_instead_of_only_blinking_a_spark() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Social;
         pet.time = 1.0;
@@ -2322,7 +2285,6 @@ mod tests {
     #[test]
     fn a_shared_laptop_has_one_owner_and_sits_between_the_two_pets() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Laptop;
         pet.time = 1.0;
@@ -2363,7 +2325,6 @@ mod tests {
     fn activity_state_uses_pack_drawing_path() {
         let mut renderer = Renderer::new().unwrap();
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-        renderer.show_mood = false;
         pet.state = State::Activity;
         for (index, spec) in crate::activities::CATALOG.iter().enumerate() {
             pet.activity = Some(crate::activities::ActivityId::new(index).unwrap());
@@ -2395,7 +2356,6 @@ mod tests {
     #[test]
     fn pair_programming_activity_keeps_only_the_current_claude_and_its_laptop() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Activity;
         pet.activity = Some(crate::activities::ActivityId::new(26).unwrap());
@@ -2446,7 +2406,6 @@ mod tests {
     #[test]
     fn face_and_edge_climbing_have_distinct_crisp_poses() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Climb;
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("work/climb-modes-preview");
@@ -2516,7 +2475,6 @@ mod tests {
     #[test]
     fn approach_walks_and_crouch_is_a_stable_compact_pose() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Idle;
         pet.time = 0.0;
@@ -2713,9 +2671,45 @@ mod tests {
     }
 
     #[test]
+    fn desktop_render_does_not_draw_the_mood_bar() {
+        let mut renderer = Renderer::new().unwrap();
+        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
+        pet.bubble = Some("Лапки побереги!".into());
+        pet.bubble_time = 2.0;
+        let kind = crate::social::SocialKind::Tower;
+        let mut assert_no_meter = |in_tower: bool| {
+            pet.state = if in_tower { State::Social } else { State::Idle };
+            pet.social = in_tower.then_some(crate::social::SocialActivity {
+                kind,
+                role: crate::social::SocialRole::Partner,
+                partner_id: 2,
+                elapsed: 0.0,
+                partner_offset: crate::Vec2::default(),
+            });
+            let (left, top) = if in_tower {
+                ((FEET_X - 21.0 - 72.0) as usize, (FEET_Y - 30.0) as usize)
+            } else {
+                ((FEET_X - 21.0) as usize, 139_usize)
+            };
+            for (score, fill) in [(15.0, 0xFFE86B59), (55.0, 0xFFE5B85C), (90.0, 0xFF77C88A)] {
+                pet.satisfaction = score;
+                let frame = renderer.frame(&pet, true);
+                for row in top..(top + 4) {
+                    let bar = &frame.pixels[(row * WIDTH + left)..(row * WIDTH + left + 42)];
+                    assert!(
+                        !bar.contains(&fill) && !bar.contains(&0xFF493B35),
+                        "former mood meter paints in tower={in_tower}, score={score}, row={row}"
+                    );
+                }
+            }
+        };
+        assert_no_meter(false);
+        assert_no_meter(true);
+    }
+
+    #[test]
     fn all_tumble_poses_fit_the_reserved_ceiling_clearance() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let mut maximum_height: f64 = 0.0;
         for squash in [0.0, 0.5, 1.0] {
             for facing in [-1.0, 1.0] {
@@ -2736,9 +2730,8 @@ mod tests {
     }
 
     #[test]
-    fn tumbling_body_rotates_crisply_while_bubble_and_meter_stay_upright() {
+    fn tumbling_body_rotates_crisply_while_bubble_stays_upright() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = true;
         let upright = renderer.frame(&tumbling_pet(0.0), true).pixels.clone();
         let quarter = renderer
             .frame(&tumbling_pet(std::f64::consts::FRAC_PI_2), true)
@@ -2772,26 +2765,17 @@ mod tests {
         assert!(rotated_bottom <= FEET_Y as usize && upright_bottom <= FEET_Y as usize);
         assert!(rotated_top > 100, "rotated body must stay below the bubble");
 
-        // Speech rows are identical and the mood bar fill keeps its width.
+        // Speech rows stay identical.
         assert_eq!(
             upright[(90 * WIDTH)..(130 * WIDTH)],
             quarter[(90 * WIDTH)..(130 * WIDTH)],
             "speech bubble must stay upright and unchanged"
         );
-        let meter = |pixels: &[u32]| {
-            pixels[(140 * WIDTH)..(141 * WIDTH)]
-                .iter()
-                .filter(|c| **c == 0xFF77C88A)
-                .count()
-        };
-        assert_eq!(meter(&upright), meter(&quarter));
-        assert!(meter(&upright) >= 25);
     }
 
     #[test]
     fn rotation_is_quantized_and_dizzy_shows_stars_upright() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let upright = renderer.frame(&tumbling_pet(0.0), false).pixels.clone();
         let tiny = renderer.frame(&tumbling_pet(0.1), false).pixels.clone();
         assert_eq!(upright, tiny, "sub-step tilts snap to the upright sprite");
@@ -2858,9 +2842,8 @@ mod tests {
     }
 
     #[test]
-    fn scaled_desktop_frames_rotate_the_body_but_not_speech_or_meter() {
+    fn scaled_desktop_frames_rotate_the_body_but_not_speech() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = true;
         let scale = 1.5;
         let upright = renderer
             .frame_scaled(&tumbling_pet(0.0), true, scale)
@@ -2882,14 +2865,6 @@ mod tests {
         // The bubble is drawn at output resolution after the rotated body.
         let rows = (140 * width)..(190 * width);
         assert_eq!(upright[rows.clone()], rolled[rows], "speech stays upright");
-        let meter = |pixels: &[u32]| {
-            pixels[(211 * width)..(212 * width)]
-                .iter()
-                .filter(|c| **c == 0xFF77C88A)
-                .count()
-        };
-        assert_eq!(meter(&upright), meter(&rolled));
-        assert!(meter(&upright) >= 40, "meter fill stays horizontal");
         let body = |pixels: &[u32]| pixels.iter().filter(|c| **c == 0xFF609BD5).count();
         let ratio = body(&rolled) as f64 / body(&upright) as f64;
         assert!((0.85..=1.15).contains(&ratio), "scaled body area {ratio}");

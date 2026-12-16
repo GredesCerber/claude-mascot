@@ -73,7 +73,7 @@ the pets running. Intensity changes optional behavior frequency, not FPS.
 | Behavior | Wander, sit, sleep, climb, chase the cursor |
 | Friends | Invite another Claude (up to eight), remove the selected pet |
 | Friends → Group activities | Greeting, high-five, dance together, share a laptop, comfort a friend, tag, group tower, leapfrog, friendly rough play |
-| Settings | Scale, speech, mood meter, fullscreen hiding, startup, frame rate |
+| Settings | Scale, speech, fullscreen hiding, startup, frame rate |
 
 Laptop opens for 1 second, types for 8 seconds and closes for 1 second.
 Stretch lasts 2.5 seconds; look around lasts 2 seconds. These activities can

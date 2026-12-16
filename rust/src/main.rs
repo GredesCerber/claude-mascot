@@ -818,7 +818,6 @@ mod native {
             frequencies: settings.frequencies,
             min_gap: settings.personal_space_min,
             max_gap: settings.personal_space_max,
-            show_mood: settings.show_mood,
             show_bubbles: settings.show_bubbles,
             auto_reactions: settings.auto_reactions,
             auto_activities: settings.auto_activities,
@@ -1289,10 +1288,6 @@ mod native {
                                 save = true;
                             }
                         }
-                        ToggleMood(value) => {
-                            settings.show_mood = value;
-                            save = true;
-                        }
                         ToggleBubbles(value) => {
                             settings.show_bubbles = value;
                             save = true;
@@ -1410,10 +1405,6 @@ mod native {
                     }
                     43 => {
                         settings.show_bubbles = !settings.show_bubbles;
-                        save = true;
-                    }
-                    44 => {
-                        settings.show_mood = !settings.show_mood;
                         save = true;
                     }
                     45 => {
@@ -1819,7 +1810,6 @@ mod native {
                     scale: settings.scale,
                     target_fps: settings.target_fps,
                     show_bubbles: settings.show_bubbles,
-                    show_mood: settings.show_mood,
                     social_enabled: settings.social_enabled,
                     auto_activities: settings.auto_activities,
                     auto_reactions: settings.auto_reactions,
@@ -1833,7 +1823,6 @@ mod native {
                 if hidden {
                     e.pet.note_desktop_hidden();
                 } else if render_due {
-                    renderer.show_mood = settings.show_mood;
                     let frame =
                         renderer.frame_scaled(&e.pet, settings.show_bubbles, settings.scale);
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;

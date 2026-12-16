@@ -228,7 +228,6 @@ mod tests {
     #[test]
     fn flag_pole_stays_in_the_canonical_palm_in_both_directions() {
         let mut r = Renderer::new().unwrap();
-        r.show_mood = false;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
         pet.state = State::Activity;
         pet.activity = crate::activities::ActivityId::new(FLAG);
@@ -294,7 +293,6 @@ mod rig_regression_tests {
     #[test]
     fn residual_squash_does_not_separate_activity_hands_and_props() {
         let mut r = Renderer::new().unwrap();
-        r.show_mood = false;
         let mut p = Pet::new(1, Skin::Claude, Vec2::default());
         p.state = State::Activity;
         for id in FLAG..=GYM {

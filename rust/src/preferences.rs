@@ -65,7 +65,6 @@ const ID_AUTOSTART: i32 = 108;
 const ID_INTENSITY: i32 = 103;
 const ID_MIN_GAP: i32 = 104;
 const ID_MAX_GAP: i32 = 105;
-const ID_MOOD: i32 = 110;
 const ID_BUBBLES: i32 = 111;
 const ID_REACTIONS: i32 = 112;
 const ID_ACTIVITIES: i32 = 113;
@@ -113,7 +112,6 @@ pub struct PreferencesState {
     pub frequencies: Frequencies,
     pub min_gap: f64,
     pub max_gap: f64,
-    pub show_mood: bool,
     pub show_bubbles: bool,
     pub auto_reactions: bool,
     pub auto_activities: bool,
@@ -141,7 +139,6 @@ impl Default for PreferencesState {
             frequencies: Frequencies::default(),
             min_gap: 24.0,
             max_gap: 96.0,
-            show_mood: true,
             show_bubbles: true,
             auto_reactions: true,
             auto_activities: true,
@@ -173,7 +170,6 @@ pub enum PreferencesEvent {
     RemovePet,
     ReturnAll,
     SetSpacing(f64, f64),
-    ToggleMood(bool),
     ToggleBubbles(bool),
     ToggleReactions(bool),
     ToggleActivities(bool),
@@ -1302,10 +1298,6 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             crate::language::text("Start with Windows", "Запускать вместе с Windows"),
         ),
         (
-            ID_MOOD,
-            crate::language::text("Show mood", "Показывать настроение"),
-        ),
-        (
             ID_BUBBLES,
             crate::language::text("Show speech bubbles", "Показывать реплики"),
         ),
@@ -1346,8 +1338,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         ),
     ] {
         let (page, top) = match id {
-            ID_MOOD => (0, 324),
-            ID_BUBBLES => (0, 361),
+            ID_BUBBLES => (0, 324),
             ID_HIDE_FULLSCREEN => (4, 370),
             ID_AUTOSTART => (4, 407),
             ID_REACTIONS => (1, 548),
@@ -1762,7 +1753,6 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     for (id, value) in [
         (ID_HIDE_FULLSCREEN, s.data.hide_fullscreen),
         (ID_AUTOSTART, s.data.autostart),
-        (ID_MOOD, s.data.show_mood),
         (ID_BUBBLES, s.data.show_bubbles),
         (ID_REACTIONS, s.data.auto_reactions),
         (ID_ACTIVITIES, s.data.auto_activities),
@@ -2335,8 +2325,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             }
         }
         (_, BN_CLICKED)
-            if id == ID_MOOD
-                || id == ID_HIDE_FULLSCREEN
+            if id == ID_HIDE_FULLSCREEN
                 || id == ID_AUTOSTART
                 || id == ID_BUBBLES
                 || id == ID_REACTIONS
@@ -2358,10 +2347,6 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 ID_AUTOSTART => {
                     s.data.autostart = value;
                     s.events.push(PreferencesEvent::ToggleAutostart(value));
-                }
-                ID_MOOD => {
-                    s.data.show_mood = value;
-                    s.events.push(PreferencesEvent::ToggleMood(value));
                 }
                 ID_BUBBLES => {
                     s.data.show_bubbles = value;
@@ -3556,7 +3541,7 @@ mod tests {
             selected_pet_id: 7,
             fps: 120,
             intensity: 80,
-            show_mood: true,
+            show_bubbles: true,
             ..PreferencesState::default()
         });
         unsafe {
@@ -3567,18 +3552,22 @@ mod tests {
                 panel.state.gallery.as_ref().unwrap().item_count(),
                 CATALOG.len()
             );
+            assert!(
+                GetDlgItem(panel.hwnd, 110).is_null(),
+                "old mood bar control"
+            );
             // TBM_GETPOS is WM_USER (not exported by this windows-sys version).
             assert_eq!(SendMessageW(panel.state.intensity, WM_USER, 0, 0), 80);
             assert_eq!(
-                SendMessageW(GetDlgItem(panel.hwnd, ID_MOOD), BM_GETCHECK, 0, 0),
+                SendMessageW(GetDlgItem(panel.hwnd, ID_BUBBLES), BM_GETCHECK, 0, 0),
                 BST_CHECKED as isize
             );
             panel.sync(PreferencesState {
-                show_mood: false,
+                show_bubbles: false,
                 ..PreferencesState::default()
             });
             assert_eq!(
-                SendMessageW(GetDlgItem(panel.hwnd, ID_MOOD), BM_GETCHECK, 0, 0),
+                SendMessageW(GetDlgItem(panel.hwnd, ID_BUBBLES), BM_GETCHECK, 0, 0),
                 0
             );
             panel.sync(PreferencesState {

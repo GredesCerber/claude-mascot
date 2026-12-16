@@ -190,8 +190,7 @@ impl AnimationGallery {
         font: HFONT,
     ) -> Result<Self, String> {
         ensure_class()?;
-        let mut renderer = Renderer::new()?;
-        renderer.show_mood = false;
+        let renderer = Renderer::new()?;
         let pets = CATALOG
             .iter()
             .map(|spec| {

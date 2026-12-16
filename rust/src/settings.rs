@@ -76,6 +76,7 @@ pub struct Settings {
     pub target_fps: u32,
     pub hide_fullscreen: bool,
     pub show_bubbles: bool,
+    /// Legacy indicator preference, preserved when rewriting older profiles.
     pub show_mood: bool,
     pub social_enabled: bool,
     pub auto_activities: bool,
@@ -572,6 +573,16 @@ mod tests {
         std::fs::remove_dir(directory).unwrap();
     }
 
+    #[test]
+    fn retired_mood_bar_setting_survives_a_config_round_trip() {
+        for enabled in [false, true] {
+            let old_json = format!(r#"{{"show_mood":{enabled},"show_bubbles":false}}"#);
+            let loaded: Settings = serde_json::from_str(&old_json).unwrap();
+            let saved = serde_json::to_value(&loaded).unwrap();
+            assert_eq!(saved["show_mood"], serde_json::json!(enabled));
+            assert_eq!(saved["show_bubbles"], serde_json::json!(false));
+        }
+    }
     #[test]
     fn legacy_update_channel_migrates_without_resetting_preferences() {
         let path = std::env::temp_dir().join(format!(
