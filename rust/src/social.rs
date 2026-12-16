@@ -2185,7 +2185,7 @@ fn active_play_willing(p: &Pet) -> bool {
         && p.satisfaction >= 55.0
         && p.behavior_manual_lock <= 0.0
 }
-fn duration(k: SocialKind) -> f64 {
+pub(crate) fn duration(k: SocialKind) -> f64 {
     match k {
         SocialKind::Greeting => 4.0,
         SocialKind::HighFive => 2.0,

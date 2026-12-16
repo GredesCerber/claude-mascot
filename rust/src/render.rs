@@ -689,6 +689,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let edge_climbing = climbing && !p.climb_front;
     let social = if !p.dragging { p.social.as_ref() } else { None };
     let social_kind = social.map(|activity| activity.kind);
+    // Local state clocks may restart independently while a pair remains active.
+    let pair_time = social.map_or(state_time, |s| pose_time(s.elapsed));
+    let partner = social.is_some_and(|s| s.role == SocialRole::Partner);
+    let performing =
+        |kind| social_kind == Some(kind) && pair_time < crate::social::duration(kind) - 0.15;
     let social_greeting = social_kind == Some(SocialKind::Greeting);
     let greeting_time = social.map_or(state_time, |s| {
         let delay = if s.role == SocialRole::Partner {
@@ -702,8 +707,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         s.kind == SocialKind::Leapfrog && s.role == SocialRole::Partner && p.state == State::Social
     });
     let social_high_five = social_kind == Some(SocialKind::HighFive);
-    let social_dance = social_kind == Some(SocialKind::DanceTogether);
-    let social_comfort = social_kind == Some(SocialKind::Comfort);
+    let social_dance = performing(SocialKind::DanceTogether);
+    let social_comfort = performing(SocialKind::Comfort);
     let social_rough = social_kind == Some(SocialKind::RoughPlay);
     let dizzy = p.state == State::Dizzy && !p.dragging;
     let social_watching_laptop = social_kind == Some(SocialKind::ShareLaptop)
@@ -749,6 +754,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let activity_document = activity_slug == "reading-data-document" && !replacement_props;
     let activity_malware = activity_slug == "malware-detection-window" && !replacement_props;
     let activity_ninja = activity_slug == "stealth-ninja-security" && !replacement_props;
+    // Opposite hands answer across the same downbeat.
+    let dance_clock = if social_dance { pair_time } else { state_time };
+    let dance_beat =
+        ((dance_clock * 4.0).floor() as usize + 2 * usize::from(social_dance && partner)) % 4;
     let dancing = p.state == State::Dance || social_dance;
     let wave_left = p.state_duration - state_time;
     let manual_wave = p.state == State::Wave
@@ -764,7 +773,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let duration = activity.map_or(3.8, |spec| spec.duration).max(0.1);
         (state_time / duration * 10.0).clamp(0.0, 10.0)
     } else {
-        state_time.clamp(0.0, 10.0)
+        pair_time.clamp(0.0, 10.0)
     };
     let angry = p.satisfaction < 30.0 || activity_angry;
     let bob = if let Some(pose) = showcase_pose {
@@ -776,7 +785,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             0.0
         }
     } else if dancing {
-        if alt(state_time, 4.0) {
+        if alt(dance_clock, 4.0) {
             -1.0
         } else {
             0.0
@@ -877,7 +886,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 palette.shadow,
             );
         } else if dancing {
-            let pair_phase = (state_time * 4.0).floor() as usize % 2;
+            let pair_phase = dance_beat % 2;
             let lifted = i / 2 == pair_phase;
             px(
                 *lx,
@@ -1163,7 +1172,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         );
         px(hand_x, hand_y, 2.0, 2.0, palette.highlight);
     } else if social_comfort {
-        let open = if alt(state_time, 2.0) { 0.0 } else { 1.0 };
+        let open = if alt(pair_time + if partner { 0.25 } else { 0.0 }, 2.0) {
+            0.0
+        } else {
+            1.0
+        };
         px(-9.0, top + 1.5 + open, 3.0, 2.0, palette.body);
         px(-11.0, top + 0.5 + open, 2.0, 2.0, palette.highlight);
         px(6.0, top + 1.5 - open, 3.0, 2.0, palette.body);
@@ -1174,7 +1187,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         // Reach the near edge of the deck, which spans five cells either side.
         let target = (peer_dx.abs() / (2.0 * UNIT) - 4.0).clamp(6.0, 17.0);
         let tap = if shared_laptop_owner && (1.0..9.0).contains(&laptop_phase) {
-            if alt(state_time, 6.0) {
+            if alt(laptop_phase, 6.0) {
                 0.0
             } else {
                 1.0
@@ -1223,7 +1236,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(9.0, top + lift - 1.0, 2.0, 2.0, palette.highlight);
     } else if social_rough {
         // Playful guard: both hands forward, bouncing on the pose clock.
-        let bounce = if alt(state_time, 4.0) { 0.0 } else { 1.0 };
+        let bounce = if alt(pair_time, 4.0) { 0.0 } else { 1.0 };
         px(6.0, top + 1.5 + bounce, 2.0, 2.0, palette.body);
         px(8.0, top + 2.0 + bounce, 2.0, 2.0, palette.highlight);
         px(-8.0, top + 2.0 - bounce, 2.0, 2.0, palette.body);
@@ -1261,7 +1274,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(6.0, top - 2.0 - reach, 3.0, 3.0 + reach, palette.body);
         px(8.0, top - 4.0 - reach, 2.0, 2.0, palette.body);
     } else if dancing {
-        let beat = (state_time * 4.0).floor() as usize % 4;
+        let beat = dance_beat;
         let raised = if beat < 2 { -8.0 } else { 6.0 };
         let lowered = if raised < 0.0 { 6.0 } else { -8.0 };
         px(raised, top - 2.0, 2.0, 3.0, palette.body);
@@ -1996,6 +2009,64 @@ mod tests {
         }
     }
 
+    #[test]
+    fn paired_gestures_follow_shared_elapsed_not_local_state_time() {
+        let mut c = Canvas::new(WIDTH, HEIGHT);
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
+        for kind in [
+            SocialKind::DanceTogether,
+            SocialKind::ShareLaptop,
+            SocialKind::Comfort,
+        ] {
+            p.state = if kind == SocialKind::ShareLaptop {
+                State::Laptop
+            } else {
+                State::Social
+            };
+            p.social = Some(crate::social::SocialActivity {
+                kind,
+                role: SocialRole::Initiator,
+                partner_id: 2,
+                elapsed: 0.8,
+                partner_offset: crate::Vec2::new(100., 0.),
+            });
+            p.state_time = 0.0;
+            c.clear();
+            draw_claude(&mut c, &p);
+            let before = c.pixels.clone();
+            p.state_time = 0.83;
+            c.clear();
+            draw_claude(&mut c, &p);
+            assert!(before == c.pixels, "{kind:?} drifted from the shared clock");
+        }
+    }
+
+    #[test]
+    fn social_dance_partners_answer_each_other_then_settle() {
+        let mut c = Canvas::new(WIDTH, HEIGHT);
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
+        p.state = State::Social;
+        draw_claude(&mut c, &p);
+        let neutral = c.pixels.clone();
+        p.social = Some(crate::social::SocialActivity {
+            kind: SocialKind::DanceTogether,
+            role: SocialRole::Initiator,
+            partner_id: 2,
+            elapsed: 0.6,
+            partner_offset: crate::Vec2::new(100., 0.),
+        });
+        c.clear();
+        draw_claude(&mut c, &p);
+        let lead = c.pixels.clone();
+        p.social.as_mut().unwrap().role = SocialRole::Partner;
+        c.clear();
+        draw_claude(&mut c, &p);
+        assert!(lead != c.pixels);
+        p.social.as_mut().unwrap().elapsed = 3.95;
+        c.clear();
+        draw_claude(&mut c, &p);
+        assert!(neutral == c.pixels);
+    }
     #[test]
     fn greeting_partner_watches_before_waving_and_then_lowers_the_arm() {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
