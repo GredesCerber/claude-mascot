@@ -60,7 +60,7 @@ The built-in updater applies to portable installs; see [updates](docs/updates.md
 
 Click to pet, drag with the left button to carry, release quickly to throw,
 double-click to jump. Right-click the pet or its tray icon for the native menu.
-Open **Settings → Open settings** for the modeless control window, or launch
+Choose **Open settings…** in the context menu for the modeless control window, or launch
 with `--settings`. The window applies preferences immediately and contains
 color, frame rate, scale, activity intensity, personal space, display/behavior
 switches, the complete activity catalog and quick commands. Closing it leaves
@@ -68,12 +68,12 @@ the pets running. Intensity changes optional behavior frequency, not FPS.
 
 | Menu | Actions |
 | --- | --- |
-| Заняться | Jump, pet, dance, wave, laptop, stretch, look around |
-| Заняться → Все занятия (78) | All pack scenes grouped by mood, code, workshop, nature, food, celebration, adventure, reflection and sport |
-| Поведение | Wander, sit, sleep, climb, chase the cursor |
-| Друзья | Invite another Claude (up to eight), remove the selected pet |
-| Друзья → Вместе с другом | Greeting, high-five, dance together, share a laptop, comfort a friend, tag, group tower, leapfrog, friendly rough play |
-| Настройки | Scale, speech, mood meter, fullscreen hiding, startup, frame rate |
+| Activities | Jump, pet, dance, wave, laptop, stretch, look around |
+| Activities → All activities (78) | All pack scenes grouped by mood, code, workshop, nature, food, celebration, adventure, reflection and sport |
+| Behavior | Wander, sit, sleep, climb, chase the cursor |
+| Friends | Invite another Claude (up to eight), remove the selected pet |
+| Friends → Group activities | Greeting, high-five, dance together, share a laptop, comfort a friend, tag, group tower, leapfrog, friendly rough play |
+| Settings | Scale, speech, mood meter, fullscreen hiding, startup, frame rate |
 
 Laptop opens for 1 second, types for 8 seconds and closes for 1 second.
 Stretch lasts 2.5 seconds; look around lasts 2 seconds. These activities can
