@@ -2119,7 +2119,9 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                     ID_SET_NAME
                 },
             );
-            let mut value = [0u16; 129];
+            // Validate the full input: 64 non-BMP characters already occupy
+            // 128 UTF-16 units. Saving a truncated prefix could replace a group.
+            let mut value = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
             let n = GetWindowTextW(edit, value.as_mut_ptr(), value.len() as i32);
             let name = String::from_utf16_lossy(&value[..n.max(0) as usize])
                 .trim()
@@ -2919,6 +2921,38 @@ mod tests {
             );
             handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
             assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
+        }
+    }
+    #[test]
+    fn company_names_reject_oversized_unicode_without_overwriting_a_prefix() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        let name = "\u{1f43e}".repeat(64);
+        panel.sync(PreferencesState {
+            company_names: vec![name.clone()],
+            ..PreferencesState::default()
+        });
+        unsafe {
+            let edit = GetDlgItem(panel.hwnd, ID_SET_NAME);
+            let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
+            set_text(edit, &format!("{name}X"));
+            assert_eq!(GetWindowTextLengthW(edit), 129);
+            handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
+            assert!(
+                panel.poll().is_empty(),
+                "must not overwrite the matching prefix"
+            );
+
+            set_text(GetDlgItem(panel.hwnd, ID_NAME_EDIT), &format!("{name}X"));
+            handle_command(
+                &mut panel.state,
+                ID_RENAME_PET as usize,
+                GetDlgItem(panel.hwnd, ID_RENAME_PET) as isize,
+            );
+            assert!(panel.poll().is_empty());
+
+            set_text(edit, &name);
+            handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
+            assert_eq!(panel.poll(), vec![PreferencesEvent::SaveCompany(name)]);
         }
     }
     #[test]
