@@ -145,6 +145,7 @@ struct Approach {
     kind: SocialKind,
     support: Rect,
     target_x: f64,
+    last_seen: Vec2,
     elapsed: f64,
     scales: [f64; 2],
     manual: bool,
@@ -1582,6 +1583,7 @@ impl SocialCoordinator {
             kind,
             support,
             target_x,
+            last_seen: b.eye_position(),
             elapsed: 0.0,
             scales: [a.display_scale, b.display_scale],
             manual,
@@ -1657,7 +1659,19 @@ impl SocialCoordinator {
         let Some(mut a) = self.approach else { return };
         let reply_now = a.elapsed < REPLY_DELAY && a.elapsed + dt >= REPLY_DELAY;
         a.elapsed += dt;
-        let positions = find(refs, n, a.a).zip(find(refs, n, a.b));
+        let initiator = find(refs, n, a.a);
+        let partner = find(refs, n, a.b);
+        let positions = initiator.zip(partner);
+        // An automatic invite is local. Do not keep walking to a stale
+        // destination when the friend has gone elsewhere. Manual requests
+        // deliberately allow longer approaches and retain their own feedback.
+        let lost_friend = !a.manual
+            && positions.is_none_or(|(i, j)| {
+                let p = refs[i].as_deref().unwrap();
+                let q = refs[j].as_deref().unwrap();
+                !near_on_support(p, q, world)
+                    || pair_distance(p, q) > NEARBY_APPROACH_DISTANCE * pair_scale(p, q)
+            });
         let valid = positions.is_some_and(|(i, j)| {
             let p = refs[i].as_deref().unwrap();
             let q = refs[j].as_deref().unwrap();
@@ -1682,13 +1696,47 @@ impl SocialCoordinator {
             !approach_path_clear(refs, n, a, refs[i].as_deref().unwrap().pos.x)
         });
         if !valid
+            || lost_friend
             || a.elapsed > 12.0
             || blocked
             || self.request.is_some()
             || (!a.manual && self.frequency == 0)
         {
+            let glance = initiator.filter(|&i| {
+                let pet = refs[i].as_deref().unwrap();
+                lost_friend
+                    && self.request.is_none()
+                    && self.frequency > 0
+                    && pet.social.is_some_and(|scene| {
+                        scene.partner_id == a.b
+                            && scene.kind == SocialKind::Greeting
+                            && scene.role == SocialRole::Initiator
+                    })
+                    && matches!(pet.state, State::Social | State::Run)
+                    && pet.socially_supported(world)
+                    && support_rect_matches(pet, a.support, world)
+                    && willing_to_socialize(pet)
+            });
             self.approach = None;
             self.clear_approach(a, refs, n, world);
+            if let Some(i) = glance {
+                let pet = refs[i].as_deref_mut().unwrap();
+                if available_on_support(pet, world) && pet.state == State::Idle {
+                    pet.state = State::LookAround;
+                    pet.state_duration = 0.65;
+                    pet.attention_time = pet.state_duration;
+                    pet.attention_target = Some(a.last_seen);
+                    if pet.bubble.as_deref().is_some_and(|text| {
+                        crate::dialogue::SpeechEvent::SocialInvite
+                            .lines()
+                            .contains(&text)
+                    }) {
+                        pet.bubble = None;
+                        pet.bubble_time = 0.0;
+                    }
+                    cooldown(&mut self.cooldowns, a.a, 3.0);
+                }
+            }
             if a.manual && valid && (a.elapsed > 12.0 || blocked) && self.request.is_none() {
                 if let Some(i) = find(refs, n, a.a) {
                     refs[i]
@@ -1721,6 +1769,7 @@ impl SocialCoordinator {
                     .unwrap()
                     .say_social(SocialKind::Greeting, SocialRole::Partner);
             }
+            a.last_seen = refs[j].as_deref().unwrap().eye_position();
             self.approach = Some(a);
         }
     }

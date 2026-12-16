@@ -5,6 +5,11 @@ requests are resolved against the current pet list on the next scheduler tick;
 autonomous play is deterministic and infrequent. It never moves the operating
 system cursor.
 
+If a friend disappears or leaves the nearby range during an automatic
+invitation, the inviter releases the approach and looks at the last known
+position for 0.65 s. It cannot immediately start another automatic meeting.
+Manual commands, long-distance menu requests and loss of support take priority.
+
 ## Tag
 
 Tag lasts about 7.5 seconds on a shared, sufficiently wide floor or visible
