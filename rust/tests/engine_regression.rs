@@ -9,6 +9,7 @@ fn world() -> World {
         cursor: Vec2::new(500.0, 300.0),
         idle_seconds: 0.0,
         video_window: None,
+        windows_sampled_at: None,
     }
 }
 
