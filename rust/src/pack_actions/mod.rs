@@ -5,6 +5,7 @@ use crate::{
     Vec2,
 };
 mod advanced;
+mod redraw_first;
 mod simple;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Frame {
@@ -35,12 +36,18 @@ impl Frame {
 }
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     let t = crate::render::pose_time(t);
+    if redraw_first::owns(id) {
+        return Some(redraw_first::frame(id, t, duration));
+    }
     simple::frame(id, t, duration).or_else(|| advanced::frame(id, t, duration))
 }
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64) {
     let t = crate::render::pose_time(t);
     if t < 0.0 || t >= duration {
         return;
+    }
+    if redraw_first::owns(id) {
+        return redraw_first::draw(c, id, t, facing, duration, false);
     }
     if simple::frame(id, t, duration).is_some() {
         simple::draw(c, id, t, facing, duration);
@@ -85,6 +92,9 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
     let t = crate::render::pose_time(t);
     if t < 0.0 || t >= duration {
         return;
+    }
+    if redraw_first::owns(id) {
+        return redraw_first::draw(c, id, t, facing, duration, true);
     }
     if simple::frame(id, t, duration).is_some() {
         simple::draw_foreground(c, id, t, facing, duration);
