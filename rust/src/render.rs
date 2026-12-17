@@ -2885,11 +2885,25 @@ mod tests {
             p.drag_from_pointer(held, pointer, velocity);
         }
         assert!(p.sleep_to_sit.is_none() && p.sit_from_dance.is_none());
+        let mut carry_body = Canvas::new(WIDTH, HEIGHT);
+        draw_claude(&mut carry_body, &p);
         let carry = renderer.frame(&p, false).pixels.clone();
         p.release_from_pointer(velocity);
         assert_eq!((p.state, p.pos, p.vel), (State::Thrown, held, velocity));
         assert!(!p.dragging && p.pointer_drag_appearance().is_some());
-        assert!(renderer.frame(&p, false).pixels == carry);
+        let mut released_body = Canvas::new(WIDTH, HEIGHT);
+        draw_claude(&mut released_body, &p);
+        assert!(
+            released_body.pixels == carry_body.pixels,
+            "the paws do not snap"
+        );
+        let released = renderer.frame(&p, false);
+        // A fast throw begins drawing its existing speed streaks at pointer-up.
+        assert!(released
+            .pixels
+            .iter()
+            .zip(&carry)
+            .any(|(&after, &before)| { before == 0 && (1..255).contains(&(after >> 24)) }));
     }
 
     #[test]
