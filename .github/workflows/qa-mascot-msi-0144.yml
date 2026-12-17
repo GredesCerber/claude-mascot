@@ -78,15 +78,16 @@ jobs:
             $installer = New-Object -ComObject WindowsInstaller.Installer
             $db = $installer.OpenDatabase($msi, 0)
             $view = $db.OpenView('SELECT Value FROM Property WHERE Property = ''ProductCode''')
-            $view.Execute()
+            $null = $view.Execute()
             $row = $view.Fetch()
-            $code = [string]$row.StringData(1)
-            $view.Close()
+            $code = ([string]$row.StringData(1)).Trim()
+            $null = $view.Close()
             if ($code -notmatch '^\{[A-Fa-f0-9-]{36}\}$') { throw 'Cannot identify MSI product code' }
             return $code
           }
           $active = ProductCode $current
           $prior = ProductCode $old
+          if ($active -isnot [string] -or $prior -isnot [string]) { throw 'Expected one product code per package' }
           if ($active -eq $prior) { throw 'Major upgrade must use distinct product codes' }
           function Note([string]$line) {
             Write-Output $line
