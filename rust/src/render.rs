@@ -909,6 +909,14 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else if grip.is_some() {
         // Loading the wrist raises the shoulder; the knees lift around it.
         -(if pull && climbing { 1. - reach } else { 0. }) - 1.35 * load
+    } else if social_high_five {
+        let delay = if partner { 2.0 / 12.0 } else { 0.0 };
+        let weight = |a, b, c| {
+            corner_ease((pair_time - a) / (b - a)) * (1.0 - corner_ease((pair_time - b) / (c - b)))
+        };
+        // Briefly gather weight on the planted feet, then yield on impact.
+        0.75 * weight(delay, delay + 2.0 / 12.0, delay + 4.0 / 12.0)
+            + 0.90 * weight(9.0 / 12.0, 10.0 / 12.0, 14.0 / 12.0)
     } else if let Some(pose) = balance {
         pose.crouch
     } else if climbing {
@@ -1419,44 +1427,48 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(trail_arm_x, top + 1.0, 2.0, 2.8, palette.body);
         px(lead_x, top - grip, 2.0, 2.0, palette.body);
         px(trail_x, top + 2.0, 2.0, 2.0, palette.body);
-    } else if social_high_five {
-        // `px` already mirrors local coordinates for left-facing Claude.
-        let elapsed = social.map_or(state_time, |activity| pose_time(activity.elapsed));
-        let rise = if elapsed < 0.55 {
-            let t = (elapsed / 0.55).clamp(0.0, 1.0);
-            1.0 - (1.0 - t).powi(3)
-        } else if elapsed < 0.9 {
-            1.0
+    } else if social_high_five && (1.0 / 12.0..19.0 / 12.0).contains(&pair_time) {
+        // The initiator offers first. The second pet catches up for one
+        // impact beat; each withdraws at its own pace on the same pair clock.
+        let ease = |start, end| corner_ease((pair_time - start) / (end - start));
+        let delay = if partner { 2.0 / 12.0 } else { 0.0 };
+        let release = if partner { 0.08 } else { 0.0 };
+        let lift = ease(delay, 6.0 / 12.0) * (1.0 - ease(10.0 / 12.0 + release, 18.0 / 12.0));
+        let strike = ease(6.0 / 12.0, 8.0 / 12.0) * (1.0 - ease(9.0 / 12.0, 12.0 / 12.0));
+        let recoil = ease(9.0 / 12.0, 10.0 / 12.0) * (1.0 - ease(10.0 / 12.0, 14.0 / 12.0));
+
+        // Aim the *outside edge* of each palm at the same world midpoint.
+        // Previously both two-cell hands were drawn across the midpoint.
+        let gap = peer_dx.abs() / (2.0 * UNIT * sx);
+        let meeting_edge = if gap.is_finite() && gap >= 6.6 {
+            gap.min(12.0)
         } else {
-            (1.0 - (elapsed - 0.9) / 0.95).clamp(0.0, 1.0)
+            7.5
         };
-        let recoil = if (0.7..0.95).contains(&elapsed) {
-            1.0
-        } else {
-            0.0
-        };
-        let lead_x = 6.0;
-        let trailing_x = -8.0;
+        let ready_edge = (meeting_edge - 1.65).max(6.3);
+        let outer = ready_edge + (meeting_edge - ready_edge) * strike;
+        let contact_height = -13.2
+            + social.map_or(0.0, |scene| {
+                (scene.partner_offset.y / (2.0 * UNIT * scene_scale)).clamp(-1.0, 1.0)
+            });
+        let hand_y = (arm + (contact_height / sy - arm) * lift + recoil * 0.65).min(arm);
+        let hand_w = (0.9 + lift * 0.8).min(outer - 4.7);
+        let hand_x = outer - hand_w;
+        let shoulder = torso_x + torso_w - 1.0;
+        let elbow_y = top + 3.5 - lift;
+        // Two connected segments keep the shoulder attached throughout both
+        // roles even when the palm is at its farthest supported reach.
+        px(shoulder, elbow_y, outer - shoulder, 1.4, palette.body);
         px(
-            lead_x,
-            top + 3.0 - rise * 4.0 + recoil,
-            2.0,
-            2.0 + rise,
+            hand_x,
+            hand_y + 0.6,
+            hand_w,
+            elbow_y - hand_y + 0.8,
             palette.body,
         );
-        px(trailing_x, top + 3.0, 2.0, 2.0, palette.body);
-        let contact_x = (peer_dx.abs() / 10.0 - 1.0).clamp(6.0, 8.6);
-        let hand_x = lead_x + (contact_x - lead_x) * rise;
-        let hand_y = top + 3.0 - rise * 6.0 + recoil;
-        // Keep the wrist joined to the raised palm at the widest reach.
-        px(
-            lead_x,
-            hand_y + 1.0,
-            hand_x - lead_x + 1.0,
-            2.0,
-            palette.body,
-        );
-        px(hand_x, hand_y, 2.0, 2.0, palette.highlight);
+        px(hand_x, hand_y, hand_w, 1.0 + lift * 0.8, palette.highlight);
+        let trailing = -(torso_x + torso_w) - 2.0;
+        px(trailing, arm + recoil * 0.7, 2.0, 2.0, palette.body);
     } else if social_comfort {
         let open = if alt(pair_time + if partner { 0.25 } else { 0.0 }, 2.0) {
             0.0
@@ -1756,21 +1768,17 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         heart(c, FEET_X + 17.0, FEET_Y - 102.0 - pulse, 0xBFFF9AAE);
     }
     if social_high_five
-        && social.is_some_and(|activity| (0.55..0.95).contains(&pose_time(activity.elapsed)))
+        && !partner
+        && (8.0 / 12.0..10.0 / 12.0).contains(&pair_time)
+        && (6.6..=12.0).contains(&(peer_dx.abs() / (2.0 * UNIT * sx)))
     {
-        // A small contact sparkle marks the raised hand without adding another
-        // character or desktop object to the renderer.
-        let x = FEET_X
-            + if peer_dx.abs() > 1.0 {
-                peer_dx * 0.5
-            } else {
-                p.facing.signum() * 40.0
-            };
+        // One shared spark, on the actual contact beat. Do not duplicate it
+        // in each native window or flash during the anticipation/release.
+        let x = FEET_X + peer_dx * 0.5;
         let y = FEET_Y - 73.0;
-        let (x, y) = ((x / UNIT).round() * UNIT, (y / UNIT).round() * UNIT);
         let spark = 0xFFD9C88C;
         c.rect(x - 2.5, y - 2.5, UNIT, UNIT, spark);
-        if social.is_some_and(|activity| alt(pose_time(activity.elapsed), 6.0)) {
+        if pair_time < 9.0 / 12.0 {
             for (dx, dy) in [(0.0, -UNIT), (0.0, UNIT), (-UNIT, 0.0), (UNIT, 0.0)] {
                 c.rect(x - 2.5 + dx, y - 2.5 + dy, UNIT, UNIT, spark);
             }
@@ -2459,6 +2467,90 @@ mod tests {
                     c.pixels.iter().all(|&c| c == 0),
                     "detached pixels in {state:?} at {tick}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn high_five_reply_is_staggered_but_the_raised_palms_meet_once() {
+        use crate::{
+            social::{SocialActivity, SocialRole},
+            Vec2,
+        };
+        let mut renderer = Renderer::new().unwrap();
+        for scale in [0.75, 1.0, 3.0] {
+            for unscaled_gap in [76.0, 84.0, 94.0] {
+                for reverse in [false, true] {
+                    let mut pair = [
+                        Pet::new(1, Skin::Claude, Vec2::new(650., 1040.)),
+                        Pet::new(
+                            2,
+                            Skin::Claude,
+                            Vec2::new(650. + unscaled_gap * scale, 1040.),
+                        ),
+                    ];
+                    for (i, p) in pair.iter_mut().enumerate() {
+                        p.state = State::Social;
+                        p.display_scale = scale;
+                        p.facing = if i == 0 { 1.0 } else { -1.0 };
+                        p.social = Some(SocialActivity {
+                            kind: SocialKind::HighFive,
+                            partner_id: 2 - i as u64,
+                            role: if (i == 0) != reverse {
+                                SocialRole::Initiator
+                            } else {
+                                SocialRole::Partner
+                            },
+                            elapsed: 0.0,
+                            partner_offset: Vec2::new(unscaled_gap * scale * p.facing, 0.0),
+                        });
+                    }
+                    let mut palm = |p: &mut Pet, tick| {
+                        p.social.as_mut().unwrap().elapsed = f64::from(tick) / 12.0;
+                        let ox = (p.pos.x - FEET_X * scale).round() as i32;
+                        let oy = (p.pos.y - FEET_Y * scale).round() as i32;
+                        let canvas = renderer.frame_scaled(p, false, scale);
+                        let highlight = crate::palette::Palette::from_rgb(p.body_color).highlight;
+                        let mut front_min = i32::MAX;
+                        let mut front_max = i32::MIN;
+                        let mut y_min = i32::MAX;
+                        let mut y_max = i32::MIN;
+                        for (i, &color) in canvas.pixels.iter().enumerate() {
+                            if color != highlight {
+                                continue;
+                            }
+                            let x = ox + (i % canvas.width) as i32;
+                            let y = oy + (i / canvas.width) as i32;
+                            if (f64::from(x) - p.pos.x) * p.facing >= 30.0 * scale
+                                && f64::from(y) < p.pos.y - 45.0 * scale
+                            {
+                                front_min = front_min.min(x);
+                                front_max = front_max.max(x);
+                                y_min = y_min.min(y);
+                                y_max = y_max.max(y);
+                            }
+                        }
+                        (front_min, front_max, y_min, y_max)
+                    };
+                    let early = [palm(&mut pair[0], 3), palm(&mut pair[1], 3)];
+                    assert!(
+                        early[usize::from(reverse)].2 < early[usize::from(!reverse)].2,
+                        "initiator lifts first at {scale} / {unscaled_gap} / {reverse}: {early:?}"
+                    );
+                    for tick in [8, 9] {
+                        let left = palm(&mut pair[0], tick);
+                        let right = palm(&mut pair[1], tick);
+                        assert!(
+                            left.2.max(right.2) <= left.3.min(right.3),
+                            "palms share contact height"
+                        );
+                        let gap = right.0 - left.1 - 1;
+                        assert!((-1..=2).contains(&gap), "palms touch without interpenetrating at {scale} / {unscaled_gap}: gap {gap}");
+                    }
+                    let left = palm(&mut pair[0], 11);
+                    let right = palm(&mut pair[1], 11);
+                    assert!(right.0 - left.1 > 3, "the palms separate after the impact");
+                }
             }
         }
     }
