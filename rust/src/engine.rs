@@ -4239,6 +4239,46 @@ mod responsive_engine_tests {
     }
 
     #[test]
+    fn counterbalance_fast_returning_foot_is_edge_connected_to_its_hip() {
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        renderer.show_mood = false;
+        for facing in [-1.0, 1.0] {
+            for dx in [-30.0, 30.0] {
+                let mut pet = shifted_window(dx, |p| p.facing = facing);
+                pet.time += 4.0 / 12.0;
+                assert_eq!(
+                    pet.balance_pose(),
+                    Some((-dx.signum(), 4, BalancePace::Fast))
+                );
+                let frame = renderer.frame(&pet, false);
+                let solid = |i: usize| frame.pixels[i] >> 24 != 0;
+                let mut seen = vec![false; frame.pixels.len()];
+                let start = (0..frame.pixels.len()).find(|i| solid(*i)).unwrap();
+                let mut queue = VecDeque::from([start]);
+                seen[start] = true;
+                while let Some(i) = queue.pop_front() {
+                    let (x, y) = (i % frame.width, i / frame.width);
+                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let Some(xx) = x.checked_add_signed(dx).filter(|x| *x < frame.width) else {
+                            continue;
+                        };
+                        let Some(yy) = y.checked_add_signed(dy).filter(|y| *y < frame.height)
+                        else {
+                            continue;
+                        };
+                        let k = yy * frame.width + xx;
+                        if !seen[k] && solid(k) {
+                            seen[k] = true;
+                            queue.push_back(k);
+                        }
+                    }
+                }
+                assert!((0..seen.len()).all(|i| !solid(i) || seen[i]));
+            }
+        }
+    }
+
+    #[test]
     fn counterbalance_rejects_jitter_and_stale_samples_without_masking_a_throw() {
         use std::time::Duration;
         let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);

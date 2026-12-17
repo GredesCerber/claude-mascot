@@ -955,7 +955,23 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             } else {
                 0.0
             };
-            px(*lx + bend, leg_top, 1.0, -leg_top - lift, palette.shadow);
+            let foot_x = *lx + bend;
+            px(foot_x, leg_top, 1.0, -leg_top - lift, palette.shadow);
+            if lift > 0.0 {
+                // The high/returning outer foot can sit beyond the shifted
+                // belly. Stitch its top into the hip without moving its tip.
+                let torso_left = -6.0 + pose.lean * local_direction;
+                let hip_x = foot_x.clamp(torso_left, torso_left + 11.0);
+                if hip_x != foot_x {
+                    px(
+                        foot_x.min(hip_x),
+                        leg_top - 0.6,
+                        (hip_x - foot_x).abs() + 1.0,
+                        1.2,
+                        palette.shadow,
+                    );
+                }
+            }
         } else if climbing {
             let pair_phase = climb_phase / 3;
             let pair = i / 2;
