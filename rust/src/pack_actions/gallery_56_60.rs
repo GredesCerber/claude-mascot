@@ -369,6 +369,43 @@ mod tests {
     }
 
     #[test]
+    fn actual_feed_viewport_keeps_its_bounds_as_rows_scroll() {
+        use crate::render::HEIGHT;
+        let spec = &crate::activities::CATALOG[57];
+        let frame = |beat: f64| {
+            let mut c = Canvas::new(WIDTH, HEIGHT);
+            draw(
+                &mut c,
+                57,
+                spec.duration * beat / 44.,
+                1.,
+                spec.duration,
+                false,
+            );
+            c
+        };
+        let extents = |c: &Canvas| {
+            let mut b = (WIDTH, HEIGHT, 0, 0);
+            for (i, _) in c.pixels.iter().enumerate().filter(|(_, px)| **px != 0) {
+                let (x, y) = (i % WIDTH, i / WIDTH);
+                b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+            }
+            b
+        };
+        let before = frame(12.);
+        let after = frame(25.);
+        assert_ne!(
+            before.pixels, after.pixels,
+            "scroll must change actual props"
+        );
+        assert_eq!(
+            extents(&before),
+            extents(&after),
+            "the viewport must not resize"
+        );
+    }
+
+    #[test]
     fn second_wave_feed_moves_rows_and_lock_responds_after_key_approach() {
         assert_eq!(feed_rows(7.), 0.);
         assert!(feed_rows(19.) > feed_rows(14.));
