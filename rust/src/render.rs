@@ -1047,7 +1047,28 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let dance_clock = if social_dance { pair_time } else { state_time };
     let dance_beat =
         ((dance_clock * 4.0).floor() as usize + 2 * usize::from(social_dance && partner)) % 4;
-    let dancing = p.state == State::Dance || social_dance;
+    let solo_dance = p.state == State::Dance && !p.dragging;
+    let dancing = solo_dance || social_dance;
+    // The paired scene has its own shared beat and sign-off. A solo dance
+    // instead gathers and settles its weight around the existing dance clock.
+    let solo_remaining = if p.state_duration > 0.0 {
+        (p.state_duration - state_time).max(0.0)
+    } else {
+        f64::INFINITY
+    };
+    let solo_strength = if solo_dance {
+        corner_ease((state_time - 1.0 / 12.0) / (3.0 / 12.0))
+            * corner_ease((solo_remaining - 1.0 / 12.0) / (3.0 / 12.0))
+    } else {
+        1.0
+    };
+    let dance_load =
+        |t| corner_ease(t / (2.0 / 12.0)) * (1.0 - corner_ease((t - 2.0 / 12.0) / (2.0 / 12.0)));
+    let solo_load = if solo_dance {
+        0.6 * (dance_load(state_time) + dance_load(solo_remaining))
+    } else {
+        0.0
+    };
     let wave_left = p.state_duration - state_time;
     let manual_wave = p.state == State::Wave
         && !p.dragging
@@ -1131,11 +1152,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             0.0
         }
     } else if dancing {
-        if alt(dance_clock, 4.0) {
-            -1.0
-        } else {
-            0.0
-        }
+        -f64::from(alt(dance_clock, 4.0)) * solo_strength + solo_load
     } else if p.state == State::Hold {
         if alt(animation_time, 3.0) {
             0.0
@@ -1337,13 +1354,19 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } else if dancing {
             let pair_phase = dance_beat % 2;
             let lifted = i / 2 == pair_phase;
-            px(
-                *lx,
-                -4.0,
-                1.0,
-                if lifted { 2.0 } else { 4.0 },
-                palette.shadow,
-            );
+            if solo_dance {
+                let hip_y = -3.0 + bob;
+                let lift = if lifted { 2.0 * solo_strength } else { 0.0 };
+                px(*lx, hip_y, 1.0, -hip_y - lift, palette.shadow);
+            } else {
+                px(
+                    *lx,
+                    -4.0,
+                    1.0,
+                    if lifted { 2.0 } else { 4.0 },
+                    palette.shadow,
+                );
+            }
         } else if drag_weight > 0.0 || p.dragging {
             let side = if i / 2 == 0 { -1.0 } else { 1.0 };
             let hip_y = displace(-3.0, top + 7.1);
@@ -1969,8 +1992,27 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let beat = dance_beat;
         let raised = if beat < 2 { -8.0 } else { 6.0 };
         let lowered = if raised < 0.0 { 6.0 } else { -8.0 };
-        px(raised, top - 2.0, 2.0, 3.0, palette.body);
-        px(lowered, top + 2.0, 2.0, 2.0, palette.body);
+        if solo_dance {
+            // Bring the leading hand through the shoulder instead of
+            // teleporting it into the high pose. The free hand comes down
+            // with the transfer back to four planted paws.
+            let lift = 5.0 * solo_strength;
+            let bend = if raised < 0.0 { 1.0 } else { -1.0 };
+            px(raised, arm - lift, 2.0, 2.0 + solo_strength, palette.body);
+            if solo_strength > 0.0 {
+                px(
+                    raised + bend,
+                    arm - lift * 0.8,
+                    2.0,
+                    2.0 + lift * 0.8,
+                    palette.body,
+                );
+            }
+            px(lowered, arm - solo_strength, 2.0, 2.0, palette.body);
+        } else {
+            px(raised, top - 2.0, 2.0, 3.0, palette.body);
+            px(lowered, top + 2.0, 2.0, 2.0, palette.body);
+        }
     } else if waving {
         // Raise from the shoulder, hold an expressive wave, then return
         // to the neutral hand pose before the next action takes ownership.
@@ -3421,6 +3463,57 @@ mod tests {
             samples[1] > samples[2] + 20,
             "hand must return after contact"
         );
+    }
+
+    #[test]
+    fn solo_dance_plants_on_entry_and_before_the_neutral_exit() {
+        let mut renderer = Renderer::new().unwrap();
+        for scale in [0.75, 1.0, 3.0] {
+            for facing in [-1.0, 1.0] {
+                for duration in [2.6, 3.0] {
+                    let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
+                    p.display_scale = scale;
+                    p.facing = facing;
+                    p.time = 0.3; // fixed blink phase for silhouette comparisons
+                    p.state = State::Idle;
+                    let base = renderer.frame_scaled(&p, false, scale).pixels.clone();
+                    let entering = {
+                        p.state = State::Dance;
+                        p.state_duration = duration;
+                        renderer.frame_scaled(&p, false, scale)
+                    };
+                    assert_eq!(entering.pixels, base, "starts with a planted neutral pose");
+
+                    p.state_time = 0.58;
+                    let dance = renderer.frame_scaled(&p, false, scale);
+                    let row = ((FEET_Y * scale).ceil() as usize - 1) * dance.width;
+                    let feet = |pixels: &[u32], width| {
+                        pixels[row..row + width]
+                            .iter()
+                            .filter(|&&col| col != 0)
+                            .count()
+                    };
+                    let planted = feet(&base, dance.width);
+                    let dancing = feet(&dance.pixels, dance.width);
+                    assert!(
+                        dancing > 0 && dancing < planted,
+                        "one pair supports the beat"
+                    );
+
+                    p.state_time = duration - 0.02;
+                    let last = renderer.frame_scaled(&p, false, scale);
+                    let foot_row = &last.pixels[row..row + last.width];
+                    assert_eq!(foot_row, &base[row..row + last.width], "lands before exit");
+                    let top = |pixels: &[u32]| {
+                        pixels.iter().position(|&col| col != 0).unwrap() / last.width
+                    };
+                    assert!(
+                        (top(&last.pixels).abs_diff(top(&base)) as f64) <= 3.0 * scale + 1.0,
+                        "hands and torso are already settled"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
