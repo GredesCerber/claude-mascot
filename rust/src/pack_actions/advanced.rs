@@ -44,6 +44,14 @@ fn palm(f: &Frame, n: usize) -> Vec2 {
     let h = f.body.hands[n];
     Vec2::new(h.x + f.body.body_x, h.y + f.body.bob)
 }
+// Gallery samples authored cells at 12 Hz. The flying pixel gets its own
+// four-cell arc so the catch is not an instantaneous right-to-left swap.
+fn pixel_handoff_cel(t: f64, duration: f64) -> usize {
+    let tick = (t * 12.).round() as usize;
+    let launch = (5. * duration).ceil() as usize;
+    tick.saturating_sub(launch).min(3)
+}
+
 // Tap / release on the same 12 Hz clock as the rest of the rig.
 fn tiny_game_input(t: f64, q: usize) -> usize {
     if !(3..=8).contains(&q) || (t * 12.).round() as usize % 6 >= 2 {
@@ -338,8 +346,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 3 => rh(&mut f, 12., -11.),
                 4 => rh(&mut f, 10., -15.),
                 5 => {
-                    rh(&mut f, 5., -17.);
-                    lh(&mut f, -6., -12.);
+                    let i = pixel_handoff_cel(t, d);
+                    rh(&mut f, [5., 6., 7., 7.][i], [-17., -16., -14., -12.][i]);
+                    lh(&mut f, [-6., -6., -7., -8.][i], [-12., -13., -14., -14.][i]);
                 }
                 6 => {
                     lh(&mut f, -8., -15.);
@@ -350,7 +359,11 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 _ => {}
             }
             f.gaze = Vec2::new(
-                if q < 6 { 1. } else { -1. },
+                if q < 5 || (q == 5 && pixel_handoff_cel(t, d) < 2) {
+                    1.
+                } else {
+                    -1.
+                },
                 if q == 2 || q >= 8 { 1. } else { -1. },
             );
         }
@@ -980,7 +993,10 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                     p.r(x, y, if (i + k) % 4 == 0 { 1. } else { 2. }, 2., PURPLE);
                 }
                 let (x, y) = match q {
-                    2..=5 => (r.x + 2., r.y - 1.),
+                    2..=4 => (r.x + 2., r.y - 1.),
+                    5 => {
+                        [(7., -19.), (3., -21.), (-2., -21.), (-7., -19.)][pixel_handoff_cel(t, d)]
+                    }
                     6 | 7 => (l.x - 2., l.y - 1.),
                     8 => (-13., -7.),
                     _ => (-8., -3.),
@@ -1541,6 +1557,29 @@ mod tests {
             let neutral = frame(39, 0., 4.).unwrap();
             let finish = frame(39, 3.5, 4.).unwrap();
             assert_eq!(finish.body.hands, neutral.body.hands);
+        }
+    }
+
+    #[test]
+    fn orbit_handoff_crosses_three_cels_before_the_opposite_paw_catches() {
+        for facing in [-1., 1.] {
+            let stamps: Vec<_> = (19..=23)
+                .map(|tick| {
+                    let mut c = Canvas::new(280, 240);
+                    draw(&mut c, 39, f64::from(tick) / 12., facing, 3.8);
+                    let i = c.pixels.iter().position(|&p| p == 0xFF63C493).unwrap();
+                    let count = c.pixels.iter().filter(|&&p| p == 0xFF63C493).count();
+                    assert_eq!(count, 100, "one bright 2×2 logical pixel, not a duplicate");
+                    ((i % c.width) as i32, (i / c.width) as i32)
+                })
+                .collect();
+            assert_eq!(stamps[0], if facing > 0. { (175, 121) } else { (95, 121) });
+            assert_eq!(stamps[4], if facing > 0. { (85, 136) } else { (185, 136) });
+            assert!(stamps[2].1 < stamps[0].1 && stamps[2].1 < stamps[4].1);
+            assert!(stamps.windows(2).all(|p| {
+                let dx = p[0].0 - p[1].0;
+                dx.signum() == if facing > 0. { 1 } else { -1 } && dx.abs() <= 25
+            }));
         }
     }
 
