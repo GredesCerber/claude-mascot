@@ -4,7 +4,7 @@
 //! character's feet. The engine deliberately has no windowing or rendering
 //! dependencies; callers provide a snapshot of the desktop once per frame.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Instant};
 
 #[path = "engine_exploration.rs"]
 mod exploration_runtime;
@@ -21,6 +21,10 @@ use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
 
 const BODY_HALF_WIDTH: f64 = 24.0;
+// Distance to the top at which a side-climber can hook a raised paw.
+const CORNER_REACH: f64 = 79.0;
+const CORNER_ROLLOVER_TIME: f64 = 0.52;
+const MAX_SUPPORT_STEP: f64 = 45.0;
 pub(crate) const GRAVITY: f64 = 2_200.0;
 const WALK_SPEED: f64 = 55.0;
 const RUN_SPEED: f64 = 150.0;
@@ -31,6 +35,11 @@ const MAX_COORD: f64 = 10_000_000.0;
 const WALL_BOUNCE_MIN_SPEED: f64 = 280.0;
 const WALL_RESTITUTION: f64 = 0.62;
 pub const CURSOR_HOLD_DY: f64 = 70.0;
+const CURSOR_HOLD_SETTLE: f64 = 0.24;
+const CURSOR_ARM_REACH: f64 = 55.0;
+const CURSOR_RELEASE_POSE: f64 = 0.095;
+const BODY_DRAG_ENTRY_POSE: f64 = 0.065;
+const BODY_DRAG_RELEASE_POSE: f64 = 0.11;
 /// Velocity change needed to tumble a pet owned by a social coordinator.
 const COORDINATED_TUMBLE_DV: f64 = 800.0;
 pub(crate) const TUMBLE_HEADROOM: f64 = 110.0;
@@ -100,6 +109,48 @@ pub enum Command {
     Activity(crate::activities::ActivityId),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BalancePace {
+    Slow,
+    Medium,
+    Fast,
+}
+
+impl BalancePace {
+    fn ticks(self) -> u8 {
+        match self {
+            Self::Slow => 4,
+            Self::Medium => 6,
+            Self::Fast => 7,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WindowMotionSample {
+    id: usize,
+    rect: Rect,
+    at: Instant,
+    dx: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Counterbalance {
+    window: usize,
+    started: f64,
+    offset: f64,
+    pace: BalancePace,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PointerDragPose {
+    grip: Vec2,
+    lean: Vec2,
+    target: Vec2,
+    sampled_at: f64,
+    started_at: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Pet {
     pub id: u64,
@@ -125,6 +176,7 @@ pub struct Pet {
     return_nod_started: Option<f64>,
     pub dragging: bool,
     release_pending: bool,
+    pointer_drag_pose: Option<PointerDragPose>,
     placement_look: bool,
     pub chase: bool,
     pub squash: f64,
@@ -143,6 +195,7 @@ pub struct Pet {
     /// Front-surface climbing uses a back view; edge climbing hugs the rim.
     pub climb_front: bool,
     pub(crate) climb_face_fraction: f64,
+    corner_rollover: bool,
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
     leapfrog_arc: Option<crate::leapfrog::Arc>,
@@ -157,6 +210,18 @@ pub struct Pet {
     last_idle_gesture: Option<usize>,
     pub(crate) walk_distance: f64,
     pub(crate) sampled_walk_distance: f64,
+    // Last walk pose on a natural stop. Visual-only, never used by physics.
+    pub(crate) walk_idle_distance: Option<f64>,
+    // Visual-only (elapsed, duration) of a solo beat interrupted by sitting.
+    pub(crate) sit_from_dance: Option<(f64, f64)>,
+    /// Presentation-only: begin the natural wake stretch low, on planted paws.
+    pub(crate) wake_stretch: bool,
+    /// Unfinished visual stance after a grounded Chase stop or reversal.
+    pub(crate) chase_plant: Option<crate::render::ChasePlant>,
+    /// Render-only entry shape; no change to the Sleep clock or its cancellation.
+    pub(crate) sleep_origin: Option<crate::render::SleepOrigin>,
+    /// Rendering handoff only; an explicit Sit command still acts immediately.
+    pub(crate) sleep_to_sit: Option<crate::render::SleepToSit>,
     settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
@@ -186,10 +251,14 @@ pub struct Pet {
     pub(crate) state_duration: f64,
     pub(crate) prior_windows: Vec<(usize, Rect)>,
     pub(crate) surface_prev: Option<Rect>,
+    counterbalance: Option<Counterbalance>,
+    window_motion_sample: Option<WindowMotionSample>,
     ui_surface: Option<crate::UiSurface>,
     pub(crate) surface_id: Option<usize>,
     pub(crate) shake_samples: VecDeque<(f64, Vec2)>,
-    pub(crate) hold_offset: Vec2,
+    pub(crate) hold_offset: Option<Vec2>,
+    cursor_air_aim: Option<Vec2>,
+    cursor_release_point: Option<Vec2>,
     pub(crate) last_cursor: Vec2,
     pub(crate) initialized: bool,
     pub(crate) frame: u64,
@@ -298,6 +367,7 @@ impl Pet {
             return_nod_started: None,
             dragging: false,
             release_pending: false,
+            pointer_drag_pose: None,
             placement_look: false,
             chase: false,
             squash: 0.0,
@@ -309,6 +379,7 @@ impl Pet {
             gaze: Vec2::default(),
             climb_front: false,
             climb_face_fraction: 0.5,
+            corner_rollover: false,
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
@@ -321,6 +392,12 @@ impl Pet {
             last_idle_gesture: None,
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
+            walk_idle_distance: None,
+            sit_from_dance: None,
+            wake_stretch: false,
+            chase_plant: None,
+            sleep_origin: None,
+            sleep_to_sit: None,
             settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
@@ -350,10 +427,14 @@ impl Pet {
             state_duration: 0.0,
             prior_windows: Vec::new(),
             surface_prev: None,
+            counterbalance: None,
+            window_motion_sample: None,
             ui_surface: None,
             surface_id: None,
             shake_samples: VecDeque::new(),
-            hold_offset: Vec2::default(),
+            hold_offset: None,
+            cursor_air_aim: None,
+            cursor_release_point: None,
             last_cursor: Vec2::default(),
             initialized: false,
             frame: 0,
@@ -398,9 +479,65 @@ impl Pet {
                 )
         };
         let before = gait(self);
-        let x = self.pos.x;
+        let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
+            .then_some((self.walk_distance, self.facing));
+        let chase_before =
+            (dt > 0. && self.state == State::Chase && !self.dragging && self.walk_distance > 1.)
+                .then(|| crate::render::ChaseFootprint::of(self));
+        let (x, y, facing, surface) = (self.pos.x, self.pos.y, self.facing, self.surface_id);
         let time = self.time;
         self.update_frame(dt, world);
+        if self.dragging {
+            if let Some(pose) = &mut self.pointer_drag_pose {
+                // A brief inertial follow-through, not a second velocity
+                // source. When input stops, only the silhouette relaxes.
+                let weight = 1.0 - (-dt / 0.055).exp();
+                let recent =
+                    (1.0 - ((self.time - pose.sampled_at - 0.04) / 0.10).clamp(0.0, 1.0)).powi(2);
+                pose.lean.x += (pose.target.x * recent - pose.lean.x) * weight;
+                pose.lean.y += (pose.target.y * recent - pose.lean.y) * weight;
+            }
+        } else if self
+            .pointer_drag_pose
+            .is_some_and(|pose| !self.in_drag_release(pose))
+        {
+            self.pointer_drag_pose = None;
+        }
+        self.cursor_air_aim = (self.state == State::Jump && self.chase && valid_vec(world.cursor))
+            .then_some(world.cursor);
+        if self.counterbalance.is_some() && self.balance_pose().is_none() {
+            self.counterbalance = None;
+        }
+        if self.state != State::Idle || self.dragging || self.balance_pose().is_some() {
+            self.walk_idle_distance = None;
+        } else if let Some((distance, facing)) = stopped_pose {
+            self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
+        } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
+            self.walk_idle_distance = None;
+        }
+        // Preserve the outgoing painted support, not its movement. Loss
+        // of support, jumps, a competing pose and layout shifts own the sprite.
+        if chase_before.is_some() || self.chase_plant.is_some() {
+            let stable_chase_ground = matches!(self.state, State::Chase | State::Idle)
+                && !self.dragging
+                && self.social.is_none()
+                && self.balance_pose().is_none()
+                && self.surface_id == surface
+                && self.pos.y == y
+                && (self.pos.x - x).abs() <= 400. * dt;
+            if !stable_chase_ground {
+                self.chase_plant = None;
+            } else if let Some(before) =
+                chase_before.filter(|_| self.state == State::Idle || self.facing != facing)
+            {
+                self.chase_plant = Some(before.plant(self.time));
+            } else if self
+                .chase_plant
+                .is_some_and(|plant| !plant.active(self.time))
+            {
+                self.chase_plant = None;
+            }
+        }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
         if self.placement_look {
@@ -632,6 +769,7 @@ impl Pet {
                 && !world.fullscreen_active()
             {
                 self.set_state(State::Stretch, 1.0);
+                self.wake_stretch = true;
             } else {
                 self.set_state(State::Idle, 0.0);
             }
@@ -660,7 +798,6 @@ impl Pet {
                 self.track_hold(world, dt);
             } else {
                 self.cooldown = self.cooldown.max(1.0);
-                self.hold_offset = Vec2::default();
                 self.surface = None;
                 self.surface_id = None;
                 self.surface_prev = None;
@@ -700,6 +837,8 @@ impl Pet {
     /// Only a pet previously presented on the desktop may greet a return.
     /// Hidden at startup is not a return. Repeated hidden ticks are idempotent.
     pub fn note_desktop_hidden(&mut self) {
+        self.counterbalance = None;
+        self.window_motion_sample = None;
         if self.was_presented {
             self.return_nod_started = None;
             self.awaiting_return = true;
@@ -735,8 +874,13 @@ impl Pet {
     }
 
     pub fn command(&mut self, command: Command, world: &World) {
+        self.wake_stretch = false;
+        self.counterbalance = None;
+        self.window_motion_sample = None;
         self.placement_look = false;
         self.return_nod_started = None;
+        self.walk_idle_distance = None;
+        self.chase_plant = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -871,7 +1015,7 @@ impl Pet {
                     self.chase = false;
                     self.peek_goal = None;
                     self.target = None;
-                    self.hold_offset = Vec2::default();
+                    self.hold_offset = None;
                     if !self.is_airborne() {
                         self.surface = None;
                         self.surface_id = None;
@@ -901,7 +1045,61 @@ impl Pet {
         self.target
     }
 
+    /// Move the held body exactly as in drag_to. The hit point and the
+    /// already sampled motion are only for the drawn drape, never the throw.
+    pub fn drag_from_pointer(&mut self, pos: Vec2, pointer: Vec2, sample: Vec2) {
+        let previous = if self.dragging {
+            self.pointer_drag_pose
+        } else {
+            None
+        };
+        self.drag_to(pos);
+        if !valid_vec(pos) || !valid_vec(pointer) {
+            return;
+        }
+        let sample = if valid_vec(sample) {
+            sample
+        } else {
+            Vec2::default()
+        };
+        let scale = self.display_scale.clamp(0.75, 3.0);
+        let target = Vec2::new(
+            (-sample.x / (50.0 * scale)).clamp(-11.0, 11.0),
+            (-sample.y / (90.0 * scale)).clamp(-7.0, 7.0),
+        );
+        self.pointer_drag_pose = Some(PointerDragPose {
+            grip: Vec2::new((pointer.x - pos.x) / scale, (pointer.y - pos.y) / scale),
+            lean: previous.map_or(Vec2::default(), |pose| pose.lean),
+            target,
+            sampled_at: self.time,
+            started_at: previous.map_or(self.time, |pose| pose.started_at),
+        });
+    }
+
+    fn in_drag_release(&self, pose: PointerDragPose) -> bool {
+        matches!(self.state, State::Fall | State::Thrown)
+            && !self.is_tumbling()
+            && self.time - pose.sampled_at < BODY_DRAG_RELEASE_POSE
+    }
+
+    pub(crate) fn pointer_drag_appearance(&self) -> Option<(Vec2, Vec2, f64)> {
+        let pose = self.pointer_drag_pose?;
+        let weight = if self.dragging {
+            corner_ease((self.time - pose.started_at) / BODY_DRAG_ENTRY_POSE)
+        } else if self.in_drag_release(pose) {
+            let held_weight =
+                corner_ease((pose.sampled_at - pose.started_at) / BODY_DRAG_ENTRY_POSE);
+            let elapsed = self.time - pose.sampled_at;
+            held_weight * (1.0 - corner_ease(elapsed / BODY_DRAG_RELEASE_POSE))
+        } else {
+            return None;
+        };
+        Some((pose.grip, pose.lean, weight))
+    }
+
     pub fn drag_to(&mut self, pos: Vec2) {
+        self.counterbalance = None;
+        self.window_motion_sample = None;
         self.return_nod_started = None;
         self.sign_off = None;
         self.clear_exploration();
@@ -909,6 +1107,7 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.pointer_drag_pose = None;
         self.placement_look = false;
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -950,6 +1149,7 @@ impl Pet {
         self.social = None;
         self.activity = None;
         self.pending_activity = None;
+        let drape = self.pointer_drag_pose.take().filter(|_| self.dragging);
         self.dragging = false;
         self.release_pending = true;
         self.reset_tumble();
@@ -980,6 +1180,12 @@ impl Pet {
             },
             0.0,
         );
+        // Dragging already uses Thrown, so state_time may include the entire
+        // carry. Timestamp the final sample without resetting the physics clock.
+        self.pointer_drag_pose = drape.map(|pose| PointerDragPose {
+            sampled_at: self.time,
+            ..pose
+        });
     }
 
     pub fn pet(&mut self) {
@@ -1102,11 +1308,37 @@ impl Pet {
             return;
         }
         if self.state == State::Ledge {
+            if let Some(i) = self.current_surface_index(world) {
+                if self.corner_rollover {
+                    let rect = world.windows[i].rect;
+                    let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.);
+                    let inset = half.min(rect.w / 2.);
+                    let edge = if self.facing < 0. {
+                        rect.x
+                    } else {
+                        rect.right()
+                    };
+                    let time = self.state_time;
+                    // Hold at the rim; accelerate onto the window, then settle
+                    // instead of sliding sideways and snapping to a new pose.
+                    let transfer = corner_ease((time - 0.07) / 0.45);
+                    let next = edge + self.facing * (half - (half + inset) * transfer);
+                    if world.windows[i].fullscreen
+                        || covered(
+                            world,
+                            Vec2::new(next.clamp(rect.x, rect.right()), rect.y + 1.),
+                            i,
+                        )
+                    {
+                        self.detach_lost_support();
+                        return;
+                    }
+                    self.pos.x = next;
+                }
+                self.follow_surface(i, world);
+            }
             if self.state_time > self.state_duration.max(0.35) {
                 self.set_state(State::Idle, 0.0);
-            }
-            if let Some(i) = self.current_surface_index(world) {
-                self.follow_surface(i, world);
             }
             return;
         }
@@ -1327,7 +1559,10 @@ impl Pet {
                     } else {
                         self.vel.y = 0.0;
                         self.vel.x *= 0.7;
-                        self.squash = 0.8;
+                        // Visual compression follows the speed of this
+                        // contact. A small step down is not a full jump's
+                        // landing; state, support and friction are unchanged.
+                        self.squash = (impact / 900.0).clamp(0.10, 0.85);
                         self.set_state(State::Land, 0.55);
                     }
                 }
@@ -1736,8 +1971,97 @@ impl Pet {
         self.set_state(if rise > 1.0 { State::Jump } else { State::Fall }, 0.0);
     }
 
+    // A visual reaction only: the physics code still follows the window exactly.
+    fn can_balance(&self) -> bool {
+        self.state == State::Idle
+            && self.auto_reactions
+            && !self.quiet_mode
+            && !self.dragging
+            && !self.chase
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && self.sign_off.is_none()
+            && !self.catching_breath()
+            && self.surface.is_some()
+            && self.ui_surface.is_none()
+            && self
+                .return_nod_started
+                .is_none_or(|start| self.time - start >= 0.4)
+    }
+
+    /// One recovery beat on the sprite clock; no RNG or simulation motion.
+    /// Direction is in desktop coordinates, independent of facing.
+    pub(crate) fn balance_pose(&self) -> Option<(f64, u8, BalancePace)> {
+        let cue = self.counterbalance?;
+        if self.surface_id != Some(cue.window) || !self.can_balance() {
+            return None;
+        }
+        let elapsed = self.time - cue.started;
+        let ticks = cue.pace.ticks();
+        if !(0.0..f64::from(ticks) / 12.0).contains(&elapsed) {
+            return None;
+        }
+        let beat = ((elapsed * 12.0 + 1e-8).floor() as u8).min(ticks - 1);
+        Some((cue.offset, beat, cue.pace))
+    }
+
+    #[cfg(test)]
+    fn balance_offset(&self) -> f64 {
+        self.balance_pose()
+            .map_or(0.0, |(direction, _, _)| direction)
+    }
+
+    /// A pose classifier only; the existing displacement and toss paths
+    /// continue to use the previous physics rectangle below.
+    fn sample_window_pace(&mut self, world: &World, index: usize) -> Option<BalancePace> {
+        let window = &world.windows[index];
+        let Some(at) = world.windows_sampled_at.filter(|_| !window.is_desktop_icon) else {
+            self.window_motion_sample = None;
+            return None;
+        };
+        let previous = self.window_motion_sample.filter(|s| s.id == window.id);
+        if previous.is_some_and(|s| at <= s.at) {
+            return None; // Physics may read a single snapshot many times.
+        }
+        let mut sample = WindowMotionSample {
+            id: window.id,
+            rect: window.rect,
+            at,
+            dx: 0.0,
+        };
+        let pace = previous.and_then(|prev| {
+            let dt = at.duration_since(prev.at).as_secs_f64();
+            if !(0.012..=0.160).contains(&dt)
+                || window.rect.w != prev.rect.w
+                || window.rect.h != prev.rect.h
+            {
+                return None;
+            }
+            let dx = window.rect.x - prev.rect.x;
+            let distance = dx.abs();
+            if distance < 1.0 || distance > 40.0 || (window.rect.y - prev.rect.y).abs() > distance {
+                return None;
+            }
+            sample.dx = dx;
+            // Small hops only count after two consecutive samples in one
+            // direction. Alternating one-pixel wobble is not deliberate motion.
+            if distance < 6.0 && (prev.dx == 0.0 || dx.signum() != prev.dx.signum()) {
+                return None;
+            }
+            match distance / dt {
+                v if v >= 700.0 => Some(BalancePace::Fast),
+                v if v >= 240.0 => Some(BalancePace::Medium),
+                v if v >= 28.0 => Some(BalancePace::Slow),
+                _ => None,
+            }
+        });
+        self.window_motion_sample = Some(sample);
+        pace
+    }
+
     fn update_window_motion(&mut self, world: &World) {
         if self.surface.is_none() {
+            self.window_motion_sample = None;
             return;
         }
         let Some(i) = self.current_surface_index(world) else {
@@ -1757,19 +2081,59 @@ impl Pet {
         if self.drop_support_if_hidden(i, world) {
             return;
         }
+        let pace = self.sample_window_pace(world, i);
         if let Some(old) = self.surface_prev {
             let dx = current.x - old.x;
             let dy = current.y - old.y;
+            if (self.state == State::Climb && !self.climb_front
+                || (self.state == State::Ledge && self.corner_rollover))
+                && !world.windows[i].is_desktop_icon
+            {
+                // Follow the *gripped edge*, not the top-left of a resizable
+                // window. Release at our last position before a distant jump.
+                let (travel, inside) = if self.facing < 0. {
+                    (dx, current.x + 1.)
+                } else {
+                    (current.right() - old.right(), current.right() - 1.)
+                };
+                let scale = self.display_scale.clamp(0.5, 3.);
+                let height = crate::exploration_climb::GRIP_REACH * scale;
+                let grip_y = (self.pos.y + dy - height).max(current.y + 1.);
+                if world.windows[i].fullscreen
+                    || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
+                    || grip_y > current.bottom()
+                    || covered(world, Vec2::new(inside, grip_y), i)
+                    || (self.pos.y + dy - current.y <= CORNER_REACH * scale
+                        && covered(world, Vec2::new(inside, current.y + 1.), i))
+                {
+                    self.detach_lost_support();
+                    return;
+                }
+                self.pos.x += travel;
+                self.pos.y += dy;
+                self.surface_prev = Some(current);
+                return;
+            }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
                 self.pos.x += dx;
                 self.pos.y += dy;
-                if (dx.abs() + dy.abs()) > 45.0 {
+                if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.
                     self.detach_lost_support();
                     self.vel = Vec2::new(dx * 8.0, -180.0 - dy.abs() * 2.0);
                     self.set_state(State::Thrown, 0.0);
                 } else {
+                    if let Some(pace) = pace.filter(|_| {
+                        dx != 0.0 && self.can_balance() && self.balance_pose().is_none()
+                    }) {
+                        self.counterbalance = Some(Counterbalance {
+                            window: world.windows[i].id,
+                            started: self.time,
+                            offset: -dx.signum(),
+                            pace,
+                        });
+                    }
                     self.surface_prev = Some(current);
                 }
             }
@@ -1828,8 +2192,35 @@ impl Pet {
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;
+        self.window_motion_sample = None;
         self.vel.y = self.vel.y.max(0.0);
         self.set_state(State::Fall, 0.0);
+    }
+
+    /// Local rim coordinates in pixels before display scaling, with a single
+    /// marker for the naturally blended exit from the side profile.
+    pub(crate) fn corner_grip(&self) -> Option<(f64, f64, f64)> {
+        if self.climb_front || self.dragging || self.surface.is_none() {
+            return None;
+        }
+        let rect = self.surface_prev?;
+        let scale = self.display_scale.clamp(0.5, 3.);
+        let edge = if self.facing < 0. {
+            rect.x
+        } else {
+            rect.right()
+        };
+        let gap = (self.pos.y - rect.y) / scale;
+        let distance = (self.pos.x - edge) * self.facing / scale;
+        if self.state == State::Ledge && self.corner_rollover {
+            let open = corner_ease((self.state_time - 0.15) / 0.27);
+            Some((0., -distance, open))
+        } else {
+            (self.state == State::Climb
+                && (0.0..=CORNER_REACH).contains(&gap)
+                && (distance - BODY_HALF_WIDTH).abs() <= 1.)
+                .then_some((gap, -distance, 0.))
+        }
     }
 
     fn update_climb(&mut self, dt: f64, world: &World) {
@@ -1851,11 +2242,29 @@ impl Pet {
         } else {
             side + self.facing * BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)
         };
-        self.pos.y -= 65.0 * dt;
+        let corner = !self.climb_front && !self.has_exploration_route() && !w.is_desktop_icon;
+        let scale = self.display_scale.clamp(0.5, 3.0);
+        let gap = (self.pos.y - w.rect.y) / scale;
+        let speed = if corner && gap < CORNER_REACH {
+            // Nearly still as the paw takes the load; quicker once pulled
+            // over the wrist. Soften the last few pixels into the rim hold.
+            let catch = corner_ease(1. - (gap - 58.).abs() / 14.);
+            let pull = corner_ease(1. - (gap - 25.).abs() / 27.);
+            let settle = 0.78 + 0.22 * corner_ease(gap / 11.);
+            let local_scale = 1. + (scale - 1.) * corner_ease((CORNER_REACH - gap) / 15.);
+            (65. - 51. * catch + 44. * pull) * settle * local_scale
+        } else {
+            65.
+        };
+        self.pos.y -= speed * dt;
         if self.pos.y <= w.rect.y {
             self.pos.y = w.rect.y;
             self.surface = Some(i);
-            self.set_state(State::Ledge, 0.45);
+            self.set_state(
+                State::Ledge,
+                if corner { CORNER_ROLLOVER_TIME } else { 0.45 },
+            );
+            self.corner_rollover = corner;
         }
         // Hands can grip a window whose bottom is slightly above the floor.
         // Keep the feet at their physical height instead of snapping them up.
@@ -1962,11 +2371,60 @@ impl Pet {
         CURSOR_HOLD_DY * self.display_scale.clamp(0.75, 3.0)
     }
 
+    /// Unscaled vector from the body anchor to the actual captured hotspot.
+    /// The gallery's posed Hold has no real pointer and uses the rest offset.
+    fn cursor_hold_point(&self) -> Vec2 {
+        if self.hold_offset.is_some() {
+            let scale = self.display_scale.clamp(0.75, 3.0);
+            Vec2::new(
+                (self.last_cursor.x - self.pos.x) / scale,
+                (self.last_cursor.y - self.pos.y) / scale,
+            )
+        } else {
+            Vec2::new(0.0, -CURSOR_HOLD_DY)
+        }
+    }
+
+    /// Only the Hold state owns the cursor. The surrounding poses never
+    /// move the body, claim the pointer, or prolong a physical release.
+    pub(crate) fn cursor_arm_pose(&self) -> Option<(Vec2, f64, bool)> {
+        if self.dragging {
+            return None;
+        }
+        match self.state {
+            State::Hold => Some((self.cursor_hold_point(), 1.0, true)),
+            State::Jump if self.chase => {
+                let cursor = self.cursor_air_aim?;
+                let scale = self.display_scale.clamp(0.75, 3.0);
+                let point = Vec2::new(
+                    (cursor.x - self.pos.x) / scale,
+                    (cursor.y - self.pos.y) / scale,
+                );
+                let distance = point.x.hypot(point.y + CURSOR_HOLD_DY);
+                let toward = corner_ease((85.0 - distance) / 32.0);
+                (toward > 0.0 && point.y < -37.0).then_some((point, toward, false))
+            }
+            State::Fall if self.state_time < CURSOR_RELEASE_POSE => {
+                let point = self.cursor_release_point?;
+                let reach = 1.0 - corner_ease(self.state_time / CURSOR_RELEASE_POSE);
+                Some((point, reach, false))
+            }
+            _ => None,
+        }
+    }
+
     fn track_hold(&mut self, world: &World, dt: f64) {
         let cursor = world.cursor;
         if valid_vec(cursor) {
-            self.hold_offset.y = self.grip_height();
-            self.pos = Vec2::new(cursor.x + self.hold_offset.x, cursor.y + self.hold_offset.y);
+            let offset = self.hold_offset.unwrap_or_default();
+            let time = (self.state_time / CURSOR_HOLD_SETTLE).clamp(0.0, 1.0);
+            let remaining = (1.0 - time).powi(2) * (1.0 + 2.0 * time);
+            // Follow actual pointer movement immediately. Ease only the
+            // body-to-pointer distance acquired on the contact tick.
+            self.pos = Vec2::new(
+                cursor.x + offset.x * remaining,
+                cursor.y + self.grip_height() + offset.y * remaining,
+            );
         } else {
             return;
         }
@@ -2991,6 +3449,14 @@ impl Pet {
             .extend(world.windows.iter().map(|window| (window.id, window.rect)));
     }
     fn set_state(&mut self, state: State, duration: f64) {
+        if self.state != state {
+            // Both poses must be sampled before either old handoff is lost.
+            let sleep_origin =
+                (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));
+            self.sleep_to_sit = (self.state == State::Sleep && state == State::Sit)
+                .then(|| crate::render::SleepToSit::capture(self));
+            self.sleep_origin = sleep_origin;
+        }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {
             self.ui_surface = None;
@@ -3002,8 +3468,21 @@ impl Pet {
             self.social = None;
         }
         if self.state != state {
+            self.cursor_release_point =
+                (self.state == State::Hold && state == State::Fall && self.hold_offset.is_some())
+                    .then(|| self.cursor_hold_point());
+            if self.state == State::Hold {
+                self.hold_offset = None;
+            }
+            self.sit_from_dance = (self.state == State::Dance
+                && state == State::Sit
+                && !self.dragging
+                && self.social.is_none())
+            .then_some((self.state_time, self.state_duration));
+            self.corner_rollover = false;
             self.state = state;
             self.state_time = 0.0;
+            self.wake_stretch = false;
         }
         self.state_duration = duration;
     }
@@ -3142,7 +3621,7 @@ impl Pet {
             self.pending_ground = Some(state);
             self.chase = false;
             if matches!(self.state, State::Hold | State::Chase) {
-                self.hold_offset = Vec2::default();
+                self.hold_offset = None;
                 self.vel.x = 0.0;
                 self.set_state(State::Fall, 0.0);
             }
@@ -3168,6 +3647,15 @@ impl Pet {
         if distance(world.cursor, grip) > 40.0 {
             return false;
         }
+        // The old radius is a candidate envelope, not permission to
+        // stretch a paw halfway off the sprite. At either edge/mirror the
+        // farther shoulder must still be able to reach its side of the grip.
+        let scale = self.display_scale.clamp(0.75, 3.0);
+        let sideways = (world.cursor.x - self.pos.x).abs() / scale + 15.0;
+        let upward = (self.pos.y - world.cursor.y) / scale;
+        if upward < 25.0 || sideways.hypot(upward - 40.0) > CURSOR_ARM_REACH {
+            return false;
+        }
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;
@@ -3176,8 +3664,9 @@ impl Pet {
         self.shake_samples.clear();
         self.shake_samples.push_back((self.time, world.cursor));
         self.last_cursor = world.cursor;
-        self.hold_offset = Vec2::new(0.0, height);
-        self.pos = Vec2::new(world.cursor.x, world.cursor.y + height);
+        // At the first frame the palm goes to the hotspot, not the whole
+        // pet. The next tracked tick starts to take up the slack.
+        self.hold_offset = Some(Vec2::new(grip.x - world.cursor.x, grip.y - world.cursor.y));
         self.set_state(State::Hold, 0.0);
         self.speak(SpeechEvent::CursorHold, 1.5);
         true
@@ -3235,6 +3724,11 @@ fn title_hash(title: &str) -> u64 {
     title.hash(&mut hasher);
     hasher.finish()
 }
+pub(crate) fn corner_ease(t: f64) -> f64 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
 pub(crate) fn covered(world: &World, p: Vec2, index: usize) -> bool {
     world
         .windows
@@ -3732,6 +4226,365 @@ mod responsive_engine_tests {
         pet.update_motion(0.05, &world);
         assert_eq!(pet.pos.y, 400.);
         assert_eq!(pet.ui_surface.as_ref().map(|s| s.id), Some(3));
+    }
+
+    fn shifted_window(dx: f64, setup: impl FnOnce(&mut Pet)) -> Pet {
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 200.));
+        p.state = State::Idle;
+        p.surface = Some(0);
+        p.surface_id = Some(9);
+        p.surface_prev = Some(world.windows[0].rect);
+        setup(&mut p);
+        world.windows_sampled_at = Some(Instant::now());
+        p.update_window_motion(&world);
+        world.windows_sampled_at = world
+            .windows_sampled_at
+            .map(|at| at + std::time::Duration::from_millis(33));
+        world.windows[0].rect.x += dx;
+        p.update_window_motion(&world);
+        p
+    }
+
+    #[test]
+    fn motion_preview_balance_owns_the_idle_handoff_then_releases_for_landing() {
+        let mut p = shifted_window(12., |p| p.state_duration = 10.);
+        assert!(p.balance_pose().is_some());
+        p.time += 2. / 12.;
+        p.walk_idle_distance = Some(10.);
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        let overlay = renderer.frame(&p, false).pixels.clone();
+        let mut control = p.clone();
+        control.walk_idle_distance = None;
+        assert!(overlay == renderer.frame(&control, false).pixels);
+
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        world.windows[0].rect.x += 12.;
+        p.update(1. / 240., &world);
+        assert!(p.balance_pose().is_some());
+        assert_eq!(p.walk_idle_distance, None);
+        let before = p.pos;
+        p.jump();
+        assert_eq!(p.state, State::Jump);
+        assert!(p.balance_pose().is_none());
+        for _ in 0..500 {
+            p.update(1. / 240., &world);
+            if p.state == State::Land {
+                break;
+            }
+        }
+        assert_eq!(p.state, State::Land);
+        assert_eq!(p.pos.y, before.y);
+        assert!(p.squash > 0.375);
+        assert!(p.balance_pose().is_none());
+        assert!(p.corner_grip().is_none());
+        assert_eq!(p.walk_idle_distance, None);
+    }
+
+    #[test]
+    fn counterbalance_tracks_the_window_without_touching_feet_or_velocity() {
+        for dx in [-40., -6., 6., 40.] {
+            let mut p = shifted_window(dx, |_| {});
+            assert_eq!(p.pos, Vec2::new(500. + dx, 200.));
+            assert_eq!(p.vel, Vec2::default());
+            assert_eq!(p.state, State::Idle);
+            assert_eq!(p.balance_offset(), -dx.signum());
+            p.time += 0.6;
+            assert_eq!(p.balance_offset(), 0.);
+        }
+        for dx in [-46., -2., 2., 46.] {
+            let p = shifted_window(dx, |_| {});
+            assert_eq!(p.balance_offset(), 0.);
+            if dx.abs() > 45. {
+                assert_eq!(p.state, State::Thrown);
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_respects_busy_pets_quiet_mode_and_lost_support() {
+        for state in [
+            State::Sleep,
+            State::Social,
+            State::Run,
+            State::Activity,
+            State::Sit,
+        ] {
+            assert_eq!(
+                shifted_window(10., |p| p.state = state).balance_offset(),
+                0.
+            );
+        }
+        assert_eq!(
+            shifted_window(10., |p| p.quiet_mode = true).balance_offset(),
+            0.
+        );
+        assert_eq!(
+            shifted_window(10., |p| p.auto_reactions = false).balance_offset(),
+            0.
+        );
+        assert_eq!(
+            shifted_window(10., |p| p.dragging = true).balance_offset(),
+            0.
+        );
+        let mut p = shifted_window(10., |_| {});
+        p.surface_id = Some(99);
+        assert_eq!(p.balance_offset(), 0.);
+        p.surface_id = Some(9);
+        p.command(Command::Wander, &World::default());
+        assert_eq!(p.balance_offset(), 0.);
+    }
+
+    #[test]
+    fn counterbalance_survives_simulation_steps_and_ignores_icons_and_resizes() {
+        for (icon, resize) in [(true, false), (false, true), (false, false)] {
+            let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+            world.windows[0].is_desktop_icon = icon;
+            let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+            world.windows_sampled_at = pet
+                .window_motion_sample
+                .map(|sample| sample.at + std::time::Duration::from_millis(33));
+            world.windows[0].rect.x += 12.;
+            if resize {
+                world.windows[0].rect.w += 8.;
+            }
+            for step in 0..131 {
+                pet.update(1. / 240., &world);
+                assert_eq!(pet.pos, Vec2::new(512., 200.));
+                if icon || resize || step >= 122 {
+                    assert_eq!(pet.balance_offset(), 0.);
+                } else if step < 119 {
+                    assert_eq!(pet.balance_offset(), -1.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_has_one_planted_side_a_mirrored_lift_and_a_settle() {
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        let feet = crate::render::FEET_Y as usize - 1;
+        let width = crate::render::WIDTH;
+        let middle = crate::render::FEET_X as usize;
+        for facing in [-1., 1.] {
+            for dx in [-10., 10.] {
+                let mut pet = shifted_window(dx, |p| p.facing = facing);
+                let mut control = pet.clone();
+                control.counterbalance = None;
+                let anchors = (pet.pos, pet.vel, pet.state);
+                for step in 0..=6 {
+                    pet.time = step as f64 / 12.0;
+                    control.time = pet.time;
+                    let animated = renderer.frame(&pet, false).pixels.clone();
+                    let reference = &renderer.frame(&control, false).pixels;
+                    let first = feet * width;
+                    let last = first + width;
+                    let (planted, lifted) = if dx > 0.0 {
+                        (first..first + middle, first + middle..last)
+                    } else {
+                        (first + middle..last, first..first + middle)
+                    };
+                    assert_eq!(animated[planted.clone()], reference[planted]);
+                    if (1..=4).contains(&step) {
+                        assert!(animated[lifted].iter().all(|pixel| *pixel == 0));
+                    } else {
+                        assert_eq!(animated[lifted.clone()], reference[lifted]);
+                    }
+                    if step < 6 {
+                        assert_ne!(&animated, reference);
+                    } else {
+                        assert_eq!(&animated, reference);
+                    }
+                    assert_eq!((pet.pos, pet.vel, pet.state), anchors);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_does_not_restart_mid_step_and_cancels_on_drag_or_loss() {
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        world.windows[0].rect.x += 12.0;
+        let start = shifted_window(12.0, |p| p.state_duration = 10.0);
+        let mut pet = start.clone();
+        pet.time = 0.18;
+        world.windows[0].rect.x += 12.0;
+        world.windows_sampled_at = pet
+            .window_motion_sample
+            .map(|sample| sample.at + std::time::Duration::from_millis(33));
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), Some((-1., 2, BalancePace::Medium)));
+        assert_eq!(pet.pos.x, 524.0);
+
+        let mut dragged = start;
+        dragged.drag_to(Vec2::new(550., 180.));
+        assert_eq!(dragged.balance_pose(), None);
+        world.windows.clear();
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), None);
+    }
+
+    #[test]
+    fn counterbalance_tiers_use_sample_time_not_displacement_or_tick_rate() {
+        use std::time::Duration;
+        for direction in [-1., 1.] {
+            for (ms, expected) in [
+                (100, BalancePace::Slow),
+                (33, BalancePace::Medium),
+                (16, BalancePace::Fast),
+            ] {
+                let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+                let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+                world.windows[0].rect.x += direction * 12.;
+                world.windows_sampled_at = pet
+                    .window_motion_sample
+                    .map(|s| s.at + Duration::from_millis(ms));
+                pet.update(1.0 / 240.0, &world);
+                assert_eq!(pet.balance_pose(), Some((-direction, 0, expected)));
+                assert_eq!(pet.pos.x, 500. + 12. * direction);
+
+                // A later identical snapshot cannot bump or restart the cue.
+                let old_start = pet.counterbalance.unwrap().started;
+                for _ in 0..3 {
+                    pet.update(1.0 / 120.0, &world);
+                    assert_eq!(pet.counterbalance.unwrap().started, old_start);
+                    assert_eq!(pet.pos.x, 500. + 12. * direction);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_tiers_produce_distinct_silhouettes_without_lifting_the_plant() {
+        use std::time::Duration;
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        let w = crate::render::WIDTH;
+        let floor = (crate::render::FEET_Y as usize - 1) * w;
+        let middle = floor + crate::render::FEET_X as usize;
+        for facing in [-1., 1.] {
+            for direction in [-1., 1.] {
+                let mut pixels = Vec::new();
+                for (ms, lifts) in [(100, false), (33, true), (16, true)] {
+                    let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+                    let mut pet = shifted_window(0., |p| {
+                        p.state_duration = 10.;
+                        p.facing = facing;
+                    });
+                    world.windows[0].rect.x += direction * 12.;
+                    world.windows_sampled_at = pet
+                        .window_motion_sample
+                        .map(|s| s.at + Duration::from_millis(ms));
+                    pet.update(1.0 / 240.0, &world);
+
+                    pet.time += 2.0 / 12.0;
+                    let pose = renderer.frame(&pet, false).pixels.clone();
+                    let mut control = pet.clone();
+                    control.counterbalance = None;
+                    let neutral = &renderer.frame(&control, false).pixels;
+                    let (plant, free) = if direction > 0.0 {
+                        (floor..middle, middle..floor + w)
+                    } else {
+                        (middle..floor + w, floor..middle)
+                    };
+                    assert_eq!(pose[plant.clone()], neutral[plant]);
+                    if lifts {
+                        assert!(pose[free].iter().all(|p| *p == 0));
+                    } else {
+                        assert_eq!(pose[free.clone()], neutral[free]);
+                    }
+                    assert_ne!(&pose, neutral);
+                    pixels.push(pose);
+
+                    pet.time += 6.0 / 12.0;
+                    control.time = pet.time;
+                    let settled = renderer.frame(&pet, false).pixels.clone();
+                    assert_eq!(&settled, &renderer.frame(&control, false).pixels);
+                }
+                assert_ne!(pixels[0], pixels[1]);
+                assert_ne!(pixels[1], pixels[2]);
+                assert_ne!(pixels[0], pixels[2]);
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_fast_returning_foot_is_edge_connected_to_its_hip() {
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        for facing in [-1.0, 1.0] {
+            for dx in [-30.0, 30.0] {
+                let mut pet = shifted_window(dx, |p| p.facing = facing);
+                pet.time += 4.0 / 12.0;
+                assert_eq!(
+                    pet.balance_pose(),
+                    Some((-dx.signum(), 4, BalancePace::Fast))
+                );
+                let frame = renderer.frame(&pet, false);
+                let solid = |i: usize| frame.pixels[i] >> 24 != 0;
+                let mut seen = vec![false; frame.pixels.len()];
+                let start = (0..frame.pixels.len()).find(|i| solid(*i)).unwrap();
+                let mut queue = VecDeque::from([start]);
+                seen[start] = true;
+                while let Some(i) = queue.pop_front() {
+                    let (x, y) = (i % frame.width, i / frame.width);
+                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let Some(xx) = x.checked_add_signed(dx).filter(|x| *x < frame.width) else {
+                            continue;
+                        };
+                        let Some(yy) = y.checked_add_signed(dy).filter(|y| *y < frame.height)
+                        else {
+                            continue;
+                        };
+                        let k = yy * frame.width + xx;
+                        if !seen[k] && solid(k) {
+                            seen[k] = true;
+                            queue.push_back(k);
+                        }
+                    }
+                }
+                assert!((0..seen.len()).all(|i| !solid(i) || seen[i]));
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_rejects_jitter_and_stale_samples_without_masking_a_throw() {
+        use std::time::Duration;
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+        let at = pet.window_motion_sample.unwrap().at;
+        for (i, x) in [351., 350., 351., 350.].into_iter().enumerate() {
+            world.windows[0].rect.x = x;
+            world.windows_sampled_at = Some(at + Duration::from_millis((i as u64 + 1) * 33));
+            pet.update(1.0 / 240.0, &world);
+            assert_eq!(pet.balance_pose(), None);
+        }
+
+        world.windows[0].rect.x = 362.;
+        world.windows_sampled_at = Some(at + Duration::from_millis(450));
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), None);
+        assert_eq!(pet.pos.x, 512.);
+
+        world.windows[0].rect.x = 410.;
+        world.windows_sampled_at = Some(at + Duration::from_millis(483));
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), None);
+        assert_eq!(pet.state, State::Thrown);
+    }
+
+    #[test]
+    fn counterbalance_slower_than_six_pixels_needs_two_coherent_samples() {
+        use std::time::Duration;
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+        let at = pet.window_motion_sample.unwrap().at;
+        for i in 1..=2 {
+            world.windows[0].rect.x = 350. + 3. * i as f64;
+            world.windows_sampled_at = Some(at + Duration::from_millis(i * 33));
+            pet.update(1.0 / 240.0, &world);
+            let expected = (i == 2).then_some((-1., 0, BalancePace::Slow));
+            assert_eq!(pet.balance_pose(), expected);
+        }
     }
 
     fn support_world(area: Rect, platform_y: f64) -> World {

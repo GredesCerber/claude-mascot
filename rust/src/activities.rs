@@ -1359,18 +1359,46 @@ mod tests {
 
     #[test]
     fn activity_layer_never_draws_the_imported_mascot_body_or_face() {
+        let mut canvas = Canvas::new(280, 240);
         for (i, spec) in CATALOG.iter().enumerate() {
-            let mut canvas = Canvas::new(280, 240);
-            draw_activity(&mut canvas, ActivityId(i as u8), 1.2, 1.0, Vec2::default());
-            crate::pack_actions::draw_foreground(&mut canvas, i, 1.2, 1.0, spec.duration);
-            assert!(
-                !canvas.pixels.contains(&0xFFD97757),
-                "scene {i} drew source body orange"
+            let mut has_props = false;
+            for phase in 0..=12 {
+                let t = spec.duration * f64::from(phase) / 12.0;
+                canvas.clear();
+                draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
+                crate::pack_actions::draw_foreground(&mut canvas, i, t, 1.0, spec.duration);
+                assert!(
+                    !canvas.pixels.contains(&0xFFD97757),
+                    "scene {} drew source body orange at phase {phase}",
+                    spec.slug
+                );
+                has_props |= canvas.pixels.iter().any(|&p| p != 0);
+            }
+            assert!(has_props, "scene {} has no prop/effect activity", spec.slug);
+        }
+    }
+
+    #[test]
+    fn sleepy_scene_leaves_anticipation_empty_and_adds_zs_only_in_the_sleep_hold() {
+        let spec = &CATALOG[5];
+        assert_eq!(spec.slug, "artboard-24cla2");
+        let mut canvas = Canvas::new(280, 240);
+        for (t, expected) in [
+            (0.0, false),
+            (1.2, false),
+            (spec.duration * 0.5, true),
+            (spec.duration, false),
+        ] {
+            canvas.clear();
+            draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
+            crate::pack_actions::draw_foreground(
+                &mut canvas,
+                spec.id.index(),
+                t,
+                1.0,
+                spec.duration,
             );
-            assert!(
-                canvas.pixels.iter().any(|&p| p != 0),
-                "scene {i} has no prop/effect activity"
-            );
+            assert_eq!(canvas.pixels.iter().any(|&px| px != 0), expected, "t={t}");
         }
     }
 
@@ -1382,12 +1410,59 @@ mod tests {
         draw_activity(&mut first, id, 1.0, 1.0, Vec2::default());
         draw_activity(&mut second, id, 1.5, 1.0, Vec2::default());
         assert_ne!(first.pixels, second.pixels);
-        for i in [0, 19, 34, 44, 57, 66, 72] {
+        for i in [0, 19, 44, 57, 66, 72] {
             let mut canvas = Canvas::new(280, 240);
             draw_activity(&mut canvas, ActivityId(i), 1.2, 1.0, Vec2::new(0.4, -0.2));
             assert_eq!(canvas.pixels.len(), 280 * 240);
-            assert!(canvas.pixels.iter().any(|&p| p != 0));
+            assert!(
+                canvas.pixels.iter().any(|&p| p != 0),
+                "{} should already have a back-layer prop",
+                CATALOG[i as usize].slug
+            );
         }
+    }
+
+    #[test]
+    fn animated_greenery_starts_in_the_paw_then_roots_at_the_planter_rim() {
+        let spec = &CATALOG[34];
+        assert_eq!(spec.slug, "growing-pixel-nature");
+        let mut back = Canvas::new(280, 240);
+        let mut front = Canvas::new(280, 240);
+        let draw = |back: &mut Canvas, front: &mut Canvas, t| {
+            back.clear();
+            front.clear();
+            draw_activity(back, spec.id, t, 1.0, Vec2::new(0.4, -0.2));
+            crate::pack_actions::draw_foreground(front, 34, t, 1.0, spec.duration);
+        };
+
+        draw(&mut back, &mut front, 1.2);
+        assert!(
+            back.pixels.iter().all(|&p| p == 0),
+            "no stem while the paw carries the planter"
+        );
+        assert!(
+            front.pixels.contains(&0xFFEBA984),
+            "the carried planter has an opaque rim"
+        );
+
+        draw(&mut back, &mut front, 2.1);
+        let x = (FEET_X + 14.5 * UNIT) as usize;
+        let rim_row = (FEET_Y - 4.0 * UNIT) as usize;
+        assert_eq!(
+            back.pixels[(rim_row - 1) * back.width + x],
+            0xFF559A72,
+            "the stem touches the rim"
+        );
+        assert_eq!(
+            front.pixels[rim_row * front.width + x],
+            0xFFEBA984,
+            "the rim stays at the planted support"
+        );
+        assert_eq!(
+            back.pixels[rim_row * back.width + x],
+            0,
+            "the stem does not sink through the rim"
+        );
     }
 
     #[test]

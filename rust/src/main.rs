@@ -774,6 +774,24 @@ mod native {
         samples: claude_mascot::timing::DragVelocity,
         moved: bool,
     }
+    fn finish_pointer_drag(
+        drag: &mut Option<Drag>,
+        pet: &mut Pet,
+        release: Option<(Instant, Vec2)>,
+    ) {
+        match (drag.take(), release) {
+            (Some(mut d), Some((now, p))) if d.moved => {
+                // Sample the actual endpoint (and any pause before release).
+                let v = d.samples.push(now, p);
+                pet.drag_from_pointer(Vec2::new(p.x + d.offset.x, p.y + d.offset.y), p, v);
+                pet.release_from_pointer(v);
+            }
+            (Some(_), Some(_)) => pet.pet(),
+            (_, None) if pet.dragging => pet.release(Vec2::default()),
+            _ => {}
+        }
+    }
+
     struct Entry {
         pet: Pet,
         host: NativeHost,
@@ -1101,24 +1119,21 @@ mod native {
                         InputEvent::PointerMove(p) => {
                             if let Some(d) = &mut e.drag {
                                 d.moved |= (p.x - d.start.x).hypot(p.y - d.start.y) > 4.0;
-                                d.samples.push(now, p);
+                                let sample = d.samples.push(now, p);
                                 if d.moved {
-                                    e.pet.drag_to(Vec2::new(p.x + d.offset.x, p.y + d.offset.y));
+                                    e.pet.drag_from_pointer(
+                                        Vec2::new(p.x + d.offset.x, p.y + d.offset.y),
+                                        p,
+                                        sample,
+                                    );
                                 }
                             }
                         }
                         InputEvent::PointerUp(p) => {
-                            if let Some(mut d) = e.drag.take() {
-                                if d.moved {
-                                    // Include the release position and any pause before release.
-                                    // Reusing the last nonzero move would fling a stationary pet.
-                                    let v = d.samples.push(now, p);
-                                    e.pet.drag_to(Vec2::new(p.x + d.offset.x, p.y + d.offset.y));
-                                    e.pet.release_from_pointer(v);
-                                } else {
-                                    e.pet.pet();
-                                }
-                            }
+                            finish_pointer_drag(&mut e.drag, &mut e.pet, Some((now, p)));
+                        }
+                        InputEvent::PointerCancel => {
+                            finish_pointer_drag(&mut e.drag, &mut e.pet, None);
                         }
                     }
                 }
@@ -1892,6 +1907,58 @@ mod native {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod native_pointer_tests {
+        use super::*;
+        use claude_mascot::engine::State;
+
+        fn pending(moved: bool) -> Option<Drag> {
+            Some(Drag {
+                offset: Vec2::new(12., 20.),
+                start: Vec2::new(100., 100.),
+                samples: claude_mascot::timing::DragVelocity::default(),
+                moved,
+            })
+        }
+
+        #[test]
+        fn cancelled_press_is_not_a_pet_or_an_animation_change() {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
+            pet.state = State::Idle;
+            let mut drag = pending(false);
+            finish_pointer_drag(&mut drag, &mut pet, None);
+            assert!(drag.is_none());
+            assert_eq!(pet.state, State::Idle);
+            assert_eq!(pet.hearts, 0.);
+            finish_pointer_drag(&mut drag, &mut pet, Some((Instant::now(), Vec2::default())));
+            assert_eq!(pet.state, State::Idle);
+            let mut drag = pending(false);
+            finish_pointer_drag(&mut drag, &mut pet, Some((Instant::now(), Vec2::default())));
+            assert_eq!(pet.state, State::Happy);
+            assert!(pet.hearts > 0.);
+        }
+
+        #[test]
+        fn capture_loss_drops_at_last_pose_without_throw_or_affection() {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
+            let last = Vec2::new(200., 300.);
+            pet.drag_from_pointer(last, Vec2::new(188., 265.), Vec2::new(1700., -800.));
+            let before = pet.satisfaction;
+            let mut drag = pending(true);
+            finish_pointer_drag(&mut drag, &mut pet, None);
+            assert!(drag.is_none());
+            assert!(!pet.dragging);
+            assert_eq!(pet.state, State::Fall);
+            assert_eq!(pet.pos, last);
+            assert_eq!(pet.vel, Vec2::default());
+            assert_eq!(pet.satisfaction, before);
+            assert_eq!(pet.hearts, 0.);
+            pet.update(1. / 60., &World::default());
+            assert_eq!(pet.pos.x, last.x);
+            assert!(pet.pos.y > last.y);
+        }
     }
 }
 

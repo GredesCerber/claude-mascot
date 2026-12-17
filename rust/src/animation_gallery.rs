@@ -822,6 +822,138 @@ mod tests {
     }
 
     #[test]
+    fn filtered_card_paints_neutral_pause_then_replays_in_the_offscreen_gallery() {
+        use std::time::Duration;
+        unsafe {
+            let (parent, mut gallery) = hidden_gallery();
+            let hwnd = gallery.hwnd();
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            let id = CATALOG
+                .iter()
+                .position(|s| s.slug == "artboard-24cla3")
+                .unwrap();
+            gallery.set_items(vec![id]); // Green shield is now at row zero.
+            gallery.set_pet(7, 0x609BD5);
+            for dpi in [1.0, 1.5, 2.0, 3.0] {
+                let (w, h) = ((300.0 * dpi) as i32, (250.0 * dpi) as i32);
+                MoveWindow(hwnd, 0, 0, w, h, 0);
+                gallery.set_display(dpi, null_mut());
+                let mut output = Buffer::default();
+                let source = GetDC(hwnd);
+                assert!(!source.is_null());
+                let created = output.resize(source, w, h);
+                ReleaseDC(hwnd, source);
+                assert!(created);
+
+                // Sample only the picture inside the final BitBlt, never the title or focus ring.
+                let mut s = gallery.state.borrow_mut();
+                let card = s.layout().bounds(0, s.scroll);
+                let sample = || {
+                    let mut colors = Vec::new();
+                    for y in (16..156).step_by(4) {
+                        for x in (-80..80).step_by(4) {
+                            let px = (card.left + card.right) / 2 + (x as f64 * dpi) as i32;
+                            let py = card.top + (y as f64 * dpi) as i32;
+                            let color = GetPixel(output.dc, px, py);
+                            assert_ne!(color, u32::MAX);
+                            colors.push(color);
+                        }
+                    }
+                    assert!(
+                        colors.iter().any(|c| *c != colors[0]),
+                        "blank preview at {dpi}x"
+                    );
+                    colors
+                };
+
+                s.selected_at =
+                    Instant::now() - Duration::from_secs_f64(CATALOG[id].duration + 0.01);
+                s.paint(output.dc);
+                assert_eq!(s.pets[id].state, State::Idle);
+                assert_eq!(s.pets[id].activity, None);
+                let neutral = sample();
+
+                let pause_start = s.selected_at;
+                assert_eq!(s.restart_selected(), Some(id));
+                assert!(s.selected_at > pause_start);
+                // The first frame can intentionally match idle. Advance the clock, not the thread.
+                s.selected_at -= Duration::from_secs_f64(CATALOG[id].duration * 0.5);
+                s.paint(output.dc);
+                assert_eq!(s.pets[id].state, State::Activity);
+                assert_eq!(s.pets[id].activity, Some(CATALOG[id].id));
+                assert_eq!(s.pets[id].id, 7);
+                assert_eq!(s.pets[id].body_color, 0x609BD5);
+                assert!(sample() != neutral, "stale preview at {dpi}x");
+                assert!(s.runs.is_empty());
+            }
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
+
+    #[test]
+    fn double_click_queues_the_filtered_tile_after_scrolling_and_reflow() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+        unsafe {
+            let (parent, mut gallery) = hidden_gallery();
+            let hwnd = gallery.hwnd();
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            EnableWindow(hwnd, 0); // Send window messages without transferring input focus.
+            MoveWindow(hwnd, 0, 0, 900, 420, 0);
+            gallery.set_display(1.0, null_mut());
+            assert_eq!(gallery.state.borrow().layout().columns, 3);
+            let items: Vec<_> = (0..CATALOG.len()).rev().step_by(2).collect();
+            let row = 16;
+            let previous = items[row];
+            let intended = items[row + 1];
+            assert_ne!(intended, row + 1);
+            gallery.select(previous);
+            gallery.set_items(items);
+            gallery.set_display(1.5, null_mut());
+
+            let (x, y) = {
+                let state = gallery.state.borrow();
+                assert_eq!(state.layout().columns, 2);
+                assert!(state.scroll > 0);
+                assert_eq!(state.selected, Some(previous));
+                let rect = state.layout().bounds(row + 1, state.scroll);
+                let x = (rect.left + rect.right) / 2;
+                let y = (rect.top + rect.bottom) / 2;
+                assert!(0 < x && x < state.width && 0 < y && y < state.height);
+                (x, y)
+            };
+            let click = |msg, x: i32, y: i32| {
+                let position = ((y as u32) << 16) | (x as u32 & 0xffff);
+                SendMessageW(
+                    hwnd,
+                    msg,
+                    usize::from(msg != WM_LBUTTONUP),
+                    position as LPARAM,
+                );
+            };
+            // Single click only selects. The second down in a double click is WM_LBUTTONDBLCLK.
+            click(WM_LBUTTONDOWN, x, y);
+            click(WM_LBUTTONUP, x, y);
+            assert_eq!(gallery.selected(), Some(intended));
+            assert!(gallery.state.borrow().runs.is_empty());
+            click(WM_LBUTTONDBLCLK, x, y);
+            click(WM_LBUTTONUP, x, y);
+
+            // A filter change before the receiver consumes the event cannot reinterpret its ID.
+            gallery.set_items(vec![previous]);
+            assert_eq!(gallery.selected(), Some(previous));
+            assert_eq!(gallery.take_runs(), vec![intended]);
+            assert!(gallery.take_runs().is_empty());
+
+            // A message in the outer gutter must not launch the newly selected card.
+            click(WM_LBUTTONDBLCLK, 1, 60);
+            assert!(gallery.take_runs().is_empty());
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
+
+    #[test]
     fn gallery_reflow_keeps_the_current_card_in_view_without_restarting_it() {
         unsafe {
             let (parent, mut gallery) = hidden_gallery();

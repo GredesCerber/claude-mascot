@@ -13,31 +13,34 @@ const REST_R: (f64, f64) = (6.0, -8.0);
 // this particular scene, including the lengths of its main holds and recovery.
 fn boundaries(id: usize) -> [f64; 7] {
     match id {
-        1 => [0.06, 0.18, 0.31, 0.47, 0.64, 0.76, 0.92],
+        1 => [0.06, 0.18, 0.34, 0.44, 0.50, 0.73, 0.92],
         3 => [0.08, 0.20, 0.32, 0.44, 0.61, 0.78, 0.93],
-        5 => [0.05, 0.17, 0.30, 0.48, 0.65, 0.80, 0.94],
-        6 => [0.07, 0.19, 0.33, 0.46, 0.62, 0.79, 0.94],
-        11 => [0.06, 0.16, 0.28, 0.40, 0.54, 0.75, 0.92],
+        5 => [0.07, 0.20, 0.35, 0.51, 0.68, 0.86, 0.95],
+        6 => [0.09, 0.21, 0.33, 0.47, 0.61, 0.76, 0.94],
         16 => [0.07, 0.22, 0.35, 0.49, 0.63, 0.78, 0.94],
         18 => [0.05, 0.17, 0.29, 0.42, 0.64, 0.80, 0.94],
-        20 => [0.06, 0.20, 0.34, 0.45, 0.59, 0.77, 0.94],
-        23 => [0.05, 0.15, 0.28, 0.43, 0.62, 0.79, 0.93],
+        20 => [0.08, 0.19, 0.33, 0.48, 0.65, 0.81, 0.95],
+        23 => [0.07, 0.17, 0.29, 0.45, 0.60, 0.79, 0.94],
         30 => [0.08, 0.21, 0.34, 0.46, 0.60, 0.76, 0.92],
-        36 => [0.06, 0.19, 0.33, 0.48, 0.64, 0.79, 0.93],
-        37 => [0.05, 0.20, 0.32, 0.44, 0.57, 0.75, 0.93],
-        38 => [0.07, 0.23, 0.37, 0.49, 0.61, 0.78, 0.94],
+        36 => [0.07, 0.20, 0.34, 0.47, 0.62, 0.79, 0.94],
+        37 => [0.08, 0.17, 0.31, 0.44, 0.57, 0.76, 0.95],
+        38 => [0.09, 0.21, 0.34, 0.47, 0.62, 0.78, 0.94],
         40 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.81, 0.94],
         42 => [0.07, 0.18, 0.30, 0.45, 0.63, 0.80, 0.93],
-        45 => [0.06, 0.21, 0.34, 0.47, 0.61, 0.79, 0.94],
-        54 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.82, 0.94],
+        54 => [0.07, 0.20, 0.34, 0.48, 0.67, 0.83, 0.94],
         59 => [0.06, 0.18, 0.32, 0.46, 0.60, 0.77, 0.93],
         61 => [0.04, 0.16, 0.28, 0.46, 0.68, 0.83, 0.95],
         64 => [0.07, 0.20, 0.33, 0.45, 0.59, 0.78, 0.94],
-        67 => [0.06, 0.19, 0.35, 0.48, 0.62, 0.79, 0.94],
-        72 => [0.05, 0.18, 0.30, 0.43, 0.61, 0.80, 0.94],
+        67 => [0.08, 0.20, 0.33, 0.44, 0.63, 0.79, 0.94],
         _ => [0.07, 0.20, 0.34, 0.48, 0.62, 0.77, 0.93],
     }
 }
+fn page_turn(fraction: f64) -> f64 {
+    // Signed projected width crossing the fixed spine at a single edge-on pose.
+    let beat = (((fraction - 0.34) / 0.33) * 9.).floor().clamp(0., 8.) as usize;
+    [7., 5., 3., 1., 0., -1., -3., -5., -7.][beat]
+}
+
 fn cue(id: usize, t: f64, d: f64) -> usize {
     boundaries(id).iter().filter(|&&cut| t >= cut * d).count()
 }
@@ -51,11 +54,11 @@ fn tracks(id: usize) -> (Track, Track) {
             [
                 REST_R,
                 (8., -5.),
-                (7., -7.),
-                (4., -8.),
-                (4., -8.),
-                (7., -7.),
-                (8., -5.),
+                (6., -7.),
+                (1., -7.),
+                (0., -6.),
+                (5., -7.),
+                (7., -5.),
                 REST_R,
             ],
         ),
@@ -85,49 +88,45 @@ fn tracks(id: usize) -> (Track, Track) {
             [
                 REST_L,
                 (-6., -9.),
-                (-4., -10.),
-                (-4., -10.),
-                (-5., -9.),
+                (-5., -10.),
                 (-5., -8.),
-                (-7., -8.),
+                (-5., -8.),
+                (-7., -7.),
+                (-9., -10.),
                 REST_L,
             ],
             [
                 REST_R,
-                (5., -9.),
-                (3., -10.),
-                (4., -10.),
-                (4., -9.),
-                (3., -8.),
                 (5., -8.),
+                (3., -9.),
+                (4., -8.),
+                (4., -8.),
+                (5., -7.),
+                (7., -10.),
                 REST_R,
             ],
         ),
         6 => (
-            l,
+            [
+                REST_L,
+                (-7., -6.),
+                (-7., -7.),
+                (-6., -8.),
+                (-9., -6.),
+                (-7., -8.),
+                (-7., -7.),
+                REST_L,
+            ],
             [
                 REST_R,
-                (8., -7.),
-                (8., -10.),
-                (9., -11.),
-                (9., -11.),
-                (8., -10.),
+                (8., -6.),
+                (9., -8.),
+                (11., -10.),
+                (10., -9.),
+                (10., -10.),
                 (8., -7.),
                 REST_R,
             ],
-        ),
-        11 => (
-            [
-                REST_L,
-                (-9., -9.),
-                (-9., -13.),
-                (-9., -13.),
-                (-8., -12.),
-                (-9., -13.),
-                (-9., -9.),
-                REST_L,
-            ],
-            r,
         ),
         16 => (
             [
@@ -167,69 +166,65 @@ fn tracks(id: usize) -> (Track, Track) {
         20 => (
             [
                 REST_L,
-                (-4., -13.),
-                (-2., -15.),
-                (-5., -16.),
-                (-5., -16.),
-                (-2., -15.),
-                (-4., -13.),
+                (-7., -9.),
+                (-6., -12.),
+                (-5., -8.),
+                (-4., -7.),
+                (-4., -6.),
+                (-6., -8.),
                 REST_L,
             ],
             [
                 REST_R,
-                (2., -13.),
-                (0., -15.),
-                (3., -16.),
-                (3., -16.),
-                (0., -15.),
-                (2., -13.),
+                (7., -9.),
+                (4., -12.),
+                (3., -8.),
+                (2., -7.),
+                (2., -6.),
+                (4., -8.),
                 REST_R,
             ],
         ),
         23 => (
             [
                 REST_L,
-                (-6., -9.),
-                (-5., -10.),
-                (-5., -10.),
-                (-6., -11.),
-                (-6., -10.),
+                (-8., -9.),
+                (-8., -9.),
                 (-7., -9.),
+                (-6., -9.),
+                (-6., -9.),
+                (-7., -8.),
                 REST_L,
             ],
             [
                 REST_R,
-                (4., -9.),
-                (3., -10.),
-                (3., -10.),
-                (4., -11.),
+                (6., -8.),
+                (6., -7.),
+                (6., -9.),
                 (4., -10.),
-                (5., -9.),
+                (0., -9.),
+                (4., -6.),
                 REST_R,
             ],
-        ),
-        30 => (
-            [
-                REST_L,
-                (-10., -8.),
-                (-10., -11.),
-                (-11., -12.),
-                (-11., -12.),
-                (-10., -11.),
-                (-10., -8.),
-                REST_L,
-            ],
-            r,
         ),
         36 => (
-            l,
+            [
+                REST_L,
+                (-7., -7.),
+                (4., -7.),
+                (-3., -6.),
+                (-6., -6.),
+                (-1., -7.),
+                (4., -7.),
+                REST_L,
+            ],
             [
                 REST_R,
+                (9., -7.),
                 (8., -7.),
-                (8., -10.),
-                (8., -10.),
-                (8., -10.),
-                (8., -10.),
+                (6., -6.),
+                (6., -6.),
+                (8., -7.),
                 (8., -7.),
                 REST_R,
             ],
@@ -237,113 +232,65 @@ fn tracks(id: usize) -> (Track, Track) {
         37 => (
             [
                 REST_L,
-                (-9., -8.),
-                (-9., -11.),
-                (-10., -12.),
-                (-8., -12.),
-                (-10., -12.),
-                (-9., -8.),
+                (-9., -5.),
+                (-10., -8.),
+                (-12., -10.),
+                (-8., -13.),
+                (-12., -11.),
+                (-9., -7.),
                 REST_L,
             ],
-            r,
+            [
+                REST_R,
+                (5., -8.),
+                (5., -7.),
+                (5., -8.),
+                (2., -5.),
+                (6., -8.),
+                (7., -9.),
+                REST_R,
+            ],
         ),
         38 => (
-            l,
-            [
-                REST_R,
-                (7., -9.),
-                (7., -13.),
-                (7., -16.),
-                (7., -16.),
-                (7., -13.),
-                (7., -9.),
-                REST_R,
-            ],
-        ),
-        40 => (
             [
                 REST_L,
-                (-10., -8.),
-                (-11., -11.),
-                (-12., -13.),
-                (-12., -13.),
-                (-9., -10.),
-                (-8., -8.),
+                (-7., -7.),
+                (-6., -7.),
+                (8., -6.),
+                (4., -8.),
+                (2., -7.),
+                (-7., -7.),
                 REST_L,
             ],
             [
                 REST_R,
+                (9., -7.),
+                (10., -9.),
+                (9., -8.),
+                (8., -13.),
+                (10., -11.),
                 (8., -8.),
-                (9., -11.),
-                (10., -13.),
-                (10., -13.),
-                (7., -10.),
-                (6., -8.),
-                REST_R,
-            ],
-        ),
-        42 => (
-            [
-                REST_L,
-                (-8., -10.),
-                (-8., -14.),
-                (-8., -16.),
-                (-8., -16.),
-                (-8., -16.),
-                (-8., -10.),
-                REST_L,
-            ],
-            [
-                REST_R,
-                (6., -10.),
-                (6., -14.),
-                (6., -16.),
-                (6., -16.),
-                (6., -16.),
-                (6., -10.),
-                REST_R,
-            ],
-        ),
-        45 => (
-            [
-                REST_L,
-                (-6., -9.),
-                (-4., -12.),
-                (-4., -13.),
-                (-6., -13.),
-                (-8., -12.),
-                (-8., -9.),
-                REST_L,
-            ],
-            [
-                REST_R,
-                (4., -9.),
-                (2., -12.),
-                (2., -13.),
-                (4., -13.),
-                (6., -12.),
-                (6., -9.),
                 REST_R,
             ],
         ),
         54 => (
             [
                 REST_L,
-                (-6., -8.),
-                (13., -9.),
-                (13., -12.),
-                (9., -12.),
-                (5., -6.),
-                (-6., -8.),
+                (-7., -8.),
+                (-3., -7.),
+                (6., -9.),
+                (9., -10.),
+                (3., -7.),
+                (-4., -8.),
                 REST_L,
             ],
             [
                 REST_R,
                 (8., -7.),
+                (8., -9.),
                 (8., -10.),
                 (8., -10.),
-                (8., -10.),
-                (8., -10.),
+                (8., -9.),
                 (8., -7.),
                 REST_R,
             ],
@@ -406,50 +353,24 @@ fn tracks(id: usize) -> (Track, Track) {
             r,
         ),
         67 => (
-            l,
-            [
-                REST_R,
-                (5., -9.),
-                (3., -11.),
-                (3., -11.),
-                (3., -11.),
-                (5., -10.),
-                (6., -9.),
-                REST_R,
-            ],
-        ),
-        72 => (
             [
                 REST_L,
+                (-7., -7.),
+                (-7., -8.),
+                (-8., -8.),
                 (-8., -10.),
-                (-8., -14.),
-                (-8., -17.),
-                (-8., -17.),
-                (-8., -15.),
-                (-8., -10.),
+                (-8., -9.),
+                (-7., -7.),
                 REST_L,
             ],
             [
                 REST_R,
-                (6., -10.),
-                (6., -14.),
-                (6., -17.),
-                (6., -17.),
-                (6., -15.),
-                (6., -10.),
-                REST_R,
-            ],
-        ),
-        73 => (
-            l,
-            [
-                REST_R,
-                (8., -8.),
-                (8., -12.),
-                (8., -14.),
-                (8., -14.),
-                (8., -12.),
-                (8., -8.),
+                (4., -8.),
+                (2., -10.),
+                (5., -12.),
+                (7., -14.),
+                (7., -10.),
+                (6., -8.),
                 REST_R,
             ],
         ),
@@ -458,10 +379,31 @@ fn tracks(id: usize) -> (Track, Track) {
 }
 
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
+    if IDS.contains(&id) && super::wave41::owns(id) {
+        return Some(super::wave41::frame(id, t, duration));
+    }
+    if id == 30 {
+        return Some(super::advanced::gallery_31_35::frame(id, t, duration));
+    }
+    if matches!(id, 16 | 18) {
+        return super::restaged::frame(id, t, duration);
+    }
+    if matches!(id, 61 | 64) {
+        return Some(super::gallery_61_65::frame(id, t, duration));
+    }
     if !IDS.contains(&id) {
         return None;
     }
+    if id == 11 {
+        return Some(super::revised::frame(id, t, duration));
+    }
+    if super::wave71::owns(id) {
+        return Some(super::wave71::frame(id, t, duration));
+    }
     let mut f = Frame::neutral();
+    if id == 45 {
+        return super::gallery_46_50::frame(id, t, duration);
+    }
     if t <= 0. || t >= duration || duration <= 0. {
         return Some(f);
     }
@@ -481,56 +423,73 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
         }
         match id {
             1 => {
-                f.gaze = Vec2::new(1., 0.);
-                if s == 3 || s == 4 {
+                // Lift the cup toward the face, dip once to sip, then
+                // withdraw before dropping the wrist back to rest.
+                f.gaze = Vec2::new(1., f64::from(s == 4));
+                if s == 3 {
                     f.body.body_x = -1.;
+                } else if s == 4 {
+                    f.body.bob = 1.;
                 }
             }
             5 => {
-                if (2..=5).contains(&s) {
-                    f.body.bob = 1.;
-                }
-                f.gaze = Vec2::new(0., 1.);
+                // Rub one eye, sink onto all paws, breathe once and stretch.
+                f.body.bob = [0., 1., 2., 3., 2., 1., -1., 0.][s];
+                f.gaze.y = if s <= 4 { 1. } else { 0. };
             }
             6 => {
-                if s == 3 {
-                    f.body.body_x = -1.;
-                }
-                f.gaze = Vec2::new(1., 0.);
-            }
-            11 => {
-                if s == 3 {
-                    f.body.body_x = 1.;
-                }
-                f.gaze = Vec2::new(-1., -1.);
+                // Lead with the loaded wrist; recoil is carried by the body,
+                // keeping the shield with the hand instead of on its own track.
+                f.body.body_x = [0., -1., 0., 1., -1., 0., 0., 0.][s];
+                f.body.bob = [0., 1., 0., 0., 1., 0., 1., 0.][s];
+                f.gaze = Vec2::new(1., if s < 3 { 1. } else { 0. });
             }
             3 if s == 4 => f.body.bob = -1.,
             72 if s == 4 => {
                 f.body.bob = -1.;
                 f.gaze.y = -1.;
             }
-            16 | 38 | 42 | 72 => {
+            16 | 42 | 72 => {
                 f.gaze = Vec2::new(0., -1.);
             }
             18 => {
                 f.gaze = Vec2::new(1., -1.);
             }
-            20 | 23 => {
-                if (2..=5).contains(&s) {
-                    f.body.bob = 1.;
-                }
-                f.gaze = Vec2::new(0., 1.);
+            20 => {
+                // Flinch before raising the halves, then tuck them in.
+                f.body.bob = [0., 1., -1., 0., 0., 1., 0., 0.][s];
+                f.gaze = Vec2::new([0., 0., -1., 1., 0., 0., 1., 0.][s], 1.);
             }
-            30 | 37 => {
+            23 => {
+                // A little shudder precedes one deliberate wipe.
+                f.body.bob = [0., 1., 2., 1., 0., 1., 0., 0.][s];
+                f.body.body_x = [0., 0., -1., 0., 1., 0., 0., 0.][s];
+                f.gaze = Vec2::new(1., 1.);
+            }
+            30 => {
                 f.gaze = Vec2::new(-1., -1.);
             }
-            36 | 54 => {
-                f.gaze = Vec2::new(1., if s == 3 { -1. } else { 0. });
+            36 => {
+                // Follow the unrolling rod down to the text instead of
+                // holding a permanent upright placard.
+                f.body.bob = [0., 1., 0., 1., 1., 0., 1., 0.][s];
+                f.gaze = Vec2::new(if s == 4 { -1. } else { 1. }, 1.);
             }
-            40 => {
-                if s == 3 || s == 4 {
-                    f.body.bob = -1.;
-                }
+            37 => {
+                f.body.body_x = if s == 3 || s == 5 { -1. } else { 0. };
+                f.body.bob = if s == 1 || s == 6 { 1. } else { 0. };
+                f.gaze = Vec2::new(-1., if s < 3 { 1. } else { -1. });
+            }
+            38 => {
+                f.body.bob = [0., 1., 0., 0., -1., 0., 1., 0.][s];
+                f.body.body_x = if s == 5 { -1. } else { 0. };
+                f.gaze = Vec2::new(1., if s == 3 || s == 4 { -1. } else { 1. });
+            }
+            54 => {
+                // Follow the lines down the sheet; glancing up is the result,
+                // not a head snap in the middle of the page movement.
+                f.body.bob = [0., 1., 1., 0., 0., 1., 1., 0.][s];
+                f.gaze = Vec2::new(2., [0., 1., 2., 1., 0., 1., 0., 0.][s]);
             }
             45 => {
                 f.gaze = Vec2::new(0., -1.);
@@ -554,13 +513,11 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.gaze = Vec2::new(-1., -1.);
             }
             67 => {
-                f.gaze = Vec2::new(1., -1.);
-            }
-            73 => {
-                if s == 4 {
-                    f.body.bob = -1.;
-                }
-                f.gaze = Vec2::new(1., -1.);
+                // Gather a thought at the chin, then point upward and watch
+                // it dissolve before lowering both paws.
+                f.body.bob = [0., 1., 2., 0., -1., 0., 1., 0.][s];
+                f.body.body_x = if s == 3 { -1. } else { 0. };
+                f.gaze = Vec2::new(if s < 3 { 0. } else { 1. }, if s < 3 { 1. } else { -1. });
             }
             _ => {}
         }
@@ -647,6 +604,12 @@ fn hand(f: &Frame, n: usize) -> Vec2 {
     )
 }
 
+/// Rim origin in the same foot-local grid as the body and the gripping palm.
+fn coffee_rim(f: &Frame) -> Vec2 {
+    let palm = hand(f, 1);
+    Vec2::new(palm.x + 1., (palm.y + 1.).min(-5.))
+}
+
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64) {
     draw_layer(c, id, t, facing, duration, false);
 }
@@ -655,9 +618,40 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
 }
 
 fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, front: bool) {
+    if IDS.contains(&id) && super::wave41::owns(id) {
+        if !front {
+            super::wave41::draw(c, id, t, facing, duration);
+        }
+        return;
+    }
+    if id == 30 {
+        return super::advanced::gallery_31_35::draw(c, id, t, facing, duration, front);
+    }
+    if id == 11 {
+        if !front {
+            super::revised::draw(c, id, t, facing, duration);
+        }
+        return;
+    }
+    if matches!(id, 16 | 18) {
+        return super::restaged::draw(c, id, t, facing, duration, front);
+    }
+    if IDS.contains(&id) && super::wave71::owns(id) {
+        if !front {
+            super::wave71::draw(c, id, t, facing, duration);
+        }
+        return;
+    }
+    if matches!(id, 61 | 64) {
+        super::gallery_61_65::draw(c, id, t, facing, duration, front);
+        return;
+    }
     let Some(f) = frame(id, t, duration) else {
         return;
     };
+    if id == 45 {
+        return super::gallery_46_50::draw(c, id, t, facing, duration, front);
+    }
     let bounds = boundaries(id);
     let appear = bounds[0] * duration;
     let retire = bounds[6] * duration;
@@ -687,17 +681,17 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
             p.r(x - 1., y + 1., 2., 1., 0x6A45AA);
         }
-        if id != 1 && id != 23 {
+        if ![1, 20, 23, 36].contains(&id) {
             return;
         }
-    } else if id == 1 || id == 23 {
+    } else if [1, 20, 23, 36].contains(&id) {
         return;
     }
     match id {
         1 => {
             // Hold by the handle; keep the rim below the eyes during the sip.
-            let x = r.x + 1.;
-            let y = (r.y + 1.).min(-5.);
+            let rim = coffee_rim(&f);
+            let (x, y) = (rim.x, rim.y);
             p.r(x, y, 5., 4., 0xA5C7AB);
             p.r(x, y + 4., 4., 1., 0x526C64);
             p.r(x - 2., y + 1., 2., 1., 0x526C64);
@@ -705,6 +699,11 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             p.r(x - 2., y + 3., 2., 1., 0x526C64);
             p.r(x, y, 5., 1., 0xF2D4A2);
             p.r(x + 1., y, 3., 1., 0x704C36);
+            if s == 4 {
+                // One raised corner conveys the tilt without rotating the
+                // entire sprite or obscuring the eyes.
+                p.dot(x, y - 1., 0xF2D4A2);
+            }
             if s == 2 || s == 5 {
                 p.dot(x + 2., y - 2., 0xD4DAD4);
                 p.dot(x + 3., y - 3., 0xD4DAD4);
@@ -723,256 +722,172 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         5 => {
-            // Rub each eye, settle both hands and release the sleepy gesture.
-            if s == 3 {
-                p.dot(-2., -17., 0xB7AEC7);
-                p.dot(-1., -18., 0xB7AEC7);
-            }
-            if s == 4 || s == 5 {
-                p.z(3., -19., 0xB7AEC7);
+            // Z's only appear once Claude has visibly sunk into the posture.
+            if (3..=5).contains(&s) {
+                let step = ((t - 0.35 * duration) * 6.).floor().clamp(0., 8.);
+                p.a = p.a.min(if s == 5 { 170 } else { 255 });
+                if step < 2. {
+                    p.dot(2. + step, -16. - step, 0xB7AEC7);
+                } else {
+                    p.z(3. + step, -16. - step, 0xB7AEC7);
+                    if s == 4 && step >= 4. {
+                        p.dot(8. + step, -22., 0xB7AEC7);
+                    }
+                }
             }
         }
         6 => {
-            // Lift edge-first, brace, receive one small edge impact.
             let x = r.x + 1.;
             let y = r.y - 6.;
-            let w = if s == 1 || s == 6 { 3. } else { 7. };
-            p.r(x, y, w, 7., 0x17AFA4);
-            p.r(x + 1., y + 7., w - 2., 1., 0x17AFA4);
-            p.r(x + 1., y + 1., w - 2., 5., 0x128E80);
-            p.dot(x + 1., y - 1., 0x57D5BC);
-            if w == 7. {
+            let w = match s {
+                1 => 2.,
+                2 => 4.,
+                3 | 4 => 8.,
+                5 => 6.,
+                _ => 3.,
+            };
+            p.r(x - 1., r.y - 1., 2., 2., 0x128E80);
+            p.r(x + 1., y, w - 1., 1., 0x57D5BC);
+            p.r(x, y + 1., w, 5., 0x17AFA4);
+            p.r(x + 1., y + 6., (w - 2.).max(1.), 2., 0x17AFA4);
+            if w >= 4. {
+                p.r(x + 1., y + 1., w - 2., 4., 0x128E80);
+            }
+            if w >= 6. {
                 p.check(x + 1., y + 2., 0x57D5BC);
             }
-            if s == 4 {
+            if s == 4 && t < 0.55 * duration {
                 p.r(x + w + 1., y + 1., 2., 1., 0xC0E6BD);
                 p.dot(x + w + 2., y + 3., 0xC0E6BD);
             }
         }
-        11 => {
-            // Raise and inspect an error paddle before lowering it.
-            let x = l.x - 5.;
-            let y = l.y - 8.;
-            p.r(x, y, 7., 7., 0xC4237D);
-            p.r(x + 2., y + 1., 2., 3., 0xFFF1DE);
-            p.r(x + 2., y + 5., 2., 1., 0xFFF1DE);
-            p.r(l.x, l.y - 1., 1., 2., 0x8F638A);
-            if s == 5 {
-                p.dot(x - 2., y + 2., 0xBB9EB4);
-                p.dot(x - 2., y + 4., 0xBB9EB4);
-            }
-        }
-        16 => {
-            // Lift a heart medallion between both hands.
-            let x = l.x + 1.;
-            let y = l.y - 6.;
-            p.r(x, y, 7., 7., 0xFFC34C);
-            p.r(x - 1., y + 1., 9., 5., 0xFFC34C);
-            p.heart(x, y + 1., 0xF0757D);
-            if s == 4 {
-                for (dx, dy) in [(-3., 2.), (10., 2.), (3., -3.), (3., 10.)] {
-                    p.dot(x + dx, y + dy, 0xEFB44A);
-                }
-            }
-        }
-        18 => {
-            // Turn the hourglass, let the sand run, restore its upright pose.
-            let x = r.x + 1.;
-            let y = r.y - 8.;
-            if s == 2 {
-                p.r(x, y + 2., 1., 6., 0x7764D7);
-                p.r(x + 6., y + 2., 1., 6., 0x7764D7);
-                p.r(x + 1., y + 3., 5., 1., 0xC0CBEA);
-                p.r(x + 1., y + 6., 5., 1., 0xC0CBEA);
-                p.r(x + 2., y + 4., 3., 2., 0xF1D16E);
-            } else {
-                p.r(x, y, 7., 1., 0x7764D7);
-                p.r(x, y + 8., 7., 1., 0x7764D7);
-                for row in 0..3 {
-                    p.r(
-                        x + 1. + row as f64,
-                        y + 1. + row as f64,
-                        5. - 2. * row as f64,
-                        1.,
-                        0xC0CBEA,
-                    );
-                    p.r(
-                        x + 1. + row as f64,
-                        y + 7. - row as f64,
-                        5. - 2. * row as f64,
-                        1.,
-                        0xC0CBEA,
-                    );
-                }
-                if s == 3 {
-                    p.r(x + 2., y + 2., 3., 1., 0xF1D16E);
-                    p.dot(x + 3., y + 3., 0xF1D16E);
-                }
-                if s == 3 || s == 4 {
-                    p.r(x + 3., y + 4., 1., 2., 0xF1D16E);
-                }
-                if s == 1 || s >= 4 {
-                    p.r(x + 2., y + 7., 3., 1., 0xF1D16E);
-                    p.dot(x + 3., y + 6., 0xF1D16E);
-                }
-            }
-        }
         20 => {
-            // Separate two jagged heart halves, then bring them together.
-            let lx = l.x - 3.;
-            let rx = r.x + 1.;
-            let y = l.y - 7.;
-            p.r(lx + 1., y, 3., 1., 0xDA438F);
-            p.r(lx, y + 1., 5., 3., 0xDA438F);
-            p.r(rx + 1., y, 3., 1., 0xDA438F);
-            p.r(rx, y + 1., 5., 3., 0xDA438F);
-            for row in 0..4 {
-                let inset = row as f64 + 1.;
-                p.r(
-                    lx + inset,
-                    y + 4. + row as f64,
-                    4. - row as f64,
-                    1.,
-                    0xDA438F,
-                );
-                p.r(rx, y + 4. + row as f64, 4. - row as f64, 1., 0xDA438F);
-            }
-            p.r(lx + 1., y + 1., 2., 1., 0xEF83B1);
-            p.r(rx + 2., y + 1., 2., 1., 0xEF83B1);
-            if s == 2 || s == 5 {
-                p.dot((l.x + r.x) / 2. + 1., y + 8., 0xDA438F);
+            // Both fragments follow their own palm. Close the seam once,
+            // then lower the mended icon instead of repeatedly splitting it.
+            let (x, y) = (l.x + 2., l.y - 1.);
+            let x2 = r.x - 4.;
+            let y2 = r.y - 1.;
+            if s < 4 {
+                p.r(x, y, 2., 1., 0xEF83B1);
+                p.r(x - 1., y + 1., 4., 2., 0xDA438F);
+                p.r(x, y + 3., 2., 1., 0xDA438F);
+                p.r(x2 + 2., y2 - 1., 2., 1., 0xEF83B1);
+                p.r(x2 + 1., y2, 4., 2., 0xDA438F);
+                p.r(x2 + 2., y2 + 2., 2., 1., 0xDA438F);
+            } else {
+                let x = (l.x + r.x) * 0.5 + 1.;
+                // Keep the finished heart in the lower embrace, off the eyes.
+                let y = -5.;
+                p.r(x - 3., y, 2., 1., 0xEF83B1);
+                p.r(x + 1., y, 2., 1., 0xEF83B1);
+                p.r(x - 3., y + 1., 6., 1., 0xDA438F);
+                p.r(x - 2., y + 2., 4., 1., 0xDA438F);
+                p.r(x - 1., y + 3., 2., 1., 0xDA438F);
+                if s == 4 {
+                    p.dot(x - 2., y + 1., 0xEF83B1);
+                }
             }
         }
         23 => {
-            // Tears descend once; a tissue then follows each wiping palm.
-            if s <= 3 {
-                let dy = if s == 1 {
-                    0.
-                } else if s == 2 {
-                    2.
-                } else {
-                    5.
-                };
-                for x in [-5., 4.] {
-                    p.r(x, -12. + dy, 1., 2., 0x66BCF4);
-                    p.r(x - 1., -10. + dy, 3., 2., 0x66BCF4);
+            // A tear starts at the outer eye edge; the same tissue travels
+            // in the right paw from retrieval through wipe to folded exit.
+            let body = f.body.body_x;
+            let bob = f.body.bob;
+            if s <= 4 {
+                let fall = [0., 0., 2., 4., 6., 0., 0., 0.][s];
+                p.r(body - 5., bob - 8. + fall, 1., 2., 0x66BCF4);
+                if s != 4 {
+                    p.r(body + 5., bob - 9. + fall, 1., 2., 0x66BCF4);
                 }
             }
-            if s >= 3 {
-                for h in [l, r] {
-                    p.r(h.x, h.y - 1., 2., 2., 0xECE5DB);
-                    p.dot(h.x + 1., h.y - 2., 0xECE5DB);
+            if (3..=6).contains(&s) {
+                let (x, y) = (r.x + 1., r.y - 1.);
+                p.r(x, y, if s == 6 { 2. } else { 3. }, 2., 0xECE5DB);
+                p.dot(x, y + 1., 0xCCC3BA);
+                if s == 4 || s == 5 {
+                    p.dot(x + 1., y - 1., 0xFAF3E1);
                 }
             }
-        }
-        30 => {
-            // Handle and globe travel together; the holding wrist turns the globe.
-            let x = l.x - 7.;
-            let y = l.y - 8.;
-            p.r(l.x - 2., l.y - 2., 3., 1., 0x6E5BD2);
-            p.dot(l.x - 1., l.y - 1., 0x6E5BD2);
-            p.r(x + 1., y, 5., 1., 0x6EDB89);
-            p.r(x, y + 1., 7., 5., 0x6EDB89);
-            p.r(x + 1., y + 6., 5., 1., 0x6EDB89);
-            p.r(x + 1., y + 1., 5., 5., 0x27B8A5);
-            let shift = if s == 4 { 1. } else { 0. };
-            p.r(x + 1. + shift, y + 2., 2., 2., 0x7DE18A);
-            p.r(x + 4. - shift, y + 4., 1., 2., 0x7DE18A);
-            p.r(x + 2., y + 3., 3., 1., 0x83E6B0);
         }
         36 => {
-            // Unroll parchment, read rows, roll it back onto its left rod.
-            let x = r.x + 1.;
-            let y = r.y - 8.;
-            let w = match s {
-                1 | 6 => 2.,
-                2 | 5 => 5.,
-                _ => 8.,
-            };
-            p.r(x, y, w, 9., 0xF3D17C);
-            p.r(x, y, 2., 9., 0xDDB75A);
-            p.r(x - 1., y, 3., 1., 0xFFE3A0);
-            p.r(x - 1., y + 8., 3., 1., 0xFFE3A0);
-            if w > 2. {
-                for row in 0..3 {
-                    p.r(
-                        x + 3.,
-                        y + 2. + row as f64 * 2.,
-                        w - 4.,
-                        1.,
-                        if s == 4 && row == 2 {
-                            0xAF8540
-                        } else {
-                            0xD6AD57
-                        },
-                    );
-                }
+            // Open the parchment toward the opposite hand while keeping
+            // the roller in the right grip. The writing stays below the face.
+            let w = [0., 3., 5., 10., 13., 10., 4., 0.][s];
+            let x = r.x + 2. - w;
+            let y = (r.y - 1.).min(-5.);
+            let roll = s == 1 || s == 6;
+            let height = if roll { 4. } else { 5. };
+            p.r(x, y, w, height, 0xF3D17C);
+            p.r(r.x + 1., y - 1., 1., height + 1., 0xDDB75A);
+            p.r(x, y - 1., 1., height + 1., 0xFFE3A0);
+            if w >= 10. {
+                p.r(
+                    x + 2.,
+                    y + 1.,
+                    w - 5.,
+                    1.,
+                    if s == 3 { 0xAF8540 } else { 0xD6AD57 },
+                );
+                p.r(
+                    x + 2.,
+                    y + 3.,
+                    w - 6.,
+                    1.,
+                    if s == 4 { 0xAF8540 } else { 0xD6AD57 },
+                );
             }
         }
         37 => {
-            // Pinch the same stem through two deliberate waves.
-            let x = l.x - 7.;
-            let y = l.y - 5.;
-            let tilt = if s == 4 { 1. } else { 0. };
-            p.r(x, y + tilt, 4., 1., 0x4CA74D);
-            p.r(x + 1., y + 1. + tilt, 5., 2., 0x4CA74D);
-            p.r(x + 3., y + 3. + tilt, 4., 1., 0x4CA74D);
-            for n in 0..5 {
-                p.dot(x + 2. + n as f64, y + 1. + tilt + (n / 2) as f64, 0x96CE65);
+            // Keep the stem in the pinching palm as the leaf turns toward
+            // and away from the nose. One short shake lets a dew drop go.
+            let dy = [0., -1., -2., -3., -5., -2., -1., 0.][s];
+            let x = l.x - 8.;
+            let y = l.y + dy;
+            let h = if s == 4 { 4. } else { 3. };
+            p.r(x + 1., y, 5., 1., 0x4CA74D);
+            p.r(x, y + 1., 6., h - 1., 0x4CA74D);
+            p.r(x + 3., y + h, 4., 1., 0x4CA74D);
+            for k in 0..5 {
+                p.dot(x + 1. + k as f64, y + 1. + (k / 3) as f64, 0x96CE65);
             }
-            p.r(l.x - 1., l.y - 1., 2., 1., 0x78A34C);
+            p.r(l.x - 3., l.y - 1., 4., 1., 0x78A34C);
+            p.r(l.x - 3., y + 2., 1., (l.y - y - 2.).max(1.), 0x78A34C);
+            if s == 4 || s == 5 {
+                let fallen = ((t / duration - 0.44) * 24.).floor().clamp(0., 5.);
+                p.dot(x + 2., (y + h + 1. + fallen).min(-2.), 0x93DADC);
+            }
         }
         38 => {
-            // Raise an unlit bulb, click on, lower the extinguished bulb.
+            // Lift the dark bulb, tap the base from underneath, then
+            // turn it off and carry the dim bulb back down.
             let x = r.x - 1.;
             let y = r.y - 9.;
-            let lit = s == 3 || s == 4;
-            let glass = if lit { 0xFFCF38 } else { 0xC1BEC0 };
+            let lit = s == 4;
+            let glass = match s {
+                3 => 0xEED69F,
+                4 => 0xFFCF38,
+                5 => 0xD4C4A1,
+                _ => 0xAAB6CC,
+            };
             p.r(x + 1., y, 5., 1., glass);
             p.r(x, y + 1., 7., 4., glass);
             p.r(x + 1., y + 5., 5., 1., glass);
             p.r(x + 2., y + 6., 3., 2., 0x8373A4);
             p.r(x + 2., y + 8., 3., 1., 0x53476F);
+            if s >= 3 {
+                p.r(
+                    x + 2.,
+                    y + 2.,
+                    3.,
+                    1.,
+                    if lit { 0xFFE78B } else { 0x948582 },
+                );
+            }
             if lit {
-                p.r(x + 2., y + 2., 2., 2., 0xFFE78B);
-                for (dx, dy) in [(-3., 2.), (9., 2.), (3., -3.)] {
+                let pulse = ((t / duration - 0.47) * 24.).floor().clamp(0., 3.);
+                for (dx, dy) in [(-2. - pulse, 2.), (8. + pulse, 2.), (3., -1. - pulse)] {
                     p.dot(x + dx, y + dy, 0xEABC4F);
                 }
-            }
-        }
-        40 => {
-            // Gather a light ring: arcs open, hold, and contract into palms.
-            let radius = match s {
-                1 | 6 => 9.,
-                2 | 5 => 12.,
-                _ => 15.,
-            };
-            let color = if s == 4 { 0xE6DFD0 } else { 0xD3CFCD };
-            for (x, y) in [
-                (-radius, -12.),
-                (radius - 1., -12.),
-                (-radius + 3., -19.),
-                (radius - 4., -19.),
-                (-4., -24.),
-                (3., -24.),
-            ] {
-                p.r(x, y, 2., 1., color);
-            }
-            if s == 3 || s == 4 {
-                p.r(l.x - 1., l.y - 2., 3., 1., 0xEEE9D9);
-                p.r(r.x, r.y - 2., 3., 1., 0xEEE9D9);
-            }
-        }
-        42 => {
-            // Two hands raise a sign, present its message and lower it.
-            let y = l.y - 7.;
-            p.r(-20., y, 40., 7., 0xE9459B);
-            p.text(-19., y + 1., "IT DEPENDS", 0xE5F05F);
-            p.r(l.x + 1., l.y - 1., 1., 2., 0xAC875D);
-            p.r(r.x + 1., r.y - 1., 1., 2., 0xAC875D);
-            if s == 4 {
-                p.dot(22., y + 2., 0xE9459B);
-                p.dot(23., y + 3., 0xE9459B);
             }
         }
         45 => {
@@ -993,25 +908,45 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         54 => {
-            // Read rows before turning a page around its fixed spine.
+            // The bottom spine belongs to the right palm. The opposite
+            // index finger lifts one leaf; the hinge itself never moves.
             let x = r.x + 1.;
             let y = r.y - 7.;
-            p.r(x, y, 7., 9., 0xE3DC9A);
-            p.r(x, y, 1., 9., 0xAFA956);
-            for row in 0..3 {
-                p.r(x + 2., y + 2. + row as f64 * 2., 4., 1., 0xB7B66C);
+            let closed = s == 1 || s == 6;
+            let width = if closed { 5. } else { 9. };
+            p.r(x, y, width, 7., 0xE3DC9A);
+            p.r(x, y + 7., width, 1., 0xAFA956);
+            p.r(x, y, 1., 8., 0xAFA956);
+            if closed {
+                p.r(x + 2., y + 1., 2., 1., 0xF1EBC5);
+                p.r(x + 4., y + 2., 1., 4., 0x9A7950);
+            } else if s < 4 {
+                for row in 0..3 {
+                    p.r(
+                        x + 2.,
+                        y + 1. + row as f64 * 2.,
+                        3. + f64::from(row % 2 == 0),
+                        1.,
+                        0xA1A86C,
+                    );
+                }
+            } else {
+                for (n, h) in [2., 3., 5.].into_iter().enumerate() {
+                    p.r(x + 2. + n as f64 * 2., y + 6. - h, 1., h, 0x65A68E);
+                }
+                p.r(x + 2., y + 6., 6., 1., 0xAFA956);
             }
-            if s == 3 {
-                p.r(x + 5., y, 2., 8., 0xFFF1C2);
-                p.r(x + 4., y + 1., 1., 6., 0xC9C086);
-            }
-            if s == 4 {
-                p.r(x + 1., y, 2., 8., 0xFFF1C2);
-                p.r(x - 1., y + 1., 2., 6., 0xFFF1C2);
-            }
-            if s == 5 {
-                p.r(x + 2., y + 2., 3., 1., 0xACAF61);
-                p.r(x + 2., y + 6., 2., 1., 0xACAF61);
+            if (3..=4).contains(&s) {
+                let leaf = page_turn(t / duration);
+                if leaf > 0. {
+                    p.r(x + 1., y, leaf, 6., 0xFFF1C2);
+                    p.r(x + leaf, y + 1., 1., 5., 0xC9C086);
+                } else if leaf < 0. {
+                    p.r(x + leaf, y, -leaf, 6., 0xFFF1C2);
+                    p.r(x + leaf, y + 1., 1., 5., 0xC9C086);
+                } else {
+                    p.r(x, y, 1., 6., 0xFFF1C2);
+                }
             }
         }
         59 => {
@@ -1082,65 +1017,48 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         67 => {
-            // Touch chin, grow dots into a thought bubble, dismiss it.
-            if s >= 2 {
-                p.dot(7., -15., 0x70CAB0);
-            }
-            if (3..=5).contains(&s) {
-                p.r(9., -18., 2., 2., 0x70CAB0);
-            }
-            if s == 4 || s == 5 {
-                p.r(11., -27., 7., 1., 0x59CCA4);
-                p.r(10., -26., 9., 4., 0x59CCA4);
-                p.r(11., -22., 7., 1., 0x59CCA4);
-                for x in [12., 14., 16.] {
-                    p.dot(x, -24., 0x278D76);
+            let mint = 0x70CAB0;
+            match s {
+                2 => {
+                    p.dot(r.x + 5., -15., mint);
                 }
-            }
-            if s == 6 {
-                p.dot(12., -26., 0x70CAB0);
-                p.dot(17., -23., 0x70CAB0);
-            }
-        }
-        72 => {
-            // Unfurl a welcome banner between both palms, hold, roll down.
-            let y = l.y - 8.;
-            let w = match s {
-                1 | 6 => 14.,
-                2 => 20.,
-                _ => 30.,
-            };
-            let x = -w / 2.;
-            p.r(x, y, w, 7., 0xF1C5DC);
-            p.r(x, y, 1., 7., 0xE996C2);
-            p.r(x + w - 1., y, 1., 7., 0xE996C2);
-            if w == 30. {
-                p.text(-13., y + 1., "WELCOME", 0x95406D);
-            }
-            p.r(l.x + 1., l.y - 1., 1., 2., 0xD49E7A);
-            p.r(r.x + 1., r.y - 1., 1., 2., 0xD49E7A);
-        }
-        73 => {
-            // Raise a badge, draw the check in two strokes, present, lower.
-            let x = r.x + 1.;
-            let y = r.y - 8.;
-            p.r(x + 1., y, 7., 1., 0x159F65);
-            p.r(x, y + 1., 9., 6., 0x159F65);
-            p.r(x + 1., y + 7., 7., 1., 0x159F65);
-            // Keep the badge symbol readable when the holding palm is mirrored.
-            let column = |n: f64| if facing < 0. { x + 8. - n } else { x + n };
-            if s >= 2 {
-                p.dot(column(2.), y + 3., 0x50DE9C);
-                p.dot(column(3.), y + 4., 0x50DE9C);
-            }
-            if s >= 3 {
-                p.dot(column(4.), y + 3., 0x50DE9C);
-                p.dot(column(5.), y + 2., 0x50DE9C);
-                p.dot(column(6.), y + 1., 0x50DE9C);
+                3 => {
+                    p.dot(7., -16., mint);
+                    p.r(9., -19., 2., 2., mint);
+                    p.r(11., -23., 4., 2., 0x59CCA4);
+                }
+                4 | 5 => {
+                    p.dot(7., -16., mint);
+                    p.r(9., -19., 2., 2., mint);
+                    let top = if s == 4 { -27. } else { -26. };
+                    p.r(11., top, 7., 1., 0x59CCA4);
+                    p.r(10., top + 1., 9., 4., 0x59CCA4);
+                    p.r(11., top + 5., 7., 1., 0x59CCA4);
+                    let count = ((t / duration - 0.44) * 17.).floor().clamp(0., 3.) as usize;
+                    for x in [12., 14., 16.].into_iter().take(count) {
+                        p.dot(x, top + 3., 0x278D76);
+                    }
+                }
+                6 => {
+                    p.a = p.a.min(170);
+                    p.dot(7., -16., mint);
+                    if t < 0.86 * duration {
+                        p.r(9., -19., 2., 2., mint);
+                    }
+                }
+                _ => {}
             }
         }
         _ => {}
     }
+}
+
+pub(super) fn draw_dependency_lettering(c: &mut Canvas, facing: f64, a: u32, y: f64) {
+    Pen { c, f: facing, a }.text(-19., y, "IT DEPENDS", 0xE5F05F);
+}
+
+pub(super) fn draw_welcome_lettering(c: &mut Canvas, facing: f64, a: u32, y: f64) {
+    Pen { c, f: facing, a }.text(-13., y, "WELCOME", 0x95406D);
 }
 
 #[cfg(test)]
@@ -1176,8 +1094,44 @@ mod tests {
         }
     }
     #[test]
+    fn held_heart_keeps_both_eyes_visible() {
+        use crate::{
+            activities::CATALOG,
+            engine::{Pet, Skin, State},
+            render::Renderer,
+            Vec2,
+        };
+        let spec = &CATALOG[20];
+        assert_eq!(spec.slug, "broken-heart-sad");
+        let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
+        pet.body_color = 0x609BD5;
+        pet.activity = Some(spec.id);
+        pet.state = State::Activity;
+        let mut renderer = Renderer::new().unwrap();
+        for stamp in [2.49, 2.66, 2.82, 2.98, 3.15] {
+            pet.time = stamp;
+            pet.state_time = stamp;
+            for facing in [-1., 1.] {
+                pet.facing = facing;
+                let canvas = renderer.frame(&pet, false);
+                let w = canvas.width;
+                assert!(
+                    canvas.pixels[w * 150..w * 191]
+                        .iter()
+                        .filter(|&&c| c == 0xFF1B1B1B)
+                        .count()
+                        >= 90,
+                    "face masked at {stamp}s in direction {facing}"
+                );
+                assert!(canvas.pixels[w * 191..w * FEET_Y as usize].contains(&0xFFDA438F));
+                assert!(!canvas.pixels[w * FEET_Y as usize..].contains(&0xFFDA438F));
+            }
+        }
+    }
+
+    #[test]
     fn held_objects_remain_in_reach_of_the_rendered_palms() {
-        for id in [1, 6, 18, 36, 38, 54, 59, 73] {
+        for id in [1, 6, 18, 36, 38, 54, 59] {
             for t in [0.8, 1.5, 2.5, 3.4] {
                 let f = frame(id, t, 4.).unwrap();
                 let h = hand(&f, 1);
@@ -1257,6 +1211,60 @@ mod tests {
         assert_eq!(key.y, lock.y - 2.);
     }
     #[test]
+    fn one_reader_leaf_passes_the_hinge_without_a_width_jump() {
+        let beats: Vec<_> = (0..9)
+            .map(|n| page_turn(0.34 + 0.33 * (n as f64 + 0.5) / 9.))
+            .collect();
+        assert_eq!(beats, [7., 5., 3., 1., 0., -1., -3., -5., -7.]);
+        assert!(beats.windows(2).all(|pair| (pair[0] - pair[1]).abs() <= 2.));
+    }
+
+    #[test]
+    fn scroll_unrolls_between_both_hands_and_closes_below_the_face() {
+        let f = frame(36, 2., 4.).unwrap();
+        let left = hand(&f, 0);
+        let right = hand(&f, 1);
+        let opened = paint(36, 2., 1.);
+        let rolled = paint(36, 3.4, 1.);
+        for h in [left, right] {
+            let x = (FEET_X + (h.x + 1.5) * UNIT) as usize;
+            let y = (FEET_Y + (h.y - 0.5) * UNIT) as usize;
+            assert_ne!(
+                opened.pixels[y * opened.width + x],
+                0,
+                "grip slips from scroll"
+            );
+        }
+        assert!(
+            rolled.pixels.iter().filter(|&&p| p != 0).count() * 2
+                < opened.pixels.iter().filter(|&&p| p != 0).count()
+        );
+    }
+
+    #[test]
+    fn bulb_click_precedes_the_overhead_flash() {
+        let click = frame(38, 1.6, 4.).unwrap();
+        let (l, r) = (hand(&click, 0), hand(&click, 1));
+        assert!((r.x - l.x).abs() <= 2. && (r.y - l.y).abs() <= 2.);
+        assert!(!paint(38, 1.6, 1.).pixels.contains(&0xFFFFCF38));
+        assert!(paint(38, 2.1, 1.).pixels.contains(&0xFFFFCF38));
+        assert!(hand(&frame(38, 2.1, 4.).unwrap(), 1).y < r.y - 4.);
+    }
+
+    #[test]
+    fn thought_dots_grow_into_a_bubble_and_dissolve_before_replay() {
+        assert!(frame(67, 1.1, 4.).unwrap().body.bob >= 2.);
+        assert!(!paint(67, 1.2, 1.).pixels.contains(&0xFF59CCA4));
+        assert!(paint(67, 2.4, 1.).pixels.contains(&0xFF59CCA4));
+        let resolving = paint(67, 2.55, 1.);
+        assert!(resolving.pixels.contains(&0xFF278D76));
+        let dissolve = paint(67, 3.35, 1.);
+        assert!(dissolve.pixels.iter().any(|p| *p != 0));
+        assert!(!dissolve.pixels.contains(&0xFF59CCA4));
+        assert!(paint(67, 3.99, 1.).pixels.iter().all(|p| *p == 0));
+    }
+
+    #[test]
     fn a_leaf_has_two_waves_but_document_has_one_page_turn() {
         let leaf: Vec<_> = [1.4, 1.9, 2.4]
             .iter()
@@ -1266,5 +1274,49 @@ mod tests {
         let doc = frame(54, 2., 4.).unwrap();
         assert_eq!(hand(&doc, 1).x, 8.);
         assert_eq!(hand(&doc, 0).x, 9.);
+    }
+}
+
+#[cfg(test)]
+mod coffee_tests {
+    use super::*;
+    use crate::render::{HEIGHT, WIDTH};
+
+    #[test]
+    fn coffee_reaches_the_face_once_then_lowers() {
+        const DURATION: f64 = 3.5;
+        let pose = |time| frame(1, time, DURATION).unwrap();
+        let lift = pose(10. / 12.);
+        let approach = pose(16. / 12.);
+        let sip = pose(19. / 12.);
+        let withdraw = pose(23. / 12.);
+        let lower = pose(34. / 12.);
+        assert!(coffee_rim(&approach).x < coffee_rim(&lift).x);
+        assert!(coffee_rim(&sip).x - sip.body.body_x <= 1.4);
+        let face_bottom = sip.body.bob - 11. + 5.1;
+        assert!((coffee_rim(&sip).y - face_bottom).abs() < 1.0);
+        assert!(coffee_rim(&withdraw).x > coffee_rim(&sip).x);
+        assert!(coffee_rim(&lower).y >= coffee_rim(&withdraw).y);
+        assert!([lift, approach, sip, withdraw, lower]
+            .iter()
+            .all(|p| p.body.lifted_pair.is_none()));
+    }
+
+    #[test]
+    fn coffee_foreground_rim_mirrors_and_releases_before_idle() {
+        let mut a = Canvas::new(WIDTH, HEIGHT);
+        let mut b = Canvas::new(WIDTH, HEIGHT);
+        let when = 19. / 12.;
+        draw_foreground(&mut a, 1, when, 1.0, 3.5);
+        draw_foreground(&mut b, 1, when, -1.0, 3.5);
+        assert!(a.pixels.contains(&0xFFF2D4A2));
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                assert_eq!(a.pixels[y * WIDTH + x], b.pixels[y * WIDTH + WIDTH - 1 - x]);
+            }
+        }
+        a.clear();
+        draw_foreground(&mut a, 1, 3.5, 1.0, 3.5);
+        assert!(a.pixels.iter().all(|x| *x == 0));
     }
 }

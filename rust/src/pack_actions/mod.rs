@@ -5,7 +5,14 @@ use crate::{
     Vec2,
 };
 mod advanced;
+mod gallery_56_60;
+mod gallery_61_65;
+mod redraw_first;
+mod restaged;
+mod revised;
 mod simple;
+mod wave41;
+mod wave71;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Frame {
     pub body: Pose,
@@ -35,12 +42,24 @@ impl Frame {
 }
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     let t = crate::render::pose_time(t);
+    if redraw_first::owns(id) {
+        return Some(redraw_first::frame(id, t, duration));
+    }
+    if gallery_56_60::owns(id) {
+        return Some(gallery_56_60::frame(id, t, duration));
+    }
     simple::frame(id, t, duration).or_else(|| advanced::frame(id, t, duration))
 }
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64) {
     let t = crate::render::pose_time(t);
     if t < 0.0 || t >= duration {
         return;
+    }
+    if redraw_first::owns(id) {
+        return redraw_first::draw(c, id, t, facing, duration, false);
+    }
+    if gallery_56_60::owns(id) {
+        return gallery_56_60::draw(c, id, t, facing, duration, false);
     }
     if simple::frame(id, t, duration).is_some() {
         simple::draw(c, id, t, facing, duration);
@@ -86,6 +105,12 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
     if t < 0.0 || t >= duration {
         return;
     }
+    if redraw_first::owns(id) {
+        return redraw_first::draw(c, id, t, facing, duration, true);
+    }
+    if gallery_56_60::owns(id) {
+        return gallery_56_60::draw(c, id, t, facing, duration, true);
+    }
     if simple::frame(id, t, duration).is_some() {
         simple::draw_foreground(c, id, t, facing, duration);
     } else {
@@ -93,9 +118,46 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
     }
 }
 
+mod gallery_46_50;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn artboard_motion_checks_scene_specific_preparation_and_recovery() {
+        let pose = |id: usize, t| {
+            frame(id, t, crate::activities::CATALOG[id].duration)
+                .unwrap()
+                .body
+        };
+        for id in 5..=9 {
+            let d = crate::activities::CATALOG[id].duration;
+            let first = pose(id, 0.);
+            let last = pose(id, d - 0.02);
+            assert_eq!(
+                first.hands, last.hands,
+                "settled wrists before Gallery pause: {id}"
+            );
+            assert_eq!((last.body_x, last.bob, last.lifted_pair), (0., 0., None));
+        }
+        assert!(pose(5, 1.4).bob >= 2., "recognizable grounded sleepy dip");
+        assert_ne!(
+            pose(7, 0.42).body_x,
+            pose(7, 1.16).body_x,
+            "wind-up versus travel"
+        );
+        assert_ne!(
+            pose(7, 1.16).lifted_pair,
+            pose(7, 1.50).lifted_pair,
+            "weight transfer"
+        );
+        assert_ne!(
+            pose(8, 1.42).hands,
+            pose(8, 1.50).hands,
+            "tap and release within one old static pose"
+        );
+    }
+
     #[test]
     fn original_catalog_has_exactly_one_authored_owner_per_scene() {
         for spec in &crate::activities::CATALOG[..75] {

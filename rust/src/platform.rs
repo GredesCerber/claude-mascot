@@ -37,6 +37,7 @@ pub enum InputEvent {
     PointerDown(Vec2),
     PointerMove(Vec2),
     PointerUp(Vec2),
+    PointerCancel,
     DoubleClick,
     Command(u16),
     Quit,
@@ -574,6 +575,19 @@ fn change_visibility(current: &AtomicBool, visible: bool) -> bool {
     current.swap(visible, Ordering::Relaxed) != visible
 }
 
+fn enqueue_pointer_end(
+    captured: &AtomicBool,
+    events: &Mutex<Vec<InputEvent>>,
+    event: impl FnOnce() -> InputEvent,
+) {
+    if captured.swap(false, Ordering::Relaxed) {
+        events
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(event());
+    }
+}
+
 fn enqueue_pointer_move(events: &mut Vec<InputEvent>, point: Vec2) {
     if let Some(InputEvent::PointerMove(last)) = events.last_mut() {
         *last = point;
@@ -978,26 +992,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             0
         }
         WM_LBUTTONUP => {
-            if state.dragging.swap(false, Ordering::Relaxed) {
-                state
-                    .events
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(InputEvent::PointerUp(cursor_point()));
-            }
+            enqueue_pointer_end(&state.dragging, &state.events, || {
+                InputEvent::PointerUp(cursor_point())
+            });
             if GetCapture() == hwnd {
                 ReleaseCapture();
             }
             0
         }
         WM_CANCELMODE | WM_CAPTURECHANGED => {
-            if state.dragging.swap(false, Ordering::Relaxed) {
-                state
-                    .events
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(InputEvent::PointerUp(cursor_point()));
-            }
+            // The pointer is no longer ours. Its current desktop location
+            // is not a release coordinate and must not throw or pet Claude.
+            enqueue_pointer_end(&state.dragging, &state.events, || InputEvent::PointerCancel);
             if GetCapture() == hwnd {
                 ReleaseCapture();
             }
@@ -1144,6 +1150,7 @@ pub fn snapshot() -> World {
             world.idle_seconds = (GetTickCount().wrapping_sub(last.dwTime) as f64) / 1000.0;
         }
         let mut list: Vec<WindowInfo> = Vec::new();
+        world.windows_sampled_at = Some(std::time::Instant::now());
         EnumWindows(
             Some(enum_window),
             (&mut list as *mut Vec<WindowInfo>) as LPARAM,
@@ -1389,6 +1396,24 @@ mod tests {
         assert_eq!(
             events[3],
             InputEvent::PointerMove(Vec2::new(100_001.0, 2.0))
+        );
+    }
+
+    #[test]
+    fn capture_loss_is_not_a_release_and_duplicate_end_is_ignored() {
+        use super::enqueue_pointer_end;
+        let captured = AtomicBool::new(true);
+        let events = std::sync::Mutex::new(vec![InputEvent::PointerDown(Vec2::default())]);
+        enqueue_pointer_end(&captured, &events, || InputEvent::PointerCancel);
+        enqueue_pointer_end(&captured, &events, || {
+            panic!("a stale UP must not be sampled")
+        });
+        assert_eq!(
+            events.into_inner().unwrap(),
+            [
+                InputEvent::PointerDown(Vec2::default()),
+                InputEvent::PointerCancel
+            ]
         );
     }
 

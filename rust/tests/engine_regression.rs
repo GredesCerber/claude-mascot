@@ -9,6 +9,7 @@ fn world() -> World {
         cursor: Vec2::new(500.0, 300.0),
         idle_seconds: 0.0,
         video_window: None,
+        windows_sampled_at: None,
     }
 }
 
@@ -93,6 +94,113 @@ fn horizontal_floor_throw_rebounds_during_landing_slide() {
     }
     assert!(p.vel.x < 0.0, "a grounded throw should rebound too");
     assert!(p.pos.x <= 976.0);
+}
+
+#[test]
+fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    for kind in [State::Run, State::Chase] {
+        for facing in [-1., 1.] {
+            for scale in [0.75, 1.0, 3.0] {
+                let mut w = world();
+                w.cursor = Vec2::new(500. + facing * 300., 700.);
+                let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 700.));
+                p.auto_activities = false;
+                p.auto_reactions = false;
+                p.facing = facing;
+                p.display_scale = scale;
+                if kind == State::Chase {
+                    p.state = State::Idle;
+                    p.command(Command::Chase, &w);
+                } else {
+                    p.state = State::Run;
+                }
+                let mut start = None;
+                for frame in 0..23 {
+                    for _ in 0..2 {
+                        p.update(1. / 240., &w);
+                    }
+                    assert_eq!((p.state, p.pos.y), (kind, 700.));
+                    if frame % 4 != 3 {
+                        continue;
+                    }
+                    let f = renderer.frame_scaled(&p, false, scale);
+                    let floor = f.pixels.iter().rposition(|&c| c != 0).unwrap() / f.width;
+                    assert!((floor as f64 - (FEET_Y * scale - 1.0)).abs() <= 1.0);
+                    let row = &f.pixels[floor * f.width..(floor + 1) * f.width];
+                    let paws: Vec<_> = row
+                        .iter()
+                        .enumerate()
+                        .filter(|&(i, c)| *c != 0 && (i == 0 || row[i - 1] == 0))
+                        .map(|(i, _)| p.pos.x + i as f64 - FEET_X * scale)
+                        .collect();
+                    assert_eq!(
+                        paws.len(),
+                        2,
+                        "only one pair carries weight through the middle of the stride"
+                    );
+                    let prior = *start.get_or_insert(paws[0]);
+                    assert!(
+                        (prior - paws[0]).abs() <= scale + 0.65,
+                        "{kind:?} {facing}/{scale}: the planted toe slipped from {prior} to {}",
+                        paws[0]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn walking_keeps_the_planted_pair_fixed_in_world_pixels() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut w = world();
+    w.cursor = Vec2::default();
+    let mut renderer = Renderer::new().unwrap();
+    for facing in [-1., 1.] {
+        for scale in [0.75, 1., 3.] {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 700.));
+            p.state = State::Walk;
+            p.facing = facing;
+            p.display_scale = scale;
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            let mut first_support: Option<(f64, f64)> = None;
+            let mut checked = 0;
+            for _ in 0..80 {
+                for _ in 0..4 {
+                    p.update(1. / 240., &w);
+                }
+                assert_eq!(p.state, State::Walk);
+                let frame = renderer.frame_scaled(&p, false, scale);
+                let bottom = frame.pixels.iter().rposition(|&px| px != 0).unwrap() / frame.width;
+                assert!((bottom as f64 - (FEET_Y * scale - 1.)).abs() <= 1.);
+                let row = &frame.pixels[bottom * frame.width..(bottom + 1) * frame.width];
+                let paws: Vec<_> = row
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, px)| *px != 0 && (i == 0 || row[i - 1] == 0))
+                    .map(|(i, _)| p.pos.x + i as f64 - FEET_X * scale)
+                    .collect();
+                if let [plant, _] = paws[..] {
+                    let (initial_paw, initial_root) =
+                        *first_support.get_or_insert((plant, p.pos.x));
+                    if (p.pos.x - initial_root).abs() >= 3. {
+                        checked += 1;
+                        assert!((plant - initial_paw).abs() <= scale + 0.6,
+                            "stance slides at {scale}/{facing}: {initial_paw} -> {plant}, body {initial_root} -> {}", p.pos.x);
+                    }
+                } else {
+                    first_support = None;
+                }
+            }
+            assert!(
+                checked >= 4,
+                "test must observe several complete planting ranges {scale}/{facing}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -188,6 +296,12 @@ fn cursor_chase_catches_cursor_at_jump_apex_and_hangs_from_hand_anchor() {
         State::Hold,
         "the airborne chase should grab the cursor near the apex"
     );
+    // The paw connects immediately; the body settles from its entry
+    // position rather than snapping onto the cursor's axis.
+    for _ in 0..16 {
+        p.update(1.0 / 60.0, &w);
+        assert_eq!(p.state, State::Hold);
+    }
     assert!((p.pos.x - w.cursor.x).abs() < 1.0);
     assert!((p.pos.y - (w.cursor.y + 70.0)).abs() < 1.0);
 }
@@ -366,6 +480,46 @@ fn sleeping_pet_tracks_taskbar_work_area_changes() {
     p.update(1.0 / 60.0, &w);
     assert_eq!(p.state, State::Sleep);
     assert!((p.pos.y - 700.0).abs() < 0.1);
+}
+
+#[test]
+fn short_drop_compresses_less_than_full_jump_and_both_keep_ground_contact() {
+    use claude_mascot::render::{Renderer, FEET_Y};
+    let w = world();
+    let mut render = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 3.0] {
+        for facing in [-1., 1.] {
+            let mut fallen = Pet::new(1, Skin::Claude, Vec2::new(500., 693.));
+            fallen.display_scale = scale;
+            fallen.facing = facing;
+            fallen.state = State::Fall;
+            let mut jumper = fallen.clone();
+            jumper.pos.y = 700.;
+            jumper.state = State::Idle;
+            jumper.jump();
+            for pet in [&mut fallen, &mut jumper] {
+                for _ in 0..400 {
+                    if pet.state == State::Land {
+                        break;
+                    }
+                    pet.update(1. / 240., &w);
+                }
+                assert_eq!((pet.pos.y, pet.vel.y, pet.state), (700., 0., State::Land));
+            }
+            let bounds = |r: &mut Renderer, p: &Pet| {
+                let f = r.frame_scaled(p, false, scale);
+                let row = |i| i / f.width;
+                let top = row(f.pixels.iter().position(|px| *px != 0).unwrap());
+                let bottom = row(f.pixels.iter().rposition(|px| *px != 0).unwrap());
+                assert!((bottom as f64 - (FEET_Y * scale - 1.)).abs() <= 1.);
+                bottom - top
+            };
+            let slight = bounds(&mut render, &fallen);
+            let full = bounds(&mut render, &jumper);
+            assert!(slight >= full + (6. * scale).round() as usize,
+                "a tiny drop has the same crushed silhouette as a jump: {scale}/{facing}: {slight}, {full}");
+        }
+    }
 }
 
 #[test]
@@ -898,4 +1052,594 @@ fn scaled_climb_keeps_first_grip_and_drops_deleted_window() {
             assert_eq!(p.state, State::Thrown);
         }
     }
+}
+
+#[test]
+fn corner_grip_releases_before_teleport_or_occlusion() {
+    for change in ["slide", "resize", "cover", "fullscreen", "replace"] {
+        let mut w = world();
+        w.windows
+            .push(window(41, Rect::new(200., 300., 550., 320.)));
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(700., 340.));
+        p.command(Command::Climb, &w);
+        step(&mut p, &w, 1);
+        assert_eq!(p.state, State::Climb);
+        let x = p.pos.x;
+        match change {
+            "slide" => w.windows[0].rect.x -= 210.,
+            "resize" => w.windows[0].rect.w -= 210.,
+            "cover" => w.windows.push(window(42, Rect::new(710., 270., 120., 80.))),
+            "fullscreen" => w.windows[0].fullscreen = true,
+            "replace" => w.windows[0].id = 42,
+            _ => unreachable!(),
+        }
+        step(&mut p, &w, 1);
+        assert_eq!(p.state, State::Fall, "{change}");
+        assert!(p.surface.is_none());
+        assert!(
+            (p.pos.x - x).abs() < 1.,
+            "remote support carried the pet: {change}"
+        );
+    }
+}
+
+#[test]
+fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1., 1.5, 3.] {
+        for side in [-1., 1.] {
+            let mut w = world();
+            w.windows
+                .push(window(41, Rect::new(200., 300., 550., 320.)));
+            let mut p = Pet::new(
+                1,
+                Skin::Claude,
+                Vec2::new(475. + 200. * side, 300. + 58. * scale),
+            );
+            let settings = claude_mascot::settings::Settings {
+                quiet_mode: side < 0.,
+                ..Default::default()
+            };
+            settings.apply_behavior(&mut p);
+            p.display_scale = scale;
+            p.squash = 1.;
+            p.command(Command::Climb, &w);
+            for gap in [55., 37., 18., 4.] {
+                // Both a moving window and a moving right edge on resize.
+                w.windows[0].rect.x += 3.;
+                w.windows[0].rect.w += 2.;
+                for _ in 0..120 {
+                    step(&mut p, &w, 1);
+                    assert_eq!(p.state, State::Climb);
+                    if (p.pos.y - 300.) / scale <= gap {
+                        break;
+                    }
+                }
+                assert!((p.pos.y - 300.) / scale <= gap);
+                let edge = if side < 0. {
+                    w.windows[0].rect.x
+                } else {
+                    w.windows[0].rect.right()
+                };
+                let frame = renderer.frame_scaled(&p, false, scale);
+                let x = (FEET_X * scale + edge - p.pos.x - side * 8. * scale).round() as usize;
+                let y = (FEET_Y * scale + 300. - p.pos.y).round() as usize;
+                assert_ne!(
+                    frame.pixels[y * frame.width + x] >> 24,
+                    0,
+                    "no grip: scale {scale}, side {side}, gap {gap}"
+                );
+            }
+            p.drag_to(Vec2::new(420., 440.));
+            assert!(p.dragging);
+            assert_eq!(p.state, State::Thrown);
+        }
+    }
+}
+#[test]
+fn corner_grip_manual_climb_shifts_weight_onto_the_window() {
+    let mut w = world();
+    w.windows
+        .push(window(41, Rect::new(200., 300., 550., 320.)));
+    for (start, edge, sign) in [(300., 200., 1.), (700., 750., -1.)] {
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 305.));
+        p.command(Command::Climb, &w);
+        step(&mut p, &w, 6);
+        assert_eq!(p.state, State::Ledge);
+        let first = p.pos.x;
+        step(&mut p, &w, 12);
+        assert!((p.pos.x - first) * sign > 0.);
+        assert!((p.pos.x - edge) * sign < 24.);
+        step(&mut p, &w, 25);
+        assert_eq!(p.state, State::Idle);
+        assert!((p.pos.x - edge) * sign >= 24.);
+        assert_eq!(p.pos.y, 300.);
+    }
+}
+
+#[test]
+fn corner_load_and_transfer_use_a_weighted_arc_on_both_sides() {
+    for start in [260., 700.] {
+        let mut w = world();
+        w.windows
+            .push(window(41, Rect::new(200., 300., 550., 320.)));
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 385.));
+        p.command(Command::Climb, &w);
+        let mut observed = [0_f64; 3];
+        let mut travel = Vec::new();
+        for _ in 0..420 {
+            let before = p.pos;
+            p.update(1. / 120., &w);
+            let dy = (p.pos.y - before.y).abs();
+            let dx = (p.pos.x - before.x).abs();
+            if p.state == State::Climb {
+                let gap = p.pos.y - 300.;
+                for (i, zone) in [77.0..82., 56.5..59.5, 23.0..27.].iter().enumerate() {
+                    if zone.contains(&gap) {
+                        observed[i] = observed[i].max(dy);
+                    }
+                }
+            }
+            if p.state == State::Ledge {
+                travel.push(dx);
+            }
+            if p.state == State::Idle {
+                break;
+            }
+        }
+        assert_eq!(p.state, State::Idle);
+        assert!(observed.iter().all(|&v| v > 0.));
+        assert!(
+            observed[1] < observed[0] * 0.5,
+            "no visible loading of the wrist"
+        );
+        assert!(
+            observed[2] > 2. * observed[1],
+            "no acceleration after taking the load"
+        );
+        assert!(travel.len() > 50);
+        assert!(travel[..6].iter().all(|&v| v < 0.01), "no pause on the rim");
+        let fast = travel[26..35].iter().copied().fold(0., f64::max);
+        assert!(
+            (0.9..1.6).contains(&fast),
+            "transfer stalled or snapped: {fast}"
+        );
+        assert!(
+            travel.last().unwrap() < &0.15,
+            "transfer does not ease to rest"
+        );
+        assert!((travel.iter().sum::<f64>() - 48.).abs() < 0.02);
+    }
+}
+
+#[test]
+fn corner_loss_during_the_weight_transfer_becomes_a_fall_immediately() {
+    let mut w = world();
+    w.windows
+        .push(window(41, Rect::new(200., 300., 550., 320.)));
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(700., 310.));
+    p.command(Command::Climb, &w);
+    for _ in 0..150 {
+        p.update(1. / 120., &w);
+        if p.state == State::Ledge && p.state_time > 0.125 {
+            break;
+        }
+    }
+    assert_eq!(p.state, State::Ledge);
+    let before = p.pos;
+    w.windows.clear();
+    p.update(1. / 120., &w);
+    assert_eq!(p.state, State::Fall);
+    assert!(p.surface.is_none());
+    assert_eq!(p.pos.x, before.x);
+    p.update(1. / 120., &w);
+    assert!(p.pos.y > before.y);
+}
+
+#[test]
+fn cursor_hold_connects_without_a_root_jump_and_only_eases_the_capture_offset() {
+    for scale in [0.75, 1., 3.] {
+        for side in [-1., 1.] {
+            let mut still = world();
+            still.cursor = Vec2::new(500., 230.);
+            let height = claude_mascot::engine::CURSOR_HOLD_DY * scale;
+            let units = scale.min(1.0);
+            let start = Vec2::new(500. + side * 20. * units, 230. + height + 6. * units);
+            let mut p = Pet::new(1, Skin::Claude, start);
+            p.display_scale = scale;
+            p.facing = side;
+            p.state = State::Jump;
+            p.chase = true;
+            p.vel = Vec2::new(42., -240.);
+            p.update(1. / 240., &still);
+            assert_eq!(p.state, State::Hold);
+            assert_eq!(p.pos, start, "the body must not snap on the contact tick");
+
+            let mut leash = p.clone();
+            let mut move_cursor = still.clone();
+            let delta = Vec2::new(10., 8.);
+            move_cursor.cursor.x += delta.x;
+            move_cursor.cursor.y += delta.y;
+            let mut last = p.pos;
+            for _ in 0..35 {
+                p.update(1. / 120., &still);
+                leash.update(1. / 120., &move_cursor);
+                assert_eq!(leash.state, State::Hold);
+                assert!(((leash.pos.x - p.pos.x) - delta.x).abs() < 0.001);
+                assert!(((leash.pos.y - p.pos.y) - delta.y).abs() < 0.001);
+                assert!((p.pos.x - last.x).abs().max((p.pos.y - last.y).abs()) < 2.);
+                assert!((p.pos.x - still.cursor.x).abs() <= (last.x - still.cursor.x).abs());
+                last = p.pos;
+            }
+            assert_eq!(p.pos, Vec2::new(still.cursor.x, still.cursor.y + height));
+
+            // A user drag, even during the first instant of Hold, is not
+            // constrained by the cursor-grip settle or by fake momentum.
+            leash.drag_to(Vec2::new(720., 380.));
+            assert!(leash.dragging);
+            assert_eq!(leash.pos, Vec2::new(720., 380.));
+        }
+    }
+}
+
+#[test]
+fn cursor_hold_pixels_follow_the_real_hotspot_during_the_offset_settle() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1., 3.] {
+        for side in [-1., 1.] {
+            let mut w = world();
+            w.cursor = Vec2::new(500., 230.);
+            let height = claude_mascot::engine::CURSOR_HOLD_DY * scale;
+            let mut p = Pet::new(
+                1,
+                Skin::Claude,
+                Vec2::new(
+                    w.cursor.x + 11. * scale.min(1.0) * side,
+                    w.cursor.y + height + 6. * scale.min(1.0),
+                ),
+            );
+            p.display_scale = scale;
+            p.facing = side;
+            p.chase = true;
+            p.state = State::Jump;
+            for i in 0..22 {
+                w.cursor.x -= 0.8;
+                w.cursor.y -= 0.6;
+                p.update(1. / 120., &w);
+                assert_eq!(p.state, State::Hold);
+                if i % 3 != 0 {
+                    continue;
+                }
+                let f = renderer.frame_scaled(&p, false, scale);
+                let x = FEET_X * scale + w.cursor.x - p.pos.x;
+                let y = (FEET_Y * scale + w.cursor.y - p.pos.y + 4. * scale).round() as usize;
+                let at = |offset: f64| {
+                    f.pixels[y * f.width + (x + offset * scale).round() as usize] >> 24
+                };
+                for side in [-1., 1.] {
+                    assert!(
+                        (7..=15).any(|n| at(n as f64 * side) != 0),
+                        "missing palm by hotspot: {scale} {i} {side}"
+                    );
+                }
+                assert_eq!(at(0.), 0, "painted over the pointer hotspot");
+            }
+        }
+    }
+}
+
+#[test]
+fn cursor_hold_waits_for_a_reachable_pose_without_canceling_the_jump() {
+    for target in [Vec2::new(14., 110.), Vec2::new(20., 130.)] {
+        let mut w = world();
+        w.cursor = target;
+        let height = claude_mascot::engine::CURSOR_HOLD_DY;
+        // Both of these positions qualify for the legacy 40px radial test:
+        // directly above and steeply diagonal at the side of the desktop.
+        let horizontal = if target.x < 15. { 0. } else { 22. };
+        let pos = Vec2::new(target.x + horizontal, target.y + height + 31.);
+        let mut p = Pet::new(9, Skin::Claude, pos);
+        p.state = State::Jump;
+        p.chase = true;
+        p.vel = Vec2::new(-30., -300.);
+        p.update(1. / 240., &w);
+        assert_eq!(p.state, State::Jump);
+        assert!(p.pos.y < pos.y);
+        assert!(p.vel.y < -270., "the reach check must leave velocity alone");
+        for _ in 0..60 {
+            let prior = p.pos;
+            p.update(1. / 240., &w);
+            if p.state == State::Hold {
+                assert_eq!(p.pos, prior, "feasible reach must start in place");
+                break;
+            }
+        }
+        assert_eq!(
+            p.state,
+            State::Hold,
+            "the ongoing jump should bring paws within reach"
+        );
+    }
+}
+
+#[test]
+fn cursor_hold_raises_and_retracts_paws_without_one_frame_pose_swaps() {
+    use claude_mascot::render::{Renderer, FEET_Y};
+    let mut w = world();
+    w.cursor = Vec2::new(350., 400.);
+    let mut p = Pet::new(206, Skin::Claude, Vec2::new(300., 700.));
+    p.state = State::Idle;
+    p.auto_reactions = false;
+    p.auto_activities = false;
+    p.command(Command::Chase, &w);
+    let mut r = Renderer::new().unwrap();
+
+    // At this deterministic 50Hz sampling of the 250Hz simulator,
+    // inspect the sprite's top edge in world coordinates; the hands
+    // lead the contour once the pointer is reached.
+    let mut crown = |p: &Pet| {
+        let f = r.frame_scaled(p, false, 1.);
+        let row = f.pixels.iter().position(|v| v >> 24 > 0).unwrap() / f.width;
+        row as f64 - FEET_Y + p.pos.y
+    };
+    let mut previous = crown(&p);
+    let mut caught = false;
+    for i in 0..90 {
+        if i == 73 {
+            p.command(Command::Chase, &w);
+        }
+        let before = p.state;
+        for _ in 0..5 {
+            p.update(0.004, &w);
+        }
+        let y = crown(&p);
+        if before == State::Jump && p.state == State::Hold {
+            caught = true;
+            assert!(
+                (y - previous).abs() <= 13.0,
+                "hands snapped into place: {previous} -> {y}"
+            );
+        }
+        if i == 73 {
+            assert_eq!(p.state, State::Fall);
+            assert!(
+                (y - previous).abs() <= 9.0,
+                "hands snapped down on release: {previous} -> {y}"
+            );
+        }
+        previous = y;
+    }
+    assert!(caught);
+}
+
+#[test]
+fn body_drag_does_not_use_a_cursor_grip_pose() {
+    use claude_mascot::render::{Renderer, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 330.));
+    p.drag_to(p.pos);
+    let top = |pixels: &[u32], width| pixels.iter().position(|v| v >> 24 > 0).unwrap() / width;
+    let frame = renderer.frame_scaled(&p, false, 1.);
+    assert!(
+        top(&frame.pixels, frame.width) as f64 >= FEET_Y - 61.,
+        "the user grabs the body, so both paws must stay down rather than grasp overhead"
+    );
+    let mut w = world();
+    w.cursor = Vec2::new(500., 260.);
+    let mut hold = Pet::new(1, Skin::Claude, Vec2::new(500., 330.));
+    hold.chase = true;
+    hold.state = State::Jump;
+    hold.update(0.005, &w);
+    assert_eq!(hold.state, State::Hold);
+    let frame = renderer.frame_scaled(&hold, false, 1.);
+    assert!(top(&frame.pixels, frame.width) as f64 <= FEET_Y - 68.);
+}
+
+#[test]
+fn body_drag_preserves_the_chosen_hit_and_lets_limbs_lag_on_either_side() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut r = Renderer::new().unwrap();
+    let w = world();
+    for scale in [0.75, 1.0, 3.0] {
+        for side in [-1., 1.] {
+            let pos = Vec2::new(650., 360.);
+            let mut p = Pet::new(1, Skin::Claude, pos);
+            p.facing = side;
+            p.display_scale = scale;
+            let mut calm = p.clone();
+            let hit = Vec2::new(pos.x + side * 26. * scale, pos.y - 35. * scale);
+            for _ in 0..16 {
+                p.drag_from_pointer(pos, hit, Vec2::new(1500. * side, 0.));
+                calm.drag_from_pointer(pos, hit, Vec2::default());
+                p.update(1. / 120., &w);
+                calm.update(1. / 120., &w);
+            }
+            assert!(p.dragging);
+            assert_eq!(p.pos, pos, "the grab point cannot pull the root backward");
+            assert_eq!(p.vel, Vec2::default(), "visual lag is not throw velocity");
+            let left_or_right = |p: &Pet, r: &mut Renderer| {
+                let f = r.frame_scaled(p, false, scale);
+                let px = (FEET_X * scale + hit.x - pos.x).round() as usize;
+                let py = (FEET_Y * scale + hit.y - pos.y).round() as usize;
+                assert_ne!(
+                    f.pixels[py * f.width + px] >> 24,
+                    0,
+                    "the clicked body pixel separates"
+                );
+                let y = ((FEET_Y - 6.) * scale).round() as usize;
+                let mut total = 0.;
+                let mut n = 0;
+                for yy in y..((FEET_Y + 3.) * scale).ceil() as usize {
+                    for (xx, col) in f.pixels[yy * f.width..(yy + 1) * f.width]
+                        .iter()
+                        .enumerate()
+                    {
+                        if col >> 24 > 0 {
+                            total += xx as f64;
+                            n += 1;
+                        }
+                    }
+                }
+                assert!(n > 0);
+                total / n as f64
+            };
+            let difference = left_or_right(&p, &mut r) - left_or_right(&calm, &mut r);
+            assert!(
+                difference * side < -3. * scale,
+                "feet must trail the pull: {difference} at {scale}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pointer_drag_appearance_never_produces_a_throw_on_cancel_or_changes_a_real_throw() {
+    let w = world();
+    let start = Vec2::new(590., 335.);
+    let mut p = Pet::new(19, Skin::Claude, start);
+    let mut reference = p.clone();
+    p.drag_from_pointer(start, Vec2::new(585., 292.), Vec2::new(-1800., 900.));
+    reference.drag_to(start);
+    p.update(0.03, &w);
+    reference.update(0.03, &w);
+    let mut cancelled = p.clone();
+    cancelled.release(Vec2::default());
+    assert_eq!(cancelled.state, State::Fall);
+    assert_eq!(cancelled.vel, Vec2::default());
+    assert_eq!(cancelled.pos, start);
+    let actual_release = Vec2::new(520., -220.);
+    p.release_from_pointer(actual_release);
+    reference.release_from_pointer(actual_release);
+    for _ in 0..14 {
+        assert_eq!(p.pos, reference.pos);
+        assert_eq!(p.vel, reference.vel);
+        assert_eq!(p.state, reference.state);
+        p.update(0.01, &w);
+        reference.update(0.01, &w);
+    }
+}
+
+fn right_wrist_y(p: &Pet, r: &mut claude_mascot::render::Renderer) -> f64 {
+    use claude_mascot::render::{FEET_X, FEET_Y};
+    let f = r.frame_scaled(p, false, 1.);
+    let mut y_total = 0.;
+    let mut n = 0;
+    for y in (FEET_Y as usize - 54)..(FEET_Y as usize - 6) {
+        for x in (FEET_X as usize + 30)..(FEET_X as usize + 45) {
+            if f.pixels[y * f.width + x] >> 24 > 0 {
+                y_total += y as f64;
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 0);
+    y_total / n as f64 + p.pos.y - FEET_Y
+}
+
+#[test]
+fn body_drag_eases_into_a_throw_on_both_sides_of_the_fall_threshold() {
+    let mut renderer = claude_mascot::render::Renderer::new().unwrap();
+    let w = world();
+    let start = Vec2::new(590., 335.);
+    for speed in [0., 80., 81., -81., 200., -200.] {
+        let v = Vec2::new(speed, 0.);
+        let mut p = Pet::new(19, Skin::Claude, start);
+        p.auto_reactions = false;
+        let mut reference = p.clone();
+        // A long carry already has a nonzero Thrown clock at pointer-up.
+        for i in 0..10 {
+            let x = start.x + (i as f64 - 9.) * speed * 0.02;
+            p.drag_from_pointer(Vec2::new(x, start.y), Vec2::new(x - 5., 303.), v);
+            reference.drag_to(Vec2::new(x, start.y));
+            p.update(0.02, &w);
+            reference.update(0.02, &w);
+        }
+        let mut wrist = right_wrist_y(&p, &mut renderer);
+        p.release_from_pointer(v);
+        reference.release_from_pointer(v);
+        assert!(!p.dragging);
+        assert_eq!(p.vel, v);
+        assert_eq!(
+            p.state,
+            if speed.abs() > 80. {
+                State::Thrown
+            } else {
+                State::Fall
+            }
+        );
+        assert_eq!(right_wrist_y(&p, &mut renderer), wrist);
+        for tick in 1..=6 {
+            p.update(0.02, &w);
+            reference.update(0.02, &w);
+            assert_eq!(
+                (p.pos, p.vel, p.state, p.state_time),
+                (
+                    reference.pos,
+                    reference.vel,
+                    reference.state,
+                    reference.state_time
+                )
+            );
+            let next = right_wrist_y(&p, &mut renderer);
+            assert!(
+                (next - wrist).abs() < 11.,
+                "v={speed}, tick={tick}: {wrist} -> {next}"
+            );
+            wrist = next;
+        }
+        let pixels = renderer.frame_scaled(&p, false, 1.).pixels.clone();
+        assert_eq!(pixels, renderer.frame_scaled(&reference, false, 1.).pixels);
+    }
+}
+
+#[test]
+fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
+    use claude_mascot::render::Renderer;
+    let mut renderer = Renderer::new().unwrap();
+    let w = world();
+    let start = Vec2::new(590., 335.);
+    let mut p = Pet::new(19, Skin::Claude, start);
+    p.auto_reactions = false;
+    let mut reference = p.clone();
+    for _ in 0..9 {
+        p.drag_from_pointer(start, Vec2::new(585., 303.), Vec2::default());
+        reference.drag_to(start);
+        p.update(0.02, &w);
+        reference.update(0.02, &w);
+    }
+    let before = right_wrist_y(&p, &mut renderer);
+    p.release(Vec2::default());
+    reference.release(Vec2::default());
+    assert!(!p.dragging);
+    assert_eq!(p.state, State::Fall);
+    assert_eq!(p.pos, start);
+    p.update(0.02, &w);
+    reference.update(0.02, &w);
+    assert!(p.pos.y > start.y);
+    assert_eq!(p.pos, reference.pos);
+    let after = right_wrist_y(&p, &mut renderer);
+    let mut regrabbed = p.clone();
+    let mut fresh = reference.clone();
+    let new_root = Vec2::new(660., 380.);
+    let new_hit = Vec2::new(677., 340.);
+    let new_sample = Vec2::new(-900., 350.);
+    regrabbed.drag_from_pointer(new_root, new_hit, new_sample);
+    fresh.drag_from_pointer(new_root, new_hit, new_sample);
+    regrabbed.update(0.02, &w);
+    fresh.update(0.02, &w);
+    assert_eq!(regrabbed.pos, new_root);
+    let grabbed = renderer.frame_scaled(&regrabbed, false, 1.).pixels.clone();
+    assert_eq!(grabbed, renderer.frame_scaled(&fresh, false, 1.).pixels);
+    assert!(
+        (after - before).abs() < 11.,
+        "hands snapped on release: {before} -> {after}"
+    );
+    for _ in 0..5 {
+        p.update(0.02, &w);
+        reference.update(0.02, &w);
+    }
+    let first = renderer.frame_scaled(&p, false, 1.).pixels.clone();
+    assert_eq!(first, renderer.frame_scaled(&reference, false, 1.).pixels);
 }
