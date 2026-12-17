@@ -197,6 +197,8 @@ pub struct Pet {
     pub(crate) sampled_walk_distance: f64,
     // Last walk pose on a natural stop. Visual-only, never used by physics.
     pub(crate) walk_idle_distance: Option<f64>,
+    /// Presentation-only: begin the natural wake stretch low, on planted paws.
+    pub(crate) wake_stretch: bool,
     settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
@@ -365,6 +367,7 @@ impl Pet {
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
             walk_idle_distance: None,
+            wake_stretch: false,
             settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
@@ -690,6 +693,7 @@ impl Pet {
                 && !world.fullscreen_active()
             {
                 self.set_state(State::Stretch, 1.0);
+                self.wake_stretch = true;
             } else {
                 self.set_state(State::Idle, 0.0);
             }
@@ -795,6 +799,7 @@ impl Pet {
     }
 
     pub fn command(&mut self, command: Command, world: &World) {
+        self.wake_stretch = false;
         self.counterbalance = None;
         self.window_motion_sample = None;
         self.placement_look = false;
@@ -3273,6 +3278,7 @@ impl Pet {
             self.corner_rollover = false;
             self.state = state;
             self.state_time = 0.0;
+            self.wake_stretch = false;
         }
         self.state_duration = duration;
     }

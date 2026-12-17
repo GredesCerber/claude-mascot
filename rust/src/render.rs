@@ -894,6 +894,27 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let typing_pose = typing || activity_coding;
     let laptop_front = typing || activity_laptop;
     let stretching = p.state == State::Stretch && !p.dragging;
+    let ease = |t: f64| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let stretch_prep = if stretching && p.wake_stretch {
+        1.0 - ease(state_time / 0.25)
+    } else {
+        0.0
+    };
+    let stretch_amount = if stretching {
+        let left = p.state_duration - state_time - 1.0 / 12.0;
+        let settle = if p.state_duration > 0.0 {
+            ease(left / 0.25)
+        } else {
+            1.0
+        };
+        let reach = ease(state_time / if p.wake_stretch { 0.42 } else { 0.25 });
+        reach.min(settle)
+    } else {
+        0.0
+    };
     let looking = p.state == State::LookAround && !p.dragging;
     let laptop_phase = if activity_laptop {
         let duration = activity.map_or(3.8, |spec| spec.duration).max(0.1);
@@ -956,7 +977,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         -11.0
     } + bob
-        - tuck;
+        - tuck
+        + 3.0 * stretch_prep;
     let upper_shift = std::cell::Cell::new(0.0);
     let squash = if activity.is_some() || grip.is_some() {
         0.
@@ -1114,11 +1136,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } else if typing_pose {
             px(*lx, -3.0, 1.0, 3.0, palette.shadow);
         } else if stretching {
+            let splay = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let hip_y = (top + 8.0).min(0.0);
             px(
-                *lx + if i % 2 == 0 { -1.0 } else { 1.0 },
-                -3.0,
+                *lx + splay * stretch_amount,
+                hip_y,
                 1.0,
-                3.0,
+                -hip_y,
                 palette.shadow,
             );
         } else if dancing {
@@ -1566,11 +1590,32 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             palette.body,
         );
     } else if stretching {
-        let reach = if alt(state_time, 2.0) { 0.0 } else { 1.0 };
-        px(-9.0, top - 2.0 + reach, 3.0, 3.0, palette.body);
-        px(-10.0, top - 4.0 + reach, 2.0, 2.0, palette.body);
-        px(6.0, top - 2.0 - reach, 3.0, 3.0 + reach, palette.body);
-        px(8.0, top - 4.0 - reach, 2.0, 2.0, palette.body);
+        // The torso rises on its support before the arms reach. For manual
+        // gestures too, leave the hands visibly at rest before returning Idle.
+        let a = stretch_amount;
+        let offset = if alt(state_time, 2.0) { 0.0 } else { 1.0 };
+        for (x, side, shift) in [(-8.0, -1.0, offset), (6.0, 1.0, -offset)] {
+            let rest = top + 3.0 + stretch_prep;
+            let shoulder = rest - (5.0 - shift) * a;
+            let arm_x = if side < 0.0 { x - a } else { x };
+            // Keep a shared shoulder row even when the far paw is at full reach.
+            px(
+                arm_x,
+                shoulder,
+                2.0 + a,
+                2.0 + (1.4 - shift.min(0.0)) * a,
+                palette.body,
+            );
+            if a > 0.001 {
+                px(
+                    x + side * 2.0 * a,
+                    shoulder - 2.0 * a,
+                    2.0,
+                    2.0,
+                    palette.body,
+                );
+            }
+        }
     } else if dancing {
         let beat = dance_beat;
         let raised = if beat < 2 { -8.0 } else { 6.0 };
@@ -1647,8 +1692,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         "artboard-24cla2" => (state_time * 1.5).fract() > 0.35,
         _ => false,
     };
+    let sleeping_eyes = p.state == State::Sleep || stretch_prep > 0.65;
     let eyes_closed =
-        p.state == State::Sleep || p.state == State::Happy || nod || activity_closed_eyes || blink;
+        sleeping_eyes || p.state == State::Happy || nod || activity_closed_eyes || blink;
     let facing_sign = if p.facing < 0.0 { -1.0 } else { 1.0 };
     let cursor_gaze_x = if p.gaze.x.is_finite() {
         p.gaze.x.clamp(-1.0, 1.0)
@@ -1719,7 +1765,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             }
             continue;
         }
-        if p.state == State::Sleep || activity_closed_eyes || blink {
+        if sleeping_eyes || activity_closed_eyes || blink {
             px(eye - 0.3, top + 3.2, 1.6, 0.6, palette.eyes);
         } else if p.state == State::Happy || nod {
             px(eye - 0.3, top + 2.8, 0.6, 0.6, palette.eyes);
@@ -2323,6 +2369,67 @@ mod tests {
             "display should face Claude"
         );
     }
+    #[test]
+    fn a_manual_stretch_raises_then_lowers_its_paws_before_returning_to_idle() {
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(400., 1040.));
+        let w = crate::World::default();
+        p.state = State::Idle;
+        let mut renderer = Renderer::new().unwrap();
+        let neutral = renderer.frame(&p, false).pixels.clone();
+        p.command(crate::engine::Command::Stretch, &w);
+        assert_eq!(p.state, State::Stretch);
+        assert!(
+            renderer.frame(&p, false).pixels == neutral,
+            "no raised-paw pop at entry"
+        );
+        p.state_time = 1.0;
+        assert!(
+            renderer.frame(&p, false).pixels != neutral,
+            "stretch actually opens"
+        );
+        p.state_time = 2.49;
+        assert!(
+            renderer.frame(&p, false).pixels == neutral,
+            "hands settle before the state exits"
+        );
+    }
+
+    #[test]
+    fn waking_stretches_from_the_sleeping_height_with_a_supported_first_pose() {
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(400., 1040.));
+        let w = crate::World::default();
+        let mut renderer = Renderer::new().unwrap();
+        p.state = State::Sleep;
+        p.state_time = 2.55;
+        p.auto_activities = true;
+        p.auto_reactions = false;
+        let absolute = p.pos;
+        let torso_top = |pixels: &[u32]| {
+            pixels
+                .chunks_exact(WIDTH)
+                .position(|row| row[FEET_X as usize] != 0)
+                .unwrap()
+        };
+        let before = torso_top(&renderer.frame(&p, false).pixels);
+        p.update(1.0 / 240.0, &w);
+        assert_eq!((p.pos, p.state), (absolute, State::Stretch));
+        let first = renderer.frame(&p, false);
+        let start = torso_top(&first.pixels);
+        assert!(
+            (start as i32 - before as i32).abs() <= 6,
+            "the body popped from {before} to {start}"
+        );
+        assert_eq!(
+            first.pixels.iter().rposition(|&px| px != 0).unwrap() / WIDTH,
+            FEET_Y as usize - 1
+        );
+        for _ in 0..85 {
+            p.update(1.0 / 240.0, &w);
+        }
+        assert_eq!(p.pos, absolute);
+        assert!(torso_top(&renderer.frame(&p, false).pixels) + 8 <= start);
+    }
+
     #[test]
     fn stretch_and_look_around_have_distinct_poses() {
         let mut renderer = Renderer::new().unwrap();
