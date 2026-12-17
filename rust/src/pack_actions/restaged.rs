@@ -66,9 +66,11 @@ const FRENZY: &[Key] = &[
     neutral(0.),
     neutral(0.06),
     key(0.15, -2., 1., (-5., -7.), (3., -6.), None),
-    key(0.24, -3., -1., (-11., -13.), (5., -7.), Some(1)),
+    // A lower torso at each wide reach keeps even the outside paw under
+    // its hip; the planted pair still transfers weight to the standing side.
+    key(0.24, -2., 0., (-11., -13.), (5., -7.), Some(1)),
     key(0.34, -1., 1., (-6., -8.), (4., -7.), None),
-    key(0.44, 3., -1., (-6., -6.), (11., -13.), Some(0)),
+    key(0.44, 2., 0., (-6., -6.), (11., -13.), Some(0)),
     key(0.54, 1., 2., (-5., -5.), (5., -5.), None),
     key(0.66, 0., -1., (-10., -14.), (9., -14.), Some(1)),
     key(0.76, 0., 1., (-8., -9.), (7., -9.), None),
@@ -406,6 +408,62 @@ mod tests {
         }
         for (i, a) in rigs.iter().enumerate() {
             assert!(rigs[i + 1..].iter().all(|b| a != b));
+        }
+    }
+
+    #[test]
+    fn frenzy_keeps_every_foot_joined_while_swaying_both_ways() {
+        use crate::{
+            activities::CATALOG,
+            engine::{Pet, Skin, State},
+            palette::Palette,
+            render::Renderer,
+        };
+        let scene = &CATALOG[17];
+        let body = Palette::from_rgb(0x609BD5);
+        let mut renderer = Renderer::new().unwrap();
+        for facing in [-1., 1.] {
+            let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
+            pet.body_color = 0x609BD5;
+            pet.facing = facing;
+            pet.state = State::Activity;
+            pet.activity = Some(scene.id);
+            for ms in (0..(scene.duration * 1000.) as u32).step_by(83) {
+                pet.time = f64::from(ms) / 1000.;
+                pet.state_time = pet.time;
+                let frame = renderer.frame(&pet, false);
+                let mut mask: Vec<_> = frame
+                    .pixels
+                    .iter()
+                    .map(|p| [body.body, body.shadow, body.highlight].contains(p))
+                    .collect();
+                let hit = mask.iter().filter(|&&p| p).count();
+                let first = mask.iter().position(|&p| p).unwrap();
+                let mut work = vec![(first % WIDTH, first / WIDTH)];
+                mask[first] = false;
+                let mut reached = 0;
+                while let Some((x, y)) = work.pop() {
+                    reached += 1;
+                    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                        let xx = x.saturating_add_signed(dx);
+                        let yy = y.saturating_add_signed(dy);
+                        if xx < WIDTH && yy < HEIGHT && mask[yy * WIDTH + xx] {
+                            mask[yy * WIDTH + xx] = false;
+                            work.push((xx, yy));
+                        }
+                    }
+                }
+                assert_eq!(reached, hit, "split body at {ms}ms, facing {facing}");
+                let sole = crate::render::FEET_Y as usize - 1;
+                assert!(
+                    frame.pixels[sole * WIDTH..(sole + 1) * WIDTH]
+                        .iter()
+                        .filter(|&&p| p == body.shadow)
+                        .count()
+                        >= 10,
+                    "no planted pair at {ms}ms, facing {facing}"
+                );
+            }
         }
     }
 
