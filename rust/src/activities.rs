@@ -1410,12 +1410,59 @@ mod tests {
         draw_activity(&mut first, id, 1.0, 1.0, Vec2::default());
         draw_activity(&mut second, id, 1.5, 1.0, Vec2::default());
         assert_ne!(first.pixels, second.pixels);
-        for i in [0, 19, 34, 44, 57, 66, 72] {
+        for i in [0, 19, 44, 57, 66, 72] {
             let mut canvas = Canvas::new(280, 240);
             draw_activity(&mut canvas, ActivityId(i), 1.2, 1.0, Vec2::new(0.4, -0.2));
             assert_eq!(canvas.pixels.len(), 280 * 240);
-            assert!(canvas.pixels.iter().any(|&p| p != 0));
+            assert!(
+                canvas.pixels.iter().any(|&p| p != 0),
+                "{} should already have a back-layer prop",
+                CATALOG[i as usize].slug
+            );
         }
+    }
+
+    #[test]
+    fn animated_greenery_starts_in_the_paw_then_roots_at_the_planter_rim() {
+        let spec = &CATALOG[34];
+        assert_eq!(spec.slug, "growing-pixel-nature");
+        let mut back = Canvas::new(280, 240);
+        let mut front = Canvas::new(280, 240);
+        let draw = |back: &mut Canvas, front: &mut Canvas, t| {
+            back.clear();
+            front.clear();
+            draw_activity(back, spec.id, t, 1.0, Vec2::new(0.4, -0.2));
+            crate::pack_actions::draw_foreground(front, 34, t, 1.0, spec.duration);
+        };
+
+        draw(&mut back, &mut front, 1.2);
+        assert!(
+            back.pixels.iter().all(|&p| p == 0),
+            "no stem while the paw carries the planter"
+        );
+        assert!(
+            front.pixels.contains(&0xFFEBA984),
+            "the carried planter has an opaque rim"
+        );
+
+        draw(&mut back, &mut front, 2.1);
+        let x = (FEET_X + 14.5 * UNIT) as usize;
+        let rim_row = (FEET_Y - 4.0 * UNIT) as usize;
+        assert_eq!(
+            back.pixels[(rim_row - 1) * back.width + x],
+            0xFF559A72,
+            "the stem touches the rim"
+        );
+        assert_eq!(
+            front.pixels[rim_row * front.width + x],
+            0xFFEBA984,
+            "the rim stays at the planted support"
+        );
+        assert_eq!(
+            back.pixels[rim_row * back.width + x],
+            0,
+            "the stem does not sink through the rim"
+        );
     }
 
     #[test]
