@@ -102,11 +102,14 @@ fn pose(keys: &[Key], t: f64) -> Frame {
     };
     let v = progress(t, f64::from(pair[0].0), f64::from(pair[1].0));
     let k = |i: usize| tween(f64::from(pair[0].1[i]), f64::from(pair[1].1[i]), v);
-    f.body.body_x = k(0);
+    // The common feet stay anchored. A two-cell torso shift can uncover
+    // the outer toe as a separate island; let the reach carry the extra weight.
+    let body_x = k(0).clamp(-1.0, 1.0);
+    f.body.body_x = body_x;
     f.body.bob = k(1);
     f.body.hands = [
-        Vec2::new(k(2) - k(0), k(3) - k(1)),
-        Vec2::new(k(4) - k(0), k(5) - k(1)),
+        Vec2::new(k(2) - body_x, k(3) - k(1)),
+        Vec2::new(k(4) - body_x, k(5) - k(1)),
     ];
     f
 }
@@ -399,6 +402,57 @@ mod tests {
                 card.clear();
                 draw(&mut card, id, t, 1., spec.duration);
                 assert!(card.pixels.iter().all(|&px| px == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn exact_redraw_gallery_keeps_all_actor_pixels_connected_on_both_facings() {
+        use crate::engine::{Pet, Skin, State};
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        let rgb = 0x609BD5;
+        let palette = crate::palette::Palette::from_rgb(rgb);
+        let colors = [palette.body, palette.highlight, palette.shadow];
+        for id in 25..=29 {
+            let spec = &crate::activities::CATALOG[id];
+            let mut p = Pet::new(7, Skin::Claude, Vec2::default());
+            p.body_color = rgb;
+            p.state = State::Activity;
+            p.activity = Some(spec.id);
+            for facing in [-1., 1.] {
+                p.facing = facing;
+                for stamp in (0..(spec.duration * 1000.).round() as u32).step_by(83) {
+                    p.time = f64::from(stamp) / 1000.;
+                    p.state_time = p.time;
+                    let c = renderer.frame(&p, false);
+                    let mut mask: Vec<_> = c.pixels.iter().map(|px| colors.contains(px)).collect();
+                    let expected = mask.iter().filter(|&&marked| marked).count();
+                    let mut stack = vec![mask.iter().position(|&marked| marked).unwrap()];
+                    mask[stack[0]] = false;
+                    let mut reached = 0;
+                    while let Some(i) = stack.pop() {
+                        reached += 1;
+                        for neighbor in [
+                            i.checked_sub(WIDTH),
+                            (i + WIDTH < mask.len()).then_some(i + WIDTH),
+                            (!i.is_multiple_of(WIDTH)).then(|| i - 1),
+                            (!(i + 1).is_multiple_of(WIDTH)).then_some(i + 1),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            if mask[neighbor] {
+                                mask[neighbor] = false;
+                                stack.push(neighbor);
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        reached, expected,
+                        "detached actor at {} {stamp}ms facing={facing}",
+                        spec.slug
+                    );
+                }
             }
         }
     }
