@@ -181,6 +181,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
     if matches!(id, 25..=29) {
         return Some(redraw_26_30::frame(id, t, d));
     }
+    if super::wave71::owns(id) {
+        return Some(super::wave71::frame(id, t, d));
+    }
     let mut f = Frame::neutral();
     let q = phase(t, d);
     if (46..=49).contains(&id) {
@@ -621,30 +624,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             );
             f.gaze = Vec2::new(1., if q < 4 { 1. } else { -1. });
         }
-        70 => {
-            lh(&mut f, -9., -9.);
-            rh(&mut f, 8., if q < 6 { -7. } else { -11. });
-            f.gaze.x = -2.;
-        }
-        71 => {
-            rh(
-                &mut f,
-                10.,
-                if q < 5 {
-                    -8.
-                } else if q < 8 {
-                    -13.
-                } else {
-                    -18.
-                },
-            );
-            f.gaze.x = 2.;
-        }
-        74 => {
-            lh(&mut f, 6., if key_down { -5. } else { -6. });
-            rh(&mut f, 8., if key_down { -6. } else { -5. });
-            f.gaze = Vec2::new(2., 1.);
-        }
         _ => unreachable!(),
     }
     Some(f)
@@ -873,6 +852,10 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
     }
     if matches!(id, 25..=29) {
         return redraw_26_30::draw(c, id, t, facing, d);
+    }
+    if IDS.contains(&id) && super::wave71::owns(id) {
+        super::wave71::draw(c, id, t, facing, d);
+        return;
     }
     let Some(f) = frame(id, t, d) else {
         return;
@@ -1574,56 +1557,6 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                     if q == 8 {
                         p.plus(-11., -18., BLUE);
                     }
-                }
-            }
-        }
-        70 => {
-            p.panel(-23., -19., 15., 12., GOLD);
-            p.r(-21., -15., 4., 5., PURPLE);
-            if on {
-                p.line(-15., -15., 5., GREEN);
-                p.line(-15., -12., 5., BLUE);
-                p.r(-15. + (k % 4) as f64, -16., 1., 3., PAPER);
-                if q >= 7 {
-                    p.r(-21., -15., 4., 5., GREEN);
-                    p.check(-19., -24.);
-                }
-            }
-        }
-        71 => {
-            if on {
-                p.r(14., -8., 1., 6., PURPLE);
-                if q >= 4 {
-                    p.r(14., -13., 1., 5., PURPLE);
-                    p.r(10., -13., 9., 1., PURPLE);
-                    p.r(10., -13., 1., 4., PURPLE);
-                    p.r(18., -13., 1., 4., PURPLE);
-                    p.r(9., -10., 3., 3., BLUE);
-                    p.r(17., -10., 3., 3., BLUE);
-                }
-                if q >= 6 {
-                    p.r(14., -19., 1., 6., PURPLE);
-                    p.r(9., -19., 12., 1., PURPLE);
-                    for x in [8., 13., 19.] {
-                        p.r(x, -22., 2., 3., GREEN);
-                    }
-                }
-            }
-        }
-        74 => {
-            p.laptop(presentation_phase, GREEN);
-            if (3..=8).contains(&presentation_phase) {
-                p.panel(9., -27., 15., 11., INK);
-                for n in 0..k.min(4) {
-                    p.line(
-                        11. + (n % 2) as f64,
-                        -24. + n as f64 * 2.,
-                        7. - (n % 3) as f64,
-                        GREEN,
-                    );
-                }
-                if q >= 8 {
-                    p.check(16., -31.);
                 }
             }
         }

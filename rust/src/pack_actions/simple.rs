@@ -32,7 +32,6 @@ fn boundaries(id: usize) -> [f64; 7] {
         61 => [0.04, 0.16, 0.28, 0.46, 0.68, 0.83, 0.95],
         64 => [0.07, 0.20, 0.33, 0.45, 0.59, 0.78, 0.94],
         67 => [0.08, 0.20, 0.33, 0.44, 0.63, 0.79, 0.94],
-        72 => [0.05, 0.18, 0.30, 0.43, 0.61, 0.80, 0.94],
         _ => [0.07, 0.20, 0.34, 0.48, 0.62, 0.77, 0.93],
     }
 }
@@ -375,41 +374,6 @@ fn tracks(id: usize) -> (Track, Track) {
                 REST_R,
             ],
         ),
-        72 => (
-            [
-                REST_L,
-                (-8., -10.),
-                (-8., -14.),
-                (-8., -17.),
-                (-8., -17.),
-                (-8., -15.),
-                (-8., -10.),
-                REST_L,
-            ],
-            [
-                REST_R,
-                (6., -10.),
-                (6., -14.),
-                (6., -17.),
-                (6., -17.),
-                (6., -15.),
-                (6., -10.),
-                REST_R,
-            ],
-        ),
-        73 => (
-            l,
-            [
-                REST_R,
-                (8., -8.),
-                (8., -12.),
-                (8., -14.),
-                (8., -14.),
-                (8., -12.),
-                (8., -8.),
-                REST_R,
-            ],
-        ),
         _ => (l, r),
     }
 }
@@ -429,6 +393,9 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     }
     if id == 11 {
         return Some(super::revised::frame(id, t, duration));
+    }
+    if super::wave71::owns(id) {
+        return Some(super::wave71::frame(id, t, duration));
     }
     let mut f = Frame::neutral();
     if id == 45 {
@@ -549,12 +516,6 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.body.body_x = if s == 3 { -1. } else { 0. };
                 f.gaze = Vec2::new(if s < 3 { 0. } else { 1. }, if s < 3 { 1. } else { -1. });
             }
-            73 => {
-                if s == 4 {
-                    f.body.bob = -1.;
-                }
-                f.gaze = Vec2::new(1., -1.);
-            }
             _ => {}
         }
     }
@@ -671,6 +632,12 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
     }
     if matches!(id, 16 | 18) {
         return super::restaged::draw(c, id, t, facing, duration, front);
+    }
+    if IDS.contains(&id) && super::wave71::owns(id) {
+        if !front {
+            super::wave71::draw(c, id, t, facing, duration);
+        }
+        return;
     }
     let Some(f) = frame(id, t, duration) else {
         return;
@@ -1075,49 +1042,16 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
                 _ => {}
             }
         }
-        72 => {
-            // Unfurl a welcome banner between both palms, hold, roll down.
-            let y = l.y - 8.;
-            let w = match s {
-                1 | 6 => 14.,
-                2 => 20.,
-                _ => 30.,
-            };
-            let x = -w / 2.;
-            p.r(x, y, w, 7., 0xF1C5DC);
-            p.r(x, y, 1., 7., 0xE996C2);
-            p.r(x + w - 1., y, 1., 7., 0xE996C2);
-            if w == 30. {
-                p.text(-13., y + 1., "WELCOME", 0x95406D);
-            }
-            p.r(l.x + 1., l.y - 1., 1., 2., 0xD49E7A);
-            p.r(r.x + 1., r.y - 1., 1., 2., 0xD49E7A);
-        }
-        73 => {
-            // Raise a badge, draw the check in two strokes, present, lower.
-            let x = r.x + 1.;
-            let y = r.y - 8.;
-            p.r(x + 1., y, 7., 1., 0x159F65);
-            p.r(x, y + 1., 9., 6., 0x159F65);
-            p.r(x + 1., y + 7., 7., 1., 0x159F65);
-            // Keep the badge symbol readable when the holding palm is mirrored.
-            let column = |n: f64| if facing < 0. { x + 8. - n } else { x + n };
-            if s >= 2 {
-                p.dot(column(2.), y + 3., 0x50DE9C);
-                p.dot(column(3.), y + 4., 0x50DE9C);
-            }
-            if s >= 3 {
-                p.dot(column(4.), y + 3., 0x50DE9C);
-                p.dot(column(5.), y + 2., 0x50DE9C);
-                p.dot(column(6.), y + 1., 0x50DE9C);
-            }
-        }
         _ => {}
     }
 }
 
 pub(super) fn draw_dependency_lettering(c: &mut Canvas, facing: f64, a: u32, y: f64) {
     Pen { c, f: facing, a }.text(-19., y, "IT DEPENDS", 0xE5F05F);
+}
+
+pub(super) fn draw_welcome_lettering(c: &mut Canvas, facing: f64, a: u32, y: f64) {
+    Pen { c, f: facing, a }.text(-13., y, "WELCOME", 0x95406D);
 }
 
 #[cfg(test)]
@@ -1190,7 +1124,7 @@ mod tests {
 
     #[test]
     fn held_objects_remain_in_reach_of_the_rendered_palms() {
-        for id in [1, 6, 18, 36, 38, 54, 59, 73] {
+        for id in [1, 6, 18, 36, 38, 54, 59] {
             for t in [0.8, 1.5, 2.5, 3.4] {
                 let f = frame(id, t, 4.).unwrap();
                 let h = hand(&f, 1);

@@ -11,6 +11,7 @@ mod restaged;
 mod revised;
 mod simple;
 mod wave41;
+mod wave71;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Frame {
     pub body: Pose,
