@@ -1427,6 +1427,59 @@ mod tests {
         }
     }
     #[test]
+    fn first_cube_placement_keeps_the_paw_above_the_support() {
+        use crate::{
+            activities::CATALOG,
+            engine::{Pet, Skin, State},
+            render::Renderer,
+        };
+        const FIRST_PLACE: f64 = 1.125;
+        const BODY: u32 = 0xFF609BD5;
+        let spec = &CATALOG[21];
+        assert_eq!(spec.slug, "building-colorful-blocks");
+        let mut renderer = Renderer::new().unwrap();
+        let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
+        pet.body_color = BODY & 0xFFFFFF;
+        pet.state = State::Activity;
+        pet.activity = Some(spec.id);
+        pet.time = FIRST_PLACE;
+        pet.state_time = FIRST_PLACE;
+        for facing in [-1., 1.] {
+            pet.facing = facing;
+            let sprite = renderer.frame(&pet, false);
+            let w = sprite.width;
+            let floor = FEET_Y as usize;
+            assert!(
+                sprite.pixels[floor * w..].iter().all(|&p| p == 0),
+                "the first placement palm sinks below the feet: facing {facing}"
+            );
+
+            let mut prop = Canvas::new(w, sprite.height);
+            draw(&mut prop, 21, FIRST_PLACE, facing, spec.duration);
+            let right_cube_x = (FEET_X + 14. * UNIT) as usize;
+            let cube_x = if facing > 0. {
+                right_cube_x
+            } else {
+                w - 1 - right_cube_x
+            };
+            let support = (floor - 1) * w + cube_x;
+            assert_ne!(prop.pixels[support], 0, "the cube stands on the support");
+            assert_eq!(sprite.pixels[support], prop.pixels[support]);
+            assert!(
+                (1..floor).any(|y| (1..w - 1).any(|x| {
+                    let i = y * w + x;
+                    prop.pixels[i] != 0
+                        && sprite.pixels[i] == prop.pixels[i]
+                        && [i - 1, i + 1, i - w, i + w]
+                            .into_iter()
+                            .any(|j| sprite.pixels[j] == BODY)
+                })),
+                "the visible palm must still touch the cube: facing {facing}"
+            );
+        }
+    }
+
+    #[test]
     fn bar_grips_share_the_same_support_height() {
         for q in 2..10 {
             let f = frame(44, (q as f64 + 0.2) / 3., 4.).unwrap();
