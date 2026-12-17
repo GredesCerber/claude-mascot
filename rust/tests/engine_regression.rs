@@ -1413,3 +1413,110 @@ fn cursor_hold_raises_and_retracts_paws_without_one_frame_pose_swaps() {
     }
     assert!(caught);
 }
+
+#[test]
+fn body_drag_does_not_use_a_cursor_grip_pose() {
+    use claude_mascot::render::{Renderer, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 330.));
+    p.drag_to(p.pos);
+    let top = |pixels: &[u32], width| pixels.iter().position(|v| v >> 24 > 0).unwrap() / width;
+    let frame = renderer.frame_scaled(&p, false, 1.);
+    assert!(
+        top(&frame.pixels, frame.width) as f64 >= FEET_Y - 61.,
+        "the user grabs the body, so both paws must stay down rather than grasp overhead"
+    );
+    let mut w = world();
+    w.cursor = Vec2::new(500., 260.);
+    let mut hold = Pet::new(1, Skin::Claude, Vec2::new(500., 330.));
+    hold.chase = true;
+    hold.state = State::Jump;
+    hold.update(0.005, &w);
+    assert_eq!(hold.state, State::Hold);
+    let frame = renderer.frame_scaled(&hold, false, 1.);
+    assert!(top(&frame.pixels, frame.width) as f64 <= FEET_Y - 68.);
+}
+
+#[test]
+fn body_drag_preserves_the_chosen_hit_and_lets_limbs_lag_on_either_side() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut r = Renderer::new().unwrap();
+    let w = world();
+    for scale in [0.75, 1.0, 3.0] {
+        for side in [-1., 1.] {
+            let pos = Vec2::new(650., 360.);
+            let mut p = Pet::new(1, Skin::Claude, pos);
+            p.facing = side;
+            p.display_scale = scale;
+            let mut calm = p.clone();
+            let hit = Vec2::new(pos.x + side * 26. * scale, pos.y - 35. * scale);
+            for _ in 0..16 {
+                p.drag_from_pointer(pos, hit, Vec2::new(1500. * side, 0.));
+                calm.drag_from_pointer(pos, hit, Vec2::default());
+                p.update(1. / 120., &w);
+                calm.update(1. / 120., &w);
+            }
+            assert!(p.dragging);
+            assert_eq!(p.pos, pos, "the grab point cannot pull the root backward");
+            assert_eq!(p.vel, Vec2::default(), "visual lag is not throw velocity");
+            let left_or_right = |p: &Pet, r: &mut Renderer| {
+                let f = r.frame_scaled(p, false, scale);
+                let px = (FEET_X * scale + hit.x - pos.x).round() as usize;
+                let py = (FEET_Y * scale + hit.y - pos.y).round() as usize;
+                assert_ne!(
+                    f.pixels[py * f.width + px] >> 24,
+                    0,
+                    "the clicked body pixel separates"
+                );
+                let y = ((FEET_Y - 6.) * scale).round() as usize;
+                let mut total = 0.;
+                let mut n = 0;
+                for yy in y..((FEET_Y + 3.) * scale).ceil() as usize {
+                    for (xx, col) in f.pixels[yy * f.width..(yy + 1) * f.width]
+                        .iter()
+                        .enumerate()
+                    {
+                        if col >> 24 > 0 {
+                            total += xx as f64;
+                            n += 1;
+                        }
+                    }
+                }
+                assert!(n > 0);
+                total / n as f64
+            };
+            let difference = left_or_right(&p, &mut r) - left_or_right(&calm, &mut r);
+            assert!(
+                difference * side < -3. * scale,
+                "feet must trail the pull: {difference} at {scale}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pointer_drag_appearance_never_produces_a_throw_on_cancel_or_changes_a_real_throw() {
+    let w = world();
+    let start = Vec2::new(590., 335.);
+    let mut p = Pet::new(19, Skin::Claude, start);
+    let mut reference = p.clone();
+    p.drag_from_pointer(start, Vec2::new(585., 292.), Vec2::new(-1800., 900.));
+    reference.drag_to(start);
+    p.update(0.03, &w);
+    reference.update(0.03, &w);
+    let mut cancelled = p.clone();
+    cancelled.release(Vec2::default());
+    assert_eq!(cancelled.state, State::Fall);
+    assert_eq!(cancelled.vel, Vec2::default());
+    assert_eq!(cancelled.pos, start);
+    let actual_release = Vec2::new(520., -220.);
+    p.release_from_pointer(actual_release);
+    reference.release_from_pointer(actual_release);
+    for _ in 0..14 {
+        assert_eq!(p.pos, reference.pos);
+        assert_eq!(p.vel, reference.vel);
+        assert_eq!(p.state, reference.state);
+        p.update(0.01, &w);
+        reference.update(0.01, &w);
+    }
+}

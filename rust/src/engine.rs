@@ -140,6 +140,14 @@ struct Counterbalance {
     pace: BalancePace,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PointerDragPose {
+    grip: Vec2,
+    lean: Vec2,
+    target: Vec2,
+    sampled_at: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Pet {
     pub id: u64,
@@ -165,6 +173,7 @@ pub struct Pet {
     return_nod_started: Option<f64>,
     pub dragging: bool,
     release_pending: bool,
+    pointer_drag_pose: Option<PointerDragPose>,
     placement_look: bool,
     pub chase: bool,
     pub squash: f64,
@@ -349,6 +358,7 @@ impl Pet {
             return_nod_started: None,
             dragging: false,
             release_pending: false,
+            pointer_drag_pose: None,
             placement_look: false,
             chase: false,
             squash: 0.0,
@@ -465,6 +475,19 @@ impl Pet {
         let (x, y, facing, surface) = (self.pos.x, self.pos.y, self.facing, self.surface_id);
         let time = self.time;
         self.update_frame(dt, world);
+        if self.dragging {
+            if let Some(pose) = &mut self.pointer_drag_pose {
+                // A brief inertial follow-through, not a second velocity
+                // source. When input stops, only the silhouette relaxes.
+                let weight = 1.0 - (-dt / 0.055).exp();
+                let recent =
+                    (1.0 - ((self.time - pose.sampled_at - 0.04) / 0.10).clamp(0.0, 1.0)).powi(2);
+                pose.lean.x += (pose.target.x * recent - pose.lean.x) * weight;
+                pose.lean.y += (pose.target.y * recent - pose.lean.y) * weight;
+            }
+        } else {
+            self.pointer_drag_pose = None;
+        }
         self.cursor_air_aim = (self.state == State::Jump && self.chase && valid_vec(world.cursor))
             .then_some(world.cursor);
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
@@ -1007,6 +1030,42 @@ impl Pet {
         self.target
     }
 
+    /// Move the held body exactly as in drag_to. The hit point and the
+    /// already sampled motion are only for the drawn drape, never the throw.
+    pub fn drag_from_pointer(&mut self, pos: Vec2, pointer: Vec2, sample: Vec2) {
+        let previous = if self.dragging {
+            self.pointer_drag_pose
+        } else {
+            None
+        };
+        self.drag_to(pos);
+        if !valid_vec(pos) || !valid_vec(pointer) {
+            return;
+        }
+        let sample = if valid_vec(sample) {
+            sample
+        } else {
+            Vec2::default()
+        };
+        let scale = self.display_scale.clamp(0.75, 3.0);
+        let target = Vec2::new(
+            (-sample.x / (50.0 * scale)).clamp(-11.0, 11.0),
+            (-sample.y / (90.0 * scale)).clamp(-7.0, 7.0),
+        );
+        self.pointer_drag_pose = Some(PointerDragPose {
+            grip: Vec2::new((pointer.x - pos.x) / scale, (pointer.y - pos.y) / scale),
+            lean: previous.map_or(Vec2::default(), |pose| pose.lean),
+            target,
+            sampled_at: self.time,
+        });
+    }
+
+    pub(crate) fn pointer_drag_appearance(&self) -> Option<(Vec2, Vec2)> {
+        self.pointer_drag_pose
+            .filter(|_| self.dragging)
+            .map(|pose| (pose.grip, pose.lean))
+    }
+
     pub fn drag_to(&mut self, pos: Vec2) {
         self.counterbalance = None;
         self.window_motion_sample = None;
@@ -1017,6 +1076,7 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.pointer_drag_pose = None;
         self.placement_look = false;
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -1059,6 +1119,7 @@ impl Pet {
         self.activity = None;
         self.pending_activity = None;
         self.dragging = false;
+        self.pointer_drag_pose = None;
         self.release_pending = true;
         self.reset_tumble();
         self.vel = if valid_vec(velocity) {

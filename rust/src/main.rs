@@ -1119,9 +1119,13 @@ mod native {
                         InputEvent::PointerMove(p) => {
                             if let Some(d) = &mut e.drag {
                                 d.moved |= (p.x - d.start.x).hypot(p.y - d.start.y) > 4.0;
-                                d.samples.push(now, p);
+                                let sample = d.samples.push(now, p);
                                 if d.moved {
-                                    e.pet.drag_to(Vec2::new(p.x + d.offset.x, p.y + d.offset.y));
+                                    e.pet.drag_from_pointer(
+                                        Vec2::new(p.x + d.offset.x, p.y + d.offset.y),
+                                        p,
+                                        sample,
+                                    );
                                 }
                             }
                         }
@@ -1940,7 +1944,7 @@ mod native {
         fn capture_loss_drops_at_last_pose_without_throw_or_affection() {
             let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
             let last = Vec2::new(200., 300.);
-            pet.drag_to(last);
+            pet.drag_from_pointer(last, Vec2::new(188., 265.), Vec2::new(1700., -800.));
             let before = pet.satisfaction;
             let mut drag = pending(true);
             finish_pointer_drag(&mut drag, &mut pet, None);
