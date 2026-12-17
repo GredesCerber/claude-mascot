@@ -416,7 +416,7 @@ impl Pet {
         let x = self.pos.x;
         let time = self.time;
         self.update_frame(dt, world);
-        if self.counterbalance.is_some() && self.balance_offset() == 0.0 {
+        if self.counterbalance.is_some() && self.balance_pose().is_none() {
             self.counterbalance = None;
         }
         // Overlay the existing landing only: never own motion or queue a
@@ -1801,18 +1801,24 @@ impl Pet {
                 .is_none_or(|start| self.time - start >= 0.4)
     }
 
-    pub(crate) fn balance_offset(&self) -> f64 {
-        let Some(cue) = self.counterbalance else {
-            return 0.;
-        };
+    /// One recovery beat on the sprite clock; no RNG or simulation motion.
+    /// Direction is in desktop coordinates, independent of facing.
+    pub(crate) fn balance_pose(&self) -> Option<(f64, u8)> {
+        let cue = self.counterbalance?;
         if self.surface_id != Some(cue.window) || !self.can_balance() {
-            return 0.;
+            return None;
         }
-        if (0.0..4.0 / 12.0).contains(&(self.time - cue.started)) {
-            cue.offset
-        } else {
-            0.
+        let elapsed = self.time - cue.started;
+        if !(0.0..6.0 / 12.0).contains(&elapsed) {
+            return None;
         }
+        let beat = ((elapsed * 12.0 + 1e-8).floor() as u8).min(5);
+        Some((cue.offset, beat))
+    }
+
+    #[cfg(test)]
+    fn balance_offset(&self) -> f64 {
+        self.balance_pose().map_or(0.0, |(direction, _)| direction)
     }
 
     fn update_window_motion(&mut self, world: &World) {
@@ -1878,13 +1884,14 @@ impl Pet {
                     self.vel = Vec2::new(dx * 8.0, -180.0 - dy.abs() * 2.0);
                     self.set_state(State::Thrown, 0.0);
                 } else {
-                    // A whole-pixel lean opposite a gentle horizontal move.
+                    // One recovery step opposite a gentle horizontal move.
                     // Ignore icon layout changes, resizes and sub-threshold jitter.
                     if !world.windows[i].is_desktop_icon
                         && current.w == old.w
                         && current.h == old.h
                         && (6.0..=40.0).contains(&dx.abs())
                         && self.can_balance()
+                        && self.balance_pose().is_none()
                     {
                         self.counterbalance = Some(Counterbalance {
                             window: world.windows[i].id,
@@ -3927,7 +3934,7 @@ mod responsive_engine_tests {
             assert_eq!(p.vel, Vec2::default());
             assert_eq!(p.state, State::Idle);
             assert_eq!(p.balance_offset(), -dx.signum());
-            p.time += 0.4;
+            p.time += 0.5;
             assert_eq!(p.balance_offset(), 0.);
         }
         for dx in [-46., -2., 2., 46.] {
@@ -3983,12 +3990,12 @@ mod responsive_engine_tests {
             if resize {
                 world.windows[0].rect.w += 8.;
             }
-            for step in 0..100 {
+            for step in 0..131 {
                 pet.update(1. / 240., &world);
                 assert_eq!(pet.pos, Vec2::new(512., 200.));
-                if icon || resize || step >= 82 {
+                if icon || resize || step >= 122 {
                     assert_eq!(pet.balance_offset(), 0.);
-                } else if step < 79 {
+                } else if step < 119 {
                     assert_eq!(pet.balance_offset(), -1.);
                 }
             }
@@ -3996,42 +4003,65 @@ mod responsive_engine_tests {
     }
 
     #[test]
-    fn counterbalance_pixels_shift_against_motion_for_either_facing_and_then_settle() {
+    fn counterbalance_has_one_planted_side_a_mirrored_lift_and_a_settle() {
         let mut renderer = crate::render::Renderer::new().unwrap();
         renderer.show_mood = false;
+        let feet = crate::render::FEET_Y as usize - 1;
+        let width = crate::render::WIDTH;
+        let middle = crate::render::FEET_X as usize;
         for facing in [-1., 1.] {
             for dx in [-10., 10.] {
-                let mut p = shifted_window(dx, |p| p.facing = facing);
-                let mut control = p.clone();
+                let mut pet = shifted_window(dx, |p| p.facing = facing);
+                let mut control = pet.clone();
                 control.counterbalance = None;
-                let a = renderer.frame(&p, false).pixels.clone();
-                let b = &renderer.frame(&control, false).pixels;
-                let width = crate::render::WIDTH;
-                let feet = (crate::render::FEET_Y as usize - 10) * width;
-                assert_eq!(&a[feet..], &b[feet..]);
-                // Sample the crown, not the raised paw extending past it.
-                let row = (crate::render::FEET_Y as usize - 54) * width;
-                let left = |pixels: &[u32]| {
-                    pixels[row..row + width]
-                        .iter()
-                        .position(|&px| px != 0)
-                        .unwrap() as i32
-                };
-                assert_eq!(left(&a) - left(b), -5 * dx.signum() as i32);
-                for (pixels, expected_width) in [(&a, 75), (b, 60)] {
-                    let raised = row + 4 * width;
-                    let visible = pixels[raised..raised + width]
-                        .iter()
-                        .filter(|&&px| px != 0)
-                        .count();
-                    assert_eq!(visible, expected_width);
+                let anchors = (pet.pos, pet.vel, pet.state);
+                for step in 0..=6 {
+                    pet.time = step as f64 / 12.0;
+                    control.time = pet.time;
+                    let animated = renderer.frame(&pet, false).pixels.clone();
+                    let reference = &renderer.frame(&control, false).pixels;
+                    let first = feet * width;
+                    let last = first + width;
+                    let (planted, lifted) = if dx > 0.0 {
+                        (first..first + middle, first + middle..last)
+                    } else {
+                        (first + middle..last, first..first + middle)
+                    };
+                    assert_eq!(animated[planted.clone()], reference[planted]);
+                    if (1..=4).contains(&step) {
+                        assert!(animated[lifted].iter().all(|pixel| *pixel == 0));
+                    } else {
+                        assert_eq!(animated[lifted.clone()], reference[lifted]);
+                    }
+                    if step < 6 {
+                        assert_ne!(&animated, reference);
+                    } else {
+                        assert_eq!(&animated, reference);
+                    }
+                    assert_eq!((pet.pos, pet.vel, pet.state), anchors);
                 }
-                p.time += 0.4;
-                control.time = p.time;
-                let after = renderer.frame(&p, false).pixels.clone();
-                assert!(after == renderer.frame(&control, false).pixels);
             }
         }
+    }
+
+    #[test]
+    fn counterbalance_does_not_restart_mid_step_and_cancels_on_drag_or_loss() {
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        world.windows[0].rect.x += 12.0;
+        let start = shifted_window(12.0, |p| p.state_duration = 10.0);
+        let mut pet = start.clone();
+        pet.time = 0.18;
+        world.windows[0].rect.x += 12.0;
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), Some((-1., 2)));
+        assert_eq!(pet.pos.x, 524.0);
+
+        let mut dragged = start;
+        dragged.drag_to(Vec2::new(550., 180.));
+        assert_eq!(dragged.balance_pose(), None);
+        world.windows.clear();
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), None);
     }
 
     fn support_world(area: Rect, platform_y: f64) -> World {

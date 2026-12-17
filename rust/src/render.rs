@@ -615,9 +615,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         resting && cycle < breath_period / 3
     };
     let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
-    let balance = p.balance_offset();
-    let glance = if balance != 0.0 {
-        balance
+    let balance = p.balance_pose();
+    let balance_lean =
+        balance.map(|(direction, beat)| direction * [1.0, 1.0, 2.0, 2.0, 1.0, 0.0][beat as usize]);
+    let glance = if let Some(lean) = balance_lean {
+        lean
     } else if resting && p.state != State::Sleep && free_look {
         let span = [111, 85, 144, 67][profile];
         let beat = (tick % span + offset) % span;
@@ -882,6 +884,20 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             let hip_y = (-4.0_f64).min(top + 7.55);
             let hip_x = (*lx - lift * 0.42).max(-6.1 + 2. * profile_shape);
             px(hip_x, hip_y, 1., -lift - hip_y, palette.shadow);
+        } else if let Some((direction, beat)) = balance {
+            // The side under the lean takes the weight first. Lift the far
+            // feet together, folding slightly inward; never move the anchor
+            // of the near pair. A second arm beat follows the replant.
+            let local_direction = direction * p.facing.signum();
+            let free_pair = usize::from(local_direction < 0.0);
+            let lift = if i / 2 == free_pair {
+                [0.0, 1.0, 2.0, 2.0, 1.0, 0.0][beat as usize]
+            } else {
+                0.0
+            };
+            let leg_top = (-3.0 + bob).min(-3.0);
+            let bend = if lift == 2.0 { local_direction } else { 0.0 };
+            px(*lx + bend, leg_top, 1.0, -leg_top - lift, palette.shadow);
         } else if climbing {
             let pair_phase = climb_phase / 3;
             let pair = i / 2;
@@ -1107,11 +1123,20 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
         px(-8.0, top + drop, 2.0, 2.0, palette.body);
         px(6.0, top + drop, 2.0, 2.0, palette.body);
-    } else if balance != 0.0 {
-        // Spread both paws, lifting the one on the outside of the lean.
-        let lift = balance * p.facing.signum();
-        px(-9.0, top + 2.0 - lift, 3.0, 2.0, palette.body);
-        px(6.0, top + 2.0 + lift, 3.0, 2.0, palette.body);
+    } else if let Some((direction, beat)) = balance {
+        // The counter-swing peaks after the first foot leaves the perch.
+        let beat = beat as usize;
+        let reach = [1.0, 1.0, 2.0, 2.0, 1.0, 0.0][beat];
+        let raised = [2.0, 1.0, 0.0, 0.0, 1.0, 2.0][beat];
+        let low = [3.0, 3.0, 4.0, 4.0, 3.0, 3.0][beat];
+        let brace_left = direction * p.facing.signum() < 0.0;
+        let (left, right) = if brace_left {
+            (low, raised)
+        } else {
+            (raised, low)
+        };
+        px(-8.0 - reach, top + left, 2.0 + reach, 2.0, palette.body);
+        px(6.0, top + right, 2.0 + reach, 2.0, palette.body);
     } else if let Some(cue) = sign_off.filter(|cue| cue.role == SocialRole::Initiator) {
         let time = pose_time(p.time - cue.started);
         let forward = cue.direction * p.facing >= 0.0;
