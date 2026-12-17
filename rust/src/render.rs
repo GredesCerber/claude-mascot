@@ -1996,7 +1996,6 @@ mod tests {
     fn walking_contacts_show_weight_and_only_release_the_passing_pair() {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let samples = [(2.0, 4), (10.0, 2), (18.0, 4), (26.0, 2)];
         for state in [State::Walk, State::Approach] {
             pet.state = state;
@@ -2049,7 +2048,6 @@ mod tests {
     #[test]
     fn stopping_midstep_keeps_the_first_idle_footprint_and_then_settles() {
         let mut renderer = Renderer::new().unwrap();
-        renderer.show_mood = false;
         let w = crate::World::default();
         for facing in [-1., 1.] {
             let p = Pet::new(

@@ -101,7 +101,6 @@ fn walking_keeps_the_planted_pair_fixed_in_world_pixels() {
     let mut w = world();
     w.cursor = Vec2::default();
     let mut renderer = Renderer::new().unwrap();
-    renderer.show_mood = false;
     for facing in [-1., 1.] {
         for scale in [0.75, 1., 3.] {
             let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 700.));
@@ -425,7 +424,6 @@ fn short_drop_compresses_less_than_full_jump_and_both_keep_ground_contact() {
     use claude_mascot::render::{Renderer, FEET_Y};
     let w = world();
     let mut render = Renderer::new().unwrap();
-    render.show_mood = false;
     for scale in [0.75, 1.0, 3.0] {
         for facing in [-1., 1.] {
             let mut fallen = Pet::new(1, Skin::Claude, Vec2::new(500., 693.));

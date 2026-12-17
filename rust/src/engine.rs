@@ -4143,7 +4143,6 @@ mod responsive_engine_tests {
     #[test]
     fn counterbalance_has_one_planted_side_a_mirrored_lift_and_a_settle() {
         let mut renderer = crate::render::Renderer::new().unwrap();
-        renderer.show_mood = false;
         let feet = crate::render::FEET_Y as usize - 1;
         let width = crate::render::WIDTH;
         let middle = crate::render::FEET_X as usize;
@@ -4239,7 +4238,6 @@ mod responsive_engine_tests {
     fn counterbalance_tiers_produce_distinct_silhouettes_without_lifting_the_plant() {
         use std::time::Duration;
         let mut renderer = crate::render::Renderer::new().unwrap();
-        renderer.show_mood = false;
         let w = crate::render::WIDTH;
         let floor = (crate::render::FEET_Y as usize - 1) * w;
         let middle = floor + crate::render::FEET_X as usize;
@@ -4292,7 +4290,6 @@ mod responsive_engine_tests {
     #[test]
     fn counterbalance_fast_returning_foot_is_edge_connected_to_its_hip() {
         let mut renderer = crate::render::Renderer::new().unwrap();
-        renderer.show_mood = false;
         for facing in [-1.0, 1.0] {
             for dx in [-30.0, 30.0] {
                 let mut pet = shifted_window(dx, |p| p.facing = facing);
