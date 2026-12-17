@@ -615,7 +615,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         resting && cycle < breath_period / 3
     };
     let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
-    let glance = if resting && p.state != State::Sleep && free_look {
+    let balance = p.balance_offset();
+    let glance = if balance != 0.0 {
+        balance
+    } else if resting && p.state != State::Sleep && free_look {
         let span = [111, 85, 144, 67][profile];
         let beat = (tick % span + offset) % span;
         if (10..10 + [7, 4, 12, 8][profile]).contains(&beat) {
@@ -1104,6 +1107,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
         px(-8.0, top + drop, 2.0, 2.0, palette.body);
         px(6.0, top + drop, 2.0, 2.0, palette.body);
+    } else if balance != 0.0 {
+        // Spread both paws, lifting the one on the outside of the lean.
+        let lift = balance * p.facing.signum();
+        px(-9.0, top + 2.0 - lift, 3.0, 2.0, palette.body);
+        px(6.0, top + 2.0 + lift, 3.0, 2.0, palette.body);
     } else if let Some(cue) = sign_off.filter(|cue| cue.role == SocialRole::Initiator) {
         let time = pose_time(p.time - cue.started);
         let forward = cue.direction * p.facing >= 0.0;
