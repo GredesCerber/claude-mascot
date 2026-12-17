@@ -181,6 +181,19 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 rh(&mut f, 7., -6.);
             }
             7..=9 => {}
+            35 if q == 1 => {
+                f.body.bob = 2.;
+                f.body.body_x = -1.;
+                lh(&mut f, -7., -6.);
+                rh(&mut f, 5., -6.);
+            }
+            39 if q == 1 => {
+                f.body.bob = 1.;
+                lh(&mut f, -6., -7.);
+                rh(&mut f, 7., -7.);
+                f.gaze.x = 1.;
+            }
+            35 | 39 => {}
             44 => {
                 f.body.bob = 1.;
                 both(&mut f, -6.);
@@ -273,17 +286,73 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.gaze = Vec2::new(if q < 6 { 1. } else { -1. }, -1.);
         }
         35 => {
-            f.body.body_x = if q.is_multiple_of(2) { -1. } else { 1. };
-            f.body.lifted_pair = Some(q % 2);
-            both(&mut f, if q.is_multiple_of(3) { -15. } else { -12. });
+            // Two phrases, a grounded catch between them and a little bow.
+            // Keep at least one visible pair on the floor throughout.
+            let i = q - 2;
+            f.body.body_x = [-1., 1., 2., 0., -1., -1., 0., 0.][i];
+            f.body.bob = [0., -1., 0., 1., 0., -1., 1., 1.][i];
+            f.body.lifted_pair = [
+                Some(1),
+                Some(0),
+                Some(1),
+                None,
+                Some(0),
+                Some(1),
+                None,
+                None,
+            ][i];
+            let (lx, ly) = [
+                (-8., -11.),
+                (-10., -8.),
+                (-8., -10.),
+                (-8., -7.),
+                (-10., -15.),
+                (-9., -14.),
+                (-7., -8.),
+                (-7., -7.),
+            ][i];
+            let (rx, ry) = [
+                (7., -9.),
+                (7., -14.),
+                (9., -9.),
+                (6., -7.),
+                (8., -8.),
+                (8., -14.),
+                (5., -8.),
+                (5., -7.),
+            ][i];
+            lh(&mut f, lx, ly);
+            rh(&mut f, rx, ry);
+            f.gaze = Vec2::new(
+                [0., 1., 1., 0., 0., 0., 0., 0.][i],
+                if q >= 8 { 1. } else { 0. },
+            );
         }
         39 => {
-            rh(
-                &mut f,
-                if q < 6 { 9. } else { 7. },
-                if q < 6 { -13. } else { -9. },
+            // Scoop at floor level, guide the bright pixel upward with the
+            // right paw, pass to the left, then deliberately let the loop fly.
+            f.body.bob = [1., 0., -1., -1., 0., 1., 1., 0.][q - 2];
+            f.body.body_x = [0., 1., 1., 0., -1., -1., 0., 0.][q - 2];
+            match q {
+                2 => rh(&mut f, 10., -8.),
+                3 => rh(&mut f, 12., -11.),
+                4 => rh(&mut f, 10., -15.),
+                5 => {
+                    rh(&mut f, 5., -17.);
+                    lh(&mut f, -6., -12.);
+                }
+                6 => {
+                    lh(&mut f, -8., -15.);
+                    rh(&mut f, 6., -10.);
+                }
+                7 => lh(&mut f, -11., -11.),
+                8 => lh(&mut f, -9., -8.),
+                _ => {}
+            }
+            f.gaze = Vec2::new(
+                if q < 6 { 1. } else { -1. },
+                if q == 2 || q >= 8 { 1. } else { -1. },
             );
-            f.gaze.x = if q < 6 { 2. } else { -2. };
         }
         41 => {
             both(&mut f, if q < 5 { -12. } else { -15. });
@@ -854,42 +923,71 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
             }
         }
         35 => {
-            if on {
-                for n in 0..6 {
-                    let side = if n % 2 == 0 { -1. } else { 1. };
+            // Short upward confetti tosses on the raised-arm beats; the
+            // particles then arc out and settle rather than orbiting in place.
+            if q >= 3 {
+                let first = 0.25 * d;
+                let second = 0.50 * d;
+                let (launch, x, y, side) = if t < second {
+                    (first, 8., -15., 1.)
+                } else {
+                    (second, -10., -16., -1.)
+                };
+                let age = ((t - launch) * 12.).floor().clamp(0., 18.);
+                for n in 0..5 {
+                    let delay = (n % 3) as f64;
+                    if age < delay {
+                        continue;
+                    }
+                    let drift = ((age - delay) * (1. + n as f64 / 5.) / 2.).floor();
+                    let arc = if age < 4. {
+                        (age * 1.5).floor()
+                    } else {
+                        (7. - (age - 4.) * 0.75).floor()
+                    };
+                    let offset = n as f64 - 2.;
                     p.r(
-                        side * (10. + (n / 2) as f64 * 3.),
-                        -20. + ((k + n) % 5) as f64 * 3.,
-                        2.,
-                        2.,
-                        [GREEN, PINK, GOLD, BLUE][n % 4],
+                        (x + side * (offset * 3. + drift)).clamp(-25., 24.),
+                        (y - arc + offset.abs()).min(-2.),
+                        if (n + k) % 3 == 0 { 1. } else { 2. },
+                        1.,
+                        [GOLD, PINK, GREEN, BLUE, PAPER][n],
                     );
                 }
             }
         }
         39 => {
-            if on {
-                let pts = [
-                    (-10., -20.),
-                    (-2., -24.),
-                    (8., -21.),
-                    (12., -13.),
-                    (7., -3.),
-                    (-5., -2.),
-                    (-13., -9.),
+            if q >= 2 {
+                // Finish a ring clockwise around the body. The guiding wrists
+                // retain the sole bright pixel while the older path cools.
+                let ring = [
+                    (-12., -13.),
+                    (-8., -20.),
+                    (-1., -23.),
+                    (6., -23.),
+                    (12., -19.),
+                    (15., -13.),
+                    (13., -6.),
+                    (8., -3.),
+                    (0., -2.),
+                    (-8., -3.),
+                    (-13., -7.),
                 ];
-                for n in 0..7 {
-                    let (x, y) = pts[(n + k) % 7];
-                    p.r(
-                        x,
-                        y,
-                        if n == 0 { 3. } else { 2. },
-                        2.,
-                        if n == 0 { GREEN } else { PURPLE },
-                    );
+                let count = [1, 2, 4, 6, 8, 10, 11, 11][q - 2];
+                let start = 5;
+                for i in 0..count {
+                    let (x, y) = ring[(start + ring.len() - i) % ring.len()];
+                    p.r(x, y, if (i + k) % 4 == 0 { 1. } else { 2. }, 2., PURPLE);
                 }
-                if q >= 8 {
-                    p.check(-3., -24.);
+                let (x, y) = match q {
+                    2..=5 => (r.x + 2., r.y - 1.),
+                    6 | 7 => (l.x - 2., l.y - 1.),
+                    8 => (-13., -7.),
+                    _ => (-8., -3.),
+                };
+                p.r(x, y, 2., 2., GREEN);
+                if q == 8 {
+                    p.r(x - 2., y - 2., 1., 1., PAPER);
                 }
             }
         }
@@ -1425,6 +1523,28 @@ mod tests {
         }
     }
     #[test]
+    fn pixel_orbit_follows_a_wrist_then_releases() {
+        use crate::render::{FEET_X, FEET_Y, UNIT};
+        for facing in [-1., 1.] {
+            for (phase, hand) in [(4, 1), (6, 0)] {
+                let t = (f64::from(phase) + 0.5) / 3.;
+                let pose = frame(39, t, 4.).unwrap();
+                let grip = palm(&pose, hand);
+                let x = if hand == 1 { grip.x + 2. } else { grip.x - 2. };
+                let x = if facing >= 0. { x } else { -x - 2. };
+                let x = (FEET_X + (x + 0.5) * UNIT) as usize;
+                let y = (FEET_Y + (grip.y - 0.5) * UNIT) as usize;
+                let mut guide = Canvas::new(280, 240);
+                draw(&mut guide, 39, t, facing, 4.);
+                assert_eq!(guide.pixels[y * guide.width + x] & 0x00FFFFFF, GREEN);
+            }
+            let neutral = frame(39, 0., 4.).unwrap();
+            let finish = frame(39, 3.5, 4.).unwrap();
+            assert_eq!(finish.body.hands, neutral.body.hands);
+        }
+    }
+
+    #[test]
     fn first_cube_placement_keeps_the_paw_above_the_support() {
         use crate::{
             activities::CATALOG,
@@ -1475,6 +1595,18 @@ mod tests {
                 "the visible palm must still touch the cube: facing {facing}"
             );
         }
+    }
+
+    #[test]
+    fn celebration_releases_weight_to_both_pairs_before_the_bow() {
+        let prep = frame(35, 0.5, 4.).unwrap();
+        assert_eq!(prep.body.bob, 2.);
+        assert_eq!(prep.body.lifted_pair, None);
+        let turn = [1.17, 1.5, 2.17].map(|t| frame(35, t, 4.).unwrap().body.lifted_pair);
+        assert_eq!(turn, [Some(0), Some(1), Some(0)]);
+        let bow = frame(35, 2.9, 4.).unwrap();
+        assert_eq!(bow.body.lifted_pair, None);
+        assert!(bow.body.bob > 0.);
     }
 
     #[test]

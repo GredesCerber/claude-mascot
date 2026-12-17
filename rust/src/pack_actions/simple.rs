@@ -22,9 +22,9 @@ fn boundaries(id: usize) -> [f64; 7] {
         20 => [0.08, 0.19, 0.33, 0.48, 0.65, 0.81, 0.95],
         23 => [0.07, 0.17, 0.29, 0.45, 0.60, 0.79, 0.94],
         30 => [0.08, 0.21, 0.34, 0.46, 0.60, 0.76, 0.92],
-        36 => [0.06, 0.19, 0.33, 0.48, 0.64, 0.79, 0.93],
-        37 => [0.05, 0.20, 0.32, 0.44, 0.57, 0.75, 0.93],
-        38 => [0.07, 0.23, 0.37, 0.49, 0.61, 0.78, 0.94],
+        36 => [0.07, 0.20, 0.34, 0.47, 0.62, 0.79, 0.94],
+        37 => [0.08, 0.17, 0.31, 0.44, 0.57, 0.76, 0.95],
+        38 => [0.09, 0.21, 0.34, 0.47, 0.62, 0.78, 0.94],
         40 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.81, 0.94],
         42 => [0.07, 0.18, 0.30, 0.45, 0.63, 0.80, 0.93],
         45 => [0.06, 0.21, 0.34, 0.47, 0.61, 0.79, 0.94],
@@ -204,14 +204,23 @@ fn tracks(id: usize) -> (Track, Track) {
             ],
         ),
         36 => (
-            l,
+            [
+                REST_L,
+                (-7., -7.),
+                (4., -7.),
+                (-3., -6.),
+                (-6., -6.),
+                (-1., -7.),
+                (4., -7.),
+                REST_L,
+            ],
             [
                 REST_R,
+                (9., -7.),
                 (8., -7.),
-                (8., -10.),
-                (8., -10.),
-                (8., -10.),
-                (8., -10.),
+                (6., -6.),
+                (6., -6.),
+                (8., -7.),
                 (8., -7.),
                 REST_R,
             ],
@@ -219,26 +228,44 @@ fn tracks(id: usize) -> (Track, Track) {
         37 => (
             [
                 REST_L,
-                (-9., -8.),
-                (-9., -11.),
-                (-10., -12.),
-                (-8., -12.),
-                (-10., -12.),
-                (-9., -8.),
+                (-9., -5.),
+                (-10., -8.),
+                (-12., -10.),
+                (-8., -13.),
+                (-12., -11.),
+                (-9., -7.),
                 REST_L,
             ],
-            r,
-        ),
-        38 => (
-            l,
             [
                 REST_R,
+                (5., -8.),
+                (5., -7.),
+                (5., -8.),
+                (2., -5.),
+                (6., -8.),
                 (7., -9.),
-                (7., -13.),
-                (7., -16.),
-                (7., -16.),
-                (7., -13.),
-                (7., -9.),
+                REST_R,
+            ],
+        ),
+        38 => (
+            [
+                REST_L,
+                (-7., -7.),
+                (-6., -7.),
+                (8., -6.),
+                (4., -8.),
+                (2., -7.),
+                (-7., -7.),
+                REST_L,
+            ],
+            [
+                REST_R,
+                (9., -7.),
+                (10., -9.),
+                (9., -8.),
+                (8., -13.),
+                (10., -11.),
+                (8., -8.),
                 REST_R,
             ],
         ),
@@ -498,7 +525,7 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.body.bob = -1.;
                 f.gaze.y = -1.;
             }
-            16 | 38 | 42 | 72 => {
+            16 | 42 | 72 => {
                 f.gaze = Vec2::new(0., -1.);
             }
             18 => {
@@ -515,10 +542,26 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.body.body_x = [0., 0., -1., 0., 1., 0., 0., 0.][s];
                 f.gaze = Vec2::new(1., 1.);
             }
-            37 => {
+            30 => {
                 f.gaze = Vec2::new(-1., -1.);
             }
-            36 | 54 => {
+            36 => {
+                // Follow the unrolling rod down to the text instead of
+                // holding a permanent upright placard.
+                f.body.bob = [0., 1., 0., 1., 1., 0., 1., 0.][s];
+                f.gaze = Vec2::new(if s == 4 { -1. } else { 1. }, 1.);
+            }
+            37 => {
+                f.body.body_x = if s == 3 || s == 5 { -1. } else { 0. };
+                f.body.bob = if s == 1 || s == 6 { 1. } else { 0. };
+                f.gaze = Vec2::new(-1., if s < 3 { 1. } else { -1. });
+            }
+            38 => {
+                f.body.bob = [0., 1., 0., 0., -1., 0., 1., 0.][s];
+                f.body.body_x = if s == 5 { -1. } else { 0. };
+                f.gaze = Vec2::new(1., if s == 3 || s == 4 { -1. } else { 1. });
+            }
+            54 => {
                 f.gaze = Vec2::new(1., if s == 3 { -1. } else { 0. });
             }
             40 => {
@@ -699,10 +742,10 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
             p.r(x - 1., y + 1., 2., 1., 0x6A45AA);
         }
-        if id != 1 && id != 20 && id != 23 {
+        if ![1, 20, 23, 36].contains(&id) {
             return;
         }
-    } else if id == 1 || id == 20 || id == 23 {
+    } else if [1, 20, 23, 36].contains(&id) {
         return;
     }
     match id {
@@ -828,61 +871,82 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         36 => {
-            // Unroll parchment, read rows, roll it back onto its left rod.
-            let x = r.x + 1.;
-            let y = r.y - 8.;
-            let w = match s {
-                1 | 6 => 2.,
-                2 | 5 => 5.,
-                _ => 8.,
-            };
-            p.r(x, y, w, 9., 0xF3D17C);
-            p.r(x, y, 2., 9., 0xDDB75A);
-            p.r(x - 1., y, 3., 1., 0xFFE3A0);
-            p.r(x - 1., y + 8., 3., 1., 0xFFE3A0);
-            if w > 2. {
-                for row in 0..3 {
-                    p.r(
-                        x + 3.,
-                        y + 2. + row as f64 * 2.,
-                        w - 4.,
-                        1.,
-                        if s == 4 && row == 2 {
-                            0xAF8540
-                        } else {
-                            0xD6AD57
-                        },
-                    );
-                }
+            // Open the parchment toward the opposite hand while keeping
+            // the roller in the right grip. The writing stays below the face.
+            let w = [0., 3., 5., 10., 13., 10., 4., 0.][s];
+            let x = r.x + 2. - w;
+            let y = (r.y - 1.).min(-5.);
+            let roll = s == 1 || s == 6;
+            let height = if roll { 4. } else { 5. };
+            p.r(x, y, w, height, 0xF3D17C);
+            p.r(r.x + 1., y - 1., 1., height + 1., 0xDDB75A);
+            p.r(x, y - 1., 1., height + 1., 0xFFE3A0);
+            if w >= 10. {
+                p.r(
+                    x + 2.,
+                    y + 1.,
+                    w - 5.,
+                    1.,
+                    if s == 3 { 0xAF8540 } else { 0xD6AD57 },
+                );
+                p.r(
+                    x + 2.,
+                    y + 3.,
+                    w - 6.,
+                    1.,
+                    if s == 4 { 0xAF8540 } else { 0xD6AD57 },
+                );
             }
         }
         37 => {
-            // Pinch the same stem through two deliberate waves.
-            let x = l.x - 7.;
-            let y = l.y - 5.;
-            let tilt = if s == 4 { 1. } else { 0. };
-            p.r(x, y + tilt, 4., 1., 0x4CA74D);
-            p.r(x + 1., y + 1. + tilt, 5., 2., 0x4CA74D);
-            p.r(x + 3., y + 3. + tilt, 4., 1., 0x4CA74D);
-            for n in 0..5 {
-                p.dot(x + 2. + n as f64, y + 1. + tilt + (n / 2) as f64, 0x96CE65);
+            // Keep the stem in the pinching palm as the leaf turns toward
+            // and away from the nose. One short shake lets a dew drop go.
+            let dy = [0., -1., -2., -3., -5., -2., -1., 0.][s];
+            let x = l.x - 8.;
+            let y = l.y + dy;
+            let h = if s == 4 { 4. } else { 3. };
+            p.r(x + 1., y, 5., 1., 0x4CA74D);
+            p.r(x, y + 1., 6., h - 1., 0x4CA74D);
+            p.r(x + 3., y + h, 4., 1., 0x4CA74D);
+            for k in 0..5 {
+                p.dot(x + 1. + k as f64, y + 1. + (k / 3) as f64, 0x96CE65);
             }
-            p.r(l.x - 1., l.y - 1., 2., 1., 0x78A34C);
+            p.r(l.x - 3., l.y - 1., 4., 1., 0x78A34C);
+            p.r(l.x - 3., y + 2., 1., (l.y - y - 2.).max(1.), 0x78A34C);
+            if s == 4 || s == 5 {
+                let fallen = ((t / duration - 0.44) * 24.).floor().clamp(0., 5.);
+                p.dot(x + 2., (y + h + 1. + fallen).min(-2.), 0x93DADC);
+            }
         }
         38 => {
-            // Raise an unlit bulb, click on, lower the extinguished bulb.
+            // Lift the dark bulb, tap the base from underneath, then
+            // turn it off and carry the dim bulb back down.
             let x = r.x - 1.;
             let y = r.y - 9.;
-            let lit = s == 3 || s == 4;
-            let glass = if lit { 0xFFCF38 } else { 0xC1BEC0 };
+            let lit = s == 4;
+            let glass = match s {
+                3 => 0xEED69F,
+                4 => 0xFFCF38,
+                5 => 0xD4C4A1,
+                _ => 0xAAB6CC,
+            };
             p.r(x + 1., y, 5., 1., glass);
             p.r(x, y + 1., 7., 4., glass);
             p.r(x + 1., y + 5., 5., 1., glass);
             p.r(x + 2., y + 6., 3., 2., 0x8373A4);
             p.r(x + 2., y + 8., 3., 1., 0x53476F);
+            if s >= 3 {
+                p.r(
+                    x + 2.,
+                    y + 2.,
+                    3.,
+                    1.,
+                    if lit { 0xFFE78B } else { 0x948582 },
+                );
+            }
             if lit {
-                p.r(x + 2., y + 2., 2., 2., 0xFFE78B);
-                for (dx, dy) in [(-3., 2.), (9., 2.), (3., -3.)] {
+                let pulse = ((t / duration - 0.47) * 24.).floor().clamp(0., 3.);
+                for (dx, dy) in [(-2. - pulse, 2.), (8. + pulse, 2.), (3., -1. - pulse)] {
                     p.dot(x + dx, y + dy, 0xEABC4F);
                 }
             }
@@ -1239,6 +1303,38 @@ mod tests {
         assert_eq!(key.x + 5., lock.x + 4.);
         assert_eq!(key.y, lock.y - 2.);
     }
+    #[test]
+    fn scroll_unrolls_between_both_hands_and_closes_below_the_face() {
+        let f = frame(36, 2., 4.).unwrap();
+        let left = hand(&f, 0);
+        let right = hand(&f, 1);
+        let opened = paint(36, 2., 1.);
+        let rolled = paint(36, 3.4, 1.);
+        for h in [left, right] {
+            let x = (FEET_X + (h.x + 1.5) * UNIT) as usize;
+            let y = (FEET_Y + (h.y - 0.5) * UNIT) as usize;
+            assert_ne!(
+                opened.pixels[y * opened.width + x],
+                0,
+                "grip slips from scroll"
+            );
+        }
+        assert!(
+            rolled.pixels.iter().filter(|&&p| p != 0).count() * 2
+                < opened.pixels.iter().filter(|&&p| p != 0).count()
+        );
+    }
+
+    #[test]
+    fn bulb_click_precedes_the_overhead_flash() {
+        let click = frame(38, 1.6, 4.).unwrap();
+        let (l, r) = (hand(&click, 0), hand(&click, 1));
+        assert!((r.x - l.x).abs() <= 2. && (r.y - l.y).abs() <= 2.);
+        assert!(!paint(38, 1.6, 1.).pixels.contains(&0xFFFFCF38));
+        assert!(paint(38, 2.1, 1.).pixels.contains(&0xFFFFCF38));
+        assert!(hand(&frame(38, 2.1, 4.).unwrap(), 1).y < r.y - 4.);
+    }
+
     #[test]
     fn a_leaf_has_two_waves_but_document_has_one_page_turn() {
         let leaf: Vec<_> = [1.4, 1.9, 2.4]
