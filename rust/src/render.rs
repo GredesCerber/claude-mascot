@@ -922,6 +922,21 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         pair_time.clamp(0.0, 10.0)
     };
+    let sharing_laptop = shared_laptop_owner || social_watching_laptop;
+    let laptop_ease = |a, b| corner_ease((laptop_phase - a) / (b - a));
+    let (shared_seat, shared_reach) = if shared_laptop_owner {
+        (
+            laptop_ease(0.0, 0.6) * (1.0 - laptop_ease(9.1, 9.75)),
+            laptop_ease(0.45, 1.2) * (1.0 - laptop_ease(8.85, 9.60)),
+        )
+    } else if social_watching_laptop {
+        (
+            laptop_ease(0.23, 0.92) * (1.0 - laptop_ease(8.95, 9.64)),
+            laptop_ease(1.13, 1.83) * (1.0 - laptop_ease(8.6, 9.28)),
+        )
+    } else {
+        (0.0, 0.0)
+    };
     let angry = p.satisfaction < 30.0 || activity_angry;
     let bob = if let Some(pose) = showcase_pose {
         pose.bob
@@ -972,7 +987,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         0.0
     };
-    let top = if crouching || sitting || typing || social_watching_laptop {
+    let top = if sharing_laptop {
+        // Knees fold onto the planted feet, then both actors are upright
+        // again before the coordinator ends the scene.
+        -11.0 + 3.0 * shared_seat
+    } else if crouching || sitting || typing {
         -8.0
     } else {
         -11.0
@@ -1503,24 +1522,45 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(-11.0, top + 0.5 + open, 2.0, 2.0, palette.highlight);
         px(6.0, top + 1.5 - open, 3.0, 2.0, palette.body);
         px(9.0, top + 0.5 - open, 2.0, 2.0, palette.highlight);
-    } else if social_watching_laptop || shared_laptop_owner {
-        // Both poses reach toward the same world-space laptop, not two
-        // unrelated centers. Only the owner draws the shared prop.
-        // Reach the near edge of the deck, which spans five cells either side.
-        let target = (peer_dx.abs() / (2.0 * UNIT) - 4.0).clamp(6.0, 17.0);
-        let tap = if shared_laptop_owner && (1.0..9.0).contains(&laptop_phase) {
-            if alt(laptop_phase, 6.0) {
-                0.0
-            } else {
-                1.0
-            }
+    } else if sharing_laptop {
+        // Owner and watcher use the same midpoint and rounded deck as the
+        // prop. Only the owner taps, and only while the lid is open.
+        let shared_center = peer_dx.abs() * 0.5 / UNIT;
+        let near_edge = ((shared_center - 5.0) / sx).clamp(5.0, 17.0);
+        let tap = if shared_laptop_owner && (1.2..8.85).contains(&laptop_phase) {
+            f64::from(alt(laptop_phase, 5.0)) * 0.85
         } else {
             0.0
         };
-        px(5.0, top + 3.0, 2.0, 3.0, palette.body);
-        px(6.0, -2.6, (target - 6.0).max(1.0), 1.0, palette.body);
-        px(target - 1.0, -2.8 + tap, 2.0, 1.4, palette.highlight);
-        px(-8.0, top + 3.0, 2.0, 2.0, palette.body);
+        let hand = 6.0 + (near_edge - 6.0) * shared_reach;
+        let hand_y = arm + ((-2.45 + tap) / sy - arm) * shared_reach;
+        let shoulder_x = torso_x + torso_w - 1.0;
+        let shoulder_y = arm + 0.75 * shared_reach;
+        if shared_reach > 0.0 {
+            // Connected elbow and wrist through the whole reach/withdrawal.
+            let elbow = shoulder_y.max(hand_y + 0.5);
+            px(
+                shoulder_x,
+                shoulder_y,
+                (hand + 1.2 - shoulder_x).max(1.0),
+                elbow - shoulder_y + 1.1,
+                palette.body,
+            );
+            px(
+                hand,
+                elbow - 0.5,
+                1.8,
+                (hand_y + 1.6 - elbow + 0.5).max(1.1),
+                palette.body,
+            );
+        }
+        let hand_color = if shared_reach >= 0.62 {
+            palette.highlight
+        } else {
+            palette.body
+        };
+        px(hand, hand_y, 2.0, 2.0, hand_color);
+        px(-8.0, arm, 2.0, 2.0, palette.body);
     } else if activity_strength {
         // Lift on the effort beat, lower into a short breathing pause.
         if strength_raised(state_time) {
@@ -1901,11 +1941,16 @@ fn draw_laptop(c: &mut Canvas, phase: f64, center: f64) {
         10.0 - phase
     }
     .clamp(0.0, 1.0);
-    let cx = (center / UNIT).round() * UNIT;
     // Lid height steps through whole logical pixels: 1..4.
     let lid = 1.0 + (open * 3.0).round();
     let rect = |c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, col: u32| {
-        c.rect(cx + x * UNIT, FEET_Y + y * UNIT, w * UNIT, h * UNIT, col);
+        c.rect(
+            center + x * UNIT,
+            FEET_Y + y * UNIT,
+            w * UNIT,
+            h * UNIT,
+            col,
+        );
     };
 
     // The matte rear lid faces the viewer; no display content faces outward.
@@ -2883,6 +2928,68 @@ mod tests {
             samples[1] > samples[2] + 20,
             "hand must return after contact"
         );
+    }
+
+    #[test]
+    fn shared_laptop_reaches_only_after_opening_and_retracts_during_close() {
+        let mut renderer = Renderer::new().unwrap();
+        for scale in [0.75, 1.0, 3.0] {
+            for facing in [-1.0, 1.0] {
+                let mut props = [None; 2];
+                for (ri, role) in [SocialRole::Initiator, SocialRole::Partner]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let owner = ri == 0;
+                    let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
+                    pet.display_scale = scale;
+                    pet.facing = facing;
+                    pet.state = if owner { State::Laptop } else { State::Social };
+                    pet.social = Some(crate::social::SocialActivity {
+                        kind: SocialKind::ShareLaptop,
+                        role,
+                        partner_id: 2,
+                        elapsed: 0.0,
+                        partner_offset: crate::Vec2::new(139.0 * scale * facing, 0.0),
+                    });
+                    let shade = crate::palette::Palette::from_rgb(pet.body_color).highlight;
+                    let mut frame = |pet: &mut Pet, phase| {
+                        pet.social.as_mut().unwrap().elapsed = phase;
+                        let buffer = renderer.frame_scaled(pet, false, scale);
+                        let mut top = usize::MAX;
+                        let mut palm = 0;
+                        for (i, &px) in buffer.pixels.iter().enumerate() {
+                            if px == 0 {
+                                continue;
+                            }
+                            let x = (i % buffer.width) as f64;
+                            let y = (i / buffer.width) as f64;
+                            let front = (x - FEET_X * scale) * facing;
+                            if front.abs() <= 10.0 * scale {
+                                top = top.min(i / buffer.width);
+                            }
+                            if px == shade && front > 42.0 * scale && y > (FEET_Y - 24.0) * scale {
+                                palm += 1;
+                            }
+                        }
+                        (top, palm, buffer.pixels.contains(&0xFF5B5653))
+                    };
+                    let opening = frame(&mut pet, 0.16);
+                    let typing = frame(&mut pet, 2.0);
+                    let closing = frame(&mut pet, 9.83);
+                    assert!(typing.0 != usize::MAX && closing.0 != usize::MAX);
+                    let rise = (typing.0 as f64 - closing.0 as f64) / scale;
+                    assert!(
+                        rise >= 9.0,
+                        "should stand before the scene ends: {scale}, {role:?}"
+                    );
+                    assert!(opening.1 == 0 && typing.1 > 0 && closing.1 == 0,
+                        "reach must rise and retract within the shared scene: {scale}, {role:?}, {opening:?}, {typing:?}, {closing:?}");
+                    props[ri] = Some(typing.2);
+                }
+                assert_eq!(props, [Some(true), Some(false)]);
+            }
+        }
     }
 
     #[test]

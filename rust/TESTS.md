@@ -13,6 +13,7 @@ Run `cargo test --locked --all-targets` on Windows; narrower asset smoke: `cargo
 | MOT-07 | Gallery: selected identity and palette, common scene duration and renderer, reset/replay and a gallery-only neutral pause | `animation_gallery` unit tests; live playback intentionally differs in scale, gaze, speech and collisions |
 | MOT-08 | Social: Greeting, HighFive, DanceTogether, ShareLaptop, Comfort; invitations, pair clock/role, support loss and interruption | `social_regression`, `social_approach_regression`, renderer tests |
 | MOT-08-HF | HighFive: initiator goes first, both raised palms meet without passing through, then separate; actual renderer pixels, both roles and 75/100/300% | `cargo test --locked --lib high_five_reply` |
+| MOT-08-LAPTOP | ShareLaptop: one centred prop; seat/reach/withdraw follow lid phase instead of snapping on/off. CPU renderer pixels in either direction at 75/100/300%; coordinator/wire state unchanged. | `cargo test --locked --lib shared_laptop` |
 | MOT-09 | Social: Tag, Tower, Leapfrog, RoughPlay; dynamic formation, collision/gravity, timeouts, strikes and cleanup | `social_play_regression`, `group_tower_regression`, `leapfrog_scale_regression`, `impact_regression`, `five_pet_integration` |
 | MOT-10 | Native and settings: mapped window lifecycle, support identity, locale and UI controls, DPI geometry without physical-device claims | `native_desktop_regression`, `native_lifecycle`, settings/preferences/locale tests |
 
