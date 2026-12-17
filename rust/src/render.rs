@@ -1477,7 +1477,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let delay = if partner { 2.0 / 12.0 } else { 0.0 };
         let release = if partner { 0.08 } else { 0.0 };
         let lift = ease(delay, 6.0 / 12.0) * (1.0 - ease(10.0 / 12.0 + release, 18.0 / 12.0));
-        let strike = ease(6.0 / 12.0, 8.0 / 12.0) * (1.0 - ease(9.0 / 12.0, 12.0 / 12.0));
+        let strike = ease(6.0 / 12.0, 8.0 / 12.0) * (1.0 - ease(9.0 / 12.0, 1.0));
         let recoil = ease(9.0 / 12.0, 10.0 / 12.0) * (1.0 - ease(10.0 / 12.0, 14.0 / 12.0));
 
         // Aim the *outside edge* of each palm at the same world midpoint.
