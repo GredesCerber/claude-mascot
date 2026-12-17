@@ -364,8 +364,8 @@ mod tests {
 
     #[test]
     fn both_wrists_through_each_native_pose_avoid_one_frame_teleports() {
-        for id in 45..=49 {
-            let d = CATALOG[id].duration;
+        for (id, spec) in CATALOG.iter().enumerate().take(50).skip(45) {
+            let d = spec.duration;
             let mut previous = [Vec2::new(-8., -8.), Vec2::new(6., -8.)];
             let mut active = 0;
             for t in (0..=(d * 1000.) as u32).step_by(83) {

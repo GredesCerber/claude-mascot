@@ -63,11 +63,6 @@ fn tiny_game_input(t: f64, q: usize) -> usize {
         2
     }
 }
-fn bar_height(q: usize) -> f64 {
-    [
-        -5., -5., -5., -8., -13., -18., -18., -13., -8., -5., -5., -5.,
-    ][q]
-}
 /// The moving cube is palm-owned until the contact beat. From there the
 /// stack owns it while the empty hand withdraws and the feet stay on the desk.
 fn stacking_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
