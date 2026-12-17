@@ -2689,6 +2689,14 @@ mod tests {
                         early[usize::from(reverse)].2 < early[usize::from(!reverse)].2,
                         "initiator lifts first at {scale} / {unscaled_gap} / {reverse}: {early:?}"
                     );
+                    if scale == 1.0 {
+                        let before_left = palm(&mut pair[0], 7);
+                        let before_right = palm(&mut pair[1], 7);
+                        assert!(
+                            before_right.0 > before_left.1 + 1,
+                            "no touch before the impact beat"
+                        );
+                    }
                     for tick in [8, 9] {
                         let left = palm(&mut pair[0], tick);
                         let right = palm(&mut pair[1], tick);
@@ -2697,7 +2705,16 @@ mod tests {
                             "palms share contact height"
                         );
                         let gap = right.0 - left.1 - 1;
-                        assert!((-1..=2).contains(&gap), "palms touch without interpenetrating at {scale} / {unscaled_gap}: gap {gap}");
+                        assert!(
+                            (-1..=2).contains(&gap),
+                            "palms touch at {scale} / {unscaled_gap}: gap {gap}"
+                        );
+                        if scale == 1.0 {
+                            assert!(gap >= 0, "mirrored palms do not overlap at native scale");
+                            let midpoint = (pair[0].pos.x + pair[1].pos.x) * 0.5;
+                            assert!((f64::from(left.1 + 1) - midpoint).abs() <= 1.0);
+                            assert!((f64::from(right.0) - midpoint).abs() <= 1.0);
+                        }
                     }
                     let left = palm(&mut pair[0], 11);
                     let right = palm(&mut pair[1], 11);
@@ -2856,17 +2873,18 @@ mod tests {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.time = 1.0;
         pet.state = State::Social;
-        pet.state_time = 0.65;
+        pet.state_time = 8.0 / 12.0;
         pet.social = Some(crate::social::SocialActivity {
             kind: SocialKind::HighFive,
             role: SocialRole::Initiator,
             partner_id: 2,
-            elapsed: 0.65,
+            elapsed: 8.0 / 12.0,
             partner_offset: crate::Vec2::new(80.0, 0.0),
         });
         pet.facing = 1.0;
         let right_facing = renderer.frame(&pet, false).pixels.clone();
         pet.facing = -1.0;
+        pet.social.as_mut().unwrap().partner_offset.x = -80.0;
         let left_facing = renderer.frame(&pet, false).pixels.clone();
         let hand_bounds = |pixels: &[u32]| {
             let mut xs = (WIDTH, 0);
@@ -2890,10 +2908,13 @@ mod tests {
             left.1 < FEET_X as usize,
             "left-facing lead hand should reach left"
         );
-        let right_offset = (right.0 + right.1) as f64 * 0.5 - FEET_X;
-        let left_offset = FEET_X - (left.0 + left.1) as f64 * 0.5;
+        // The contact is the palm edge, not its midpoint. Centering the
+        // whole palm on the meeting point would overlap the opposite pet.
+        let right_offset = (right.1 + 1) as f64 - FEET_X;
+        let left_offset = FEET_X - left.0 as f64;
         assert!((right_offset - 40.0).abs() <= 1.0);
         assert!((left_offset - 40.0).abs() <= 1.0);
+        assert!((left_offset - right_offset).abs() <= 1.0);
     }
 
     #[test]
