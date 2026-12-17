@@ -629,7 +629,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         0.0
     };
     let palette = crate::palette::Palette::from_rgb(p.body_color);
-    let sitting = matches!(p.state, State::Sit | State::Sleep | State::Ledge)
+    let grip = p.corner_grip();
+    let sitting = (matches!(p.state, State::Sit | State::Sleep)
+        || (p.state == State::Ledge && grip.is_none()))
         || (!p.dragging
             && p.state == State::Social
             && p.social
@@ -665,7 +667,16 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let brace = descending && vy >= 450.0;
     let launch = rising && vy < -450.0;
     let edge_climbing = climbing && !p.climb_front;
-    let grip = if edge_climbing { p.corner_grip() } else { None };
+    use crate::engine::corner_ease;
+    let (gap, rim_x, open) = grip.unwrap_or((0., 0., 0.));
+    let rim_x = rim_x / UNIT;
+    let reach = corner_ease((79. - gap) / 25.);
+    let load = corner_ease((73. - gap) / 15.) * corner_ease(gap / 31.);
+    let profile_shape = if grip.is_some() {
+        1. - open
+    } else {
+        f64::from(edge_climbing)
+    };
     let social = if !p.dragging { p.social.as_ref() } else { None };
     // The first pet raises a palm; the other answers two ticks later.
     // Spacing may turn a walker around, so remember the original side.
@@ -770,6 +781,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         pose.bob
     } else if nod || p.returning_nod() {
         1.0
+    } else if grip.is_some() {
+        // Loading the wrist raises the shoulder; the knees lift around it.
+        -(if pull && climbing { 1. - reach } else { 0. }) - 1.35 * load
     } else if climbing {
         if pull {
             -1.0
@@ -846,6 +860,23 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 -leg_top - if lifted { 2.0 } else { 0.0 },
                 palette.shadow,
             );
+        } else if grip.is_some() {
+            let traditional = if i / 2 == climb_phase / 3 {
+                if pull {
+                    1.
+                } else {
+                    2.
+                }
+            } else {
+                0.
+            };
+            let tuck = if i / 2 == 0 {
+                2.5 * corner_ease((65. - gap) / 55.)
+            } else {
+                2.2 * corner_ease((51. - gap) / 48.)
+            };
+            let lift = (traditional * (1. - reach) + tuck * reach) * (1. - open);
+            px(*lx - lift * 0.42, -4., 1., 4. - lift, palette.shadow);
         } else if climbing {
             let pair_phase = climb_phase / 3;
             let pair = i / 2;
@@ -984,27 +1015,23 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         8.0
     };
+    let torso_x = -6. + 2. * profile_shape;
+    let torso_w = 12. - 3. * profile_shape;
     px(
-        (if edge_climbing { -4.0 } else { -6.0 }) + torso_shift,
+        torso_x + torso_shift,
         top,
-        if edge_climbing { 9.0 } else { 12.0 },
+        torso_w,
         torso_height,
         palette.body,
     );
     px(
-        if edge_climbing { -4.0 } else { -6.0 },
-        top + torso_height - 1.0,
-        if edge_climbing { 9.0 } else { 12.0 },
-        1.0,
+        torso_x,
+        top + torso_height - 1.,
+        torso_w,
+        1.,
         palette.shadow,
     );
-    px(
-        if edge_climbing { -3.0 } else { -5.0 },
-        top,
-        3.0,
-        1.0,
-        palette.highlight,
-    );
+    px(torso_x + 1., top, 3., 1., palette.highlight);
     drop(px);
     if laptop_front {
         draw_laptop(
@@ -1114,29 +1141,53 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         };
         px(-8.0, top + rear, 2.0, 2.0, palette.body);
         px(6.0, top + front, 2.0, 2.0, palette.body);
-    } else if let Some(gap) = grip {
-        // The wrist is locked to the actual corner while the shoulder
-        // rises past it. The trailing hand pushes, then swings out as a
-        // counterweight. Mirror both with the existing side-view transform.
-        let rim = -gap / UNIT;
-        let shoulder = (top + 4.).clamp(rim - 4., rim + 4.);
-        px(
-            -5.,
-            shoulder.min(rim),
-            1.5,
-            (rim - shoulder).abs() + 1.,
-            palette.shadow,
-        );
-        px(-7.5, rim - 1., 4., 2., palette.body);
-        px(-7.5, rim - 1., 2., 1., palette.highlight);
-        px(-7.5, rim + 1., 1., 1., palette.shadow);
-        if gap > 35. {
-            px(-6., rim + 3., 2., 2., palette.body);
-        } else {
-            let lift = if gap > 15. { 1. } else { 3. };
-            px(4., top + 4. - lift, 2., lift + 1., palette.body);
-            px(5., top + 3. - lift, 2., 2., palette.body);
+    } else if grip.is_some() {
+        let side_reach = [-2., -1., 0., 1., 0., -1.][climb_phase];
+        // Stay locked in world coordinates until the corner passes the
+        // shoulder. Then open the paw and draw it back toward neutral.
+        let release = corner_ease((rim_x + 3.8) / 4.);
+        let engage = reach * (1. - release);
+        let lerp = |a, b, t| a + (b - a) * t;
+        let rest_x = lerp(-5., -6.4, open);
+        let rest_y = top + lerp(side_reach + 1., 4., open);
+        let hand_x = lerp(rest_x, rim_x - 1.1, engage);
+        let hand_y = lerp(rest_y, -gap / UNIT, engage);
+        let shoulder_x = -4. + open * -2.;
+        let shoulder_y = top + 4.;
+        // Overlapping pixel steps connect palm and shoulder throughout reach.
+        let joints = ((hand_x - shoulder_x).abs().max((hand_y - shoulder_y).abs()) * 1.4)
+            .ceil()
+            .clamp(1., 24.) as usize;
+        for step in 0..=joints {
+            let t = step as f64 / joints as f64;
+            px(
+                lerp(shoulder_x, hand_x, t) - 0.75,
+                lerp(shoulder_y, hand_y, t) - 0.55,
+                1.5,
+                1.3,
+                palette.shadow,
+            );
         }
+        let width = 2. + 2. * engage;
+        px(hand_x - 1.6, hand_y - 1., width, 2., palette.body);
+        px(
+            hand_x - 1.6,
+            hand_y - 1.,
+            1. + engage,
+            1.,
+            palette.highlight,
+        );
+        let balance = corner_ease((43. - gap) / 42.) * (1. - open);
+        let back_x = lerp(-6., 6. + 0.9 * balance, reach.max(open));
+        let back_y = lerp(
+            top + 4. - side_reach,
+            top + 3. - 2.2 * balance,
+            reach.max(open),
+        );
+        if back_x > 4. {
+            px(4., back_y + 0.7, back_x - 3.5, 1.15, palette.shadow);
+        }
+        px(back_x, back_y, 2., 2. + 0.8 * balance, palette.body);
     } else if edge_climbing {
         // Facing points away from the window: both hands must stay on the
         // inward edge (negative local x), mirrored together at the other side.
@@ -1428,15 +1479,25 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     };
     // Keep a visible glance at 100% scale while staying within the face.
     // The local pixel unit is 5 physical pixels.
-    let eye_offset_x = gaze_x * facing_sign * 0.5 + if edge_climbing { 1.0 } else { 0.0 };
+    let eye_offset_x = gaze_x * facing_sign * 0.5 + profile_shape;
     let eye_offset_y = gaze_y * 0.3;
     for eye in [-4.0, 3.0] {
         if climbing && p.climb_front {
             continue;
         } // Back view against the glass.
-        if edge_climbing && eye > 0.0 {
+        if eye > 0.0 && profile_shape > 0.0 {
+            if profile_shape < 0.99 {
+                let width = (1. - profile_shape) * 1.6;
+                px(
+                    eye - 0.3 + eye_offset_x,
+                    top + 3.1,
+                    width,
+                    1.6,
+                    palette.eyes,
+                );
+            }
             continue;
-        } // Profile toward the rim.
+        }
         if p.state == State::Sleep || activity_closed_eyes || blink {
             px(eye - 0.3, top + 3.2, 1.6, 0.6, palette.eyes);
         } else if p.state == State::Happy || nod {
@@ -1465,7 +1526,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     if matches!(
         p.state,
         State::Happy | State::Sit | State::Ledge | State::Peek
-    ) {
+    ) && grip.is_none()
+    {
         px(-5.5, top + 4.6, 1.5, 0.8, 0xAAFF8C96);
         px(4.0, top + 4.6, 1.5, 0.8, 0xAAFF8C96);
     }

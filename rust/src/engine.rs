@@ -22,7 +22,8 @@ use crate::{Rect, Vec2, WindowInfo, World};
 
 const BODY_HALF_WIDTH: f64 = 24.0;
 // Distance to the top at which a side-climber can hook a raised paw.
-const CORNER_REACH: f64 = 60.0;
+const CORNER_REACH: f64 = 79.0;
+const CORNER_ROLLOVER_TIME: f64 = 0.52;
 const MAX_SUPPORT_STEP: f64 = 45.0;
 pub(crate) const GRAVITY: f64 = 2_200.0;
 const WALK_SPEED: f64 = 55.0;
@@ -146,6 +147,7 @@ pub struct Pet {
     /// Front-surface climbing uses a back view; edge climbing hugs the rim.
     pub climb_front: bool,
     pub(crate) climb_face_fraction: f64,
+    corner_rollover: bool,
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
     leapfrog_arc: Option<crate::leapfrog::Arc>,
@@ -312,6 +314,7 @@ impl Pet {
             gaze: Vec2::default(),
             climb_front: false,
             climb_face_fraction: 0.5,
+            corner_rollover: false,
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
@@ -1105,24 +1108,37 @@ impl Pet {
             return;
         }
         if self.state == State::Ledge {
-            if self.state_time > self.state_duration.max(0.35) {
-                self.set_state(State::Idle, 0.0);
-            }
             if let Some(i) = self.current_surface_index(world) {
-                // Automatic routes already own their rollover. Manual side
-                // climbs reach the same corner but otherwise sit in midair.
-                if !self.climb_front
-                    && !self.has_exploration_route()
-                    && !world.windows[i].is_desktop_icon
-                {
+                if self.corner_rollover {
                     let rect = world.windows[i].rect;
-                    let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0);
+                    let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.);
                     let inset = half.min(rect.w / 2.);
-                    let target = self.pos.x.max(rect.x + inset).min(rect.right() - inset);
-                    let step = 2. * half * dt / 0.4;
-                    self.pos.x += (target - self.pos.x).clamp(-step, step);
+                    let edge = if self.facing < 0. {
+                        rect.x
+                    } else {
+                        rect.right()
+                    };
+                    let time = self.state_time;
+                    // Hold at the rim; accelerate onto the window, then settle
+                    // instead of sliding sideways and snapping to a new pose.
+                    let transfer = corner_ease((time - 0.07) / 0.45);
+                    let next = edge + self.facing * (half - (half + inset) * transfer);
+                    if world.windows[i].fullscreen
+                        || covered(
+                            world,
+                            Vec2::new(next.clamp(rect.x, rect.right()), rect.y + 1.),
+                            i,
+                        )
+                    {
+                        self.detach_lost_support();
+                        return;
+                    }
+                    self.pos.x = next;
                 }
                 self.follow_surface(i, world);
+            }
+            if self.state_time > self.state_duration.max(0.35) {
+                self.set_state(State::Idle, 0.0);
             }
             return;
         }
@@ -1776,7 +1792,9 @@ impl Pet {
         if let Some(old) = self.surface_prev {
             let dx = current.x - old.x;
             let dy = current.y - old.y;
-            if self.state == State::Climb && !self.climb_front && !world.windows[i].is_desktop_icon
+            if (self.state == State::Climb && !self.climb_front
+                || (self.state == State::Ledge && self.corner_rollover))
+                && !world.windows[i].is_desktop_icon
             {
                 // Follow the *gripped edge*, not the top-left of a resizable
                 // window. Release at our last position before a distant jump.
@@ -1875,11 +1893,10 @@ impl Pet {
         self.set_state(State::Fall, 0.0);
     }
 
-    /// Distance from feet to the top in unscaled pixels. Only a side
-    /// climber already attached to a live edge can reach over the rim.
-    pub(crate) fn corner_grip(&self) -> Option<f64> {
-        if self.state != State::Climb || self.climb_front || self.dragging || self.surface.is_none()
-        {
+    /// Local rim coordinates in pixels before display scaling, with a single
+    /// marker for the naturally blended exit from the side profile.
+    pub(crate) fn corner_grip(&self) -> Option<(f64, f64, f64)> {
+        if self.climb_front || self.dragging || self.surface.is_none() {
             return None;
         }
         let rect = self.surface_prev?;
@@ -1891,8 +1908,15 @@ impl Pet {
         };
         let gap = (self.pos.y - rect.y) / scale;
         let distance = (self.pos.x - edge) * self.facing / scale;
-        ((0.0..=CORNER_REACH).contains(&gap) && (distance - BODY_HALF_WIDTH).abs() <= 1.)
-            .then_some(gap)
+        if self.state == State::Ledge && self.corner_rollover {
+            let open = corner_ease((self.state_time - 0.15) / 0.27);
+            Some((0., -distance, open))
+        } else {
+            (self.state == State::Climb
+                && (0.0..=CORNER_REACH).contains(&gap)
+                && (distance - BODY_HALF_WIDTH).abs() <= 1.)
+                .then_some((gap, -distance, 0.))
+        }
     }
 
     fn update_climb(&mut self, dt: f64, world: &World) {
@@ -1914,11 +1938,29 @@ impl Pet {
         } else {
             side + self.facing * BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)
         };
-        self.pos.y -= 65.0 * dt;
+        let corner = !self.climb_front && !self.has_exploration_route() && !w.is_desktop_icon;
+        let scale = self.display_scale.clamp(0.5, 3.0);
+        let gap = (self.pos.y - w.rect.y) / scale;
+        let speed = if corner && gap < CORNER_REACH {
+            // Nearly still as the paw takes the load; quicker once pulled
+            // over the wrist. Soften the last few pixels into the rim hold.
+            let catch = corner_ease(1. - (gap - 58.).abs() / 14.);
+            let pull = corner_ease(1. - (gap - 25.).abs() / 27.);
+            let settle = 0.78 + 0.22 * corner_ease(gap / 11.);
+            let local_scale = 1. + (scale - 1.) * corner_ease((CORNER_REACH - gap) / 15.);
+            (65. - 51. * catch + 44. * pull) * settle * local_scale
+        } else {
+            65.
+        };
+        self.pos.y -= speed * dt;
         if self.pos.y <= w.rect.y {
             self.pos.y = w.rect.y;
             self.surface = Some(i);
-            self.set_state(State::Ledge, 0.45);
+            self.set_state(
+                State::Ledge,
+                if corner { CORNER_ROLLOVER_TIME } else { 0.45 },
+            );
+            self.corner_rollover = corner;
         }
         // Hands can grip a window whose bottom is slightly above the floor.
         // Keep the feet at their physical height instead of snapping them up.
@@ -3065,6 +3107,7 @@ impl Pet {
             self.social = None;
         }
         if self.state != state {
+            self.corner_rollover = false;
             self.state = state;
             self.state_time = 0.0;
         }
@@ -3298,6 +3341,11 @@ fn title_hash(title: &str) -> u64 {
     title.hash(&mut hasher);
     hasher.finish()
 }
+pub(crate) fn corner_ease(t: f64) -> f64 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
 pub(crate) fn covered(world: &World, p: Vec2, index: usize) -> bool {
     world
         .windows

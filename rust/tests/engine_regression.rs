@@ -1003,3 +1003,82 @@ fn corner_grip_manual_climb_shifts_weight_onto_the_window() {
         assert_eq!(p.pos.y, 300.);
     }
 }
+
+#[test]
+fn corner_load_and_transfer_use_a_weighted_arc_on_both_sides() {
+    for start in [260., 700.] {
+        let mut w = world();
+        w.windows
+            .push(window(41, Rect::new(200., 300., 550., 320.)));
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 385.));
+        p.command(Command::Climb, &w);
+        let mut observed = [0_f64; 3];
+        let mut travel = Vec::new();
+        for _ in 0..420 {
+            let before = p.pos;
+            p.update(1. / 120., &w);
+            let dy = (p.pos.y - before.y).abs();
+            let dx = (p.pos.x - before.x).abs();
+            if p.state == State::Climb {
+                let gap = p.pos.y - 300.;
+                for (i, zone) in [77.0..82., 56.5..59.5, 23.0..27.].iter().enumerate() {
+                    if zone.contains(&gap) {
+                        observed[i] = observed[i].max(dy);
+                    }
+                }
+            }
+            if p.state == State::Ledge {
+                travel.push(dx);
+            }
+            if p.state == State::Idle {
+                break;
+            }
+        }
+        assert_eq!(p.state, State::Idle);
+        assert!(observed.iter().all(|&v| v > 0.));
+        assert!(
+            observed[1] < observed[0] * 0.5,
+            "no visible loading of the wrist"
+        );
+        assert!(
+            observed[2] > 2. * observed[1],
+            "no acceleration after taking the load"
+        );
+        assert!(travel.len() > 50);
+        assert!(travel[..6].iter().all(|&v| v < 0.01), "no pause on the rim");
+        let fast = travel[26..35].iter().copied().fold(0., f64::max);
+        assert!(
+            (0.9..1.6).contains(&fast),
+            "transfer stalled or snapped: {fast}"
+        );
+        assert!(
+            travel.last().unwrap() < &0.15,
+            "transfer does not ease to rest"
+        );
+        assert!((travel.iter().sum::<f64>() - 48.).abs() < 0.02);
+    }
+}
+
+#[test]
+fn corner_loss_during_the_weight_transfer_becomes_a_fall_immediately() {
+    let mut w = world();
+    w.windows
+        .push(window(41, Rect::new(200., 300., 550., 320.)));
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(700., 310.));
+    p.command(Command::Climb, &w);
+    for _ in 0..150 {
+        p.update(1. / 120., &w);
+        if p.state == State::Ledge && p.state_time > 0.125 {
+            break;
+        }
+    }
+    assert_eq!(p.state, State::Ledge);
+    let before = p.pos;
+    w.windows.clear();
+    p.update(1. / 120., &w);
+    assert_eq!(p.state, State::Fall);
+    assert!(p.surface.is_none());
+    assert_eq!(p.pos.x, before.x);
+    p.update(1. / 120., &w);
+    assert!(p.pos.y > before.y);
+}
