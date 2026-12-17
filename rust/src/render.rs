@@ -724,7 +724,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         [8., 6., 10., 7.][profile]
     };
-    let settle = if p.state == State::Idle && !p.dragging {
+    // A moved perch takes over the entire balance silhouette; an idle
+    // walk settle must not add its old gait lean on top of the new reaction.
+    let settle = if p.state == State::Idle && !p.dragging && balance.is_none() {
         p.walk_idle_distance
             .filter(|_| p.state_time < WALK_SETTLE_TIME)
     } else {

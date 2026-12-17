@@ -452,7 +452,7 @@ impl Pet {
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
             self.counterbalance = None;
         }
-        if self.state != State::Idle || self.dragging {
+        if self.state != State::Idle || self.dragging || self.balance_pose().is_some() {
             self.walk_idle_distance = None;
         } else if let Some((distance, facing)) = stopped_pose {
             self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
@@ -4024,6 +4024,41 @@ mod responsive_engine_tests {
         world.windows[0].rect.x += dx;
         p.update_window_motion(&world);
         p
+    }
+
+    #[test]
+    fn motion_preview_balance_owns_the_idle_handoff_then_releases_for_landing() {
+        let mut p = shifted_window(12., |p| p.state_duration = 10.);
+        assert!(p.balance_pose().is_some());
+        p.time += 2. / 12.;
+        p.walk_idle_distance = Some(10.);
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        let overlay = renderer.frame(&p, false).pixels.clone();
+        let mut control = p.clone();
+        control.walk_idle_distance = None;
+        assert!(overlay == renderer.frame(&control, false).pixels);
+
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        world.windows[0].rect.x += 12.;
+        p.update(1. / 240., &world);
+        assert!(p.balance_pose().is_some());
+        assert_eq!(p.walk_idle_distance, None);
+        let before = p.pos;
+        p.jump();
+        assert_eq!(p.state, State::Jump);
+        assert!(p.balance_pose().is_none());
+        for _ in 0..500 {
+            p.update(1. / 240., &world);
+            if p.state == State::Land {
+                break;
+            }
+        }
+        assert_eq!(p.state, State::Land);
+        assert_eq!(p.pos.y, before.y);
+        assert!(p.squash > 0.375);
+        assert!(p.balance_pose().is_none());
+        assert!(p.corner_grip().is_none());
+        assert_eq!(p.walk_idle_distance, None);
     }
 
     #[test]
