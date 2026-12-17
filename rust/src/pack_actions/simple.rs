@@ -388,6 +388,9 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     if matches!(id, 16 | 18) {
         return super::restaged::frame(id, t, duration);
     }
+    if matches!(id, 61 | 64) {
+        return Some(super::gallery_61_65::frame(id, t, duration));
+    }
     if !IDS.contains(&id) {
         return None;
     }
@@ -637,6 +640,10 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
         if !front {
             super::wave71::draw(c, id, t, facing, duration);
         }
+        return;
+    }
+    if matches!(id, 61 | 64) {
+        super::gallery_61_65::draw(c, id, t, facing, duration, front);
         return;
     }
     let Some(f) = frame(id, t, duration) else {

@@ -6,6 +6,7 @@ use crate::{
 };
 mod advanced;
 mod gallery_56_60;
+mod gallery_61_65;
 mod redraw_first;
 mod restaged;
 mod revised;

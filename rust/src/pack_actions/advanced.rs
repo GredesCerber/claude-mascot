@@ -172,6 +172,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
     if id == 21 && t > 0. && t < d {
         return Some(stacking_pose(t, d).0);
     }
+    if matches!(id, 60 | 62 | 63) {
+        return Some(super::gallery_61_65::frame(id, t, d));
+    }
     if !IDS.contains(&id) {
         return None;
     }
@@ -855,6 +858,10 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
     }
     if IDS.contains(&id) && super::wave71::owns(id) {
         super::wave71::draw(c, id, t, facing, d);
+        return;
+    }
+    if matches!(id, 60 | 62 | 63) {
+        super::gallery_61_65::draw(c, id, t, facing, d, false);
         return;
     }
     let Some(f) = frame(id, t, d) else {
@@ -1574,6 +1581,10 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
     }
     if matches!(id, 15 | 17 | 19) {
         return super::restaged::draw(c, id, t, facing, d, true);
+    }
+    if matches!(id, 60 | 62 | 63) {
+        super::gallery_61_65::draw(c, id, t, facing, d, true);
+        return;
     }
     let Some(f) = frame(id, t, d) else {
         return;
