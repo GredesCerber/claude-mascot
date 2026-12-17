@@ -329,9 +329,11 @@ fn dizzy(p: &mut Ink<'_>, u: f64, f: &Frame) {
 fn alert(p: &mut Ink<'_>, u: f64, f: &Frame) {
     let r = palm(f, 1);
     let x = tween(15., 11., progress(u, 5., 9.)) + tween(0., 2., progress(u, 25., 30.));
-    let y = tween(-12., -19., progress(u, 3., 8.)) + tween(0., 11., progress(u, 24., 31.));
+    const PLACARD_H: f64 = 11.;
+    let y = (tween(-12., -19., progress(u, 3., 8.)) + tween(0., 7., progress(u, 24., 31.)))
+        .min(-PLACARD_H - 1.);
     layered(p, pixels(u, 3., 8., 26., 32.), |p| {
-        p.r(x + 1., y, 10., 11., INK);
+        p.r(x + 1., y, 10., PLACARD_H, INK);
         p.r(x, y + 2., 12., 7., INK);
         p.r(x + 1., y + 1., 10., 9., PINK);
         p.line(x + 3., y + 2., 6., 0xF1AFCB);
@@ -355,13 +357,14 @@ fn alert(p: &mut Ink<'_>, u: f64, f: &Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::{FEET_Y, HEIGHT, WIDTH};
     #[test]
     fn five_storyboards_stage_distinct_paws_and_body_then_clear_all_props() {
         for id in 25..=29 {
             let spec = &crate::activities::CATALOG[id];
             let mut torso = std::collections::HashSet::new();
             let mut hands = std::collections::HashSet::new();
-            let mut card = Canvas::new(280, 240);
+            let mut card = Canvas::new(WIDTH, HEIGHT);
             for tick in 0..=((spec.duration * 12.).floor() as u32) {
                 let t = f64::from(tick) / 12.;
                 let authored = frame(id, t, spec.duration);
@@ -373,11 +376,17 @@ mod tests {
                     for facing in [-1., 1.] {
                         card.clear();
                         draw(&mut card, id, t, facing, spec.duration);
-                        assert!((0..240).all(|y| {
-                            card.pixels[y * 280] == 0 && card.pixels[y * 280 + 279] == 0
+                        assert!((0..HEIGHT).all(|y| {
+                            card.pixels[y * WIDTH] == 0 && card.pixels[y * WIDTH + WIDTH - 1] == 0
                         }));
-                        assert!(card.pixels[..280].iter().all(|&px| px == 0));
-                        assert!(card.pixels[216 * 280..].iter().all(|&px| px == 0));
+                        assert!(card.pixels[..WIDTH].iter().all(|&px| px == 0));
+                        assert!(
+                            card.pixels[FEET_Y as usize * WIDTH..]
+                                .iter()
+                                .all(|&px| px == 0),
+                            "prop below support: {} tick={tick} facing={facing}",
+                            spec.slug
+                        );
                     }
                 }
             }
