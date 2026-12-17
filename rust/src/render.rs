@@ -44,6 +44,7 @@ pub(crate) fn body_angle(p: &Pet) -> f64 {
 }
 
 pub(crate) const WALK_SETTLE_TIME: f64 = 0.16;
+const SLEEP_SETTLE_TIME: f64 = 4.0 / 12.0;
 
 /// Sprite gestures share one stepped clock; world-space physics stays at 240 Hz.
 /// Planted legs compensate root translation between held gesture poses.
@@ -289,11 +290,13 @@ impl Renderer {
             }
         }
         if pet.state == State::Sleep && !pet.dragging {
-            // A short trail forms and drifts away on the stepped sleep clock.
+            // Suppress the first exhale during the entry pose, without
+            // retiming the established sleeping cycle afterwards.
             let t = pose_time(pet.state_time);
+            let settling = pet.sleep_origin.is_some() && t < SLEEP_SETTLE_TIME;
             let period = [3.5, 2.75, 4.5, 3.0][pet.motion_profile()];
             let phase = (t / period).fract();
-            if (0.06..0.94).contains(&phase) {
+            if !settling && (0.06..0.94).contains(&phase) {
                 let label = if phase < 0.3 {
                     "z"
                 } else if phase < 0.6 {
@@ -799,6 +802,52 @@ impl ChaseFootprint {
     }
 }
 
+fn ambient_breath(p: &Pet, tick: u64, state_time: f64, resting: bool) -> (u64, bool) {
+    // Fixed traits vary cadence and phase without changing the RNG or physics.
+    let profile = p.motion_profile();
+    let period = if p.state == State::Sleep {
+        [55, 45, 67, 51][profile]
+    } else {
+        [40, 29, 51, 34][profile]
+    };
+    let cycle = (tick % period + p.id.wrapping_sub(1) % 120 * 17) % period;
+    let inhale = if p.catching_breath() {
+        (2.0 / 12.0..6.0 / 12.0).contains(&state_time)
+    } else {
+        resting && cycle < period / 3
+    };
+    (cycle, inhale)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SleepOrigin {
+    seated: bool,
+    lift: f64,
+}
+impl SleepOrigin {
+    pub(crate) fn capture(p: &Pet) -> Self {
+        let seated = matches!(p.state, State::Sit | State::Ledge);
+        let state_time = pose_time(p.state_time);
+        let resting = matches!(p.state, State::Idle | State::Sit)
+            && !p.dragging
+            && p.social.is_none()
+            && state_time >= 0.5;
+        let tick = (pose_time(p.time) * 12.0).round() as u64;
+        let (_, inhale) = ambient_breath(p, tick, state_time, resting);
+        let tuck = if p.state == State::Sit {
+            (2.0 - (state_time * 12.0).floor()).max(0.0)
+        } else if seated {
+            0.0
+        } else {
+            3.0
+        };
+        Self {
+            seated,
+            lift: tuck + f64::from(inhale),
+        }
+    }
+}
+
 fn draw_claude(c: &mut Canvas, p: &Pet) {
     let animation_time = pose_time(p.time);
     let state_time = pose_time(p.state_time);
@@ -808,21 +857,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         && !p.dragging
         && p.social.is_none()
         && state_time >= 0.5;
-    // Fixed traits change *cadence* as well as phase. They never consume the
-    // simulation RNG, affect collision boxes, or override a deliberate look.
     let profile = p.motion_profile();
-    let breath_period = if p.state == State::Sleep {
-        [55, 45, 67, 51][profile]
-    } else {
-        [40, 29, 51, 34][profile]
-    };
-    let cycle = (tick % breath_period + offset) % breath_period;
-    let inhale = if p.catching_breath() {
-        // A single, deliberate rise and release before ambient breathing resumes.
-        (2.0 / 12.0..6.0 / 12.0).contains(&state_time)
-    } else {
-        resting && cycle < breath_period / 3
-    };
+    let (cycle, inhale) = ambient_breath(p, tick, state_time, resting);
     let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
     let balance = p
         .balance_pose()
@@ -1042,6 +1078,12 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         0.0
     };
+    let sleep_start = p
+        .sleep_origin
+        .filter(|_| p.state == State::Sleep && !p.dragging);
+    // Body sinks first on the same support, then the little hands fold.
+    let sleep_rise = sleep_start.map_or(0.0, |origin| origin.lift * (1.0 - ease(state_time * 4.0)));
+    let sleep_hands = sleep_start.map_or(1.0, |_| ease((state_time - 1.0 / 12.0) * 4.0));
     let looking = p.state == State::LookAround && !p.dragging;
     let laptop_phase = if activity_laptop {
         let duration = activity.map_or(3.8, |spec| spec.duration).max(0.1);
@@ -1125,7 +1167,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         -11.0
     } + bob
         - tuck
-        + 3.0 * stretch_prep;
+        + 3.0 * stretch_prep
+        - sleep_rise;
     let (drag_grip, drag_lag, drag_weight) = p.pointer_drag_appearance().unwrap_or((
         crate::Vec2::new(0.0, -35.0),
         crate::Vec2::default(),
@@ -1327,6 +1370,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             );
         } else if p.state == State::Ledge {
             px(lx + 1.0, -1.0, 1.0, 3.5, palette.shadow);
+        } else if sleep_rise > 0.0 && sleep_start.is_some_and(|origin| !origin.seated) {
+            let leg_top = (-3.0_f64).min(-sleep_rise);
+            px(*lx, leg_top, 1.0, -leg_top, palette.shadow);
         } else if !sitting {
             let (x, y, h) = if launch {
                 (*lx - 1.0, -3.0, 3.0)
@@ -1400,7 +1446,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let torso_height = if crouching {
         7.0
     } else if sitting {
-        8.0 + tuck + f64::from(inhale)
+        8.0 + tuck
+            + f64::from(inhale)
+            + if sleep_start.is_some_and(|origin| origin.seated) {
+                sleep_rise
+            } else {
+                0.0
+            }
     } else {
         8.0
     };
@@ -1938,10 +1990,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(-8.0, top + 3.0, 2.0, 2.0, palette.body);
     } else if p.state == State::Sleep && !p.dragging {
         let height = if inhale { 5.0 } else { 4.0 };
-        px(-7.0, top + height, 2.0, 2.0, palette.body);
-        px(5.0, top + height, 2.0, 2.0, palette.body);
-        px(-6.0, top + height, 2.0, 1.0, palette.highlight);
-        px(4.0, top + height, 2.0, 1.0, palette.highlight);
+        let hand_y = arm + (top + height - arm) * sleep_hands;
+        px(-8.0 + sleep_hands, hand_y, 2.0, 2.0, palette.body);
+        px(6.0 - sleep_hands, hand_y, 2.0, 2.0, palette.body);
+        if sleep_hands >= 0.5 {
+            px(-7.0 + sleep_hands, hand_y, 2.0, 1.0, palette.highlight);
+            px(5.0 - sleep_hands, hand_y, 2.0, 1.0, palette.highlight);
+        }
     } else if resting && p.state != State::Sleep && free_look && profile == 2 && glance != 0.0 {
         // Thoughtful: pause with one hand tucked under the face.
         px(-8.0, arm, 2.0, 2.0, palette.body);
@@ -1971,7 +2026,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         "artboard-24cla2" => (state_time * 1.5).fract() > 0.35,
         _ => false,
     };
-    let sleeping_eyes = p.state == State::Sleep || stretch_prep > 0.65;
+    let sleeping_eyes = (p.state == State::Sleep
+        && (sleep_start.is_none() || state_time >= 2.0 / 12.0))
+        || stretch_prep > 0.65;
     let eyes_closed =
         sleeping_eyes || p.state == State::Happy || nod || activity_closed_eyes || blink;
     let facing_sign = if p.facing < 0.0 { -1.0 } else { 1.0 };
@@ -2069,13 +2126,21 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(-4.5, top + 1.2, 2.0, 0.6, 0xFF6E3029);
         px(2.5, top + 1.2, 2.0, 0.6, 0xFF6E3029);
     }
-    if matches!(
+    let seated_sleep = sleep_start.is_some_and(|origin| origin.seated) && sleep_hands < 1.0;
+    if (matches!(
         p.state,
         State::Happy | State::Sit | State::Ledge | State::Peek
-    ) && grip.is_none()
+    ) || seated_sleep)
+        && grip.is_none()
     {
-        px(-5.5, top + 4.6, 1.5, 0.8, 0xAAFF8C96);
-        px(4.0, top + 4.6, 1.5, 0.8, 0xAAFF8C96);
+        let alpha = if seated_sleep {
+            (170.0 * (1.0 - sleep_hands)).round() as u32
+        } else {
+            170
+        };
+        let cheeks = (alpha << 24) | 0xFF8C96;
+        px(-5.5, top + 4.6, 1.5, 0.8, cheeks);
+        px(4.0, top + 4.6, 1.5, 0.8, cheeks);
     }
     if social_greeting && waving {
         px(-0.4, top + 5.1, 1.8, 1.1, 0xFF6E3029);
@@ -2554,6 +2619,74 @@ mod tests {
         pet.command(crate::engine::Command::Sit, &world);
         assert_eq!(pet.state, State::Sit);
         assert!(pet.chase_plant.is_none());
+    }
+
+    #[test]
+    fn natural_sleep_lowers_its_weight_without_erasing_the_first_support() {
+        let mut world = crate::World {
+            idle_seconds: 600.,
+            cursor: crate::Vec2::new(1100., 90.),
+            ..crate::World::default()
+        };
+        let y = world.area_at(crate::Vec2::new(500., 100.)).bottom();
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500., y));
+        p.state = State::Idle;
+        p.time = 0.70;
+        p.state_time = 0.70;
+        p.auto_reactions = false;
+        let mut r = Renderer::new().unwrap();
+        let top = |pixels: &[u32]| pixels.iter().position(|&pixel| pixel != 0).unwrap() / WIDTH;
+        let floor = (FEET_Y as usize - 1) * WIDTH;
+        let before = r.frame(&p, false).pixels.clone();
+        let mut heights = Vec::new();
+        let position = p.pos;
+        for sample in 0..4 {
+            for _ in 0..if sample == 0 { 1 } else { 20 } {
+                p.update(1. / 240., &world);
+            }
+            assert_eq!(
+                (p.state, p.pos, p.vel),
+                (State::Sleep, position, crate::Vec2::default())
+            );
+            let pixels = &r.frame(&p, false).pixels;
+            let row = &pixels[floor..floor + WIDTH];
+            assert!(row.iter().any(|&px| px != 0));
+            if sample == 0 {
+                assert_eq!(
+                    &before[floor..floor + WIDTH],
+                    row,
+                    "old load remains visible"
+                );
+            }
+            heights.push(top(pixels));
+        }
+        assert_eq!(heights[0], top(&before));
+        assert!(heights.windows(2).all(|steps| steps[1] > steps[0]));
+        world.idle_seconds = 0.;
+        p.update(1. / 240., &world);
+        assert_eq!(
+            p.state,
+            State::Idle,
+            "brief sleep can still be interrupted immediately"
+        );
+    }
+
+    #[test]
+    fn sleep_command_from_sitting_keeps_the_seat_on_its_first_pose() {
+        let world = crate::World::default();
+        let y = world.area_at(crate::Vec2::new(500., 100.)).bottom();
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500., y));
+        p.state = State::Sit;
+        p.time = 0.70;
+        p.state_time = 0.70;
+        let mut r = Renderer::new().unwrap();
+        let before = r.frame(&p, false).pixels.clone();
+        p.command(crate::engine::Command::Sleep, &world);
+        assert_eq!(p.state, State::Sleep);
+        assert!(
+            r.frame(&p, false).pixels == before,
+            "already seated: no instant jump in arm position, eyes or seat"
+        );
     }
 
     #[test]

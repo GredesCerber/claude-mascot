@@ -216,6 +216,8 @@ pub struct Pet {
     pub(crate) wake_stretch: bool,
     /// Unfinished visual stance after a grounded Chase stop or reversal.
     pub(crate) chase_plant: Option<crate::render::ChasePlant>,
+    /// Render-only entry shape; no change to the Sleep clock or its cancellation.
+    pub(crate) sleep_origin: Option<crate::render::SleepOrigin>,
     settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
@@ -389,6 +391,7 @@ impl Pet {
             walk_idle_distance: None,
             wake_stretch: false,
             chase_plant: None,
+            sleep_origin: None,
             settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
@@ -3429,6 +3432,10 @@ impl Pet {
             .extend(world.windows.iter().map(|window| (window.id, window.rect)));
     }
     fn set_state(&mut self, state: State, duration: f64) {
+        if self.state != state {
+            self.sleep_origin =
+                (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));
+        }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {
             self.ui_surface = None;
