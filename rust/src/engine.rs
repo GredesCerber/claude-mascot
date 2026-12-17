@@ -212,6 +212,8 @@ pub struct Pet {
     pub(crate) sampled_walk_distance: f64,
     // Last walk pose on a natural stop. Visual-only, never used by physics.
     pub(crate) walk_idle_distance: Option<f64>,
+    // Visual-only (elapsed, duration) of a solo beat interrupted by sitting.
+    pub(crate) sit_from_dance: Option<(f64, f64)>,
     /// Presentation-only: begin the natural wake stretch low, on planted paws.
     pub(crate) wake_stretch: bool,
     /// Unfinished visual stance after a grounded Chase stop or reversal.
@@ -391,6 +393,7 @@ impl Pet {
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
             walk_idle_distance: None,
+            sit_from_dance: None,
             wake_stretch: false,
             chase_plant: None,
             sleep_origin: None,
@@ -3458,6 +3461,11 @@ impl Pet {
             if self.state == State::Hold {
                 self.hold_offset = None;
             }
+            self.sit_from_dance = (self.state == State::Dance
+                && state == State::Sit
+                && !self.dragging
+                && self.social.is_none())
+            .then_some((self.state_time, self.state_duration));
             self.corner_rollover = false;
             self.state = state;
             self.state_time = 0.0;

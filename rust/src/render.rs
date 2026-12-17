@@ -1078,28 +1078,45 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let activity_malware = activity_slug == "malware-detection-window" && !replacement_props;
     let activity_ninja = activity_slug == "stealth-ninja-security" && !replacement_props;
     // Opposite hands answer across the same downbeat.
-    let dance_clock = if social_dance { pair_time } else { state_time };
+    // A Sit command takes effect immediately. Fold the *last* solo pose
+    // over four sprite ticks without advancing the beat or moving the root.
+    let sit_from_dance = p.sit_from_dance.filter(|_| {
+        p.state == State::Sit && !p.dragging && social.is_none() && state_time < 4.0 / 12.0
+    });
+    let folded = if sit_from_dance.is_some() {
+        // Mostly linear: a full smoothstep drops the leading paw too far
+        // in the middle two frames when the shoulders are also descending.
+        let t = state_time / (4.0 / 12.0);
+        (2.0 * t + corner_ease(t)) / 3.0
+    } else {
+        0.0
+    };
+    let (solo_clock, solo_duration) = sit_from_dance
+        .map(|(t, duration)| (pose_time(t), duration))
+        .unwrap_or((state_time, p.state_duration));
+    let dance_clock = if social_dance { pair_time } else { solo_clock };
     let dance_beat =
         ((dance_clock * 4.0).floor() as usize + 2 * usize::from(social_dance && partner)) % 4;
-    let solo_dance = p.state == State::Dance && !p.dragging;
+    let solo_dance = (p.state == State::Dance && !p.dragging) || sit_from_dance.is_some();
     let dancing = solo_dance || social_dance;
     // The paired scene has its own shared beat and sign-off. A solo dance
     // instead gathers and settles its weight around the existing dance clock.
-    let solo_remaining = if p.state_duration > 0.0 {
-        (p.state_duration - state_time).max(0.0)
+    let solo_remaining = if solo_duration > 0.0 {
+        (solo_duration - solo_clock).max(0.0)
     } else {
         f64::INFINITY
     };
     let solo_strength = if solo_dance {
-        corner_ease((state_time - 1.0 / 12.0) / (3.0 / 12.0))
+        corner_ease((solo_clock - 1.0 / 12.0) / (3.0 / 12.0))
             * corner_ease((solo_remaining - 1.0 / 12.0) / (3.0 / 12.0))
+            * (1.0 - folded)
     } else {
         1.0
     };
     let dance_load =
         |t| corner_ease(t / (2.0 / 12.0)) * (1.0 - corner_ease((t - 2.0 / 12.0) / (2.0 / 12.0)));
     let solo_load = if solo_dance {
-        0.6 * (dance_load(state_time) + dance_load(solo_remaining))
+        0.6 * (dance_load(solo_clock) + dance_load(solo_remaining)) * (1.0 - folded)
     } else {
         0.0
     };
@@ -1213,7 +1230,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let bob = chase_plant.map_or(bob, |plant| plant.bob(p.time, bob));
     // Lower the torso over three poses. Use the full-height body as
     // support until the last pixel settles; never move the feet anchor.
-    let tuck = if p.state == State::Sit && !p.dragging && sit_from_sleep.is_none() {
+    let tuck = if p.state == State::Sit
+        && !p.dragging
+        && sit_from_sleep.is_none()
+        && sit_from_dance.is_none()
+    {
         (2.0 - (state_time * 12.0).floor()).max(0.0)
     } else {
         0.0
@@ -1222,6 +1243,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         // Knees fold onto the planted feet, then both actors are upright
         // again before the coordinator ends the scene.
         -11.0 + 3.0 * shared_seat
+    } else if sit_from_dance.is_some() {
+        -11.0 + 3.0 * folded
     } else if crouching || sitting || typing {
         -8.0
     } else {
@@ -1399,7 +1422,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             let pair_phase = dance_beat % 2;
             let lifted = i / 2 == pair_phase;
             if solo_dance {
-                let hip_y = -3.0 + bob;
+                let hip_y = -3.0 + bob + 3.0 * folded;
                 let lift = if lifted { 2.0 * solo_strength } else { 0.0 };
                 px(*lx, hip_y, 1.0, -hip_y - lift, palette.shadow);
             } else {
@@ -3565,6 +3588,60 @@ mod tests {
             samples[1] > samples[2] + 20,
             "hand must return after contact"
         );
+    }
+
+    #[test]
+    fn solo_dance_sit_keeps_the_last_beat_then_folds_onto_planted_paws() {
+        use crate::engine::Command;
+        let mut renderer = Renderer::new().unwrap();
+        let world = crate::World::default();
+        for scale in [0.75, 1.0, 3.0] {
+            for facing in [-1.0, 1.0] {
+                for beat in [1.05, 1.30, 1.55, 1.80] {
+                    let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(400., 1040.));
+                    p.display_scale = scale;
+                    p.facing = facing;
+                    p.state = State::Idle;
+                    p.command(Command::Dance, &world);
+                    p.state_time = beat;
+                    let before = renderer.frame_scaled(&p, false, scale).pixels.clone();
+                    p.command(Command::Sit, &world);
+                    assert_eq!(p.state, State::Sit, "the command is immediate");
+                    let first = renderer.frame_scaled(&p, false, scale);
+                    assert!(
+                        before
+                            .iter()
+                            .zip(&first.pixels)
+                            .all(|(&a, &b)| (a == 0) == (b == 0)),
+                        "no hand or foot pop at {beat}s, {scale}x, facing {facing}"
+                    );
+                    let top =
+                        |c: &Canvas| c.pixels.iter().position(|&px| px != 0).unwrap() / c.width;
+                    let mut y = top(first);
+                    for tick in 1..=4 {
+                        p.state_time = f64::from(tick) / 12.;
+                        let frame = renderer.frame_scaled(&p, false, scale);
+                        let floor = ((FEET_Y * scale).ceil() as usize - 1) * frame.width;
+                        assert!(frame.pixels[floor..floor + frame.width]
+                            .iter()
+                            .any(|&px| px != 0));
+                        let next = top(frame);
+                        assert!(
+                            next >= y && (next - y) as f64 <= 10. * scale + 1.,
+                            "unsteady landing: {y} -> {next}"
+                        );
+                        y = next;
+                    }
+                    let settled = renderer.frame_scaled(&p, false, scale).pixels.clone();
+                    p.command(Command::Wander, &world);
+                    p.command(Command::Sit, &world);
+                    let plain = renderer.frame_scaled(&p, false, scale).pixels.clone();
+                    assert!(plain != before, "a new Sit never replays the old beat");
+                    p.state_time = 4. / 12.;
+                    assert!(renderer.frame_scaled(&p, false, scale).pixels == settled);
+                }
+            }
+        }
     }
 
     #[test]
