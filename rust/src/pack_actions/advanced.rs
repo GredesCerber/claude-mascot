@@ -166,11 +166,10 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             // Lift each new cube off to the side, then settle it on the stack.
             let level = q.saturating_sub(2) / 2;
             let lifting = q.is_multiple_of(2);
-            rh(
-                &mut f,
-                if lifting { 8. } else { 11. },
-                -1. - level as f64 * 4. - if lifting { 3. } else { 0. },
-            );
+            let wrist_y = -1. - level as f64 * 4. - if lifting { 3. } else { 0. };
+            // The palm extends two cells below its wrist. The first cube
+            // stays on the floor, so keep the palm on the side of it.
+            rh(&mut f, if lifting { 8. } else { 11. }, wrist_y.min(-2.));
             f.gaze.x = 2.;
         }
         22 => {
