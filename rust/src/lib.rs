@@ -99,6 +99,8 @@ pub struct UiSurface {
 pub struct World {
     /// Visible foreign windows, bottom to top in stacking order.
     pub windows: Vec<WindowInfo>,
+    /// Monotonic time of native window enumeration, not a physics/render tick.
+    pub windows_sampled_at: Option<std::time::Instant>,
     pub ui_surfaces: Vec<UiSurface>,
     pub work_areas: Vec<Rect>,
     pub cursor: Vec2,
@@ -110,6 +112,7 @@ impl Default for World {
     fn default() -> Self {
         Self {
             windows: vec![],
+            windows_sampled_at: None,
             ui_surfaces: vec![],
             work_areas: vec![Rect::new(0.0, 0.0, 1920.0, 1040.0)],
             cursor: Vec2::default(),

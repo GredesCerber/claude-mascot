@@ -1,7 +1,7 @@
 //! CPU renderer. Pixels are premultiplied ARGB u32 (BGRA in little-endian memory).
 //! No native handles or behavior decisions live here.
 use crate::activities::ActivityGroup;
-use crate::engine::{Pet, State, CURSOR_HOLD_DY};
+use crate::engine::{BalancePace, Pet, State, CURSOR_HOLD_DY};
 use crate::social::{SocialKind, SocialRole};
 use fontdue::{Font, FontSettings};
 use std::{collections::BTreeMap, path::Path};
@@ -590,6 +590,60 @@ fn blinks(id: u64, tick: u64) -> bool {
     matches!((tick % 264 + offset) % 264, 59 | 94 | 98 | 161 | 203 | 247)
 }
 
+#[derive(Clone, Copy)]
+struct BalanceSilhouette {
+    direction: f64,
+    lean: f64,
+    lift: f64,
+    crouch: f64,
+    paw_reach: f64,
+    raised: f64,
+    low: f64,
+}
+
+impl BalanceSilhouette {
+    fn at(direction: f64, beat: u8, pace: BalancePace) -> Self {
+        let i = beat as usize;
+        // Body, free feet and paws each settle on a different beat. Small
+        // shifts need only a palm; bigger ones read as a step or a low brace.
+        let (lean, lift, crouch, paw_reach, raised, low) = match pace {
+            BalancePace::Slow => (
+                [1., 1., 0., 0.][i],
+                0.,
+                0.,
+                [0., 1., 1., 0.][i],
+                [2., 1., 2., 2.][i],
+                3.,
+            ),
+            BalancePace::Medium => (
+                [1., 1., 2., 2., 1., 0.][i],
+                [0., 1., 2., 2., 1., 0.][i],
+                0.,
+                [1., 1., 2., 2., 1., 0.][i],
+                [2., 1., 0., 0., 1., 2.][i],
+                [3., 3., 4., 4., 3., 3.][i],
+            ),
+            BalancePace::Fast => (
+                [2., 2., 3., 3., 2., 1., 0.][i],
+                [0., 1., 2., 2., 1., 0., 0.][i],
+                [1., 1., 0., 0., 1., 0., 0.][i],
+                [1., 2., 3., 3., 2., 1., 0.][i],
+                [1., 0., -1., -1., 0., 1., 2.][i],
+                [2., 1., 1., 2., 3., 3., 3.][i],
+            ),
+        };
+        Self {
+            direction,
+            lean,
+            lift,
+            crouch,
+            paw_reach,
+            raised,
+            low,
+        }
+    }
+}
+
 fn draw_claude(c: &mut Canvas, p: &Pet) {
     let animation_time = pose_time(p.time);
     let state_time = pose_time(p.state_time);
@@ -615,9 +669,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         resting && cycle < breath_period / 3
     };
     let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
-    let balance = p.balance_pose();
-    let balance_lean =
-        balance.map(|(direction, beat)| direction * [1.0, 1.0, 2.0, 2.0, 1.0, 0.0][beat as usize]);
+    let balance = p
+        .balance_pose()
+        .map(|(direction, beat, pace)| BalanceSilhouette::at(direction, beat, pace));
+    let balance_lean = balance.map(|pose| pose.direction * pose.lean);
     let glance = if let Some(lean) = balance_lean {
         lean
     } else if resting && p.state != State::Sleep && free_look {
@@ -789,6 +844,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else if grip.is_some() {
         // Loading the wrist raises the shoulder; the knees lift around it.
         -(if pull && climbing { 1. - reach } else { 0. }) - 1.35 * load
+    } else if let Some(pose) = balance {
+        pose.crouch
     } else if climbing {
         if pull {
             -1.0
@@ -884,19 +941,18 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             let hip_y = (-4.0_f64).min(top + 7.55);
             let hip_x = (*lx - lift * 0.42).max(-6.1 + 2. * profile_shape);
             px(hip_x, hip_y, 1., -lift - hip_y, palette.shadow);
-        } else if let Some((direction, beat)) = balance {
-            // The side under the lean takes the weight first. Lift the far
-            // feet together, folding slightly inward; never move the anchor
-            // of the near pair. A second arm beat follows the replant.
-            let local_direction = direction * p.facing.signum();
+        } else if let Some(pose) = balance {
+            // The side under the lean takes the weight first. Fold the
+            // free side in as it lifts; the supporting feet stay anchored.
+            let local_direction = pose.direction * p.facing.signum();
             let free_pair = usize::from(local_direction < 0.0);
-            let lift = if i / 2 == free_pair {
-                [0.0, 1.0, 2.0, 2.0, 1.0, 0.0][beat as usize]
+            let lift = if i / 2 == free_pair { pose.lift } else { 0.0 };
+            let leg_top = (-3.0 + bob).min(-3.0);
+            let bend = if lift == 2.0 {
+                (pose.lean - 1.0) * local_direction
             } else {
                 0.0
             };
-            let leg_top = (-3.0 + bob).min(-3.0);
-            let bend = if lift == 2.0 { local_direction } else { 0.0 };
             px(*lx + bend, leg_top, 1.0, -leg_top - lift, palette.shadow);
         } else if climbing {
             let pair_phase = climb_phase / 3;
@@ -1123,17 +1179,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
         px(-8.0, top + drop, 2.0, 2.0, palette.body);
         px(6.0, top + drop, 2.0, 2.0, palette.body);
-    } else if let Some((direction, beat)) = balance {
-        // The counter-swing peaks after the first foot leaves the perch.
-        let beat = beat as usize;
-        let reach = [1.0, 1.0, 2.0, 2.0, 1.0, 0.0][beat];
-        let raised = [2.0, 1.0, 0.0, 0.0, 1.0, 2.0][beat];
-        let low = [3.0, 3.0, 4.0, 4.0, 3.0, 3.0][beat];
-        let brace_left = direction * p.facing.signum() < 0.0;
+    } else if let Some(pose) = balance {
+        let reach = pose.paw_reach;
+        let brace_left = pose.direction * p.facing.signum() < 0.0;
         let (left, right) = if brace_left {
-            (low, raised)
+            (pose.low, pose.raised)
         } else {
-            (raised, low)
+            (pose.raised, pose.low)
         };
         px(-8.0 - reach, top + left, 2.0 + reach, 2.0, palette.body);
         px(6.0, top + right, 2.0 + reach, 2.0, palette.body);

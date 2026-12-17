@@ -4,7 +4,7 @@
 //! character's feet. The engine deliberately has no windowing or rendering
 //! dependencies; callers provide a snapshot of the desktop once per frame.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Instant};
 
 #[path = "engine_exploration.rs"]
 mod exploration_runtime;
@@ -104,11 +104,37 @@ pub enum Command {
     Activity(crate::activities::ActivityId),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BalancePace {
+    Slow,
+    Medium,
+    Fast,
+}
+
+impl BalancePace {
+    fn ticks(self) -> u8 {
+        match self {
+            Self::Slow => 4,
+            Self::Medium => 6,
+            Self::Fast => 7,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WindowMotionSample {
+    id: usize,
+    rect: Rect,
+    at: Instant,
+    dx: f64,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Counterbalance {
     window: usize,
     started: f64,
     offset: f64,
+    pace: BalancePace,
 }
 
 #[derive(Clone, Debug)]
@@ -199,6 +225,7 @@ pub struct Pet {
     pub(crate) prior_windows: Vec<(usize, Rect)>,
     pub(crate) surface_prev: Option<Rect>,
     counterbalance: Option<Counterbalance>,
+    window_motion_sample: Option<WindowMotionSample>,
     ui_surface: Option<crate::UiSurface>,
     pub(crate) surface_id: Option<usize>,
     pub(crate) shake_samples: VecDeque<(f64, Vec2)>,
@@ -365,6 +392,7 @@ impl Pet {
             prior_windows: Vec::new(),
             surface_prev: None,
             counterbalance: None,
+            window_motion_sample: None,
             ui_surface: None,
             surface_id: None,
             shake_samples: VecDeque::new(),
@@ -719,6 +747,7 @@ impl Pet {
     /// Hidden at startup is not a return. Repeated hidden ticks are idempotent.
     pub fn note_desktop_hidden(&mut self) {
         self.counterbalance = None;
+        self.window_motion_sample = None;
         if self.was_presented {
             self.return_nod_started = None;
             self.awaiting_return = true;
@@ -755,6 +784,7 @@ impl Pet {
 
     pub fn command(&mut self, command: Command, world: &World) {
         self.counterbalance = None;
+        self.window_motion_sample = None;
         self.placement_look = false;
         self.return_nod_started = None;
         self.clear_exploration();
@@ -923,6 +953,7 @@ impl Pet {
 
     pub fn drag_to(&mut self, pos: Vec2) {
         self.counterbalance = None;
+        self.window_motion_sample = None;
         self.return_nod_started = None;
         self.sign_off = None;
         self.clear_exploration();
@@ -1803,26 +1834,77 @@ impl Pet {
 
     /// One recovery beat on the sprite clock; no RNG or simulation motion.
     /// Direction is in desktop coordinates, independent of facing.
-    pub(crate) fn balance_pose(&self) -> Option<(f64, u8)> {
+    pub(crate) fn balance_pose(&self) -> Option<(f64, u8, BalancePace)> {
         let cue = self.counterbalance?;
         if self.surface_id != Some(cue.window) || !self.can_balance() {
             return None;
         }
         let elapsed = self.time - cue.started;
-        if !(0.0..6.0 / 12.0).contains(&elapsed) {
+        let ticks = cue.pace.ticks();
+        if !(0.0..f64::from(ticks) / 12.0).contains(&elapsed) {
             return None;
         }
-        let beat = ((elapsed * 12.0 + 1e-8).floor() as u8).min(5);
-        Some((cue.offset, beat))
+        let beat = ((elapsed * 12.0 + 1e-8).floor() as u8).min(ticks - 1);
+        Some((cue.offset, beat, cue.pace))
     }
 
     #[cfg(test)]
     fn balance_offset(&self) -> f64 {
-        self.balance_pose().map_or(0.0, |(direction, _)| direction)
+        self.balance_pose()
+            .map_or(0.0, |(direction, _, _)| direction)
+    }
+
+    /// A pose classifier only; the existing displacement and toss paths
+    /// continue to use the previous physics rectangle below.
+    fn sample_window_pace(&mut self, world: &World, index: usize) -> Option<BalancePace> {
+        let window = &world.windows[index];
+        let Some(at) = world.windows_sampled_at.filter(|_| !window.is_desktop_icon) else {
+            self.window_motion_sample = None;
+            return None;
+        };
+        let previous = self.window_motion_sample.filter(|s| s.id == window.id);
+        if previous.is_some_and(|s| at <= s.at) {
+            return None; // Physics may read a single snapshot many times.
+        }
+        let mut sample = WindowMotionSample {
+            id: window.id,
+            rect: window.rect,
+            at,
+            dx: 0.0,
+        };
+        let pace = previous.and_then(|prev| {
+            let dt = at.duration_since(prev.at).as_secs_f64();
+            if !(0.012..=0.160).contains(&dt)
+                || window.rect.w != prev.rect.w
+                || window.rect.h != prev.rect.h
+            {
+                return None;
+            }
+            let dx = window.rect.x - prev.rect.x;
+            let distance = dx.abs();
+            if distance < 1.0 || distance > 40.0 || (window.rect.y - prev.rect.y).abs() > distance {
+                return None;
+            }
+            sample.dx = dx;
+            // Small hops only count after two consecutive samples in one
+            // direction. Alternating one-pixel wobble is not deliberate motion.
+            if distance < 6.0 && (prev.dx == 0.0 || dx.signum() != prev.dx.signum()) {
+                return None;
+            }
+            match distance / dt {
+                v if v >= 700.0 => Some(BalancePace::Fast),
+                v if v >= 240.0 => Some(BalancePace::Medium),
+                v if v >= 28.0 => Some(BalancePace::Slow),
+                _ => None,
+            }
+        });
+        self.window_motion_sample = Some(sample);
+        pace
     }
 
     fn update_window_motion(&mut self, world: &World) {
         if self.surface.is_none() {
+            self.window_motion_sample = None;
             return;
         }
         let Some(i) = self.current_surface_index(world) else {
@@ -1842,6 +1924,7 @@ impl Pet {
         if self.drop_support_if_hidden(i, world) {
             return;
         }
+        let pace = self.sample_window_pace(world, i);
         if let Some(old) = self.surface_prev {
             let dx = current.x - old.x;
             let dy = current.y - old.y;
@@ -1884,19 +1967,14 @@ impl Pet {
                     self.vel = Vec2::new(dx * 8.0, -180.0 - dy.abs() * 2.0);
                     self.set_state(State::Thrown, 0.0);
                 } else {
-                    // One recovery step opposite a gentle horizontal move.
-                    // Ignore icon layout changes, resizes and sub-threshold jitter.
-                    if !world.windows[i].is_desktop_icon
-                        && current.w == old.w
-                        && current.h == old.h
-                        && (6.0..=40.0).contains(&dx.abs())
-                        && self.can_balance()
-                        && self.balance_pose().is_none()
-                    {
+                    if let Some(pace) = pace.filter(|_| {
+                        dx != 0.0 && self.can_balance() && self.balance_pose().is_none()
+                    }) {
                         self.counterbalance = Some(Counterbalance {
                             window: world.windows[i].id,
                             started: self.time,
                             offset: -dx.signum(),
+                            pace,
                         });
                     }
                     self.surface_prev = Some(current);
@@ -1957,6 +2035,7 @@ impl Pet {
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;
+        self.window_motion_sample = None;
         self.vel.y = self.vel.y.max(0.0);
         self.set_state(State::Fall, 0.0);
     }
@@ -3921,6 +4000,11 @@ mod responsive_engine_tests {
         p.surface_id = Some(9);
         p.surface_prev = Some(world.windows[0].rect);
         setup(&mut p);
+        world.windows_sampled_at = Some(Instant::now());
+        p.update_window_motion(&world);
+        world.windows_sampled_at = world
+            .windows_sampled_at
+            .map(|at| at + std::time::Duration::from_millis(33));
         world.windows[0].rect.x += dx;
         p.update_window_motion(&world);
         p
@@ -3934,7 +4018,7 @@ mod responsive_engine_tests {
             assert_eq!(p.vel, Vec2::default());
             assert_eq!(p.state, State::Idle);
             assert_eq!(p.balance_offset(), -dx.signum());
-            p.time += 0.5;
+            p.time += 0.6;
             assert_eq!(p.balance_offset(), 0.);
         }
         for dx in [-46., -2., 2., 46.] {
@@ -3986,6 +4070,9 @@ mod responsive_engine_tests {
             let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
             world.windows[0].is_desktop_icon = icon;
             let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+            world.windows_sampled_at = pet
+                .window_motion_sample
+                .map(|sample| sample.at + std::time::Duration::from_millis(33));
             world.windows[0].rect.x += 12.;
             if resize {
                 world.windows[0].rect.w += 8.;
@@ -4052,8 +4139,11 @@ mod responsive_engine_tests {
         let mut pet = start.clone();
         pet.time = 0.18;
         world.windows[0].rect.x += 12.0;
+        world.windows_sampled_at = pet
+            .window_motion_sample
+            .map(|sample| sample.at + std::time::Duration::from_millis(33));
         pet.update(1.0 / 240.0, &world);
-        assert_eq!(pet.balance_pose(), Some((-1., 2)));
+        assert_eq!(pet.balance_pose(), Some((-1., 2, BalancePace::Medium)));
         assert_eq!(pet.pos.x, 524.0);
 
         let mut dragged = start;
@@ -4062,6 +4152,131 @@ mod responsive_engine_tests {
         world.windows.clear();
         pet.update(1.0 / 240.0, &world);
         assert_eq!(pet.balance_pose(), None);
+    }
+
+    #[test]
+    fn counterbalance_tiers_use_sample_time_not_displacement_or_tick_rate() {
+        use std::time::Duration;
+        for direction in [-1., 1.] {
+            for (ms, expected) in [
+                (100, BalancePace::Slow),
+                (33, BalancePace::Medium),
+                (16, BalancePace::Fast),
+            ] {
+                let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+                let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+                world.windows[0].rect.x += direction * 12.;
+                world.windows_sampled_at = pet
+                    .window_motion_sample
+                    .map(|s| s.at + Duration::from_millis(ms));
+                pet.update(1.0 / 240.0, &world);
+                assert_eq!(pet.balance_pose(), Some((-direction, 0, expected)));
+                assert_eq!(pet.pos.x, 500. + 12. * direction);
+
+                // A later identical snapshot cannot bump or restart the cue.
+                let old_start = pet.counterbalance.unwrap().started;
+                for _ in 0..3 {
+                    pet.update(1.0 / 120.0, &world);
+                    assert_eq!(pet.counterbalance.unwrap().started, old_start);
+                    assert_eq!(pet.pos.x, 500. + 12. * direction);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_tiers_produce_distinct_silhouettes_without_lifting_the_plant() {
+        use std::time::Duration;
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        renderer.show_mood = false;
+        let w = crate::render::WIDTH;
+        let floor = (crate::render::FEET_Y as usize - 1) * w;
+        let middle = floor + crate::render::FEET_X as usize;
+        for facing in [-1., 1.] {
+            for direction in [-1., 1.] {
+                let mut pixels = Vec::new();
+                for (ms, lifts) in [(100, false), (33, true), (16, true)] {
+                    let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+                    let mut pet = shifted_window(0., |p| {
+                        p.state_duration = 10.;
+                        p.facing = facing;
+                    });
+                    world.windows[0].rect.x += direction * 12.;
+                    world.windows_sampled_at = pet
+                        .window_motion_sample
+                        .map(|s| s.at + Duration::from_millis(ms));
+                    pet.update(1.0 / 240.0, &world);
+
+                    pet.time += 2.0 / 12.0;
+                    let pose = renderer.frame(&pet, false).pixels.clone();
+                    let mut control = pet.clone();
+                    control.counterbalance = None;
+                    let neutral = &renderer.frame(&control, false).pixels;
+                    let (plant, free) = if direction > 0.0 {
+                        (floor..middle, middle..floor + w)
+                    } else {
+                        (middle..floor + w, floor..middle)
+                    };
+                    assert_eq!(pose[plant.clone()], neutral[plant]);
+                    if lifts {
+                        assert!(pose[free].iter().all(|p| *p == 0));
+                    } else {
+                        assert_eq!(pose[free.clone()], neutral[free]);
+                    }
+                    assert_ne!(&pose, neutral);
+                    pixels.push(pose);
+
+                    pet.time += 6.0 / 12.0;
+                    control.time = pet.time;
+                    let settled = renderer.frame(&pet, false).pixels.clone();
+                    assert_eq!(&settled, &renderer.frame(&control, false).pixels);
+                }
+                assert_ne!(pixels[0], pixels[1]);
+                assert_ne!(pixels[1], pixels[2]);
+                assert_ne!(pixels[0], pixels[2]);
+            }
+        }
+    }
+
+    #[test]
+    fn counterbalance_rejects_jitter_and_stale_samples_without_masking_a_throw() {
+        use std::time::Duration;
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+        let at = pet.window_motion_sample.unwrap().at;
+        for (i, x) in [351., 350., 351., 350.].into_iter().enumerate() {
+            world.windows[0].rect.x = x;
+            world.windows_sampled_at = Some(at + Duration::from_millis((i as u64 + 1) * 33));
+            pet.update(1.0 / 240.0, &world);
+            assert_eq!(pet.balance_pose(), None);
+        }
+
+        world.windows[0].rect.x = 362.;
+        world.windows_sampled_at = Some(at + Duration::from_millis(450));
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), None);
+        assert_eq!(pet.pos.x, 512.);
+
+        world.windows[0].rect.x = 410.;
+        world.windows_sampled_at = Some(at + Duration::from_millis(483));
+        pet.update(1.0 / 240.0, &world);
+        assert_eq!(pet.balance_pose(), None);
+        assert_eq!(pet.state, State::Thrown);
+    }
+
+    #[test]
+    fn counterbalance_slower_than_six_pixels_needs_two_coherent_samples() {
+        use std::time::Duration;
+        let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
+        let mut pet = shifted_window(0., |p| p.state_duration = 10.);
+        let at = pet.window_motion_sample.unwrap().at;
+        for i in 1..=2 {
+            world.windows[0].rect.x = 350. + 3. * i as f64;
+            world.windows_sampled_at = Some(at + Duration::from_millis(i * 33));
+            pet.update(1.0 / 240.0, &world);
+            let expected = (i == 2).then_some((-1., 0, BalancePace::Slow));
+            assert_eq!(pet.balance_pose(), expected);
+        }
     }
 
     fn support_world(area: Rect, platform_y: f64) -> World {

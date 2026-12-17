@@ -1144,6 +1144,7 @@ pub fn snapshot() -> World {
             world.idle_seconds = (GetTickCount().wrapping_sub(last.dwTime) as f64) / 1000.0;
         }
         let mut list: Vec<WindowInfo> = Vec::new();
+        world.windows_sampled_at = Some(std::time::Instant::now());
         EnumWindows(
             Some(enum_window),
             (&mut list as *mut Vec<WindowInfo>) as LPARAM,
