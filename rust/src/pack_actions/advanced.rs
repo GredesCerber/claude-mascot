@@ -689,7 +689,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 _ => [0.; 3],
             };
             for (n, h) in heights.into_iter().enumerate().filter(|&(_, h)| h > 0.) {
-                p.plant(10. + n as f64 * 4., -2., h);
+                let root = 10. + n as f64 * 4.;
+                p.r(root, -2., 1., 1., GREEN); // join the shoot to the soil
+                p.plant(root, -2., h);
             }
             let x = r.x + 1.;
             if q == 2 {
@@ -1482,7 +1484,17 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
     if id == 8 && q >= 2 {
         let tap = tiny_game_input(t, q);
         let top = (-4. + y).min(-4.);
-        p.r(-6. + x, top, 12., 3., 0x4F6DB8);
+        p.r(-6. + x, top + 1., 12., 2., 0x4F6DB8);
+        // Expose a small notch under the pressed thumb. The mascot renderer's
+        // own paint (with the selected palette) stays visible beneath it.
+        let cap = match tap {
+            1 => [(-6., 1.), (-3., 9.)],
+            2 => [(-6., 9.), (5., 1.)],
+            _ => [(-6., 12.), (6., 0.)],
+        };
+        for (left, width) in cap {
+            p.r(left + x, top, width, 1., 0x4F6DB8);
+        }
         p.r(-7. + x, top + 1., 2., 2., BLUE);
         p.r(5. + x, top + 1., 2., 2., BLUE);
         p.r(-5. + x, top + 2., 3., 1., if tap == 1 { GOLD } else { INK });
@@ -1589,6 +1601,24 @@ mod tests {
     }
 
     #[test]
+    fn pixel_game_leaves_the_pressed_thumb_in_front_of_the_controller() {
+        use crate::render::{FEET_X, FEET_Y, UNIT};
+        for facing in [1.0, -1.0] {
+            for (t, grip) in [(1.5, -5.0), (2.0, 3.0)] {
+                let mut held = Canvas::new(280, 240);
+                let mut pressed = Canvas::new(280, 240);
+                draw_foreground(&mut pressed, 8, t, facing, 3.9);
+                draw_foreground(&mut held, 8, t - 1. / 12., facing, 3.9);
+                let x = if facing < 0.0 { -grip - 1. } else { grip };
+                let x = (FEET_X + (x + 0.5) * UNIT) as usize;
+                let y = (FEET_Y - 3.5 * UNIT) as usize;
+                assert_eq!(pressed.pixels[y * pressed.width + x], 0);
+                assert_ne!(held.pixels[y * held.width + x], 0);
+            }
+        }
+    }
+
+    #[test]
     fn tiny_garden_finishes_pouring_before_the_sprouts() {
         let spec = &crate::activities::CATALOG[9];
         assert_eq!(spec.slug, "artboard-25cla3");
@@ -1635,6 +1665,14 @@ mod tests {
             assert!(plants(&upright) > 0 && plants(&upright) < plants(&sprouting));
             assert!(plants(&sprouting) < plants(&canopy));
             use crate::render::{FEET_X, FEET_Y, UNIT};
+            let x = if facing >= 0. { 10.5 } else { -10.5 };
+            let x = (FEET_X + x * UNIT) as usize;
+            let y = (FEET_Y - 1.5 * UNIT) as usize;
+            assert_eq!(
+                upright.pixels[y * upright.width + x] & 0x00FFFFFF,
+                GREEN,
+                "first stem must connect to soil"
+            );
             for (q, c) in [(5, &pouring), (6, &upright)] {
                 let f = frame(9, (f64::from(q) * 4. + 1.) / 12., spec.duration).unwrap();
                 let at = palm(&f, 1);
