@@ -23,7 +23,7 @@ pub(crate) fn body_angle(p: &Pet) -> f64 {
         return 0.0;
     }
     let held = p.visual_tilt();
-    if p.dragging || !held.is_finite() {
+    if p.dragging || p.state == State::Hold || !held.is_finite() {
         return 0.0;
     }
     let mut angle = held;
@@ -1127,7 +1127,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         - tuck
         + 3.0 * stretch_prep;
     let upper_shift = std::cell::Cell::new(0.0);
-    let squash = if activity.is_some() || grip.is_some() {
+    let squash = if activity.is_some() || grip.is_some() || p.state == State::Hold {
         0.
     } else {
         p.squash.clamp(0.0, 1.0)
@@ -1501,6 +1501,64 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let swing = if phase == 0 { reach } else { -reach };
         px(-8.0, top + 3.0 + swing, 2.0, 2.0, palette.body);
         px(6.0, top + 3.0 - swing, 2.0, 2.0, palette.body);
+    } else if let Some((aim, reach, attached)) = p.cursor_arm_pose() {
+        let center_x = aim.x * p.facing.signum() / UNIT - upper_shift.get();
+        let center_y = aim.y / UNIT;
+        let mix = |a, b, t| a + (b - a) * t;
+        for side in [-1.0_f64, 1.0] {
+            let shoulder_x = side * 4.9;
+            let shoulder_y = top + 3.0;
+            let rest_x = side * 7.0;
+            let rest_y = top + 2.0 + if rising && side < 0.0 { 1.0 } else { 0.0 };
+            let target_x = center_x + side * if attached { 2.0 } else { 2.45 };
+            let target_y = center_y + if attached { 0.0 } else { 0.95 };
+            // Keep the approaching/opening hand below the cursor and
+            // shorten the approach ray to the same reachable limb length.
+            let dv_x = target_x - shoulder_x;
+            let dv_y = target_y - shoulder_y;
+            let limited = if attached {
+                1.0
+            } else {
+                (11.0 / dv_x.hypot(dv_y).max(1.0)).min(1.)
+            };
+            let palm_x = mix(rest_x, shoulder_x + dv_x * limited, reach);
+            let palm_y = mix(rest_y, shoulder_y + dv_y * limited, reach);
+
+            let elbow_x = side * (side * shoulder_x).max(side * palm_x + 0.8);
+            let elbow_y = shoulder_y * 0.50 + (palm_y + 1.6) * 0.50;
+            for (ax, ay, bx, by) in [
+                (
+                    shoulder_x,
+                    shoulder_y,
+                    mix(shoulder_x, elbow_x, reach),
+                    elbow_y,
+                ),
+                (
+                    mix(shoulder_x, elbow_x, reach),
+                    elbow_y,
+                    palm_x,
+                    palm_y + 1.0,
+                ),
+            ] {
+                let n = ((bx - ax).abs().max((by - ay).abs()) * 1.5)
+                    .ceil()
+                    .clamp(1.0, 24.0) as usize;
+                for i in 0..=n {
+                    let t = i as f64 / n as f64;
+                    px(
+                        ax + (bx - ax) * t - 0.65,
+                        ay + (by - ay) * t - 0.55,
+                        1.3,
+                        1.25,
+                        palette.body,
+                    );
+                }
+            }
+            px(palm_x - 0.8, palm_y - 0.6, 1.6, 1.9, palette.body);
+            if attached {
+                px(palm_x - 0.5, palm_y - 0.6, 1.0, 0.7, palette.highlight);
+            }
+        }
     } else if p.state == State::Jump || p.state == State::Fall {
         // A trailing arm opens during ascent; both hands brace near the
         // floor. Never predict or alter the ballistic landing itself.
@@ -1818,27 +1876,20 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(side, top - 1.0, 2.0, 3.0, palette.body);
         px(side - side.signum(), top - 1.0, 2.0, 1.0, palette.highlight);
         px(-2.0 - side, arm, 2.0, 2.0, palette.body);
+    } else if p.dragging {
+        let swing = step_wave(animation_time, 3.0) * 0.5;
+        let hand_y = -CURSOR_HOLD_DY / 5.0;
+        // Forearms rise from the shoulders and turn inward toward the
+        // grip. Keep the center gap open at the cursor's exact hotspot.
+        px(-7.0 + swing, -13.0, 1.5, 5.0, palette.body);
+        px(-7.0 + swing, -13.0, 4.0, 1.5, palette.body);
+        px(-3.5 + swing, hand_y, 1.5, 1.5, palette.body);
+        px(5.5 - swing, -13.0, 1.5, 5.0, palette.body);
+        px(1.5 - swing, -13.0, 4.0, 1.5, palette.body);
+        px(2.0 - swing, hand_y, 1.5, 1.5, palette.body);
     } else {
-        let dangling = p.state == State::Hold || p.dragging;
-        let swing = if dangling {
-            step_wave(animation_time, 3.0) * 0.5
-        } else {
-            0.0
-        };
-        if dangling {
-            let hand_y = -CURSOR_HOLD_DY / 5.0;
-            // Forearms rise from the shoulders and turn inward toward the
-            // grip. Keep the center gap open at the cursor's exact hotspot.
-            px(-7.0 + swing, -13.0, 1.5, 5.0, palette.body);
-            px(-7.0 + swing, -13.0, 4.0, 1.5, palette.body);
-            px(-3.5 + swing, hand_y, 1.5, 1.5, palette.body);
-            px(5.5 - swing, -13.0, 1.5, 5.0, palette.body);
-            px(1.5 - swing, -13.0, 4.0, 1.5, palette.body);
-            px(2.0 - swing, hand_y, 1.5, 1.5, palette.body);
-        } else {
-            px(-8.0, arm, 2.0, 2.0, palette.body);
-            px(6.0, arm, 2.0, 2.0, palette.body);
-        }
+        px(-8.0, arm, 2.0, 2.0, palette.body);
+        px(6.0, arm, 2.0, 2.0, palette.body);
     }
     let blink = blinks(p.id, tick);
     let activity_closed_eyes = match activity_slug {

@@ -35,6 +35,9 @@ const MAX_COORD: f64 = 10_000_000.0;
 const WALL_BOUNCE_MIN_SPEED: f64 = 280.0;
 const WALL_RESTITUTION: f64 = 0.62;
 pub const CURSOR_HOLD_DY: f64 = 70.0;
+const CURSOR_HOLD_SETTLE: f64 = 0.24;
+const CURSOR_ARM_REACH: f64 = 55.0;
+const CURSOR_RELEASE_POSE: f64 = 0.095;
 /// Velocity change needed to tumble a pet owned by a social coordinator.
 const COORDINATED_TUMBLE_DV: f64 = 800.0;
 pub(crate) const TUMBLE_HEADROOM: f64 = 110.0;
@@ -235,7 +238,9 @@ pub struct Pet {
     ui_surface: Option<crate::UiSurface>,
     pub(crate) surface_id: Option<usize>,
     pub(crate) shake_samples: VecDeque<(f64, Vec2)>,
-    pub(crate) hold_offset: Vec2,
+    pub(crate) hold_offset: Option<Vec2>,
+    cursor_air_aim: Option<Vec2>,
+    cursor_release_point: Option<Vec2>,
     pub(crate) last_cursor: Vec2,
     pub(crate) initialized: bool,
     pub(crate) frame: u64,
@@ -405,7 +410,9 @@ impl Pet {
             ui_surface: None,
             surface_id: None,
             shake_samples: VecDeque::new(),
-            hold_offset: Vec2::default(),
+            hold_offset: None,
+            cursor_air_aim: None,
+            cursor_release_point: None,
             last_cursor: Vec2::default(),
             initialized: false,
             frame: 0,
@@ -458,6 +465,8 @@ impl Pet {
         let (x, y, facing, surface) = (self.pos.x, self.pos.y, self.facing, self.surface_id);
         let time = self.time;
         self.update_frame(dt, world);
+        self.cursor_air_aim = (self.state == State::Jump && self.chase && valid_vec(world.cursor))
+            .then_some(world.cursor);
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
             self.counterbalance = None;
         }
@@ -751,7 +760,6 @@ impl Pet {
                 self.track_hold(world, dt);
             } else {
                 self.cooldown = self.cooldown.max(1.0);
-                self.hold_offset = Vec2::default();
                 self.surface = None;
                 self.surface_id = None;
                 self.surface_prev = None;
@@ -969,7 +977,7 @@ impl Pet {
                     self.chase = false;
                     self.peek_goal = None;
                     self.target = None;
-                    self.hold_offset = Vec2::default();
+                    self.hold_offset = None;
                     if !self.is_airborne() {
                         self.surface = None;
                         self.surface_id = None;
@@ -2265,11 +2273,60 @@ impl Pet {
         CURSOR_HOLD_DY * self.display_scale.clamp(0.75, 3.0)
     }
 
+    /// Unscaled vector from the body anchor to the actual captured hotspot.
+    /// The gallery's posed Hold has no real pointer and uses the rest offset.
+    fn cursor_hold_point(&self) -> Vec2 {
+        if self.hold_offset.is_some() {
+            let scale = self.display_scale.clamp(0.75, 3.0);
+            Vec2::new(
+                (self.last_cursor.x - self.pos.x) / scale,
+                (self.last_cursor.y - self.pos.y) / scale,
+            )
+        } else {
+            Vec2::new(0.0, -CURSOR_HOLD_DY)
+        }
+    }
+
+    /// Only the Hold state owns the cursor. The surrounding poses never
+    /// move the body, claim the pointer, or prolong a physical release.
+    pub(crate) fn cursor_arm_pose(&self) -> Option<(Vec2, f64, bool)> {
+        if self.dragging {
+            return None;
+        }
+        match self.state {
+            State::Hold => Some((self.cursor_hold_point(), 1.0, true)),
+            State::Jump if self.chase => {
+                let cursor = self.cursor_air_aim?;
+                let scale = self.display_scale.clamp(0.75, 3.0);
+                let point = Vec2::new(
+                    (cursor.x - self.pos.x) / scale,
+                    (cursor.y - self.pos.y) / scale,
+                );
+                let distance = point.x.hypot(point.y + CURSOR_HOLD_DY);
+                let toward = corner_ease((85.0 - distance) / 32.0);
+                (toward > 0.0 && point.y < -37.0).then_some((point, toward, false))
+            }
+            State::Fall if self.state_time < CURSOR_RELEASE_POSE => {
+                let point = self.cursor_release_point?;
+                let reach = 1.0 - corner_ease(self.state_time / CURSOR_RELEASE_POSE);
+                Some((point, reach, false))
+            }
+            _ => None,
+        }
+    }
+
     fn track_hold(&mut self, world: &World, dt: f64) {
         let cursor = world.cursor;
         if valid_vec(cursor) {
-            self.hold_offset.y = self.grip_height();
-            self.pos = Vec2::new(cursor.x + self.hold_offset.x, cursor.y + self.hold_offset.y);
+            let offset = self.hold_offset.unwrap_or_default();
+            let time = (self.state_time / CURSOR_HOLD_SETTLE).clamp(0.0, 1.0);
+            let remaining = (1.0 - time).powi(2) * (1.0 + 2.0 * time);
+            // Follow actual pointer movement immediately. Ease only the
+            // body-to-pointer distance acquired on the contact tick.
+            self.pos = Vec2::new(
+                cursor.x + offset.x * remaining,
+                cursor.y + self.grip_height() + offset.y * remaining,
+            );
         } else {
             return;
         }
@@ -3305,6 +3362,12 @@ impl Pet {
             self.social = None;
         }
         if self.state != state {
+            self.cursor_release_point =
+                (self.state == State::Hold && state == State::Fall && self.hold_offset.is_some())
+                    .then(|| self.cursor_hold_point());
+            if self.state == State::Hold {
+                self.hold_offset = None;
+            }
             self.corner_rollover = false;
             self.state = state;
             self.state_time = 0.0;
@@ -3447,7 +3510,7 @@ impl Pet {
             self.pending_ground = Some(state);
             self.chase = false;
             if matches!(self.state, State::Hold | State::Chase) {
-                self.hold_offset = Vec2::default();
+                self.hold_offset = None;
                 self.vel.x = 0.0;
                 self.set_state(State::Fall, 0.0);
             }
@@ -3473,6 +3536,15 @@ impl Pet {
         if distance(world.cursor, grip) > 40.0 {
             return false;
         }
+        // The old radius is a candidate envelope, not permission to
+        // stretch a paw halfway off the sprite. At either edge/mirror the
+        // farther shoulder must still be able to reach its side of the grip.
+        let scale = self.display_scale.clamp(0.75, 3.0);
+        let sideways = (world.cursor.x - self.pos.x).abs() / scale + 15.0;
+        let upward = (self.pos.y - world.cursor.y) / scale;
+        if upward < 25.0 || sideways.hypot(upward - 40.0) > CURSOR_ARM_REACH {
+            return false;
+        }
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;
@@ -3481,8 +3553,9 @@ impl Pet {
         self.shake_samples.clear();
         self.shake_samples.push_back((self.time, world.cursor));
         self.last_cursor = world.cursor;
-        self.hold_offset = Vec2::new(0.0, height);
-        self.pos = Vec2::new(world.cursor.x, world.cursor.y + height);
+        // At the first frame the palm goes to the hotspot, not the whole
+        // pet. The next tracked tick starts to take up the slack.
+        self.hold_offset = Some(Vec2::new(grip.x - world.cursor.x, grip.y - world.cursor.y));
         self.set_state(State::Hold, 0.0);
         self.speak(SpeechEvent::CursorHold, 1.5);
         true

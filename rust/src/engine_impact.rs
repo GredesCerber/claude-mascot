@@ -167,7 +167,7 @@ impl Pet {
         self.exploration_route = None;
         self.target = None;
         self.peek_goal = None;
-        self.hold_offset = Vec2::default();
+        self.hold_offset = None;
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;
