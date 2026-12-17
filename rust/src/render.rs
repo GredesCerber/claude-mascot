@@ -665,6 +665,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let brace = descending && vy >= 450.0;
     let launch = rising && vy < -450.0;
     let edge_climbing = climbing && !p.climb_front;
+    let grip = if edge_climbing { p.corner_grip() } else { None };
     let social = if !p.dragging { p.social.as_ref() } else { None };
     // The first pet raises a palm; the other answers two ticks later.
     // Spacing may turn a walker around, so remember the original side.
@@ -808,7 +809,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let upper_shift = std::cell::Cell::new(0.0);
     let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
         let sx = 1.0
-            + (((if activity.is_some() {
+            + (((if activity.is_some() || grip.is_some() {
                 0.0
             } else {
                 p.squash.clamp(0.0, 1.0)
@@ -817,7 +818,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 / 4.0)
                 * 0.16;
         let sy = 1.0
-            - (((if activity.is_some() {
+            - (((if activity.is_some() || grip.is_some() {
                 0.0
             } else {
                 p.squash.clamp(0.0, 1.0)
@@ -1019,7 +1020,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     }
     let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
         let sx = 1.0
-            + (((if activity.is_some() {
+            + (((if activity.is_some() || grip.is_some() {
                 0.0
             } else {
                 p.squash.clamp(0.0, 1.0)
@@ -1028,7 +1029,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 / 4.0)
                 * 0.16;
         let sy = 1.0
-            - (((if activity.is_some() {
+            - (((if activity.is_some() || grip.is_some() {
                 0.0
             } else {
                 p.squash.clamp(0.0, 1.0)
@@ -1113,6 +1114,29 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         };
         px(-8.0, top + rear, 2.0, 2.0, palette.body);
         px(6.0, top + front, 2.0, 2.0, palette.body);
+    } else if let Some(gap) = grip {
+        // The wrist is locked to the actual corner while the shoulder
+        // rises past it. The trailing hand pushes, then swings out as a
+        // counterweight. Mirror both with the existing side-view transform.
+        let rim = -gap / UNIT;
+        let shoulder = (top + 4.).clamp(rim - 4., rim + 4.);
+        px(
+            -5.,
+            shoulder.min(rim),
+            1.5,
+            (rim - shoulder).abs() + 1.,
+            palette.shadow,
+        );
+        px(-7.5, rim - 1., 4., 2., palette.body);
+        px(-7.5, rim - 1., 2., 1., palette.highlight);
+        px(-7.5, rim + 1., 1., 1., palette.shadow);
+        if gap > 35. {
+            px(-6., rim + 3., 2., 2., palette.body);
+        } else {
+            let lift = if gap > 15. { 1. } else { 3. };
+            px(4., top + 4. - lift, 2., lift + 1., palette.body);
+            px(5., top + 3. - lift, 2., 2., palette.body);
+        }
     } else if edge_climbing {
         // Facing points away from the window: both hands must stay on the
         // inward edge (negative local x), mirrored together at the other side.

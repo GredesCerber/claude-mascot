@@ -899,3 +899,107 @@ fn scaled_climb_keeps_first_grip_and_drops_deleted_window() {
         }
     }
 }
+
+#[test]
+fn corner_grip_releases_before_teleport_or_occlusion() {
+    for change in ["slide", "resize", "cover", "fullscreen", "replace"] {
+        let mut w = world();
+        w.windows
+            .push(window(41, Rect::new(200., 300., 550., 320.)));
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(700., 340.));
+        p.command(Command::Climb, &w);
+        step(&mut p, &w, 1);
+        assert_eq!(p.state, State::Climb);
+        let x = p.pos.x;
+        match change {
+            "slide" => w.windows[0].rect.x -= 210.,
+            "resize" => w.windows[0].rect.w -= 210.,
+            "cover" => w.windows.push(window(42, Rect::new(710., 270., 120., 80.))),
+            "fullscreen" => w.windows[0].fullscreen = true,
+            "replace" => w.windows[0].id = 42,
+            _ => unreachable!(),
+        }
+        step(&mut p, &w, 1);
+        assert_eq!(p.state, State::Fall, "{change}");
+        assert!(p.surface.is_none());
+        assert!(
+            (p.pos.x - x).abs() < 1.,
+            "remote support carried the pet: {change}"
+        );
+    }
+}
+
+#[test]
+fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1., 1.5, 3.] {
+        for side in [-1., 1.] {
+            let mut w = world();
+            w.windows
+                .push(window(41, Rect::new(200., 300., 550., 320.)));
+            let mut p = Pet::new(
+                1,
+                Skin::Claude,
+                Vec2::new(475. + 200. * side, 300. + 58. * scale),
+            );
+            let settings = claude_mascot::settings::Settings {
+                quiet_mode: side < 0.,
+                ..Default::default()
+            };
+            settings.apply_behavior(&mut p);
+            p.display_scale = scale;
+            p.squash = 1.;
+            p.command(Command::Climb, &w);
+            for gap in [55., 37., 18., 4.] {
+                // Both a moving window and a moving right edge on resize.
+                w.windows[0].rect.x += 3.;
+                w.windows[0].rect.w += 2.;
+                for _ in 0..120 {
+                    step(&mut p, &w, 1);
+                    assert_eq!(p.state, State::Climb);
+                    if (p.pos.y - 300.) / scale <= gap {
+                        break;
+                    }
+                }
+                assert!((p.pos.y - 300.) / scale <= gap);
+                let edge = if side < 0. {
+                    w.windows[0].rect.x
+                } else {
+                    w.windows[0].rect.right()
+                };
+                let frame = renderer.frame_scaled(&p, false, scale);
+                let x = (FEET_X * scale + edge - p.pos.x - side * 8. * scale).round() as usize;
+                let y = (FEET_Y * scale + 300. - p.pos.y).round() as usize;
+                assert_ne!(
+                    frame.pixels[y * frame.width + x] >> 24,
+                    0,
+                    "no grip: scale {scale}, side {side}, gap {gap}"
+                );
+            }
+            p.drag_to(Vec2::new(420., 440.));
+            assert!(p.dragging);
+            assert_eq!(p.state, State::Thrown);
+        }
+    }
+}
+#[test]
+fn corner_grip_manual_climb_shifts_weight_onto_the_window() {
+    let mut w = world();
+    w.windows
+        .push(window(41, Rect::new(200., 300., 550., 320.)));
+    for (start, edge, sign) in [(300., 200., 1.), (700., 750., -1.)] {
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 305.));
+        p.command(Command::Climb, &w);
+        step(&mut p, &w, 6);
+        assert_eq!(p.state, State::Ledge);
+        let first = p.pos.x;
+        step(&mut p, &w, 12);
+        assert!((p.pos.x - first) * sign > 0.);
+        assert!((p.pos.x - edge) * sign < 24.);
+        step(&mut p, &w, 25);
+        assert_eq!(p.state, State::Idle);
+        assert!((p.pos.x - edge) * sign >= 24.);
+        assert_eq!(p.pos.y, 300.);
+    }
+}

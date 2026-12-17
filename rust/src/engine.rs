@@ -21,6 +21,9 @@ use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
 
 const BODY_HALF_WIDTH: f64 = 24.0;
+// Distance to the top at which a side-climber can hook a raised paw.
+const CORNER_REACH: f64 = 60.0;
+const MAX_SUPPORT_STEP: f64 = 45.0;
 pub(crate) const GRAVITY: f64 = 2_200.0;
 const WALK_SPEED: f64 = 55.0;
 const RUN_SPEED: f64 = 150.0;
@@ -1106,6 +1109,19 @@ impl Pet {
                 self.set_state(State::Idle, 0.0);
             }
             if let Some(i) = self.current_surface_index(world) {
+                // Automatic routes already own their rollover. Manual side
+                // climbs reach the same corner but otherwise sit in midair.
+                if !self.climb_front
+                    && !self.has_exploration_route()
+                    && !world.windows[i].is_desktop_icon
+                {
+                    let rect = world.windows[i].rect;
+                    let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0);
+                    let inset = half.min(rect.w / 2.);
+                    let target = self.pos.x.max(rect.x + inset).min(rect.right() - inset);
+                    let step = 2. * half * dt / 0.4;
+                    self.pos.x += (target - self.pos.x).clamp(-step, step);
+                }
                 self.follow_surface(i, world);
             }
             return;
@@ -1760,10 +1776,37 @@ impl Pet {
         if let Some(old) = self.surface_prev {
             let dx = current.x - old.x;
             let dy = current.y - old.y;
+            if self.state == State::Climb && !self.climb_front && !world.windows[i].is_desktop_icon
+            {
+                // Follow the *gripped edge*, not the top-left of a resizable
+                // window. Release at our last position before a distant jump.
+                let (travel, inside) = if self.facing < 0. {
+                    (dx, current.x + 1.)
+                } else {
+                    (current.right() - old.right(), current.right() - 1.)
+                };
+                let scale = self.display_scale.clamp(0.5, 3.);
+                let height = crate::exploration_climb::GRIP_REACH * scale;
+                let grip_y = (self.pos.y + dy - height).max(current.y + 1.);
+                if world.windows[i].fullscreen
+                    || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
+                    || grip_y > current.bottom()
+                    || covered(world, Vec2::new(inside, grip_y), i)
+                    || (self.pos.y + dy - current.y <= CORNER_REACH * scale
+                        && covered(world, Vec2::new(inside, current.y + 1.), i))
+                {
+                    self.detach_lost_support();
+                    return;
+                }
+                self.pos.x += travel;
+                self.pos.y += dy;
+                self.surface_prev = Some(current);
+                return;
+            }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
                 self.pos.x += dx;
                 self.pos.y += dy;
-                if (dx.abs() + dy.abs()) > 45.0 {
+                if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.
                     self.detach_lost_support();
@@ -1830,6 +1873,26 @@ impl Pet {
         self.surface_prev = None;
         self.vel.y = self.vel.y.max(0.0);
         self.set_state(State::Fall, 0.0);
+    }
+
+    /// Distance from feet to the top in unscaled pixels. Only a side
+    /// climber already attached to a live edge can reach over the rim.
+    pub(crate) fn corner_grip(&self) -> Option<f64> {
+        if self.state != State::Climb || self.climb_front || self.dragging || self.surface.is_none()
+        {
+            return None;
+        }
+        let rect = self.surface_prev?;
+        let scale = self.display_scale.clamp(0.5, 3.);
+        let edge = if self.facing < 0. {
+            rect.x
+        } else {
+            rect.right()
+        };
+        let gap = (self.pos.y - rect.y) / scale;
+        let distance = (self.pos.x - edge) * self.facing / scale;
+        ((0.0..=CORNER_REACH).contains(&gap) && (distance - BODY_HALF_WIDTH).abs() <= 1.)
+            .then_some(gap)
     }
 
     fn update_climb(&mut self, dt: f64, world: &World) {
