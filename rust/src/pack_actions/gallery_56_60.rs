@@ -173,8 +173,12 @@ pub(super) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64, front
         (56, false) => repair(&mut p, u, &f),
         (57, false) => feed(&mut p, u),
         (58, false) => rocket(&mut p, u),
-        (59, false) => lock_case(&mut p, u),
-        (59, true) => key(&mut p, u, &f),
+        (59, false) => {
+            lock_case(&mut p, u);
+            // The closed paw must stay in front of the key's near cutout;
+            // painting the key over it can erase the visible forearm bridge.
+            key(&mut p, u, &f);
+        }
         _ => {}
     }
 }
