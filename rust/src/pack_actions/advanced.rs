@@ -1,6 +1,7 @@
 //! Authored object timelines. The renderer alone owns bodies, faces and palms.
 use super::{alpha, cell, stage, Frame};
 use crate::{render::Canvas, Vec2};
+mod redraw_26_30;
 
 const IDS: [usize; 52] = [
     0, 2, 4, 7, 8, 9, 10, 12, 13, 14, 15, 17, 19, 21, 22, 24, 25, 26, 27, 28, 29, 31, 32, 33, 34,
@@ -149,6 +150,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
     if super::revised::owns(id) {
         return Some(super::revised::frame(id, t, d));
     }
+    if matches!(id, 25..=29) {
+        return Some(redraw_26_30::frame(id, t, d));
+    }
     let mut f = Frame::neutral();
     let q = phase(t, d);
     if t <= 0. || t >= d || q == 0 || q == 11 {
@@ -263,39 +267,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.body.body_x = [0., 0., -1., -1., 0., 1., 1., 0., 0., 0., 0., 0.][q];
             f.body.bob = f64::from(q == 2 || q == 9);
             f.gaze = Vec2::new(if q < 6 { 1. } else { -1. }, -1.);
-        }
-        25 => {
-            rh(&mut f, 9., if q < 5 { -12. } else { -9. });
-            lh(&mut f, -8., -10.);
-            f.gaze.x = 2.;
-        }
-        26 => {
-            lh(&mut f, 6., if key_down { -5. } else { -6. });
-            rh(&mut f, 8., if key_down { -6. } else { -5. });
-            f.gaze = Vec2::new(2., 1.);
-        }
-        27 => {
-            rh(
-                &mut f,
-                if q < 5 {
-                    9.
-                } else if q < 9 {
-                    15.
-                } else {
-                    9.
-                },
-                -9.,
-            );
-            f.gaze.x = 2.;
-        }
-        28 => {
-            f.body.body_x = [-1., 0., 1., 0.][q % 4];
-            both(&mut f, -10.);
-            f.gaze.x = if q < 6 { -2. } else { 2. };
-        }
-        29 => {
-            rh(&mut f, 9., -10.);
-            f.gaze = Vec2::new(2., -1.);
         }
         31 => {
             rh(&mut f, 9., if q == 5 || q == 8 { -10. } else { -8. });
@@ -663,6 +634,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
         }
         return;
     }
+    if matches!(id, 25..=29) {
+        return redraw_26_30::draw(c, id, t, facing, d);
+    }
     let Some(f) = frame(id, t, d) else {
         return;
     };
@@ -828,68 +802,6 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 if q == 9 {
                     p.line(-2., -26., 4., GREEN);
                 }
-            }
-        }
-        25 => {
-            p.panel(11., -17., 12., 11., 0xD3E4D0);
-            if on {
-                if q < 7 {
-                    let x = 13. + (k % 3) as f64 * 2.;
-                    p.r(x, -12., 3., 3., PURPLE);
-                    p.line(x - 1., -11., 5., PURPLE);
-                    p.r(r.x + 2., r.y - 3., 4., 4., BLUE);
-                    p.r(r.x + 3., r.y - 2., 2., 2., 0xD5EFE3);
-                    p.r(r.x + 1., r.y, 1., 3., INK);
-                } else {
-                    p.check(15., -13.);
-                }
-            }
-        }
-        26 => {
-            p.laptop(presentation_phase, BLUE);
-            if (5..=8).contains(&presentation_phase) {
-                p.panel(9., -25., 14., 7., 0xD8E7DA);
-                for n in 0..(k - 2).min(3) {
-                    p.line(11., -22. + n as f64, 8. - n as f64, GREEN);
-                }
-            }
-        }
-        27 => {
-            p.r(20., -12., 4., 7., PAPER);
-            p.r(20., -9., 2., 1., INK);
-            p.r(20., -7., 2., 1., INK);
-            if on {
-                p.r(r.x + 1., r.y, 4., 3., BLUE);
-                p.r(r.x + 5., r.y, 2., 1., GOLD);
-                p.r(r.x + 5., r.y + 2., 2., 1., GOLD);
-                p.r(r.x, r.y + 2., 1., -3. - r.y - 1., PURPLE);
-                p.line(7., -3., r.x - 6., PURPLE);
-                if (5..9).contains(&q) {
-                    p.plus(21., -18., GREEN);
-                }
-            }
-        }
-        28 => {
-            if on {
-                let dx = [-2., 0., 2., 0.][k % 4];
-                p.r(-5. + dx, -23., 8., 1., PURPLE);
-                p.r(-6. + dx, -22., 1., 5., PURPLE);
-                p.r(-5. + dx, -17., 8., 1., PURPLE);
-                p.r(3. + dx, -22., 1., 5., PURPLE);
-                p.plus(9. - dx, -20., PINK);
-                if q >= 7 {
-                    p.line(-3., -20., 4., GREEN);
-                }
-            }
-        }
-        29 => {
-            p.r(r.x + 1., r.y - 5., 8., 9., BLUE);
-            p.r(r.x + 2., r.y - 4., 6., 7., PINK);
-            if q < 7 {
-                p.r(r.x + 4., r.y - 3., 2., 3., PAPER);
-                p.r(r.x + 4., r.y + 1., 2., 1., PAPER);
-            } else {
-                p.check(r.x + 2., r.y - 2.);
             }
         }
         31 => {
