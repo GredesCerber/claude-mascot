@@ -4,7 +4,7 @@ Run `cargo test --locked --all-targets` on Windows; narrower asset smoke: `cargo
 
 | ID | Surface and observable checks | Executable evidence |
 | --- | --- | --- |
-| MOT-01 | Idle, Walk, Approach, Run, Chase: grounding, distance-driven cadence, profile distinction, arrival, obstruction and drag | `motion_matrix`, `autonomous_liveliness`, `responsive_regression`, `social_approach_regression` |
+| MOT-01 | Idle, Walk, Approach, Run, Chase: grounding, distance-driven cadence, both paw pairs grounded on walk contact and one on passing at 75/100/300% in either direction, profile distinction, arrival, obstruction and drag | `motion_matrix`, `autonomous_liveliness`, `responsive_regression`, `social_approach_regression` |
 | MOT-02 | Sit, Sleep, Happy, Dizzy: visible rest/recovery; automatic settle and wake, manual persistence, interruption | `motion_matrix`, `autonomous_liveliness`, `engine_regression`, `impact_regression`, `responsive_regression` |
 | MOT-03 | Crouch, Jump, Fall, Land, Thrown: launch, apex, brace, impact, recovery, support changes and ceiling | `motion_matrix`, `engine_regression`, `impact_regression`, `ceiling_regression`, `taskbar_regression`, `leapfrog_scale_regression` |
 | MOT-04 | Climb, Ledge, Hold, Peek: scaled first grip on both sides, paced load/pull, eased weight transfer, reassociation and lost support, drag and release | `motion_matrix`, `engine_regression`, `exploration_regression`, `native_desktop_regression` |

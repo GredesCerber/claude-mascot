@@ -705,6 +705,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let crouching = p.state == State::Crouch && !p.dragging;
     let air = matches!(p.state, State::Fall | State::Jump | State::Thrown);
     let running = matches!(p.state, State::Run | State::Chase) && !p.dragging;
+    let walking = matches!(p.state, State::Walk | State::Approach) && !p.dragging;
     // Sample ballistic velocity at the beginning of the pose. Keep the apex
     // readable for at least one tick even on a 240 Hz physics loop.
     let vy = p.vel.y - crate::engine::GRAVITY * (p.state_time - state_time);
@@ -720,6 +721,16 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let stride = ((p.sampled_walk_distance / quarter + 1e-8).floor() as u64) % 4;
     let passing = stride % 2 == 1;
     let phase = (stride / 2) as usize;
+    // In the contact beat both pairs meet the ground and the body drops
+    // over the accepting support. In the passing beat the other pair lifts.
+    // This shares the existing distance clock, independent of render FPS.
+    let walk_load = if walking && phase == 0 {
+        0.5
+    } else if walking {
+        -0.5
+    } else {
+        0.0
+    };
     let push_off = running && passing;
     let climbing = p.state == State::Climb && !p.dragging;
     // Six deliberate holds per second: reach, grip, pull on each side.
@@ -866,7 +877,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } else {
             -1.0
         }
-    } else if inhale || push_off || (moving && !running && passing) {
+    } else if walking && !passing {
+        0.5
+    } else if inhale || push_off || (walking && passing) {
         -1.0
     } else {
         0.0
@@ -1043,10 +1056,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
             } else if running && lifted {
                 (*lx + if push_off { 1.0 } else { -1.0 }, -4.0, 2.0)
-            } else if moving && lifted {
-                let reach = if passing { 1.0 } else { -1.0 };
-                let extra_lift = f64::from(profile == 1 && passing);
-                (*lx + reach, -3.0 + bob, 2.0 - bob - extra_lift)
+            } else if walking && lifted && passing {
+                let extra_lift = f64::from(profile == 1);
+                (*lx + 1.0, -3.0 + bob, 2.0 - bob - extra_lift)
             } else {
                 // Keep planted feet touching the floor and joined to the
                 // torso even on the raised half of a stride.
@@ -1055,7 +1067,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             px(x, y, 1.0, h, palette.shadow);
         }
     }
-    upper_shift.set(showcase_pose.map_or(glance * p.facing.signum(), |pose| pose.body_x));
+    upper_shift
+        .set(showcase_pose.map_or(glance * p.facing.signum() + walk_load, |pose| pose.body_x));
     if let Some(pose) = showcase_pose {
         // A short pixel staircase joins each shoulder and palm behind the
         // torso. Cross-body reaches are occluded instead of outlining a loop.
@@ -1923,6 +1936,59 @@ mod tests {
                 tops.insert(top);
             }
             assert_eq!(tops.len(), 2, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn walking_contacts_show_weight_and_only_release_the_passing_pair() {
+        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
+        let mut renderer = Renderer::new().unwrap();
+        renderer.show_mood = false;
+        let samples = [(2.0, 4), (10.0, 2), (18.0, 4), (26.0, 2)];
+        for state in [State::Walk, State::Approach] {
+            pet.state = state;
+            for facing in [-1.0, 1.0] {
+                pet.facing = facing;
+                for scale in [0.75, 1.0, 3.0] {
+                    pet.display_scale = scale;
+                    let mut top_start = None;
+                    for (distance, ground_paws) in samples {
+                        pet.sampled_walk_distance = distance;
+                        let frame = renderer.frame_scaled(&pet, false, scale);
+                        let mut row = (FEET_Y * scale).round() as usize - 1;
+                        // Nearest-neighbor sampling rounds differently at 75%;
+                        // examine the last visible row, no more than 1 px above ground.
+                        if frame.pixels[row * frame.width..(row + 1) * frame.width]
+                            .iter()
+                            .all(|pixel| *pixel == 0)
+                        {
+                            row -= 1;
+                        }
+                        let row_pixels = &frame.pixels[row * frame.width..(row + 1) * frame.width];
+                        let contacts = row_pixels
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, pixel)| {
+                                **pixel != 0 && (*i == 0 || row_pixels[*i - 1] == 0)
+                            })
+                            .count();
+                        assert_eq!(
+                            contacts, ground_paws,
+                            "{state:?} {facing}, {scale} {distance}"
+                        );
+                        let top = frame.pixels.iter().position(|pixel| *pixel != 0).unwrap()
+                            / frame.width;
+                        if ground_paws == 4 {
+                            top_start = Some(top);
+                        } else {
+                            assert!(
+                                top + 2 <= top_start.unwrap(),
+                                "lower body on contact, then rise"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 
