@@ -17,7 +17,6 @@ fn boundaries(id: usize) -> [f64; 7] {
         3 => [0.08, 0.20, 0.32, 0.44, 0.61, 0.78, 0.93],
         5 => [0.07, 0.20, 0.35, 0.51, 0.68, 0.86, 0.95],
         6 => [0.09, 0.21, 0.33, 0.47, 0.61, 0.76, 0.94],
-        11 => [0.06, 0.16, 0.28, 0.40, 0.54, 0.75, 0.92],
         16 => [0.07, 0.22, 0.35, 0.49, 0.63, 0.78, 0.94],
         18 => [0.05, 0.17, 0.29, 0.42, 0.64, 0.80, 0.94],
         20 => [0.06, 0.20, 0.34, 0.45, 0.59, 0.77, 0.94],
@@ -124,19 +123,6 @@ fn tracks(id: usize) -> (Track, Track) {
                 (8., -7.),
                 REST_R,
             ],
-        ),
-        11 => (
-            [
-                REST_L,
-                (-9., -9.),
-                (-9., -13.),
-                (-9., -13.),
-                (-8., -12.),
-                (-9., -13.),
-                (-9., -9.),
-                REST_L,
-            ],
-            r,
         ),
         16 => (
             [
@@ -470,6 +456,9 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     if !IDS.contains(&id) {
         return None;
     }
+    if id == 11 {
+        return Some(super::revised::frame(id, t, duration));
+    }
     let mut f = Frame::neutral();
     if t <= 0. || t >= duration || duration <= 0. {
         return Some(f);
@@ -510,12 +499,6 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.body.body_x = [0., -1., 0., 1., -1., 0., 0., 0.][s];
                 f.body.bob = [0., 1., 0., 0., 1., 0., 1., 0.][s];
                 f.gaze = Vec2::new(1., if s < 3 { 1. } else { 0. });
-            }
-            11 => {
-                if s == 3 {
-                    f.body.body_x = 1.;
-                }
-                f.gaze = Vec2::new(-1., -1.);
             }
             3 if s == 4 => f.body.bob = -1.,
             72 if s == 4 => {
@@ -674,6 +657,12 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
 }
 
 fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, front: bool) {
+    if id == 11 {
+        if !front {
+            super::revised::draw(c, id, t, facing, duration);
+        }
+        return;
+    }
     let Some(f) = frame(id, t, duration) else {
         return;
     };
@@ -784,19 +773,6 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             if s == 4 && t < 0.55 * duration {
                 p.r(x + w + 1., y + 1., 2., 1., 0xC0E6BD);
                 p.dot(x + w + 2., y + 3., 0xC0E6BD);
-            }
-        }
-        11 => {
-            // Raise and inspect an error paddle before lowering it.
-            let x = l.x - 5.;
-            let y = l.y - 8.;
-            p.r(x, y, 7., 7., 0xC4237D);
-            p.r(x + 2., y + 1., 2., 3., 0xFFF1DE);
-            p.r(x + 2., y + 5., 2., 1., 0xFFF1DE);
-            p.r(l.x, l.y - 1., 1., 2., 0x8F638A);
-            if s == 5 {
-                p.dot(x - 2., y + 2., 0xBB9EB4);
-                p.dot(x - 2., y + 4., 0xBB9EB4);
             }
         }
         16 => {

@@ -62,6 +62,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
     if !IDS.contains(&id) {
         return None;
     }
+    if super::revised::owns(id) {
+        return Some(super::revised::frame(id, t, d));
+    }
     let mut f = Frame::neutral();
     let q = phase(t, d);
     if t <= 0. || t >= d || q == 0 || q == 11 {
@@ -155,31 +158,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             }
             f.body.bob = if q < 5 { 1. } else { 0. };
             f.gaze = Vec2::new(2., 2.);
-        }
-        10 => {
-            rh(&mut f, 9., -11. - q.saturating_sub(3).min(4) as f64);
-            f.gaze = Vec2::new(2., -1.);
-        }
-        12 => {
-            both(&mut f, if q < 5 { -10. } else { -7. });
-            f.body.body_x = if q == 6 || q == 7 { 1. } else { 0. };
-        }
-        13 => {
-            if q < 6 {
-                lh(&mut f, -9., -13.);
-                f.gaze.x = -2.;
-            } else {
-                rh(&mut f, 8., -14.);
-                f.gaze.x = 2.;
-            }
-        }
-        14 => {
-            if q.is_multiple_of(2) {
-                lh(&mut f, -9., -15.);
-            } else {
-                rh(&mut f, 8., -15.);
-            }
-            f.body.lifted_pair = Some(q % 2);
         }
         15 => {
             rh(&mut f, 4., -12.);
@@ -573,6 +551,10 @@ impl Ink<'_> {
 }
 
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
+    if IDS.contains(&id) && super::revised::owns(id) {
+        super::revised::draw(c, id, t, facing, d);
+        return;
+    }
     let Some(f) = frame(id, t, d) else {
         return;
     };
@@ -718,70 +700,6 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 p.r(x, r.y - 2., 3., 4., GOLD);
                 p.r(x + 3., r.y - 2., 2., 1., GOLD);
                 p.r(x + 4., r.y - 4., 1., 2., GOLD);
-            }
-        }
-        10 => {
-            p.panel(10., -22., 12., 17., 0xD9E7D3);
-            if on {
-                for n in 0..3 {
-                    let h = (k.saturating_sub(n) + 1).min(2 + n * 2) as f64 * 2.;
-                    p.r(12. + n as f64 * 3., -6. - h, 2., h, GREEN);
-                }
-                if q >= 8 {
-                    p.check(13., -27.);
-                }
-            }
-        }
-        12 => {
-            let x = f.body.body_x;
-            p.r(-8. + x, -4., 16., 1., PURPLE);
-            if on {
-                p.r(-8. + x, -6., 2., 2., BLUE);
-                p.r(6. + x, -6., 2., 2., BLUE);
-                if q >= 4 {
-                    p.r(-5. + x, -14., 10., 2., PURPLE);
-                    p.r(-3. + x, -16., 6., 2., PURPLE);
-                }
-                if q >= 7 {
-                    p.plus(12., -15., GOLD);
-                }
-            }
-        }
-        13 => {
-            if on {
-                // A tail points to the speaker; each reply arrives one dot at a time.
-                for (start, end, x, y, color, tail) in
-                    [(2, 8, -19., -24., GREEN, 8.), (5, 10, 7., -26., PINK, 2.)]
-                {
-                    if (start..end).contains(&q) {
-                        p.r(x + 1., y, 10., 6., color);
-                        p.r(x, y + 1., 12., 4., color);
-                        p.r(x + tail, y + 6., 2., 1., color);
-                        p.r(x + tail, y + 7., 1., 1., color);
-                        for dot in 0..(q - start + 1).min(3) {
-                            p.r(x + 2. + dot as f64 * 3., y + 2., 2., 2., PAPER);
-                        }
-                    }
-                }
-            }
-        }
-        14 => {
-            if on {
-                // Each hand releases a separate burst. Keep its side while it travels.
-                for (start, side) in [(2, -1.), (5, 1.)] {
-                    if (start..start + 5).contains(&q) {
-                        let age = (q - start) as f64;
-                        for (dx, dy, color) in [(1., -2., GOLD), (2., -1., PINK), (2., 0., GREEN)] {
-                            p.r(
-                                side * (9. + age * dx),
-                                -16. + age * dy + (age - 2.).max(0.),
-                                1.,
-                                2.,
-                                color,
-                            );
-                        }
-                    }
-                }
             }
         }
         15 => {
@@ -1467,6 +1385,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
 
 /// Only accessories that genuinely sit in front of the canonical shell.
 pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
+    if super::revised::owns(id) {
+        return;
+    }
     let Some(f) = frame(id, t, d) else {
         return;
     };
@@ -1507,12 +1428,6 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
             if tap == 2 { PAPER } else { PINK },
         );
         p.r(4. + x, top + 2., 1., 1., GOLD);
-    }
-    if id == 12 {
-        p.r(-6. + x, -6. + y, 12., 3., BLUE);
-        p.r(-2. + x, -6. + y, 1., 1., PAPER);
-        p.r(1. + x, -6. + y, 1., 1., PAPER);
-        p.r(x, -5. + y, 1., 2., GOLD);
     }
     if id == 62 {
         p.r(-6. + x, -12. + y, 12., 1., GREEN);
