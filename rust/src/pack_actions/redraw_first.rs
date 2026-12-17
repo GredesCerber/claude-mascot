@@ -485,9 +485,15 @@ mod tests {
                     .hands
                     .iter()
                     .all(|h| h.x.abs() <= 12. && (-20. ..=-4.).contains(&h.y)));
-                assert!(c.pixels.chunks_exact(WIDTH).enumerate().all(|(y, row)| {
-                    !(y == 0 || y == HEIGHT - 1) || row.iter().all(|&px| px == 0)
-                }));
+                assert!(c
+                    .pixels
+                    .as_chunks::<WIDTH>()
+                    .0
+                    .iter()
+                    .enumerate()
+                    .all(|(y, row)| {
+                        !(y == 0 || y == HEIGHT - 1) || row.iter().all(|&px| px == 0)
+                    }));
                 images.insert(c.pixels);
             }
             assert!(images.len() >= 12, "few distinct object poses for {id}");
