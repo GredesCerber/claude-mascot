@@ -823,11 +823,34 @@ fn ambient_breath(p: &Pet, tick: u64, state_time: f64, resting: bool) -> (u64, b
 pub(crate) struct SleepOrigin {
     seated: bool,
     lift: f64,
+    /// Pose from an interrupted, not-yet-neutral Sleep-to-Sit handoff.
+    carried: Option<SleepToSit>,
 }
 impl SleepOrigin {
     pub(crate) fn capture(p: &Pet) -> Self {
+        use crate::engine::corner_ease;
         let seated = matches!(p.state, State::Sit | State::Ledge);
         let state_time = pose_time(p.state_time);
+        if p.state == State::Sit && state_time < 0.25 {
+            if let Some(last) = p.sleep_to_sit {
+                let blend = corner_ease(state_time * 4.0);
+                let remaining = 1.0 - blend;
+                let carried = SleepToSit {
+                    rise: last.rise * remaining,
+                    torso_extra: last.torso_extra * remaining,
+                    paws_visible: last.paws_visible,
+                    folded: last.folded * remaining,
+                    hand_height: last.hand_height,
+                    closed: last.closed && state_time < 1.0 / 12.0,
+                    cheeks: last.cheeks * remaining + blend,
+                };
+                return Self {
+                    seated: !carried.paws_visible,
+                    lift: carried.rise,
+                    carried: Some(carried),
+                };
+            }
+        }
         let resting = matches!(p.state, State::Idle | State::Sit)
             && !p.dragging
             && p.social.is_none()
@@ -844,7 +867,24 @@ impl SleepOrigin {
         Self {
             seated,
             lift: tuck + f64::from(inhale),
+            carried: None,
         }
+    }
+
+    fn resumed(self, t: f64) -> Option<SleepToSit> {
+        use crate::engine::corner_ease;
+        let from = self.carried.filter(|_| t < SLEEP_SETTLE_TIME)?;
+        let rise = 1.0 - corner_ease(t * 4.0);
+        let fold = corner_ease((t - 1.0 / 12.0) * 4.0);
+        Some(SleepToSit {
+            rise: from.rise * rise,
+            torso_extra: from.torso_extra * rise,
+            paws_visible: from.paws_visible && rise > 0.0,
+            folded: from.folded + (1.0 - from.folded) * fold,
+            hand_height: from.hand_height + (4.0 - from.hand_height) * fold,
+            closed: from.closed || t >= 2.0 / 12.0,
+            cheeks: from.cheeks * (1.0 - fold),
+        })
     }
 }
 
@@ -867,6 +907,9 @@ impl SleepToSit {
         let tick = (pose_time(p.time) * 12.0).round() as u64;
         let (_, inhale) = ambient_breath(p, tick, t, !p.dragging && p.social.is_none() && t >= 0.5);
         let entry = p.sleep_origin;
+        if let Some(current) = entry.and_then(|origin| origin.resumed(t)) {
+            return current;
+        }
         let lift = entry.map_or(0.0, |s| s.lift * (1.0 - corner_ease(t * 4.0)));
         let seated = entry.is_some_and(|s| s.seated);
         let folded = entry.map_or(1.0, |_| corner_ease((t - 1.0 / 12.0) * 4.0));
@@ -1153,6 +1196,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let sleep_start = p
         .sleep_origin
         .filter(|_| p.state == State::Sleep && !p.dragging);
+    let sleep_resume = sleep_start.and_then(|origin| origin.resumed(state_time));
     // Body sinks first on the same support, then the little hands fold.
     let sit_from_sleep = p
         .sleep_to_sit
@@ -1160,12 +1204,22 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let sit_blend = ease(state_time * 4.0);
     let sleep_rise = sleep_start.map_or(0.0, |origin| origin.lift * (1.0 - ease(state_time * 4.0)))
         + sit_from_sleep.map_or(0.0, |last| last.rise * (1.0 - sit_blend));
-    let sleep_hands = sleep_start.map_or(1.0, |_| ease((state_time - 1.0 / 12.0) * 4.0));
-    let seat_padding = if sleep_start.is_some_and(|origin| origin.seated) {
-        sleep_rise
-    } else {
-        0.0
-    } + sit_from_sleep.map_or(0.0, |last| last.torso_extra * (1.0 - sit_blend));
+    let sleep_hands = sleep_resume.map_or_else(
+        || sleep_start.map_or(1.0, |_| ease((state_time - 1.0 / 12.0) * 4.0)),
+        |visible| visible.folded,
+    );
+    let sleep_padding = sleep_resume.map_or_else(
+        || {
+            if sleep_start.is_some_and(|origin| origin.seated) {
+                sleep_rise
+            } else {
+                0.0
+            }
+        },
+        |visible| visible.torso_extra,
+    );
+    let seat_padding =
+        sleep_padding + sit_from_sleep.map_or(0.0, |last| last.torso_extra * (1.0 - sit_blend));
     let looking = p.state == State::LookAround && !p.dragging;
     let laptop_phase = if activity_laptop {
         let duration = activity.map_or(3.8, |spec| spec.duration).max(0.1);
@@ -2109,10 +2163,15 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else if (p.state == State::Sleep && !p.dragging)
         || (sit_from_sleep.is_some() && sit_blend < 1.0)
     {
-        let (folded, height) = sit_from_sleep
-            .map_or((sleep_hands, if inhale { 5.0 } else { 4.0 }), |last| {
-                (last.folded * (1.0 - sit_blend), last.hand_height)
-            });
+        let (folded, height) = sit_from_sleep.map_or(
+            (
+                sleep_hands,
+                sleep_resume.map_or(if inhale { 5.0 } else { 4.0 }, |visible| {
+                    visible.hand_height
+                }),
+            ),
+            |last| (last.folded * (1.0 - sit_blend), last.hand_height),
+        );
         let hand_y = arm + (top + height - arm) * folded;
         px(-8.0 + folded, hand_y, 2.0, 2.0, palette.body);
         px(6.0 - folded, hand_y, 2.0, 2.0, palette.body);
@@ -2150,7 +2209,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         _ => false,
     };
     let sleeping_eyes = (p.state == State::Sleep
-        && (sleep_start.is_none() || state_time >= 2.0 / 12.0))
+        && sleep_resume.map_or_else(
+            || sleep_start.is_none() || state_time >= 2.0 / 12.0,
+            |visible| visible.closed,
+        ))
         || sit_from_sleep.is_some_and(|last| last.closed && state_time < 1.0 / 12.0)
         || stretch_prep > 0.65;
     let eyes_closed =
@@ -2254,7 +2316,17 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(-4.5, top + 1.2, 2.0, 0.6, 0xFF6E3029);
         px(2.5, top + 1.2, 2.0, 0.6, 0xFF6E3029);
     }
-    let seated_sleep = sleep_start.is_some_and(|origin| origin.seated) && sleep_hands < 1.0;
+    let sleep_cheeks = sleep_resume.map_or_else(
+        || {
+            if sleep_start.is_some_and(|origin| origin.seated) {
+                1.0 - sleep_hands
+            } else {
+                0.0
+            }
+        },
+        |visible| visible.cheeks,
+    );
+    let seated_sleep = sleep_cheeks > 0.0;
     if (matches!(
         p.state,
         State::Happy | State::Sit | State::Ledge | State::Peek
@@ -2262,7 +2334,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         && grip.is_none()
     {
         let alpha = if seated_sleep {
-            (170.0 * (1.0 - sleep_hands)).round() as u32
+            (170.0 * sleep_cheeks).round() as u32
         } else if let Some(last) = sit_from_sleep {
             (170.0 * (last.cheeks * (1.0 - sit_blend) + sit_blend)).round() as u32
         } else {
@@ -2948,6 +3020,56 @@ mod tests {
             .iter()
             .zip(&carry)
             .any(|(&after, &before)| { before == 0 && (1..255).contains(&(after >> 24)) }));
+    }
+
+    #[test]
+    fn rapid_sleep_sit_sleep_carries_the_actual_pose() {
+        let world = crate::World::default();
+        let y = world.area_at(crate::Vec2::new(500.0, 100.0)).bottom();
+        for settle_ticks in [0, 20, 80] {
+            let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500.0, y));
+            p.state = State::Sleep;
+            p.state_time = 0.7;
+            p.time = 0.9;
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            p.command(crate::engine::Command::Sit, &world);
+            for _ in 0..settle_ticks {
+                p.update(1.0 / 240.0, &world);
+            }
+            let mut r = Renderer::new().unwrap();
+            let before = r.frame(&p, false).pixels.clone();
+            let pos = p.pos;
+            p.command(crate::engine::Command::Sleep, &world);
+            assert_eq!((p.state, p.pos, p.state_time), (State::Sleep, pos, 0.0));
+            assert!(
+                r.frame(&p, false).pixels == before,
+                "interrupted Sit at {settle_ticks}/240s"
+            );
+        }
+    }
+
+    #[test]
+    fn repeatedly_interrupting_sleep_does_not_drop_partially_visible_paws() {
+        let world = crate::World::default();
+        let y = world.area_at(crate::Vec2::new(500.0, 100.0)).bottom();
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500.0, y));
+        p.state = State::Idle;
+        p.auto_reactions = false;
+        let mut r = Renderer::new().unwrap();
+        p.command(crate::engine::Command::Sleep, &world);
+        let before = r.frame(&p, false).pixels.clone();
+        for _ in 0..3 {
+            for input in [crate::engine::Command::Sit, crate::engine::Command::Sleep] {
+                p.command(input, &world);
+                assert!(
+                    r.frame(&p, false).pixels == before,
+                    "do not replace the loaded legs or hands"
+                );
+            }
+        }
+        p.drag_to(crate::Vec2::new(520.0, y - 150.0));
+        assert!(p.dragging && p.sleep_origin.is_none() && p.sleep_to_sit.is_none());
     }
 
     #[test]

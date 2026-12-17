@@ -3450,10 +3450,12 @@ impl Pet {
     }
     fn set_state(&mut self, state: State, duration: f64) {
         if self.state != state {
+            // Both poses must be sampled before either old handoff is lost.
+            let sleep_origin =
+                (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));
             self.sleep_to_sit = (self.state == State::Sleep && state == State::Sit)
                 .then(|| crate::render::SleepToSit::capture(self));
-            self.sleep_origin =
-                (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));
+            self.sleep_origin = sleep_origin;
         }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {
