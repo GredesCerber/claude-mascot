@@ -107,6 +107,41 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
 mod tests {
     use super::*;
     #[test]
+    fn artboard_motion_checks_scene_specific_preparation_and_recovery() {
+        let pose = |id: usize, t| {
+            frame(id, t, crate::activities::CATALOG[id].duration)
+                .unwrap()
+                .body
+        };
+        for id in 5..=9 {
+            let d = crate::activities::CATALOG[id].duration;
+            let first = pose(id, 0.);
+            let last = pose(id, d - 0.02);
+            assert_eq!(
+                first.hands, last.hands,
+                "settled wrists before Gallery pause: {id}"
+            );
+            assert_eq!((last.body_x, last.bob, last.lifted_pair), (0., 0., None));
+        }
+        assert!(pose(5, 1.4).bob >= 2., "recognizable grounded sleepy dip");
+        assert_ne!(
+            pose(7, 0.42).body_x,
+            pose(7, 1.16).body_x,
+            "wind-up versus travel"
+        );
+        assert_ne!(
+            pose(7, 1.16).lifted_pair,
+            pose(7, 1.50).lifted_pair,
+            "weight transfer"
+        );
+        assert_ne!(
+            pose(8, 1.42).hands,
+            pose(8, 1.50).hands,
+            "tap and release within one old static pose"
+        );
+    }
+
+    #[test]
     fn original_catalog_has_exactly_one_authored_owner_per_scene() {
         for spec in &crate::activities::CATALOG[..75] {
             let a = simple::frame(spec.id.index(), 0.0, spec.duration);

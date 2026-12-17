@@ -15,8 +15,8 @@ fn boundaries(id: usize) -> [f64; 7] {
     match id {
         1 => [0.06, 0.18, 0.34, 0.44, 0.50, 0.73, 0.92],
         3 => [0.08, 0.20, 0.32, 0.44, 0.61, 0.78, 0.93],
-        5 => [0.05, 0.17, 0.30, 0.48, 0.65, 0.80, 0.94],
-        6 => [0.07, 0.19, 0.33, 0.46, 0.62, 0.79, 0.94],
+        5 => [0.07, 0.20, 0.35, 0.51, 0.68, 0.86, 0.95],
+        6 => [0.09, 0.21, 0.33, 0.47, 0.61, 0.76, 0.94],
         11 => [0.06, 0.16, 0.28, 0.40, 0.54, 0.75, 0.92],
         16 => [0.07, 0.22, 0.35, 0.49, 0.63, 0.78, 0.94],
         18 => [0.05, 0.17, 0.29, 0.42, 0.64, 0.80, 0.94],
@@ -85,33 +85,42 @@ fn tracks(id: usize) -> (Track, Track) {
             [
                 REST_L,
                 (-6., -9.),
-                (-4., -10.),
-                (-4., -10.),
-                (-5., -9.),
+                (-5., -10.),
                 (-5., -8.),
-                (-7., -8.),
+                (-5., -8.),
+                (-7., -7.),
+                (-9., -10.),
                 REST_L,
             ],
             [
                 REST_R,
-                (5., -9.),
-                (3., -10.),
-                (4., -10.),
-                (4., -9.),
-                (3., -8.),
                 (5., -8.),
+                (3., -9.),
+                (4., -8.),
+                (4., -8.),
+                (5., -7.),
+                (7., -10.),
                 REST_R,
             ],
         ),
         6 => (
-            l,
+            [
+                REST_L,
+                (-7., -6.),
+                (-7., -7.),
+                (-6., -8.),
+                (-9., -6.),
+                (-7., -8.),
+                (-7., -7.),
+                REST_L,
+            ],
             [
                 REST_R,
-                (8., -7.),
-                (8., -10.),
-                (9., -11.),
-                (9., -11.),
-                (8., -10.),
+                (8., -6.),
+                (9., -8.),
+                (11., -10.),
+                (10., -9.),
+                (10., -10.),
                 (8., -7.),
                 REST_R,
             ],
@@ -491,16 +500,16 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 }
             }
             5 => {
-                if (2..=5).contains(&s) {
-                    f.body.bob = 1.;
-                }
-                f.gaze = Vec2::new(0., 1.);
+                // Rub one eye, sink onto all paws, breathe once and stretch.
+                f.body.bob = [0., 1., 2., 3., 2., 1., -1., 0.][s];
+                f.gaze.y = if s <= 4 { 1. } else { 0. };
             }
             6 => {
-                if s == 3 {
-                    f.body.body_x = -1.;
-                }
-                f.gaze = Vec2::new(1., 0.);
+                // Lead with the loaded wrist; recoil is carried by the body,
+                // keeping the shield with the hand instead of on its own track.
+                f.body.body_x = [0., -1., 0., 1., -1., 0., 0., 0.][s];
+                f.body.bob = [0., 1., 0., 0., 1., 0., 1., 0.][s];
+                f.gaze = Vec2::new(1., if s < 3 { 1. } else { 0. });
             }
             11 => {
                 if s == 3 {
@@ -738,28 +747,41 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         5 => {
-            // Rub each eye, settle both hands and release the sleepy gesture.
-            if s == 3 {
-                p.dot(-2., -17., 0xB7AEC7);
-                p.dot(-1., -18., 0xB7AEC7);
-            }
-            if s == 4 || s == 5 {
-                p.z(3., -19., 0xB7AEC7);
+            // Z's only appear once Claude has visibly sunk into the posture.
+            if (3..=5).contains(&s) {
+                let step = ((t - 0.35 * duration) * 6.).floor().clamp(0., 8.);
+                p.a = p.a.min(if s == 5 { 170 } else { 255 });
+                if step < 2. {
+                    p.dot(2. + step, -16. - step, 0xB7AEC7);
+                } else {
+                    p.z(3. + step, -16. - step, 0xB7AEC7);
+                    if s == 4 && step >= 4. {
+                        p.dot(8. + step, -22., 0xB7AEC7);
+                    }
+                }
             }
         }
         6 => {
-            // Lift edge-first, brace, receive one small edge impact.
             let x = r.x + 1.;
             let y = r.y - 6.;
-            let w = if s == 1 || s == 6 { 3. } else { 7. };
-            p.r(x, y, w, 7., 0x17AFA4);
-            p.r(x + 1., y + 7., w - 2., 1., 0x17AFA4);
-            p.r(x + 1., y + 1., w - 2., 5., 0x128E80);
-            p.dot(x + 1., y - 1., 0x57D5BC);
-            if w == 7. {
+            let w = match s {
+                1 => 2.,
+                2 => 4.,
+                3 | 4 => 8.,
+                5 => 6.,
+                _ => 3.,
+            };
+            p.r(x - 1., r.y - 1., 2., 2., 0x128E80);
+            p.r(x + 1., y, w - 1., 1., 0x57D5BC);
+            p.r(x, y + 1., w, 5., 0x17AFA4);
+            p.r(x + 1., y + 6., (w - 2.).max(1.), 2., 0x17AFA4);
+            if w >= 4. {
+                p.r(x + 1., y + 1., w - 2., 4., 0x128E80);
+            }
+            if w >= 6. {
                 p.check(x + 1., y + 2., 0x57D5BC);
             }
-            if s == 4 {
+            if s == 4 && t < 0.55 * duration {
                 p.r(x + w + 1., y + 1., 2., 1., 0xC0E6BD);
                 p.dot(x + w + 2., y + 3., 0xC0E6BD);
             }

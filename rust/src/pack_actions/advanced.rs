@@ -42,6 +42,17 @@ fn palm(f: &Frame, n: usize) -> Vec2 {
     let h = f.body.hands[n];
     Vec2::new(h.x + f.body.body_x, h.y + f.body.bob)
 }
+// Tap / release on the same 12 Hz clock as the rest of the rig.
+fn tiny_game_input(t: f64, q: usize) -> usize {
+    if !(3..=8).contains(&q) || (t * 12.).round() as usize % 6 >= 2 {
+        return 0;
+    }
+    if q < 6 {
+        1
+    } else {
+        2
+    }
+}
 fn bar_height(q: usize) -> f64 {
     [
         -5., -5., -5., -8., -13., -18., -18., -13., -8., -5., -5., -5.,
@@ -57,11 +68,29 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
         return Some(f);
     }
     if !active(q) {
-        if id == 44 {
-            f.body.bob = 1.;
-            both(&mut f, -6.);
-        } else {
-            rh(&mut f, 7., -7.);
+        match id {
+            7 if q == 1 => {
+                f.body.body_x = -2.;
+                f.body.bob = 1.;
+                lh(&mut f, -7., -7.);
+                rh(&mut f, 5., -9.);
+            }
+            8 if q == 1 => {
+                f.body.bob = 1.;
+                lh(&mut f, -7., -6.);
+                rh(&mut f, 5., -6.);
+            }
+            9 if q == 1 => {
+                f.body.bob = 2.;
+                f.gaze = Vec2::new(2., 2.);
+                rh(&mut f, 7., -6.);
+            }
+            7..=9 => {}
+            44 => {
+                f.body.bob = 1.;
+                both(&mut f, -6.);
+            }
+            _ => rh(&mut f, 7., -7.),
         }
         return Some(f);
     }
@@ -91,18 +120,39 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.gaze.y = -2.;
         }
         7 => {
-            f.body.body_x = [-1., 0., 1., 0.][q % 4];
-            f.body.lifted_pair = Some(q % 2);
-            lh(&mut f, -8., if q.is_multiple_of(2) { -10. } else { -7. });
-            rh(&mut f, 6., if q.is_multiple_of(2) { -7. } else { -10. });
+            // Prep, a short accelerating dash, and a two-pair brake.
+            f.body.body_x = [-2., -1., 0., 1., 2., 2., 1., 0.][q - 2];
+            if q < 9 {
+                let tick = (t * 12.).round() as usize;
+                let pair = tick / if (4..=6).contains(&q) { 3 } else { 4 } % 2;
+                f.body.lifted_pair = Some(pair);
+                f.body.bob = if pair == 0 { 0. } else { -1. };
+                lh(&mut f, -8., if pair == 0 { -7. } else { -11. });
+                rh(&mut f, 6., if pair == 0 { -11. } else { -7. });
+            } else {
+                f.body.bob = 1.;
+                lh(&mut f, -7., -7.);
+                rh(&mut f, 6., -7.);
+            }
         }
         8 => {
-            lh(&mut f, -4., if q.is_multiple_of(2) { -4. } else { -5. });
-            rh(&mut f, 3., if q.is_multiple_of(2) { -5. } else { -4. });
-            f.gaze.y = 2.;
+            let tap = tiny_game_input(t, q);
+            // The controller sits just below the resting thumb tips. A
+            // depressed thumb extends into the buttons, never behind the face.
+            f.body.bob = if q <= 3 { 1. } else { 0. };
+            lh(&mut f, -5., if tap == 1 || q == 9 { -5. } else { -7. });
+            rh(&mut f, 3., if tap == 2 || q == 9 { -5. } else { -7. });
+            f.gaze = Vec2::new(0., if q < 5 || tap != 0 { 1. } else { -1. });
         }
         9 => {
-            rh(&mut f, 10., if q < 5 { -5. } else { -6. });
+            match q {
+                2 => rh(&mut f, 8., -6.), // pick up the can before tipping it
+                3 => rh(&mut f, 9., -6.),
+                4 | 5 => rh(&mut f, 10., -6.),
+                6 => rh(&mut f, 8., -7.), // turn the can upright in the same paw
+                7 => rh(&mut f, 7., -7.), // finish drawing the paw back from the sprouts
+                _ => {}
+            }
             f.body.bob = if q < 5 { 1. } else { 0. };
             f.gaze = Vec2::new(2., 2.);
         }
@@ -591,11 +641,17 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
         }
         7 => {
             if on {
+                let tick = (t * 12.).round() as usize;
+                let width = if tick.is_multiple_of(3) { 2. } else { 1. };
                 for n in 0..(k + 1).min(4) {
                     p.r(
-                        -15. - n as f64 * 3.,
-                        -2.,
-                        2.,
+                        -12. - n as f64 * 3.,
+                        if n == 0 && width > 1. && q < 9 {
+                            -2.
+                        } else {
+                            -1.
+                        },
+                        width,
                         1.,
                         if n % 2 == 0 { GOLD } else { PINK },
                     );
@@ -603,28 +659,63 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
             }
         }
         8 => {
-            if (5..10).contains(&q) {
-                p.panel(-5., -24., 10., 7., INK);
-                p.r(-3. + (k % 4) as f64, -21., 2., 2., GREEN);
+            if q >= 4 {
+                let prev = t - 1. / 12.;
+                let tap = tiny_game_input(prev, phase(prev, d));
+                let h = if q == 4 || q == 9 { 4. } else { 8. };
+                let top = -18. - h;
+                p.panel(-6., top, 12., h, INK);
+                let cursor = match tap {
+                    1 => -4.,
+                    2 => 2.,
+                    _ if q < 6 => -1.,
+                    _ => 0.,
+                };
+                if h > 4. {
+                    p.r(cursor, -23., 2., 2., if tap != 0 { GOLD } else { GREEN });
+                    p.r(-4., -20., 8., 1., 0x324059);
+                }
             }
         }
         9 => {
             p.r(9., -1., 14., 1., 0x8A805B);
-            if on {
-                for n in 0..3 {
-                    p.plant(
-                        10. + n as f64 * 4.,
-                        -2.,
-                        (k.saturating_sub(n) + 1).min(6) as f64,
-                    );
+            // Finish the pour before foliage can obscure the can or paw.
+            // The first shoot shares a beat with the upright can, not the drops.
+            let heights = match q {
+                6 => [1., 0., 0.],
+                7 => [3., 2., 1.],
+                8 => [5., 4., 3.],
+                9 => [6., 6., 6.],
+                _ => [0.; 3],
+            };
+            for (n, h) in heights.into_iter().enumerate().filter(|&(_, h)| h > 0.) {
+                p.plant(10. + n as f64 * 4., -2., h);
+            }
+            let x = r.x + 1.;
+            if q == 2 {
+                p.r(x, r.y - 2., 3., 4., GOLD);
+                p.r(x + 3., r.y - 3., 2., 1., GOLD);
+            } else if (3..=5).contains(&q) {
+                p.r(x, r.y - 1., 4., 3., GOLD);
+                p.r(x + 4., r.y - 1., 2., 1., GOLD);
+                p.r(x + 5., r.y - 2., 2., 1., GOLD);
+                let drop = r.y + (t * 12.).round().rem_euclid(3.);
+                p.r(x + 6., drop, 1., 1., BLUE);
+                if q == 4 && drop > r.y {
+                    p.r(x + 5., drop - 2., 1., 1., BLUE);
                 }
-                if q < 6 {
-                    let x = r.x + 1.;
-                    p.r(x, r.y - 1., 4., 3., GOLD);
-                    p.r(x + 4., r.y - 1., 2., 1., GOLD);
-                    p.r(x + 5., r.y - 2., 2., 1., GOLD);
-                    p.r(x + 6., r.y + (k % 2) as f64, 1., 1., BLUE);
-                }
+            } else if q == 6 {
+                let withdrawn = t * 12. / d - 6.;
+                p.a = p.a.min(if withdrawn < 0.45 {
+                    255
+                } else if withdrawn < 0.7 {
+                    170
+                } else {
+                    85
+                });
+                p.r(x, r.y - 2., 3., 4., GOLD);
+                p.r(x + 3., r.y - 2., 2., 1., GOLD);
+                p.r(x + 4., r.y - 4., 1., 2., GOLD);
             }
         }
         10 => {
@@ -1388,19 +1479,22 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
     };
     let x = f.body.body_x;
     let y = f.body.bob;
-    if id == 8 {
-        let top = -5. + y;
-        p.r(-7. + x, top, 14., 3., BLUE);
-        p.r(-6. + x, top - 1., 12., 1., BLUE);
-        p.plus(-5. + x, top, INK);
+    if id == 8 && q >= 2 {
+        let tap = tiny_game_input(t, q);
+        let top = (-4. + y).min(-4.);
+        p.r(-6. + x, top, 12., 3., 0x4F6DB8);
+        p.r(-7. + x, top + 1., 2., 2., BLUE);
+        p.r(5. + x, top + 1., 2., 2., BLUE);
+        p.r(-5. + x, top + 2., 3., 1., if tap == 1 { GOLD } else { INK });
+        p.r(-4. + x, top + 1., 1., 3., if tap == 1 { GOLD } else { INK });
         p.r(
             3. + x,
-            top,
+            top + 1.,
             1.,
             1.,
-            if q.is_multiple_of(2) { GREEN } else { PINK },
+            if tap == 2 { PAPER } else { PINK },
         );
-        p.r(5. + x, top + 1., 1., 1., GOLD);
+        p.r(4. + x, top + 2., 1., 1., GOLD);
     }
     if id == 12 {
         p.r(-6. + x, -6. + y, 12., 3., BLUE);
@@ -1491,6 +1585,74 @@ mod tests {
             draw(&mut e, id, 3.95, 1., 4.);
             assert!(changed, "static object action {id}");
             assert!(e.pixels.iter().all(|v| *v == 0));
+        }
+    }
+
+    #[test]
+    fn tiny_garden_finishes_pouring_before_the_sprouts() {
+        let spec = &crate::activities::CATALOG[9];
+        assert_eq!(spec.slug, "artboard-25cla3");
+        for facing in [1.0, -1.0] {
+            let prop = |q| {
+                let mut c = Canvas::new(280, 240);
+                draw(
+                    &mut c,
+                    9,
+                    (f64::from(q) * 4. + 1.) / 12.,
+                    facing,
+                    spec.duration,
+                );
+                c
+            };
+            let contains = |c: &Canvas, rgb| c.pixels.iter().any(|px| px & 0x00FFFFFF == rgb);
+            let pouring = prop(5);
+            let upright = prop(6);
+            let sprouting = prop(7);
+            let canopy = prop(9);
+            assert!(contains(&pouring, GOLD) && contains(&pouring, BLUE));
+            assert!(
+                contains(&upright, GOLD),
+                "the can stays in the paw after the last drop"
+            );
+            assert!(!contains(&upright, BLUE), "no drops from the upright can");
+            assert!(
+                !contains(&pouring, GREEN),
+                "foliage does not cover the pouring grip"
+            );
+            assert!(
+                !contains(&sprouting, GOLD),
+                "withdraw the can before the tall growth"
+            );
+            let plants = |c: &Canvas| {
+                c.pixels
+                    .iter()
+                    .filter(|&&px| {
+                        let green = (px >> 8) & 255;
+                        green > ((px >> 16) & 255) && green > (px & 255)
+                    })
+                    .count()
+            };
+            assert!(plants(&upright) > 0 && plants(&upright) < plants(&sprouting));
+            assert!(plants(&sprouting) < plants(&canopy));
+            use crate::render::{FEET_X, FEET_Y, UNIT};
+            for (q, c) in [(5, &pouring), (6, &upright)] {
+                let f = frame(9, (f64::from(q) * 4. + 1.) / 12., spec.duration).unwrap();
+                let at = palm(&f, 1);
+                let grip = if facing >= 0.0 { at.x + 1. } else { -at.x - 2. };
+                let x = (FEET_X + (grip + 0.5) * UNIT) as usize;
+                let y = (FEET_Y + (at.y + 0.5) * UNIT) as usize;
+                assert_eq!(
+                    c.pixels[y * c.width + x] & 0x00FFFFFF,
+                    GOLD,
+                    "can must remain at authored palm, phase {q}"
+                );
+                if q == 6 {
+                    let mut last = Canvas::new(280, 240);
+                    draw(&mut last, 9, 27. / 12., facing, spec.duration);
+                    let alpha = last.pixels[y * last.width + x] >> 24;
+                    assert!((1..255).contains(&alpha), "can fades as the paw withdraws");
+                }
+            }
         }
     }
 

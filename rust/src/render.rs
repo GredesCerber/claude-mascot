@@ -2205,7 +2205,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         "sleeping-soundly" => {
             activity.is_some_and(|spec| (0.25..spec.duration - 0.35).contains(&state_time))
         }
-        "artboard-24cla2" => (state_time * 1.5).fract() > 0.35,
+        "artboard-24cla2" => {
+            activity.is_some_and(|spec| (0.22..0.75).contains(&(state_time / spec.duration)))
+        }
         _ => false,
     };
     let sleeping_eyes = (p.state == State::Sleep
