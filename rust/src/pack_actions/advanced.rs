@@ -64,12 +64,6 @@ const TREND_MARKS: [(f64, f64); 6] = [
     (19., -16.),
 ];
 
-fn bar_height(q: usize) -> f64 {
-    [
-        -5., -5., -5., -8., -13., -18., -18., -13., -8., -5., -5., -5.,
-    ][q]
-}
-
 // Tap / release on the same 12 Hz clock as the rest of the rig.
 fn tiny_game_input(t: f64, q: usize) -> usize {
     if !(3..=8).contains(&q) || (t * 12.).round() as usize % 6 >= 2 {
@@ -1554,16 +1548,14 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 }
             }
         }
-        69 => {
-            if on {
-                for &(x, y) in TREND_MARKS.iter().take((k + 1).min(6)) {
-                    p.r(x, y, 3., 2., GREEN);
-                }
-                if q >= 8 {
-                    p.arrow(22., -17., GREEN);
-                    if q == 8 {
-                        p.plus(-11., -18., BLUE);
-                    }
+        69 if on => {
+            for &(x, y) in TREND_MARKS.iter().take((k + 1).min(6)) {
+                p.r(x, y, 3., 2., GREEN);
+            }
+            if q >= 8 {
+                p.arrow(22., -17., GREEN);
+                if q == 8 {
+                    p.plus(-11., -18., BLUE);
                 }
             }
         }
