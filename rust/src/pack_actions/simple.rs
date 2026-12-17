@@ -19,8 +19,8 @@ fn boundaries(id: usize) -> [f64; 7] {
         6 => [0.09, 0.21, 0.33, 0.47, 0.61, 0.76, 0.94],
         16 => [0.07, 0.22, 0.35, 0.49, 0.63, 0.78, 0.94],
         18 => [0.05, 0.17, 0.29, 0.42, 0.64, 0.80, 0.94],
-        20 => [0.06, 0.20, 0.34, 0.45, 0.59, 0.77, 0.94],
-        23 => [0.05, 0.15, 0.28, 0.43, 0.62, 0.79, 0.93],
+        20 => [0.08, 0.19, 0.33, 0.48, 0.65, 0.81, 0.95],
+        23 => [0.07, 0.17, 0.29, 0.45, 0.60, 0.79, 0.94],
         30 => [0.08, 0.21, 0.34, 0.46, 0.60, 0.76, 0.92],
         36 => [0.06, 0.19, 0.33, 0.48, 0.64, 0.79, 0.93],
         37 => [0.05, 0.20, 0.32, 0.44, 0.57, 0.75, 0.93],
@@ -162,44 +162,44 @@ fn tracks(id: usize) -> (Track, Track) {
         20 => (
             [
                 REST_L,
-                (-4., -13.),
-                (-2., -15.),
-                (-5., -16.),
-                (-5., -16.),
-                (-2., -15.),
-                (-4., -13.),
+                (-7., -9.),
+                (-6., -12.),
+                (-5., -12.),
+                (-4., -12.),
+                (-4., -10.),
+                (-6., -9.),
                 REST_L,
             ],
             [
                 REST_R,
-                (2., -13.),
-                (0., -15.),
-                (3., -16.),
-                (3., -16.),
-                (0., -15.),
-                (2., -13.),
+                (7., -9.),
+                (4., -12.),
+                (3., -12.),
+                (2., -12.),
+                (2., -10.),
+                (4., -9.),
                 REST_R,
             ],
         ),
         23 => (
             [
                 REST_L,
-                (-6., -9.),
-                (-5., -10.),
-                (-5., -10.),
-                (-6., -11.),
-                (-6., -10.),
+                (-8., -9.),
+                (-8., -9.),
                 (-7., -9.),
+                (-6., -9.),
+                (-6., -9.),
+                (-7., -8.),
                 REST_L,
             ],
             [
                 REST_R,
-                (4., -9.),
-                (3., -10.),
-                (3., -10.),
-                (4., -11.),
+                (6., -8.),
+                (6., -7.),
+                (6., -9.),
                 (4., -10.),
-                (5., -9.),
+                (0., -9.),
+                (4., -6.),
                 REST_R,
             ],
         ),
@@ -514,11 +514,16 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
             18 => {
                 f.gaze = Vec2::new(1., -1.);
             }
-            20 | 23 => {
-                if (2..=5).contains(&s) {
-                    f.body.bob = 1.;
-                }
-                f.gaze = Vec2::new(0., 1.);
+            20 => {
+                // Flinch before raising the halves, then tuck them in.
+                f.body.bob = [0., 1., -1., 0., 0., 1., 0., 0.][s];
+                f.gaze = Vec2::new([0., 0., -1., 1., 0., 0., 1., 0.][s], 1.);
+            }
+            23 => {
+                // A little shudder precedes one deliberate wipe.
+                f.body.bob = [0., 1., 2., 1., 0., 1., 0., 0.][s];
+                f.body.body_x = [0., 0., -1., 0., 1., 0., 0., 0.][s];
+                f.gaze = Vec2::new(1., 1.);
             }
             30 | 37 => {
                 f.gaze = Vec2::new(-1., -1.);
@@ -701,10 +706,10 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
             p.r(x - 1., y + 1., 2., 1., 0x6A45AA);
         }
-        if id != 1 && id != 23 {
+        if id != 1 && id != 20 && id != 23 {
             return;
         }
-    } else if id == 1 || id == 23 {
+    } else if id == 1 || id == 20 || id == 23 {
         return;
     }
     match id {
@@ -782,50 +787,50 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         20 => {
-            // Separate two jagged heart halves, then bring them together.
-            let lx = l.x - 3.;
-            let rx = r.x + 1.;
-            let y = l.y - 7.;
-            p.r(lx + 1., y, 3., 1., 0xDA438F);
-            p.r(lx, y + 1., 5., 3., 0xDA438F);
-            p.r(rx + 1., y, 3., 1., 0xDA438F);
-            p.r(rx, y + 1., 5., 3., 0xDA438F);
-            for row in 0..4 {
-                let inset = row as f64 + 1.;
-                p.r(
-                    lx + inset,
-                    y + 4. + row as f64,
-                    4. - row as f64,
-                    1.,
-                    0xDA438F,
-                );
-                p.r(rx, y + 4. + row as f64, 4. - row as f64, 1., 0xDA438F);
-            }
-            p.r(lx + 1., y + 1., 2., 1., 0xEF83B1);
-            p.r(rx + 2., y + 1., 2., 1., 0xEF83B1);
-            if s == 2 || s == 5 {
-                p.dot((l.x + r.x) / 2. + 1., y + 8., 0xDA438F);
+            // Both fragments follow their own palm. Close the seam once,
+            // then lower the mended icon instead of repeatedly splitting it.
+            let (x, y) = (l.x + 2., l.y - 1.);
+            let x2 = r.x - 4.;
+            let y2 = r.y - 1.;
+            if s < 4 {
+                p.r(x, y, 2., 1., 0xEF83B1);
+                p.r(x - 1., y + 1., 4., 2., 0xDA438F);
+                p.r(x, y + 3., 2., 1., 0xDA438F);
+                p.r(x2 + 2., y2 - 1., 2., 1., 0xEF83B1);
+                p.r(x2 + 1., y2, 4., 2., 0xDA438F);
+                p.r(x2 + 2., y2 + 2., 2., 1., 0xDA438F);
+            } else {
+                let x = (l.x + r.x) * 0.5 + 1.;
+                let y = l.y + if s == 4 { -1. } else { 0. };
+                p.r(x - 3., y, 2., 1., 0xEF83B1);
+                p.r(x + 1., y, 2., 1., 0xEF83B1);
+                p.r(x - 4., y + 1., 8., 2., 0xDA438F);
+                p.r(x - 3., y + 3., 6., 1., 0xDA438F);
+                p.r(x - 2., y + 4., 4., 1., 0xDA438F);
+                p.r(x - 1., y + 5., 2., 1., 0xDA438F);
+                if s == 4 {
+                    p.dot(x - 2., y + 2., 0xEF83B1);
+                }
             }
         }
         23 => {
-            // Tears descend once; a tissue then follows each wiping palm.
-            if s <= 3 {
-                let dy = if s == 1 {
-                    0.
-                } else if s == 2 {
-                    2.
-                } else {
-                    5.
-                };
-                for x in [-5., 4.] {
-                    p.r(x, -12. + dy, 1., 2., 0x66BCF4);
-                    p.r(x - 1., -10. + dy, 3., 2., 0x66BCF4);
+            // A tear starts at the outer eye edge; the same tissue travels
+            // in the right paw from retrieval through wipe to folded exit.
+            let body = f.body.body_x;
+            let bob = f.body.bob;
+            if s <= 4 {
+                let fall = [0., 0., 2., 4., 6., 0., 0., 0.][s];
+                p.r(body - 5., bob - 8. + fall, 1., 2., 0x66BCF4);
+                if s != 4 {
+                    p.r(body + 5., bob - 9. + fall, 1., 2., 0x66BCF4);
                 }
             }
-            if s >= 3 {
-                for h in [l, r] {
-                    p.r(h.x, h.y - 1., 2., 2., 0xECE5DB);
-                    p.dot(h.x + 1., h.y - 2., 0xECE5DB);
+            if (3..=6).contains(&s) {
+                let (x, y) = (r.x + 1., r.y - 1.);
+                p.r(x, y, if s == 6 { 2. } else { 3. }, 2., 0xECE5DB);
+                p.dot(x, y + 1., 0xCCC3BA);
+                if s == 4 || s == 5 {
+                    p.dot(x + 1., y - 1., 0xFAF3E1);
                 }
             }
         }

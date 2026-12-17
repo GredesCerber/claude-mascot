@@ -58,9 +58,90 @@ fn bar_height(q: usize) -> f64 {
         -5., -5., -5., -8., -13., -18., -18., -13., -8., -5., -5., -5.,
     ][q]
 }
+/// The moving cube is palm-owned until the contact beat. From there the
+/// stack owns it while the empty hand withdraws and the feet stay on the desk.
+fn stacking_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
+    let mut f = Frame::neutral();
+    let tick = stage(t, duration, 48);
+    let mut placed = 0;
+    for (level, start) in [7, 15, 22, 29].into_iter().enumerate() {
+        if tick < start {
+            break;
+        }
+        let floor_y = -4. - level as f64 * 4.;
+        let contact_y = floor_y + 2.;
+        let beat = tick - start;
+        let poses = [
+            (8., -7.),
+            (8., contact_y - 6.),
+            (9., contact_y - 7.),
+            (10., contact_y - 5.),
+            (11., contact_y - 2.),
+            (11., contact_y),
+            (11., contact_y),
+            (8., -8.),
+        ];
+        // Later cubes start slightly sooner while the previous plant holds.
+        if beat < poses.len() {
+            let (x, y) = poses[beat];
+            rh(&mut f, x, y);
+            lh(&mut f, -7., if beat < 5 { -6. } else { -7. });
+            f.gaze = Vec2::new(2., if beat < 4 { -1. } else { 1. });
+            let held = (1..5).contains(&beat).then(|| Vec2::new(x + 1., y - 2.));
+            return (f, placed + usize::from(beat >= 5), held);
+        }
+        placed += 1;
+    }
+    (f, placed, None)
+}
+
+// Sorting is a reach, lift and low slide; the tray cells stay put.
+fn sorting_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
+    let mut f = Frame::neutral();
+    let tick = stage(t, duration, 48);
+    let starts = [7, 17, 27];
+    let mut placed = 0;
+    for (slot, &start) in starts.iter().enumerate() {
+        if tick < start {
+            break;
+        }
+        let tx = 9. + slot as f64 * 4.;
+        let poses = [
+            (6., -8.),
+            (8., -6.),
+            (8., -9.),
+            (tx - 2., -8.),
+            (tx - 1., -6.),
+            (tx - 1., -3.),
+            (tx - 1., -3.),
+            (tx - 3., -5.),
+            (8., -7.),
+            (7., -8.),
+        ];
+        let beat = tick - start;
+        if beat < poses.len() {
+            let (x, y) = poses[beat];
+            rh(&mut f, x, y);
+            lh(&mut f, -7., -6.);
+            f.gaze = Vec2::new(2., 1.);
+            f.body.bob = f64::from(beat == 1 || beat == 5 || beat == 6);
+            let held = (2..5).contains(&beat).then(|| Vec2::new(x + 1., y - 2.));
+            return (f, placed + usize::from(beat >= 5), held);
+        }
+        placed += 1;
+    }
+    (f, placed, None)
+}
+
 pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
     if matches!(id, 15 | 17 | 19) {
         return super::restaged::frame(id, t, d);
+    }
+    if id == 24 && t > 0. && t < d {
+        return Some(sorting_pose(t, d).0);
+    }
+    if id == 21 && t > 0. && t < d {
+        return Some(stacking_pose(t, d).0);
     }
     if !IDS.contains(&id) {
         return None;
@@ -162,32 +243,26 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.body.bob = if q < 5 { 1. } else { 0. };
             f.gaze = Vec2::new(2., 2.);
         }
-        21 => {
-            // Lift each new cube off to the side, then settle it on the stack.
-            let level = q.saturating_sub(2) / 2;
-            let lifting = q.is_multiple_of(2);
-            let wrist_y = -1. - level as f64 * 4. - if lifting { 3. } else { 0. };
-            // The palm extends two cells below its wrist. The first cube
-            // stays on the floor, so keep the palm on the side of it.
-            rh(&mut f, if lifting { 8. } else { 11. }, wrist_y.min(-2.));
-            f.gaze.x = 2.;
-        }
         22 => {
-            rh(&mut f, 5., -12.);
-            f.gaze.x = [-2., 0., 2., 0.][q % 4];
-        }
-        24 => {
-            let slot = (q.saturating_sub(2) / 2).min(2);
-            rh(
-                &mut f,
-                9. + slot as f64 * 4.,
-                if q < 8 && q.is_multiple_of(2) {
-                    -8.
-                } else {
-                    -3.
-                },
-            );
-            f.gaze = Vec2::new(2., 2.);
+            // Scratch the temple, trace the open corner, then relax the paw.
+            let (x, y) = [
+                (6., -8.),
+                (6., -8.),
+                (4., -13.),
+                (5., -14.),
+                (7., -16.),
+                (7., -13.),
+                (3., -13.),
+                (1., -14.),
+                (2., -13.),
+                (5., -9.),
+                (6., -8.),
+                (6., -8.),
+            ][q];
+            rh(&mut f, x, y);
+            f.body.body_x = [0., 0., -1., -1., 0., 1., 1., 0., 0., 0., 0., 0.][q];
+            f.body.bob = f64::from(q == 2 || q == 9);
+            f.gaze = Vec2::new(if q < 6 { 1. } else { -1. }, -1.);
         }
         25 => {
             rh(&mut f, 9., if q < 5 { -12. } else { -9. });
@@ -544,6 +619,50 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
     if matches!(id, 15 | 17 | 19) {
         return super::restaged::draw(c, id, t, facing, d, false);
     }
+    if id == 24 && t > 0. && t < d {
+        let tick = stage(t, d, 48);
+        if (5..46).contains(&tick) {
+            let mut p = Ink {
+                c,
+                facing,
+                a: alpha(t, d),
+            };
+            let (_, placed, held) = sorting_pose(t, d);
+            let colors = [GREEN, BLUE, GOLD];
+            p.r(8., -1., 13., 1., PURPLE);
+            for (i, color) in colors.into_iter().enumerate() {
+                let x = 9. + i as f64 * 4.;
+                if i < placed {
+                    p.cube(x, -5., color);
+                } else {
+                    p.r(x, -1., 2., 1., color);
+                }
+            }
+            if let Some(h) = held {
+                p.cube(h.x, h.y, colors[placed]);
+            }
+        }
+        return;
+    }
+    if id == 21 && t > 0. && t < d {
+        let tick = stage(t, d, 48);
+        if (7..46).contains(&tick) {
+            let mut p = Ink {
+                c,
+                facing,
+                a: alpha(t, d),
+            };
+            let (_, placed, held) = stacking_pose(t, d);
+            let colors = [BLUE, PINK, GREEN, GOLD];
+            for (level, &color) in colors.iter().take(placed).enumerate() {
+                p.cube(12., -4. - level as f64 * 4., color);
+            }
+            if let Some(h) = held {
+                p.cube(h.x, h.y, colors[placed]);
+            }
+        }
+        return;
+    }
     let Some(f) = frame(id, t, d) else {
         return;
     };
@@ -691,45 +810,23 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 p.r(x + 4., r.y - 4., 1., 2., GOLD);
             }
         }
-        21 => {
-            let colors = [BLUE, PINK, GREEN, GOLD];
-            let placed = q.saturating_sub(1) / 2;
-            for (n, &color) in colors.iter().take(placed).enumerate() {
-                p.cube(12., -4. - n as f64 * 4., color);
-            }
-            if on && q.is_multiple_of(2) {
-                p.cube(r.x + 1., r.y - 3., colors[placed]);
-            }
-        }
         22 => {
-            if on {
+            if on && q >= 3 {
                 let path = [
-                    (-5., -23., 10., 1.),
-                    (4., -22., 1., 8.),
-                    (-5., -15., 9., 1.),
-                    (-5., -21., 1., 6.),
-                    (-4., -21., 6., 1.),
-                    (1., -20., 1., 4.),
-                    (-2., -17., 3., 1.),
+                    (-6., -23., 12., 1.),
+                    (5., -22., 1., 9.),
+                    (-6., -14., 12., 1.),
+                    (-6., -22., 1., 8.),
+                    (-5., -21., 8., 1.),
+                    (2., -20., 1., 4.),
+                    (-2., -17., 5., 1.),
                 ];
-                for &(x, y, w, h) in path.iter().take((k + 1).min(7)) {
+                let segments = [0, 0, 0, 1, 2, 3, 5, 6, 7, 7, 7, 7][q];
+                for &(x, y, w, h) in path.iter().take(segments) {
                     p.r(x, y, w, h, PURPLE);
                 }
-                if q >= 8 {
-                    p.line(-2., -25., 4., GREEN);
-                }
-            }
-        }
-        24 => {
-            p.r(9., -1., 15., 1., PURPLE);
-            if on {
-                let colors = [GREEN, BLUE, GOLD];
-                let placed = ((q - 1) / 2).min(colors.len());
-                for (slot, &color) in colors.iter().take(placed).enumerate() {
-                    p.cube(10. + slot as f64 * 4., -5., color);
-                }
-                if placed < colors.len() && q.is_multiple_of(2) {
-                    p.cube(r.x + 1., r.y - 2., colors[placed]);
+                if q == 9 {
+                    p.line(-2., -26., 4., GREEN);
                 }
             }
         }
