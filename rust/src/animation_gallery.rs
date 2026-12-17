@@ -892,6 +892,68 @@ mod tests {
     }
 
     #[test]
+    fn double_click_queues_the_filtered_tile_after_scrolling_and_reflow() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+        unsafe {
+            let (parent, mut gallery) = hidden_gallery();
+            let hwnd = gallery.hwnd();
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            EnableWindow(hwnd, 0); // Send window messages without transferring input focus.
+            MoveWindow(hwnd, 0, 0, 900, 420, 0);
+            gallery.set_display(1.0, null_mut());
+            assert_eq!(gallery.state.borrow().layout().columns, 3);
+            let items: Vec<_> = (0..CATALOG.len()).rev().step_by(2).collect();
+            let row = 16;
+            let previous = items[row];
+            let intended = items[row + 1];
+            assert_ne!(intended, row + 1);
+            gallery.select(previous);
+            gallery.set_items(items);
+            gallery.set_display(1.5, null_mut());
+
+            let (x, y) = {
+                let state = gallery.state.borrow();
+                assert_eq!(state.layout().columns, 2);
+                assert!(state.scroll > 0);
+                assert_eq!(state.selected, Some(previous));
+                let rect = state.layout().bounds(row + 1, state.scroll);
+                let x = (rect.left + rect.right) / 2;
+                let y = (rect.top + rect.bottom) / 2;
+                assert!(0 < x && x < state.width && 0 < y && y < state.height);
+                (x, y)
+            };
+            let click = |msg, x: i32, y: i32| {
+                let position = ((y as u32) << 16) | (x as u32 & 0xffff);
+                SendMessageW(
+                    hwnd,
+                    msg,
+                    usize::from(msg != WM_LBUTTONUP),
+                    position as LPARAM,
+                );
+            };
+            // Single click only selects. The second down in a double click is WM_LBUTTONDBLCLK.
+            click(WM_LBUTTONDOWN, x, y);
+            click(WM_LBUTTONUP, x, y);
+            assert_eq!(gallery.selected(), Some(intended));
+            assert!(gallery.state.borrow().runs.is_empty());
+            click(WM_LBUTTONDBLCLK, x, y);
+            click(WM_LBUTTONUP, x, y);
+
+            // A filter change before the receiver consumes the event cannot reinterpret its ID.
+            gallery.set_items(vec![previous]);
+            assert_eq!(gallery.selected(), Some(previous));
+            assert_eq!(gallery.take_runs(), vec![intended]);
+            assert!(gallery.take_runs().is_empty());
+
+            // A message in the outer gutter must not launch the newly selected card.
+            click(WM_LBUTTONDBLCLK, 1, 60);
+            assert!(gallery.take_runs().is_empty());
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
+
+    #[test]
     fn gallery_reflow_keeps_the_current_card_in_view_without_restarting_it() {
         unsafe {
             let (parent, mut gallery) = hidden_gallery();
