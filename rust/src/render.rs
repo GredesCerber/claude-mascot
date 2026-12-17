@@ -626,7 +626,9 @@ impl BalanceSilhouette {
             BalancePace::Fast => (
                 [2., 2., 3., 3., 2., 1., 0.][i],
                 [0., 1., 2., 2., 1., 0., 0.][i],
-                [1., 1., 0., 0., 1., 0., 0.][i],
+                // One compression at impact. Don't dip again as the free
+                // feet come down; the paws and lean finish the recovery.
+                [1., 1., 0., 0., 0., 0., 0.][i],
                 [1., 2., 3., 3., 2., 1., 0.][i],
                 [1., 0., -1., -1., 0., 1., 2.][i],
                 [2., 1., 1., 2., 3., 3., 3.][i],
@@ -1754,6 +1756,24 @@ fn draw_laptop(c: &mut Canvas, phase: f64, center: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn counterbalance_fast_compresses_once_and_then_settles() {
+        for direction in [-1.0, 1.0] {
+            let poses: Vec<_> = (0..7)
+                .map(|i| BalanceSilhouette::at(direction, i, BalancePace::Fast))
+                .collect();
+            assert!(poses[0].crouch > 0.0);
+            assert!(poses
+                .windows(2)
+                .all(|pair| pair[0].crouch >= pair[1].crouch));
+            let end = poses[6];
+            assert_eq!(
+                (end.crouch, end.lift, end.lean, end.paw_reach),
+                (0.0, 0.0, 0.0, 0.0)
+            );
+        }
+    }
+
     #[test]
     fn nearby_social_speakers_take_turns() {
         use super::*;
