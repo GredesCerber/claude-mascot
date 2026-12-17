@@ -13,7 +13,7 @@ const REST_R: (f64, f64) = (6.0, -8.0);
 // this particular scene, including the lengths of its main holds and recovery.
 fn boundaries(id: usize) -> [f64; 7] {
     match id {
-        1 => [0.06, 0.18, 0.31, 0.47, 0.64, 0.76, 0.92],
+        1 => [0.06, 0.18, 0.34, 0.44, 0.50, 0.73, 0.92],
         3 => [0.08, 0.20, 0.32, 0.44, 0.61, 0.78, 0.93],
         5 => [0.05, 0.17, 0.30, 0.48, 0.65, 0.80, 0.94],
         6 => [0.07, 0.19, 0.33, 0.46, 0.62, 0.79, 0.94],
@@ -51,11 +51,11 @@ fn tracks(id: usize) -> (Track, Track) {
             [
                 REST_R,
                 (8., -5.),
-                (7., -7.),
-                (4., -8.),
-                (4., -8.),
-                (7., -7.),
-                (8., -5.),
+                (6., -7.),
+                (1., -7.),
+                (0., -6.),
+                (5., -7.),
+                (7., -5.),
                 REST_R,
             ],
         ),
@@ -481,9 +481,13 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
         }
         match id {
             1 => {
-                f.gaze = Vec2::new(1., 0.);
-                if s == 3 || s == 4 {
+                // Lift the cup toward the face, dip once to sip, then
+                // withdraw before dropping the wrist back to rest.
+                f.gaze = Vec2::new(1., f64::from(s == 4));
+                if s == 3 {
                     f.body.body_x = -1.;
+                } else if s == 4 {
+                    f.body.bob = 1.;
                 }
             }
             5 => {
@@ -647,6 +651,12 @@ fn hand(f: &Frame, n: usize) -> Vec2 {
     )
 }
 
+/// Rim origin in the same foot-local grid as the body and the gripping palm.
+fn coffee_rim(f: &Frame) -> Vec2 {
+    let palm = hand(f, 1);
+    Vec2::new(palm.x + 1., (palm.y + 1.).min(-5.))
+}
+
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64) {
     draw_layer(c, id, t, facing, duration, false);
 }
@@ -696,8 +706,8 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
     match id {
         1 => {
             // Hold by the handle; keep the rim below the eyes during the sip.
-            let x = r.x + 1.;
-            let y = (r.y + 1.).min(-5.);
+            let rim = coffee_rim(&f);
+            let (x, y) = (rim.x, rim.y);
             p.r(x, y, 5., 4., 0xA5C7AB);
             p.r(x, y + 4., 4., 1., 0x526C64);
             p.r(x - 2., y + 1., 2., 1., 0x526C64);
@@ -705,6 +715,11 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             p.r(x - 2., y + 3., 2., 1., 0x526C64);
             p.r(x, y, 5., 1., 0xF2D4A2);
             p.r(x + 1., y, 3., 1., 0x704C36);
+            if s == 4 {
+                // One raised corner conveys the tilt without rotating the
+                // entire sprite or obscuring the eyes.
+                p.dot(x, y - 1., 0xF2D4A2);
+            }
             if s == 2 || s == 5 {
                 p.dot(x + 2., y - 2., 0xD4DAD4);
                 p.dot(x + 3., y - 3., 0xD4DAD4);
@@ -1266,5 +1281,49 @@ mod tests {
         let doc = frame(54, 2., 4.).unwrap();
         assert_eq!(hand(&doc, 1).x, 8.);
         assert_eq!(hand(&doc, 0).x, 9.);
+    }
+}
+
+#[cfg(test)]
+mod coffee_tests {
+    use super::*;
+    use crate::render::{HEIGHT, WIDTH};
+
+    #[test]
+    fn coffee_reaches_the_face_once_then_lowers() {
+        const DURATION: f64 = 3.5;
+        let pose = |time| frame(1, time, DURATION).unwrap();
+        let lift = pose(10. / 12.);
+        let approach = pose(16. / 12.);
+        let sip = pose(19. / 12.);
+        let withdraw = pose(23. / 12.);
+        let lower = pose(34. / 12.);
+        assert!(coffee_rim(&approach).x < coffee_rim(&lift).x);
+        assert!(coffee_rim(&sip).x - sip.body.body_x <= 1.4);
+        let face_bottom = sip.body.bob - 11. + 5.1;
+        assert!((coffee_rim(&sip).y - face_bottom).abs() < 1.0);
+        assert!(coffee_rim(&withdraw).x > coffee_rim(&sip).x);
+        assert!(coffee_rim(&lower).y >= coffee_rim(&withdraw).y);
+        assert!([lift, approach, sip, withdraw, lower]
+            .iter()
+            .all(|p| p.body.lifted_pair.is_none()));
+    }
+
+    #[test]
+    fn coffee_foreground_rim_mirrors_and_releases_before_idle() {
+        let mut a = Canvas::new(WIDTH, HEIGHT);
+        let mut b = Canvas::new(WIDTH, HEIGHT);
+        let when = 19. / 12.;
+        draw_foreground(&mut a, 1, when, 1.0, 3.5);
+        draw_foreground(&mut b, 1, when, -1.0, 3.5);
+        assert!(a.pixels.iter().any(|&p| p == 0xFFF2D4A2));
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                assert_eq!(a.pixels[y * WIDTH + x], b.pixels[y * WIDTH + WIDTH - 1 - x]);
+            }
+        }
+        a.clear();
+        draw_foreground(&mut a, 1, 3.5, 1.0, 3.5);
+        assert!(a.pixels.iter().all(|x| *x == 0));
     }
 }
