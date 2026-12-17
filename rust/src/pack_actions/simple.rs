@@ -164,20 +164,20 @@ fn tracks(id: usize) -> (Track, Track) {
                 REST_L,
                 (-7., -9.),
                 (-6., -12.),
-                (-5., -12.),
-                (-4., -12.),
-                (-4., -10.),
-                (-6., -9.),
+                (-5., -8.),
+                (-4., -7.),
+                (-4., -6.),
+                (-6., -8.),
                 REST_L,
             ],
             [
                 REST_R,
                 (7., -9.),
                 (4., -12.),
-                (3., -12.),
-                (2., -12.),
-                (2., -10.),
-                (4., -9.),
+                (3., -8.),
+                (2., -7.),
+                (2., -6.),
+                (4., -8.),
                 REST_R,
             ],
         ),
@@ -801,15 +801,15 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
                 p.r(x2 + 2., y2 + 2., 2., 1., 0xDA438F);
             } else {
                 let x = (l.x + r.x) * 0.5 + 1.;
-                let y = l.y + if s == 4 { -1. } else { 0. };
+                // Keep the finished heart in the lower embrace, off the eyes.
+                let y = -5.;
                 p.r(x - 3., y, 2., 1., 0xEF83B1);
                 p.r(x + 1., y, 2., 1., 0xEF83B1);
-                p.r(x - 4., y + 1., 8., 2., 0xDA438F);
-                p.r(x - 3., y + 3., 6., 1., 0xDA438F);
-                p.r(x - 2., y + 4., 4., 1., 0xDA438F);
-                p.r(x - 1., y + 5., 2., 1., 0xDA438F);
+                p.r(x - 3., y + 1., 6., 1., 0xDA438F);
+                p.r(x - 2., y + 2., 4., 1., 0xDA438F);
+                p.r(x - 1., y + 3., 2., 1., 0xDA438F);
                 if s == 4 {
-                    p.dot(x - 2., y + 2., 0xEF83B1);
+                    p.dot(x - 2., y + 1., 0xEF83B1);
                 }
             }
         }
@@ -1144,6 +1144,42 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn held_heart_keeps_both_eyes_visible() {
+        use crate::{
+            activities::CATALOG,
+            engine::{Pet, Skin, State},
+            render::Renderer,
+            Vec2,
+        };
+        let spec = &CATALOG[20];
+        assert_eq!(spec.slug, "broken-heart-sad");
+        let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
+        pet.body_color = 0x609BD5;
+        pet.activity = Some(spec.id);
+        pet.state = State::Activity;
+        let mut renderer = Renderer::new().unwrap();
+        for stamp in [2.49, 2.66, 2.82, 2.98, 3.15] {
+            pet.time = stamp;
+            pet.state_time = stamp;
+            for facing in [-1., 1.] {
+                pet.facing = facing;
+                let canvas = renderer.frame(&pet, false);
+                let w = canvas.width;
+                assert!(
+                    canvas.pixels[w * 150..w * 191]
+                        .iter()
+                        .filter(|&&c| c == 0xFF1B1B1B)
+                        .count()
+                        >= 90,
+                    "face masked at {stamp}s in direction {facing}"
+                );
+                assert!(canvas.pixels[w * 191..w * FEET_Y as usize].contains(&0xFFDA438F));
+                assert!(!canvas.pixels[w * FEET_Y as usize..].contains(&0xFFDA438F));
+            }
+        }
+    }
+
     #[test]
     fn held_objects_remain_in_reach_of_the_rendered_palms() {
         for id in [1, 6, 18, 36, 38, 54, 59, 73] {
