@@ -649,6 +649,32 @@ impl BalanceSilhouette {
     }
 }
 
+fn draw_gait_leg(
+    px: &mut impl FnMut(f64, f64, f64, f64, u32),
+    hip: f64,
+    foot: f64,
+    hip_y: f64,
+    sole: f64,
+    color: u32,
+) {
+    // Four shallow connected steps keep the figure reading as weight on a
+    // limb, rather than a detached foot or a long horizontal pixel rail.
+    let mut previous = hip;
+    for j in 0..4 {
+        let t = (j + 1) as f64 / 4.0;
+        let x = hip + (foot - hip) * t;
+        let y = hip_y + (sole - hip_y) * (t - 0.25);
+        let h = (sole - hip_y) * 0.25;
+        let (left, right) = match j {
+            3 => (x, x),
+            2 => (foot.min(previous), foot.max(previous)),
+            _ => (x.min(previous), x.max(previous)),
+        };
+        px(left, y, right - left + 1.0, h, color);
+        previous = x;
+    }
+}
+
 fn draw_claude(c: &mut Canvas, p: &Pet) {
     let animation_time = pose_time(p.time);
     let state_time = pose_time(p.state_time);
@@ -753,6 +779,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         }
     });
     let push_off = running && passing;
+    let run_step = running.then(|| {
+        let length = 2.0 * quarter;
+        let cycle = (p.walk_distance / length).floor() as usize;
+        (cycle % 2, p.walk_distance.rem_euclid(length) / length)
+    });
     let climbing = p.state == State::Climb && !p.dragging;
     // Six deliberate holds per second: reach, grip, pull on each side.
     // Positions remain tied to the real window; the pose never moves it.
@@ -1023,22 +1054,34 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             let foot = *lx + (spread + offset / unit) * blend;
             let sole = -lift * blend;
             let hip_y = (-3.0 + bob).min(sole - 0.8);
-            // Four shallow pixel steps connect hip and sole without drawing
-            // one long, horizontal knee when the body passes its planted foot.
-            let mut previous = hip;
-            for j in 0..4 {
-                let t = (j + 1) as f64 / 4.0;
-                let x = hip + (foot - hip) * t;
-                let y = hip_y + (sole - hip_y) * (t - 0.25);
-                let h = (sole - hip_y) * 0.25;
-                let (left, right) = match j {
-                    3 => (x, x),
-                    2 => (foot.min(previous), foot.max(previous)),
-                    _ => (x.min(previous), x.max(previous)),
-                };
-                px(left, y, right - left + 1.0, h, palette.shadow);
-                previous = x;
-            }
+            draw_gait_leg(&mut px, hip, foot, hip_y, sole, palette.shadow);
+        } else if let Some((swing, progress)) = run_step {
+            // The same 2*quarter stride as before, with the heel now pinned
+            // against actual root travel instead of a held local offset.
+            // The other pair takes off and swings back to the next contact.
+            let passing = i / 2 == swing;
+            let smooth = progress * progress * (3.0 - 2.0 * progress);
+            let (travel, lift) = if passing {
+                (
+                    (2.0 * smooth - 1.0) * quarter,
+                    (std::f64::consts::PI * progress).sin() * 3.1,
+                )
+            } else {
+                ((1.0 - 2.0 * progress) * quarter, 0.0)
+            };
+            let cell = 5.0 * sx * p.display_scale.clamp(0.5, 3.0);
+            let clearance = ((2.0 * quarter + 2.5 - 4.0 * cell) / (2.0 * cell)).max(0.0);
+            let spread = if i < 2 { -clearance } else { clearance };
+            let sole = -lift;
+            let hip_y = (-3.0 + bob).min(sole - 0.8);
+            draw_gait_leg(
+                &mut px,
+                *lx,
+                *lx + spread + travel / cell,
+                hip_y,
+                sole,
+                palette.shadow,
+            );
         } else if climbing {
             let pair_phase = climb_phase / 3;
             let pair = i / 2;
@@ -1095,7 +1138,6 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } else if p.state == State::Ledge {
             px(lx + 1.0, -1.0, 1.0, 3.5, palette.shadow);
         } else if !sitting {
-            let lifted = moving && i / 2 == phase;
             let (x, y, h) = if launch {
                 (*lx - 1.0, -3.0, 3.0)
             } else if brace {
@@ -1108,8 +1150,6 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 (*lx, -3.0, 2.0)
             } else if landing_brace {
                 (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
-            } else if running && lifted {
-                (*lx + if push_off { 1.0 } else { -1.0 }, -4.0, 2.0)
             } else {
                 // Keep planted feet touching the floor and joined to the
                 // torso even on the raised half of a stride.
@@ -2121,6 +2161,7 @@ mod tests {
             for tick in 0..4 {
                 pet.time = f64::from(tick) / 12.;
                 pet.sampled_walk_distance = 13.0 * f64::from(tick);
+                pet.walk_distance = pet.sampled_walk_distance;
                 canvas.clear();
                 draw_claude(&mut canvas, &pet);
                 assert!(poses.insert(canvas.pixels.clone()));
