@@ -52,6 +52,24 @@ fn pixel_handoff_cel(t: f64, duration: f64) -> usize {
     tick.saturating_sub(launch).min(3)
 }
 
+// Positions of pins and graph marks in the foot-local grid. The acting
+// paw is staged at the same coordinates before each marker appears.
+const LOCATION_PINS: [(f64, f64); 3] = [(12., -7.), (18., -11.), (15., -15.)];
+const TREND_MARKS: [(f64, f64); 6] = [
+    (9., -7.),
+    (11., -9.),
+    (13., -11.),
+    (15., -12.),
+    (17., -14.),
+    (19., -16.),
+];
+
+fn bar_height(q: usize) -> f64 {
+    [
+        -5., -5., -5., -8., -13., -18., -18., -13., -8., -5., -5., -5.,
+    ][q]
+}
+
 // Tap / release on the same 12 Hz clock as the rest of the rig.
 fn tiny_game_input(t: f64, q: usize) -> usize {
     if !(3..=8).contains(&q) || (t * 12.).round() as usize % 6 >= 2 {
@@ -203,6 +221,18 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 f.gaze.x = 1.;
             }
             35 | 39 => {}
+            65 | 68 | 69 if q == 1 => {
+                f.body.bob = 1.;
+                f.gaze.x = 1.;
+                rh(&mut f, 7., -6.);
+            }
+            66 if q == 1 => {
+                f.body.bob = 1.;
+                lh(&mut f, -6., -9.);
+                f.gaze.y = 1.;
+            }
+            65 | 68 | 69 => rh(&mut f, 7., -8.),
+            66 => {}
             44 => {
                 f.body.bob = 1.;
                 both(&mut f, -6.);
@@ -499,33 +529,97 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.gaze.y = -2.;
         }
         65 => {
-            rh(&mut f, 10., if q < 5 { -11. } else { -7. });
-            f.gaze.x = 2.;
+            // Open panel, click rows, travel down to the bars, acknowledge,
+            // then step back while the display narrows.
+            let i = q - 2;
+            f.body.body_x = [0., 1., 1., 0., 0., 1., 0., 0.][i];
+            let (x, y) = [
+                (9., -8.),
+                (10., -13.),
+                (11., -15.),
+                (10., -10.),
+                (12., -6.),
+                (11., -6.),
+                (9., -8.),
+                (8., -7.),
+            ][i];
+            rh(&mut f, x, y);
+            lh(&mut f, -8., if q == 8 { -10. } else { -8. });
+            f.gaze = Vec2::new(1., if q < 5 { -1. } else { 1. });
         }
         66 => {
-            rh(&mut f, 4., -11.);
-            f.gaze.y = -2.;
-            if q == 7 {
-                lh(&mut f, -9., -12.);
-            }
+            // Think low, place the first bracket with the right paw,
+            // balance it with the left, then watch the code settle overhead.
+            f.body.bob = [1., 0., 0., -1., 0., 0., 1., 0.][q - 2];
+            let (lx, ly) = [
+                (-5., -9.),
+                (-7., -8.),
+                (-8., -9.),
+                (-9., -14.),
+                (-8., -17.),
+                (-8., -11.),
+                (-7., -8.),
+                (-8., -8.),
+            ][q - 2];
+            let (rx, ry) = [
+                (5., -8.),
+                (8., -12.),
+                (10., -15.),
+                (8., -10.),
+                (6., -8.),
+                (7., -9.),
+                (6., -7.),
+                (6., -8.),
+            ][q - 2];
+            lh(&mut f, lx, ly);
+            rh(&mut f, rx, ry);
+            f.gaze = Vec2::new(
+                if q == 5 || q == 6 { -1. } else { 1. },
+                if q == 2 { 1. } else { -1. },
+            );
         }
         68 => {
-            rh(
-                &mut f,
-                9.,
-                if q < 5 {
-                    -6.
-                } else if q < 8 {
-                    -10.
-                } else {
-                    -14.
-                },
-            );
-            f.gaze.x = 2.;
+            // Approach each destination before its marker resolves.
+            let i = q - 2;
+            let (a, b, c) = (LOCATION_PINS[0], LOCATION_PINS[1], LOCATION_PINS[2]);
+            let (x, y) = [
+                (9., -7.),
+                (a.0 - 1., a.1),
+                (14., -8.),
+                (b.0 - 1., b.1),
+                (16., -13.),
+                (c.0 - 1., c.1),
+                (13., -13.),
+                (10., -9.),
+            ][i];
+            rh(&mut f, x, y);
+            f.body.bob = if q == 8 { 1. } else { 0. };
+            f.gaze = Vec2::new(1., if q < 5 { 1. } else { -1. });
         }
         69 => {
-            rh(&mut f, 9., -8. - q.saturating_sub(3).min(5) as f64);
-            f.gaze.y = -2.;
+            // Draw the rising line from the fingertip, then lift away.
+            f.body.bob = if q == 2 {
+                1.
+            } else if q == 8 {
+                -1.
+            } else {
+                0.
+            };
+            let (x, y) = if q < 8 {
+                TREND_MARKS[q - 2]
+            } else if q == 8 {
+                (17., -16.)
+            } else {
+                (12., -10.)
+            };
+            let palm_y = y + 1. - f.body.bob;
+            rh(&mut f, x - 1., palm_y);
+            lh(
+                &mut f,
+                if q == 8 { -9. } else { -8. },
+                if q == 8 { -10. } else { -8. },
+            );
+            f.gaze = Vec2::new(1., if q < 4 { 1. } else { -1. });
         }
         70 => {
             lh(&mut f, -9., -9.);
@@ -1391,66 +1485,95 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
             }
         }
         65 => {
-            p.panel(11., -22., 14., 18., INK);
+            let width = [0., 5., 9., 14., 14., 14., 14., 14., 14., 8.][q];
+            p.panel(11., -22., width, 18., INK);
             if on {
-                for n in 0..4 {
+                for n in 0..3 {
+                    let height = if q >= 7 {
+                        [2., 4., 6.][n]
+                    } else {
+                        [1., 2., 2.][n]
+                    };
+                    let x = 13. + n as f64 * 3.;
+                    if x + 2. <= 11. + width {
+                        p.r(
+                            x,
+                            -5. - height,
+                            2.,
+                            height,
+                            if q >= 7 { GREEN } else { BLUE },
+                        );
+                    }
+                }
+                for n in 0..3 {
+                    let highlighted = q >= 4 && n == 1;
+                    let w = (if highlighted { 9.0_f64 } else { 5. }).min(width - 3.);
                     p.line(
                         13.,
                         -18. + n as f64 * 2.,
-                        if n == k % 4 { 8. } else { 4. + (n % 2) as f64 },
-                        GREEN,
+                        w,
+                        if highlighted { PAPER } else { GREEN },
                     );
                 }
-                for n in 0..3 {
-                    p.r(
-                        13. + n as f64 * 3.,
-                        -6. - ((k + n) % 3) as f64,
-                        2.,
-                        1. + ((k + n) % 3) as f64,
-                        BLUE,
-                    );
+                if q == 4 || q == 6 {
+                    p.r(r.x + 1., r.y, 1., 1., GOLD);
                 }
             }
         }
         66 => {
-            if on {
-                for side in [-1., 1.] {
-                    let x = side * 10.;
-                    let y = -22. + if q < 6 { 0. } else { 2. };
-                    p.r(x, y, 1., 6., GREEN);
-                    let lip = x - side.max(0.) * 2.;
-                    p.line(lip, y, 3., GREEN);
-                    p.line(lip, y + 5., 3., GREEN);
+            // Make room for the thought first. Place the bracket on the
+            // side touched by the paw; the written lines arrive afterward.
+            if q >= 3 {
+                for (x, lip, visible) in [(10., 8., true), (-10., -10., q >= 5)] {
+                    if visible {
+                        p.r(x, -20., 1., 5., GREEN);
+                        p.line(lip, -20., 3., GREEN);
+                        p.line(lip, -16., 3., GREEN);
+                    }
+                }
+                if q == 3 {
+                    p.r(r.x + 1., r.y - 1., 1., 1., PAPER);
+                }
+                if q >= 4 {
+                    p.line(-4., -24., 8., BLUE);
                 }
                 if q >= 6 {
-                    p.line(-4., -26., 8., BLUE);
-                    p.line(-2., -24., 4., GREEN);
+                    p.line(-2., -22., 5., GREEN);
+                }
+                if (7..=8).contains(&q) {
+                    p.check(-2., -18.);
                 }
             }
         }
         68 => {
-            p.r(10., -16., 13., 13., 0xB3D8C0);
-            p.line(12., -12., 8., BLUE);
-            p.r(16., -14., 1., 9., BLUE);
+            p.r(10., -18., 13., 14., 0xB3D8C0);
+            p.line(12., -11., 8., BLUE);
+            p.r(16., -16., 1., 10., BLUE);
             if on {
-                let pts = [(12., -7.), (18., -11.), (14., -15.)];
-                for &(x, y) in pts.iter().take((k / 2 + 1).min(3)) {
-                    p.r(x, y - 3., 3., 3., PINK);
-                    p.r(x + 1., y, 1., 2., PINK);
+                let points = [3, 5, 7].iter().take_while(|&&t| q >= t).count();
+                for &(x, y) in LOCATION_PINS.iter().take(points) {
+                    p.r(x - 1., y - 2., 3., 3., PINK);
+                    p.r(x, y + 1., 1., 1., PINK);
+                }
+                if q == 3 || q == 5 || q == 7 {
+                    let (x, y) = LOCATION_PINS[points - 1];
+                    p.r(x, y - 1., 1., 1., PAPER);
                 }
                 if q >= 8 {
-                    p.check(15., -25.);
+                    p.check(15., -24.);
                 }
             }
         }
         69 => {
             if on {
-                for n in 0..(k + 1).min(5) {
-                    p.r(9. + n as f64 * 2., -8. - n as f64 * 2., 3., 2., GREEN);
+                for &(x, y) in TREND_MARKS.iter().take((k + 1).min(6)) {
+                    p.r(x, y, 3., 2., GREEN);
                 }
-                if q >= 6 {
-                    p.arrow(18., -17., GREEN);
-                    p.plus(-11., -18., BLUE);
+                if q >= 8 {
+                    p.arrow(23., -18., GREEN);
+                    if q == 8 {
+                        p.plus(-11., -18., BLUE);
+                    }
                 }
             }
         }
@@ -1793,6 +1916,62 @@ mod tests {
             assert!(changed, "static object action {id}");
             assert!(e.pixels.iter().all(|v| *v == 0));
         }
+    }
+
+    fn staged_props(id: usize, q: usize) -> Canvas {
+        let mut c = Canvas::new(280, 240);
+        draw(&mut c, id, (q as f64 + 0.5) / 3., 1., 4.);
+        c
+    }
+
+    fn staged_cell(c: &Canvas, x: f64, y: f64) -> u32 {
+        use crate::render::{FEET_X, FEET_Y, UNIT};
+        let col = (FEET_X + (x + 0.5) * UNIT) as usize;
+        let row = (FEET_Y + (y + 0.5) * UNIT) as usize;
+        c.pixels[row * c.width + col] & 0x00FFFFFF
+    }
+
+    #[test]
+    fn dashboard_click_precedes_the_larger_bars() {
+        let touch = frame(65, 6.5 / 3., 4.).unwrap();
+        let r = palm(&touch, 1);
+        let selected = staged_props(65, 6);
+        assert_eq!(staged_cell(&selected, r.x + 1., r.y), GOLD);
+        assert_ne!(staged_cell(&selected, 13., -7.), GREEN);
+        assert_eq!(staged_cell(&staged_props(65, 7), 13., -7.), GREEN);
+    }
+
+    #[test]
+    fn code_gesture_happens_before_the_first_line() {
+        let draft = frame(66, 3.5 / 3., 4.).unwrap();
+        assert!(palm(&draft, 1).y < -10.);
+        assert_ne!(staged_cell(&staged_props(66, 3), 0., -24.), BLUE);
+        assert_eq!(staged_cell(&staged_props(66, 4), 0., -24.), BLUE);
+        assert_eq!(staged_cell(&staged_props(66, 6), 0., -22.), GREEN);
+    }
+
+    #[test]
+    fn map_pins_appear_at_the_reaching_paw_one_at_a_time() {
+        for ((x, y), q) in LOCATION_PINS.into_iter().zip([3, 5, 7]) {
+            let hit = frame(68, (q as f64 + 0.5) / 3., 4.).unwrap();
+            assert_eq!(palm(&hit, 1), Vec2::new(x - 1., y));
+            assert_ne!(staged_cell(&staged_props(68, q - 1), x - 1., y - 2.), PINK);
+            assert_eq!(staged_cell(&staged_props(68, q), x - 1., y - 2.), PINK);
+        }
+    }
+
+    #[test]
+    fn upward_chart_ends_at_the_acting_paw_before_its_release() {
+        for (i, (x, y)) in TREND_MARKS.into_iter().enumerate() {
+            let q = i + 2;
+            let hit = frame(69, (q as f64 + 0.5) / 3., 4.).unwrap();
+            assert_eq!(palm(&hit, 1), Vec2::new(x - 1., y + 1.));
+            let color = staged_cell(&staged_props(69, q), x, y);
+            assert_ne!(color, 0, "phase {q} missed its mark");
+        }
+        let a = palm(&frame(69, 7.5 / 3., 4.).unwrap(), 1);
+        let b = palm(&frame(69, 9.5 / 3., 4.).unwrap(), 1);
+        assert!(a.x > b.x && a.y < b.y);
     }
 
     #[test]

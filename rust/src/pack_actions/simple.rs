@@ -31,7 +31,7 @@ fn boundaries(id: usize) -> [f64; 7] {
         59 => [0.06, 0.18, 0.32, 0.46, 0.60, 0.77, 0.93],
         61 => [0.04, 0.16, 0.28, 0.46, 0.68, 0.83, 0.95],
         64 => [0.07, 0.20, 0.33, 0.45, 0.59, 0.78, 0.94],
-        67 => [0.06, 0.19, 0.35, 0.48, 0.62, 0.79, 0.94],
+        67 => [0.08, 0.20, 0.33, 0.44, 0.63, 0.79, 0.94],
         72 => [0.05, 0.18, 0.30, 0.43, 0.61, 0.80, 0.94],
         _ => [0.07, 0.20, 0.34, 0.48, 0.62, 0.77, 0.93],
     }
@@ -354,15 +354,24 @@ fn tracks(id: usize) -> (Track, Track) {
             r,
         ),
         67 => (
-            l,
+            [
+                REST_L,
+                (-7., -7.),
+                (-7., -8.),
+                (-8., -8.),
+                (-8., -10.),
+                (-8., -9.),
+                (-7., -7.),
+                REST_L,
+            ],
             [
                 REST_R,
-                (5., -9.),
-                (3., -11.),
-                (3., -11.),
-                (3., -11.),
-                (5., -10.),
-                (6., -9.),
+                (4., -8.),
+                (2., -10.),
+                (5., -12.),
+                (7., -14.),
+                (7., -10.),
+                (6., -8.),
                 REST_R,
             ],
         ),
@@ -534,7 +543,11 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.gaze = Vec2::new(-1., -1.);
             }
             67 => {
-                f.gaze = Vec2::new(1., -1.);
+                // Gather a thought at the chin, then point upward and watch
+                // it dissolve before lowering both paws.
+                f.body.bob = [0., 1., 2., 0., -1., 0., 1., 0.][s];
+                f.body.body_x = if s == 3 { -1. } else { 0. };
+                f.gaze = Vec2::new(if s < 3 { 0. } else { 1. }, if s < 3 { 1. } else { -1. });
             }
             73 => {
                 if s == 4 {
@@ -1030,24 +1043,36 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         67 => {
-            // Touch chin, grow dots into a thought bubble, dismiss it.
-            if s >= 2 {
-                p.dot(7., -15., 0x70CAB0);
-            }
-            if (3..=5).contains(&s) {
-                p.r(9., -18., 2., 2., 0x70CAB0);
-            }
-            if s == 4 || s == 5 {
-                p.r(11., -27., 7., 1., 0x59CCA4);
-                p.r(10., -26., 9., 4., 0x59CCA4);
-                p.r(11., -22., 7., 1., 0x59CCA4);
-                for x in [12., 14., 16.] {
-                    p.dot(x, -24., 0x278D76);
+            let mint = 0x70CAB0;
+            match s {
+                2 => {
+                    p.dot(r.x + 5., -15., mint);
                 }
-            }
-            if s == 6 {
-                p.dot(12., -26., 0x70CAB0);
-                p.dot(17., -23., 0x70CAB0);
+                3 => {
+                    p.dot(7., -16., mint);
+                    p.r(9., -19., 2., 2., mint);
+                    p.r(11., -23., 4., 2., 0x59CCA4);
+                }
+                4 | 5 => {
+                    p.dot(7., -16., mint);
+                    p.r(9., -19., 2., 2., mint);
+                    let top = if s == 4 { -27. } else { -26. };
+                    p.r(11., top, 7., 1., 0x59CCA4);
+                    p.r(10., top + 1., 9., 4., 0x59CCA4);
+                    p.r(11., top + 5., 7., 1., 0x59CCA4);
+                    let count = ((t / duration - 0.44) * 17.).floor().clamp(0., 3.) as usize;
+                    for x in [12., 14., 16.].into_iter().take(count) {
+                        p.dot(x, top + 3., 0x278D76);
+                    }
+                }
+                6 => {
+                    p.a = p.a.min(170);
+                    p.dot(7., -16., mint);
+                    if t < 0.86 * duration {
+                        p.r(9., -19., 2., 2., mint);
+                    }
+                }
+                _ => {}
             }
         }
         72 => {
@@ -1283,6 +1308,19 @@ mod tests {
         assert!(!paint(38, 1.6, 1.).pixels.contains(&0xFFFFCF38));
         assert!(paint(38, 2.1, 1.).pixels.contains(&0xFFFFCF38));
         assert!(hand(&frame(38, 2.1, 4.).unwrap(), 1).y < r.y - 4.);
+    }
+
+    #[test]
+    fn thought_dots_grow_into_a_bubble_and_dissolve_before_replay() {
+        assert!(frame(67, 1.1, 4.).unwrap().body.bob >= 2.);
+        assert!(!paint(67, 1.2, 1.).pixels.contains(&0xFF59CCA4));
+        assert!(paint(67, 2.4, 1.).pixels.contains(&0xFF59CCA4));
+        let resolving = paint(67, 2.55, 1.);
+        assert!(resolving.pixels.contains(&0xFF278D76));
+        let dissolve = paint(67, 3.35, 1.);
+        assert!(dissolve.pixels.iter().any(|p| *p != 0));
+        assert!(!dissolve.pixels.contains(&0xFF59CCA4));
+        assert!(paint(67, 3.99, 1.).pixels.iter().all(|p| *p == 0));
     }
 
     #[test]
