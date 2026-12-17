@@ -421,6 +421,47 @@ fn sleeping_pet_tracks_taskbar_work_area_changes() {
 }
 
 #[test]
+fn short_drop_compresses_less_than_full_jump_and_both_keep_ground_contact() {
+    use claude_mascot::render::{Renderer, FEET_Y};
+    let w = world();
+    let mut render = Renderer::new().unwrap();
+    render.show_mood = false;
+    for scale in [0.75, 1.0, 3.0] {
+        for facing in [-1., 1.] {
+            let mut fallen = Pet::new(1, Skin::Claude, Vec2::new(500., 693.));
+            fallen.display_scale = scale;
+            fallen.facing = facing;
+            fallen.state = State::Fall;
+            let mut jumper = fallen.clone();
+            jumper.pos.y = 700.;
+            jumper.state = State::Idle;
+            jumper.jump();
+            for pet in [&mut fallen, &mut jumper] {
+                for _ in 0..400 {
+                    if pet.state == State::Land {
+                        break;
+                    }
+                    pet.update(1. / 240., &w);
+                }
+                assert_eq!((pet.pos.y, pet.vel.y, pet.state), (700., 0., State::Land));
+            }
+            let bounds = |r: &mut Renderer, p: &Pet| {
+                let f = r.frame_scaled(p, false, scale);
+                let row = |i| i / f.width;
+                let top = row(f.pixels.iter().position(|px| *px != 0).unwrap());
+                let bottom = row(f.pixels.iter().rposition(|px| *px != 0).unwrap());
+                assert!((bottom as f64 - (FEET_Y * scale - 1.)).abs() <= 1.);
+                bottom - top
+            };
+            let slight = bounds(&mut render, &fallen);
+            let full = bounds(&mut render, &jumper);
+            assert!(slight >= full + (6. * scale).round() as usize,
+                "a tiny drop has the same crushed silhouette as a jump: {scale}/{facing}: {slight}, {full}");
+        }
+    }
+}
+
+#[test]
 fn landing_keeps_horizontal_inertia_and_ground_friction_slows_it() {
     let w = world();
     let mut p = Pet::new(102, Skin::Claude, Vec2::new(200.0, 700.0));

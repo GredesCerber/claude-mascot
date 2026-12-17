@@ -1418,7 +1418,10 @@ impl Pet {
                     } else {
                         self.vel.y = 0.0;
                         self.vel.x *= 0.7;
-                        self.squash = 0.8;
+                        // Visual compression follows the speed of this
+                        // contact. A small step down is not a full jump's
+                        // landing; state, support and friction are unchanged.
+                        self.squash = (impact / 900.0).clamp(0.10, 0.85);
                         self.set_state(State::Land, 0.55);
                     }
                 }

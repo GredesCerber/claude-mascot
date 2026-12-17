@@ -714,6 +714,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let vy = p.vel.y - crate::engine::GRAVITY * (p.state_time - state_time);
     let rising = p.state == State::Jump && vy < -95.0;
     let descending = matches!(p.state, State::Jump | State::Fall) && vy > 95.0;
+    let landing_brace =
+        p.state == State::Land && !p.dragging && state_time < 0.25 && p.squash >= 0.375;
+
     // A slow walk has longer contacts. Running covers more ground per
     // step, so we never strobe between the same two poses at 150 px/s.
     let quarter = if running {
@@ -1101,7 +1104,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 (*lx, -3.0, 3.0)
             } else if air {
                 (*lx, -3.0, 2.0)
-            } else if p.state == State::Land && state_time < 0.25 {
+            } else if landing_brace {
                 (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
             } else if running && lifted {
                 (*lx + if push_off { 1.0 } else { -1.0 }, -4.0, 2.0)
@@ -1251,7 +1254,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             px(hand.x, hand.y + pose.bob, 2.0, 2.0, palette.body);
             px(hand.x, hand.y + pose.bob, 1.0, 1.0, palette.highlight);
         }
-    } else if p.state == State::Land && state_time < 0.25 {
+    } else if landing_brace {
         // The palms overshoot on touchdown, then settle on the next pose.
         let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
         px(-8.0, top + drop, 2.0, 2.0, palette.body);
