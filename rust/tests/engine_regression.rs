@@ -1521,9 +1521,82 @@ fn pointer_drag_appearance_never_produces_a_throw_on_cancel_or_changes_a_real_th
     }
 }
 
+fn right_wrist_y(p: &Pet, r: &mut claude_mascot::render::Renderer) -> f64 {
+    use claude_mascot::render::{FEET_X, FEET_Y};
+    let f = r.frame_scaled(p, false, 1.);
+    let mut y_total = 0.;
+    let mut n = 0;
+    for y in (FEET_Y as usize - 54)..(FEET_Y as usize - 6) {
+        for x in (FEET_X as usize + 30)..(FEET_X as usize + 45) {
+            if f.pixels[y * f.width + x] >> 24 > 0 {
+                y_total += y as f64;
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 0);
+    y_total / n as f64 + p.pos.y - FEET_Y
+}
+
+#[test]
+fn body_drag_eases_into_a_throw_on_both_sides_of_the_fall_threshold() {
+    let mut renderer = claude_mascot::render::Renderer::new().unwrap();
+    let w = world();
+    let start = Vec2::new(590., 335.);
+    for speed in [0., 80., 81., -81., 200., -200.] {
+        let v = Vec2::new(speed, 0.);
+        let mut p = Pet::new(19, Skin::Claude, start);
+        p.auto_reactions = false;
+        let mut reference = p.clone();
+        // A long carry already has a nonzero Thrown clock at pointer-up.
+        for i in 0..10 {
+            let x = start.x + (i as f64 - 9.) * speed * 0.02;
+            p.drag_from_pointer(Vec2::new(x, start.y), Vec2::new(x - 5., 303.), v);
+            reference.drag_to(Vec2::new(x, start.y));
+            p.update(0.02, &w);
+            reference.update(0.02, &w);
+        }
+        let mut wrist = right_wrist_y(&p, &mut renderer);
+        p.release_from_pointer(v);
+        reference.release_from_pointer(v);
+        assert!(!p.dragging);
+        assert_eq!(p.vel, v);
+        assert_eq!(
+            p.state,
+            if speed.abs() > 80. {
+                State::Thrown
+            } else {
+                State::Fall
+            }
+        );
+        assert_eq!(right_wrist_y(&p, &mut renderer), wrist);
+        for tick in 1..=6 {
+            p.update(0.02, &w);
+            reference.update(0.02, &w);
+            assert_eq!(
+                (p.pos, p.vel, p.state, p.state_time),
+                (
+                    reference.pos,
+                    reference.vel,
+                    reference.state,
+                    reference.state_time
+                )
+            );
+            let next = right_wrist_y(&p, &mut renderer);
+            assert!(
+                (next - wrist).abs() < 11.,
+                "v={speed}, tick={tick}: {wrist} -> {next}"
+            );
+            wrist = next;
+        }
+        let pixels = renderer.frame_scaled(&p, false, 1.).pixels.clone();
+        assert_eq!(pixels, renderer.frame_scaled(&reference, false, 1.).pixels);
+    }
+}
+
 #[test]
 fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
-    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    use claude_mascot::render::Renderer;
     let mut renderer = Renderer::new().unwrap();
     let w = world();
     let start = Vec2::new(590., 335.);
@@ -1536,22 +1609,7 @@ fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
         p.update(0.02, &w);
         reference.update(0.02, &w);
     }
-    let paw = |p: &Pet, r: &mut Renderer| {
-        let f = r.frame_scaled(p, false, 1.);
-        let mut y_total = 0.;
-        let mut n = 0;
-        for y in (FEET_Y as usize - 54)..(FEET_Y as usize - 6) {
-            for x in (FEET_X as usize + 30)..(FEET_X as usize + 45) {
-                if f.pixels[y * f.width + x] >> 24 > 0 {
-                    y_total += y as f64;
-                    n += 1;
-                }
-            }
-        }
-        assert!(n > 0);
-        y_total / n as f64 + p.pos.y - FEET_Y
-    };
-    let before = paw(&p, &mut renderer);
+    let before = right_wrist_y(&p, &mut renderer);
     p.release(Vec2::default());
     reference.release(Vec2::default());
     assert!(!p.dragging);
@@ -1561,7 +1619,7 @@ fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
     reference.update(0.02, &w);
     assert!(p.pos.y > start.y);
     assert_eq!(p.pos, reference.pos);
-    let after = paw(&p, &mut renderer);
+    let after = right_wrist_y(&p, &mut renderer);
     let mut regrabbed = p.clone();
     let mut fresh = reference.clone();
     let new_root = Vec2::new(660., 380.);

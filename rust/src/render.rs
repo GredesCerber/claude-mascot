@@ -1263,6 +1263,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let drape = |y: f64| drag_weight * drag_x * ((y - drag_grip.y / UNIT) / 7.0).clamp(-0.75, 1.0);
     let displace = |a, b| a + (b - a) * drag_weight;
     let slack = (p.time * 8.5).sin();
+    // While the body is being let go, open into the *next* falling pose
+    // rather than snapping open on the first 12 Hz descent frame.
+    let drag_descent = if drag_weight > 0.0 && p.state == State::Fall {
+        corner_ease((p.vel.y - 40.0) / 110.0)
+    } else {
+        0.0
+    };
 
     let upper_shift = std::cell::Cell::new(0.0);
     let squash = if activity.is_some() || grip.is_some() || p.state == State::Hold || p.dragging {
@@ -1439,11 +1446,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             let hip_y = displace(-3.0, top + 7.1);
             let hip_x = *lx + drape(hip_y);
             let foot_x = *lx + drape(-0.3) + drag_weight * (drag_x * 0.38 + slack * 0.24 * side);
-            let rest = if p.state == State::Fall && !descending {
-                -1.0
-            } else {
-                0.0
-            };
+            let rest = if p.dragging { 0.0 } else { -1.0 + drag_descent };
             let sole = displace(rest, 0.1 + drag_y * 0.40 + slack * 0.40 * side);
             draw_gait_leg(&mut px, hip_x, foot_x, hip_y, sole, palette.shadow);
         } else if p.state == State::Hold {
@@ -1688,12 +1691,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             let rest_y = top
                 + if p.dragging {
                     4.0
-                } else if brace {
-                    6.0
-                } else if descending {
-                    3.5 + side * 0.5
+                } else if p.state == State::Thrown {
+                    1.0
                 } else {
-                    2.0
+                    2.0 + (1.5 + side * 0.5) * drag_descent
                 };
             let wrist_y = displace(
                 rest_y,

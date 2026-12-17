@@ -39,7 +39,7 @@ const CURSOR_HOLD_SETTLE: f64 = 0.24;
 const CURSOR_ARM_REACH: f64 = 55.0;
 const CURSOR_RELEASE_POSE: f64 = 0.095;
 const BODY_DRAG_ENTRY_POSE: f64 = 0.065;
-const BODY_DRAG_RELEASE_POSE: f64 = 0.082;
+const BODY_DRAG_RELEASE_POSE: f64 = 0.11;
 /// Velocity change needed to tumble a pet owned by a social coordinator.
 const COORDINATED_TUMBLE_DV: f64 = 800.0;
 pub(crate) const TUMBLE_HEADROOM: f64 = 110.0;
@@ -497,7 +497,10 @@ impl Pet {
                 pose.lean.x += (pose.target.x * recent - pose.lean.x) * weight;
                 pose.lean.y += (pose.target.y * recent - pose.lean.y) * weight;
             }
-        } else if self.state != State::Fall || self.state_time >= BODY_DRAG_RELEASE_POSE {
+        } else if self
+            .pointer_drag_pose
+            .is_some_and(|pose| !self.in_drag_release(pose))
+        {
             self.pointer_drag_pose = None;
         }
         self.cursor_air_aim = (self.state == State::Jump && self.chase && valid_vec(world.cursor))
@@ -1073,16 +1076,21 @@ impl Pet {
         });
     }
 
+    fn in_drag_release(&self, pose: PointerDragPose) -> bool {
+        matches!(self.state, State::Fall | State::Thrown)
+            && !self.is_tumbling()
+            && self.time - pose.sampled_at < BODY_DRAG_RELEASE_POSE
+    }
+
     pub(crate) fn pointer_drag_appearance(&self) -> Option<(Vec2, Vec2, f64)> {
         let pose = self.pointer_drag_pose?;
-        let age = self.time - pose.started_at;
         let weight = if self.dragging {
-            corner_ease(age / BODY_DRAG_ENTRY_POSE)
-        } else if self.state == State::Fall && self.state_time < BODY_DRAG_RELEASE_POSE {
-            // A visual-only follow-through: no pointer ownership, lag in
-            // placement or physical hold once input has been released.
-            let held_weight = corner_ease((age - self.state_time) / BODY_DRAG_ENTRY_POSE);
-            held_weight * (1.0 - corner_ease(self.state_time / BODY_DRAG_RELEASE_POSE))
+            corner_ease((self.time - pose.started_at) / BODY_DRAG_ENTRY_POSE)
+        } else if self.in_drag_release(pose) {
+            let held_weight =
+                corner_ease((pose.sampled_at - pose.started_at) / BODY_DRAG_ENTRY_POSE);
+            let elapsed = self.time - pose.sampled_at;
+            held_weight * (1.0 - corner_ease(elapsed / BODY_DRAG_RELEASE_POSE))
         } else {
             return None;
         };
@@ -1172,9 +1180,12 @@ impl Pet {
             },
             0.0,
         );
-        if self.state == State::Fall {
-            self.pointer_drag_pose = drape;
-        }
+        // Dragging already uses Thrown, so state_time may include the entire
+        // carry. Timestamp the final sample without resetting the physics clock.
+        self.pointer_drag_pose = drape.map(|pose| PointerDragPose {
+            sampled_at: self.time,
+            ..pose
+        });
     }
 
     pub fn pet(&mut self) {
