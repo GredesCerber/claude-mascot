@@ -2840,6 +2840,59 @@ mod tests {
     }
 
     #[test]
+    fn seated_transitions_do_not_replay_previous_sleep_or_dance_during_pointer_release() {
+        use crate::engine::Command;
+        let world = crate::World::default();
+        let y = world.area_at(crate::Vec2::new(500., 100.)).bottom();
+        let floor = crate::Vec2::new(500., y);
+        let mut p = Pet::new(1, Skin::Claude, floor);
+        p.state = State::Idle;
+        p.auto_reactions = false;
+        let mut renderer = Renderer::new().unwrap();
+
+        p.command(Command::Sleep, &world);
+        p.state_time = 0.45;
+        p.command(Command::Sit, &world);
+        assert_eq!((p.state, p.pos, p.state_time), (State::Sit, floor, 0.));
+        assert!(p.sleep_to_sit.is_some() && p.sit_from_dance.is_none());
+        p.state_time = 1. / 12.;
+        p.command(Command::Sit, &world);
+        assert_eq!(p.state_time, 1. / 12., "repeated Sit must not rewind");
+        p.command(Command::Dance, &world);
+        assert_eq!(p.state, State::Dance);
+        assert!(p.sleep_to_sit.is_none() && p.sit_from_dance.is_none());
+
+        p.state_time = 1.30;
+        let last_dance = renderer.frame(&p, false).pixels.clone();
+        p.command(Command::Sit, &world);
+        assert_eq!((p.state, p.pos, p.state_time), (State::Sit, floor, 0.));
+        assert!(p.sleep_to_sit.is_none() && p.sit_from_dance.is_some());
+        let first_seat = renderer.frame(&p, false);
+        assert!(last_dance
+            .iter()
+            .zip(&first_seat.pixels)
+            .all(|(&a, &b)| (a == 0) == (b == 0)));
+
+        p.state_time = 1. / 12.;
+        p.command(Command::Sit, &world);
+        assert_eq!(p.state_time, 1. / 12.);
+        let held = crate::Vec2::new(570., y - 180.);
+        let pointer = held + crate::Vec2::new(-7., -10.);
+        let velocity = crate::Vec2::new(320., -110.);
+        p.drag_from_pointer(held, pointer, velocity);
+        for _ in 0..20 {
+            p.update(1. / 120., &world);
+            p.drag_from_pointer(held, pointer, velocity);
+        }
+        assert!(p.sleep_to_sit.is_none() && p.sit_from_dance.is_none());
+        let carry = renderer.frame(&p, false).pixels.clone();
+        p.release_from_pointer(velocity);
+        assert_eq!((p.state, p.pos, p.vel), (State::Thrown, held, velocity));
+        assert!(!p.dragging && p.pointer_drag_appearance().is_some());
+        assert!(renderer.frame(&p, false).pixels == carry);
+    }
+
+    #[test]
     fn sleep_command_from_sitting_keeps_the_seat_on_its_first_pose() {
         let world = crate::World::default();
         let y = world.area_at(crate::Vec2::new(500., 100.)).bottom();
