@@ -170,6 +170,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
     }
     let mut f = Frame::neutral();
     let q = phase(t, d);
+    if (46..=49).contains(&id) {
+        return super::gallery_46_50::frame(id, t, d);
+    }
     if t <= 0. || t >= d || q == 0 || q == 11 {
         return Some(f);
     }
@@ -369,40 +372,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 },
                 if q == 2 || q >= 8 { 1. } else { -1. },
             );
-        }
-        46 => {
-            lh(&mut f, -9., -9.);
-            rh(&mut f, 9., if q < 5 { -8. } else { -12. });
-            f.gaze.x = -2.;
-        }
-        47 => {
-            rh(
-                &mut f,
-                11.,
-                if q < 5 {
-                    -6.
-                } else if q < 8 {
-                    -12.
-                } else {
-                    -17.
-                },
-            );
-            f.gaze.x = 2.;
-        }
-        48 => {
-            let tip_x = [-3., -2., -1., 0., 1., 2., 3., 4.][q - 2];
-            rh(&mut f, tip_x + 2., -16.);
-            f.gaze.y = -2.;
-        }
-        49 => {
-            if q < 5 {
-                lh(&mut f, -10., -13.);
-            } else if q < 8 {
-                rh(&mut f, 10., -16.);
-            } else {
-                rh(&mut f, 10., -6.);
-            }
-            f.gaze.x = if q < 5 { -2. } else { 2. };
         }
         50 => {
             both(&mut f, if q < 5 { -6. } else { -12. });
@@ -684,6 +653,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
     let Some(f) = frame(id, t, d) else {
         return;
     };
+    if (46..=49).contains(&id) {
+        return super::gallery_46_50::draw(c, id, t, facing, d, false);
+    }
     let q = phase(t, d);
     if t <= 0. || t >= d || q == 0 || q == 11 {
         return;
@@ -1360,6 +1332,9 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
     let Some(f) = frame(id, t, d) else {
         return;
     };
+    if (46..=49).contains(&id) {
+        return super::gallery_46_50::draw(c, id, t, facing, d, true);
+    }
     let q = phase(t, d);
     if q == 0 || q == 11 || t <= 0. || t >= d {
         return;

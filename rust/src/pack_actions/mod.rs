@@ -106,6 +106,8 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
     }
 }
 
+mod gallery_46_50;
+
 #[cfg(test)]
 mod tests {
     use super::*;

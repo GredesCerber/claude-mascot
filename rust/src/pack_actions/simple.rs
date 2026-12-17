@@ -27,7 +27,6 @@ fn boundaries(id: usize) -> [f64; 7] {
         38 => [0.09, 0.21, 0.34, 0.47, 0.62, 0.78, 0.94],
         40 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.81, 0.94],
         42 => [0.07, 0.18, 0.30, 0.45, 0.63, 0.80, 0.93],
-        45 => [0.06, 0.21, 0.34, 0.47, 0.61, 0.79, 0.94],
         54 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.82, 0.94],
         59 => [0.06, 0.18, 0.32, 0.46, 0.60, 0.77, 0.93],
         61 => [0.04, 0.16, 0.28, 0.46, 0.68, 0.83, 0.95],
@@ -269,28 +268,6 @@ fn tracks(id: usize) -> (Track, Track) {
                 REST_R,
             ],
         ),
-        45 => (
-            [
-                REST_L,
-                (-6., -9.),
-                (-4., -12.),
-                (-4., -13.),
-                (-6., -13.),
-                (-8., -12.),
-                (-8., -9.),
-                REST_L,
-            ],
-            [
-                REST_R,
-                (4., -9.),
-                (2., -12.),
-                (2., -13.),
-                (4., -13.),
-                (6., -12.),
-                (6., -9.),
-                REST_R,
-            ],
-        ),
         54 => (
             [
                 REST_L,
@@ -439,6 +416,9 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
         return Some(super::revised::frame(id, t, duration));
     }
     let mut f = Frame::neutral();
+    if id == 45 {
+        return super::gallery_46_50::frame(id, t, duration);
+    }
     if t <= 0. || t >= duration || duration <= 0. {
         return Some(f);
     }
@@ -673,6 +653,9 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
     let Some(f) = frame(id, t, duration) else {
         return;
     };
+    if id == 45 {
+        return super::gallery_46_50::draw(c, id, t, facing, duration, front);
+    }
     let bounds = boundaries(id);
     let appear = bounds[0] * duration;
     let retire = bounds[6] * duration;
