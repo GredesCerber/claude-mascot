@@ -6,6 +6,7 @@ use crate::{
 };
 mod advanced;
 mod redraw_first;
+mod restaged;
 mod revised;
 mod simple;
 #[derive(Clone, Copy, Debug)]

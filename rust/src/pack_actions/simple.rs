@@ -453,6 +453,9 @@ fn tracks(id: usize) -> (Track, Track) {
 }
 
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
+    if matches!(id, 16 | 18) {
+        return super::restaged::frame(id, t, duration);
+    }
     if !IDS.contains(&id) {
         return None;
     }
@@ -663,6 +666,9 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
         }
         return;
     }
+    if matches!(id, 16 | 18) {
+        return super::restaged::draw(c, id, t, facing, duration, front);
+    }
     let Some(f) = frame(id, t, duration) else {
         return;
     };
@@ -773,61 +779,6 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             if s == 4 && t < 0.55 * duration {
                 p.r(x + w + 1., y + 1., 2., 1., 0xC0E6BD);
                 p.dot(x + w + 2., y + 3., 0xC0E6BD);
-            }
-        }
-        16 => {
-            // Lift a heart medallion between both hands.
-            let x = l.x + 1.;
-            let y = l.y - 6.;
-            p.r(x, y, 7., 7., 0xFFC34C);
-            p.r(x - 1., y + 1., 9., 5., 0xFFC34C);
-            p.heart(x, y + 1., 0xF0757D);
-            if s == 4 {
-                for (dx, dy) in [(-3., 2.), (10., 2.), (3., -3.), (3., 10.)] {
-                    p.dot(x + dx, y + dy, 0xEFB44A);
-                }
-            }
-        }
-        18 => {
-            // Turn the hourglass, let the sand run, restore its upright pose.
-            let x = r.x + 1.;
-            let y = r.y - 8.;
-            if s == 2 {
-                p.r(x, y + 2., 1., 6., 0x7764D7);
-                p.r(x + 6., y + 2., 1., 6., 0x7764D7);
-                p.r(x + 1., y + 3., 5., 1., 0xC0CBEA);
-                p.r(x + 1., y + 6., 5., 1., 0xC0CBEA);
-                p.r(x + 2., y + 4., 3., 2., 0xF1D16E);
-            } else {
-                p.r(x, y, 7., 1., 0x7764D7);
-                p.r(x, y + 8., 7., 1., 0x7764D7);
-                for row in 0..3 {
-                    p.r(
-                        x + 1. + row as f64,
-                        y + 1. + row as f64,
-                        5. - 2. * row as f64,
-                        1.,
-                        0xC0CBEA,
-                    );
-                    p.r(
-                        x + 1. + row as f64,
-                        y + 7. - row as f64,
-                        5. - 2. * row as f64,
-                        1.,
-                        0xC0CBEA,
-                    );
-                }
-                if s == 3 {
-                    p.r(x + 2., y + 2., 3., 1., 0xF1D16E);
-                    p.dot(x + 3., y + 3., 0xF1D16E);
-                }
-                if s == 3 || s == 4 {
-                    p.r(x + 3., y + 4., 1., 2., 0xF1D16E);
-                }
-                if s == 1 || s >= 4 {
-                    p.r(x + 2., y + 7., 3., 1., 0xF1D16E);
-                    p.dot(x + 3., y + 6., 0xF1D16E);
-                }
             }
         }
         20 => {

@@ -59,6 +59,9 @@ fn bar_height(q: usize) -> f64 {
     ][q]
 }
 pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
+    if matches!(id, 15 | 17 | 19) {
+        return super::restaged::frame(id, t, d);
+    }
     if !IDS.contains(&id) {
         return None;
     }
@@ -158,22 +161,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             }
             f.body.bob = if q < 5 { 1. } else { 0. };
             f.gaze = Vec2::new(2., 2.);
-        }
-        15 => {
-            rh(&mut f, 4., -12.);
-            f.gaze = Vec2::new(1., if q < 6 { -2. } else { -4. });
-        }
-        17 => {
-            f.body.body_x = [-1., 0., 1., 0.][q % 4];
-            both(&mut f, if q.is_multiple_of(2) { -12. } else { -7. });
-            f.gaze.x = if q.is_multiple_of(2) { -2. } else { 2. };
-        }
-        19 => {
-            rh(&mut f, 7., if (4..=8).contains(&q) { -6. } else { -4. });
-            f.gaze.y = 2.;
-            if q == 6 {
-                f.body.body_x = -1.;
-            }
         }
         21 => {
             // Lift each new cube off to the side, then settle it on the stack.
@@ -555,6 +542,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
         super::revised::draw(c, id, t, facing, d);
         return;
     }
+    if matches!(id, 15 | 17 | 19) {
+        return super::restaged::draw(c, id, t, facing, d, false);
+    }
     let Some(f) = frame(id, t, d) else {
         return;
     };
@@ -700,59 +690,6 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 p.r(x, r.y - 2., 3., 4., GOLD);
                 p.r(x + 3., r.y - 2., 2., 1., GOLD);
                 p.r(x + 4., r.y - 4., 1., 2., GOLD);
-            }
-        }
-        15 => {
-            if on {
-                p.r(-1., -22., 3., 2., if q >= 6 { GOLD } else { BLUE });
-                if q >= 4 {
-                    p.line(-6., -25., 3., GOLD);
-                    p.r(7., -25., 1., 3., GREEN);
-                }
-                if q >= 6 {
-                    for n in 0..4 {
-                        p.r(-2. + n as f64, -21. + n as f64 * 2., 1., 2., PAPER);
-                    }
-                    p.plus(3., -29., GOLD);
-                }
-            }
-        }
-        17 => {
-            if on {
-                let pts = [
-                    (-13., -16.),
-                    (9., -20.),
-                    (12., -6.),
-                    (-11., -3.),
-                    (-4., -25.),
-                    (3., -3.),
-                ];
-                for n in 0..(k + 2).min(6) {
-                    let (x, y) = pts[(n + k) % 6];
-                    p.plus(x, y, [GREEN, PINK, BLUE][n % 3]);
-                }
-            }
-        }
-        19 => {
-            // Balance the near edge on the palm; steam rises from the crust.
-            let x = r.x + 1.;
-            let y = r.y;
-            p.r(x, y, 15., 1., INK);
-            p.r(x + 1., y - 3., 13., 3., GOLD);
-            p.r(x + 3., y - 4., 9., 1., PAPER);
-            for vent in [4., 9.] {
-                p.r(x + vent, y - 3., 1., 2., 0xB87A51);
-            }
-            if on && q >= 4 {
-                for n in 0..3 {
-                    p.r(
-                        x + 3. + n as f64 * 4.,
-                        y - 8. - ((k + n) % 3) as f64 * 2.,
-                        1.,
-                        3.,
-                        0xACB9BD,
-                    );
-                }
             }
         }
         21 => {
@@ -1388,6 +1325,9 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
     if super::revised::owns(id) {
         return;
     }
+    if matches!(id, 15 | 17 | 19) {
+        return super::restaged::draw(c, id, t, facing, d, true);
+    }
     let Some(f) = frame(id, t, d) else {
         return;
     };
@@ -1503,13 +1443,16 @@ mod tests {
             // All sampled action stages have full opacity, so a mere entry fade
             // cannot satisfy the test. At least one object state must change.
             draw(&mut a, id, 1.0, 1., 4.);
+            draw_foreground(&mut a, id, 1.0, 1., 4.);
             let mut changed = false;
             for t in [1.4, 1.8, 2.2, 2.6] {
                 let mut b = Canvas::new(280, 240);
                 draw(&mut b, id, t, 1., 4.);
+                draw_foreground(&mut b, id, t, 1., 4.);
                 changed |= a.pixels != b.pixels;
             }
             draw(&mut e, id, 3.95, 1., 4.);
+            draw_foreground(&mut e, id, 3.95, 1., 4.);
             assert!(changed, "static object action {id}");
             assert!(e.pixels.iter().all(|v| *v == 0));
         }
