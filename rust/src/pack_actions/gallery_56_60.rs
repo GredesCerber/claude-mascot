@@ -305,6 +305,58 @@ fn key(p: &mut Paint<'_>, u: f64, f: &Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::WIDTH;
+    #[test]
+    fn wave_b_actor_pixels_stay_connected_on_both_facings() {
+        use crate::engine::{Pet, Skin, State};
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        let rgb = 0x609BD5;
+        let palette = crate::palette::Palette::from_rgb(rgb);
+        let colors = [palette.body, palette.highlight, palette.shadow];
+        for id in 55..=59 {
+            let spec = &crate::activities::CATALOG[id];
+            let mut p = Pet::new(7, Skin::Claude, Vec2::default());
+            p.body_color = rgb;
+            p.state = State::Activity;
+            p.activity = Some(spec.id);
+            for facing in [-1., 1.] {
+                p.facing = facing;
+                for stamp in (0..(spec.duration * 1000.).round() as u32).step_by(83) {
+                    p.time = f64::from(stamp) / 1000.;
+                    p.state_time = p.time;
+                    let c = renderer.frame(&p, false);
+                    let mut mask: Vec<_> = c.pixels.iter().map(|px| colors.contains(px)).collect();
+                    let expected = mask.iter().filter(|&&marked| marked).count();
+                    let mut stack = vec![mask.iter().position(|&marked| marked).unwrap()];
+                    mask[stack[0]] = false;
+                    let mut reached = 0;
+                    while let Some(i) = stack.pop() {
+                        reached += 1;
+                        for neighbor in [
+                            i.checked_sub(WIDTH),
+                            (i + WIDTH < mask.len()).then_some(i + WIDTH),
+                            (!i.is_multiple_of(WIDTH)).then(|| i - 1),
+                            (!(i + 1).is_multiple_of(WIDTH)).then_some(i + 1),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            if mask[neighbor] {
+                                mask[neighbor] = false;
+                                stack.push(neighbor);
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        reached, expected,
+                        "detached actor at {} {stamp}ms facing={facing}",
+                        spec.slug
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn second_wave_feed_moves_rows_and_lock_responds_after_key_approach() {
         assert_eq!(feed_rows(7.), 0.);
