@@ -263,7 +263,7 @@ fn rocket(p: &mut Paint<'_>, u: f64) {
         p.r(22., y + 10., 2., 2., GOLD);
         if (18.0..24.0).contains(&u) {
             p.r(19., -4., 2., 1., 0x9FA8BD);
-            p.r(26., -3., 2., 1., 0x9FA8BD);
+            p.r(25., -3., 2., 1., 0x9FA8BD);
         }
     } else if (11.0..18.0).contains(&u) {
         for n in 0..((18. - u) / 2.5).ceil() as usize {
@@ -305,7 +305,7 @@ fn key(p: &mut Paint<'_>, u: f64, f: &Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::WIDTH;
+    use crate::render::{FEET_Y, HEIGHT, WIDTH};
     #[test]
     fn wave_b_actor_pixels_stay_connected_on_both_facings() {
         use crate::engine::{Pet, Skin, State};
@@ -325,6 +325,17 @@ mod tests {
                     p.time = f64::from(stamp) / 1000.;
                     p.state_time = p.time;
                     let c = renderer.frame(&p, false);
+                    assert!(
+                        (0..HEIGHT)
+                            .all(|y| c.pixels[y * WIDTH] == 0
+                                && c.pixels[y * WIDTH + WIDTH - 1] == 0)
+                            && c.pixels[..WIDTH].iter().all(|&px| px == 0)
+                            && c.pixels[FEET_Y as usize * WIDTH..]
+                                .iter()
+                                .all(|&px| px == 0),
+                        "clipped/off-support prop at {} {stamp}ms facing={facing}",
+                        spec.slug
+                    );
                     let mut mask: Vec<_> = c.pixels.iter().map(|px| colors.contains(px)).collect();
                     let expected = mask.iter().filter(|&&marked| marked).count();
                     let mut stack = vec![mask.iter().position(|&marked| marked).unwrap()];
