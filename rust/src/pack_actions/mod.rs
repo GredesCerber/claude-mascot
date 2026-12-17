@@ -5,6 +5,7 @@ use crate::{
     Vec2,
 };
 mod advanced;
+mod gallery_56_60;
 mod redraw_first;
 mod restaged;
 mod revised;
@@ -42,6 +43,9 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     if redraw_first::owns(id) {
         return Some(redraw_first::frame(id, t, duration));
     }
+    if gallery_56_60::owns(id) {
+        return Some(gallery_56_60::frame(id, t, duration));
+    }
     simple::frame(id, t, duration).or_else(|| advanced::frame(id, t, duration))
 }
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64) {
@@ -51,6 +55,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64
     }
     if redraw_first::owns(id) {
         return redraw_first::draw(c, id, t, facing, duration, false);
+    }
+    if gallery_56_60::owns(id) {
+        return gallery_56_60::draw(c, id, t, facing, duration, false);
     }
     if simple::frame(id, t, duration).is_some() {
         simple::draw(c, id, t, facing, duration);
@@ -98,6 +105,9 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
     }
     if redraw_first::owns(id) {
         return redraw_first::draw(c, id, t, facing, duration, true);
+    }
+    if gallery_56_60::owns(id) {
+        return gallery_56_60::draw(c, id, t, facing, duration, true);
     }
     if simple::frame(id, t, duration).is_some() {
         simple::draw_foreground(c, id, t, facing, duration);
