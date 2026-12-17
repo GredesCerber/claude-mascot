@@ -1570,7 +1570,7 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                     p.r(x, y, 3., 2., GREEN);
                 }
                 if q >= 8 {
-                    p.arrow(23., -18., GREEN);
+                    p.arrow(22., -17., GREEN);
                     if q == 8 {
                         p.plus(-11., -18., BLUE);
                     }
@@ -1969,6 +1969,11 @@ mod tests {
             let color = staged_cell(&staged_props(69, q), x, y);
             assert_ne!(color, 0, "phase {q} missed its mark");
         }
+        // The head's top stroke must touch the end of the shaft; otherwise
+        // it briefly reads as a floating corner rather than one arrow.
+        let finish = staged_props(69, 8);
+        assert_eq!(staged_cell(&finish, 20., -17.), GREEN);
+        assert_eq!(staged_cell(&finish, 20., -16.), GREEN);
         let a = palm(&frame(69, 7.5 / 3., 4.).unwrap(), 1);
         let b = palm(&frame(69, 9.5 / 3., 4.).unwrap(), 1);
         assert!(a.x > b.x && a.y < b.y);
