@@ -1174,6 +1174,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         pair_time.clamp(0.0, 10.0)
     };
     let sharing_laptop = shared_laptop_owner || social_watching_laptop;
+    // The solo command has a timed exit rather than a social handoff.
+    // Leave its last held pose upright, with no prop to pop off at Idle.
+    let solo_finish = (typing && social.is_none() && p.state_duration > 0.0)
+        .then(|| SoloLaptopFinish::at(p.state_duration - state_time));
     let laptop_ease = |a, b| corner_ease((laptop_phase - a) / (b - a));
     let (shared_seat, shared_reach) = if shared_laptop_owner {
         (
@@ -1245,7 +1249,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         -11.0 + 3.0 * shared_seat
     } else if sit_from_dance.is_some() {
         -11.0 + 3.0 * folded
-    } else if crouching || sitting || typing {
+    } else if typing {
+        -8.0 - solo_finish.map_or(0.0, |finish| 3.0 * finish.rise)
+    } else if crouching || sitting {
         -8.0
     } else {
         -11.0
@@ -1581,9 +1587,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     );
     drop(px);
     if laptop_front {
+        let phase = solo_finish.map_or(laptop_phase, |finish| {
+            laptop_phase + (10.0 - laptop_phase) * finish.close
+        });
         draw_laptop(
             c,
-            laptop_phase,
+            phase,
+            solo_finish.map_or(0.0, |finish| finish.stow),
             FEET_X
                 + if shared_laptop_owner {
                     (peer_dx * 0.5).clamp(-105.0, 105.0)
@@ -2006,22 +2016,23 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(5.0, top + 2.0, 3.0, 2.0, palette.body);
         px(4.0, top + 3.0, 2.0, 2.0, palette.highlight);
     } else if typing_pose {
-        // Arms angle inward from Claude's shoulders to the laptop keyboard.
+        // The same wrists come back from the closed lid as the knees unfold.
         let tapping = (1.0..9.0).contains(&laptop_phase) && alt(laptop_phase, 3.0);
-        px(-7.0, top + 2.0, 2.0, 2.0, palette.body);
-        px(5.0, top + 2.0, 2.0, 2.0, palette.body);
-        px(-5.0, top + 4.0, 2.0, 2.0, palette.body);
-        px(3.0, top + 4.0, 2.0, 2.0, palette.body);
+        let free = solo_finish.map_or(0.0, |finish| finish.withdraw);
+        px(-7.0 - free, top + 2.0 + free, 2.0, 2.0, palette.body);
+        px(5.0 + free, top + 2.0 + free, 2.0, 2.0, palette.body);
+        px(-5.0 - 3.0 * free, top + 4.0 - free, 2.0, 2.0, palette.body);
+        px(3.0 + 3.0 * free, top + 4.0 - free, 2.0, 2.0, palette.body);
         px(
-            -3.0,
-            top + 5.0 + if tapping { 0.0 } else { 1.0 },
+            -3.0 - 5.0 * free,
+            top + 5.0 + if tapping { 0.0 } else { 1.0 } - 3.0 * free,
             2.0,
             2.0,
             palette.body,
         );
         px(
-            1.0,
-            top + 5.0 + if tapping { 1.0 } else { 0.0 },
+            1.0 + 5.0 * free,
+            top + 5.0 + if tapping { 1.0 } else { 0.0 } - 2.0 * free,
             2.0,
             2.0,
             palette.body,
@@ -2353,9 +2364,31 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SoloLaptopFinish {
+    close: f64,
+    stow: f64,
+    rise: f64,
+    withdraw: f64,
+}
+impl SoloLaptopFinish {
+    fn at(left: f64) -> Self {
+        use crate::engine::corner_ease;
+        Self {
+            close: corner_ease((0.52 - left) / 0.14),
+            stow: corner_ease((0.35 - left) / 0.18),
+            rise: corner_ease((0.35 - left) / 0.25),
+            withdraw: corner_ease((0.24 - left) / 0.14),
+        }
+    }
+}
+
 /// Draw the rear of a compact laptop lid with its keyboard deck facing Claude.
 /// The open amount maps to the ten second sequence: open, type, then close.
-fn draw_laptop(c: &mut Canvas, phase: f64, center: f64) {
+fn draw_laptop(c: &mut Canvas, phase: f64, stow: f64, center: f64) {
+    if stow >= 1.0 {
+        return;
+    }
     let open = if phase < 1.0 {
         phase
     } else if phase < 9.0 {
@@ -2367,13 +2400,24 @@ fn draw_laptop(c: &mut Canvas, phase: f64, center: f64) {
     // Lid height steps through whole logical pixels: 1..4.
     let lid = 1.0 + (open * 3.0).round();
     let rect = |c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, col: u32| {
-        c.rect(
-            center + x * UNIT,
-            FEET_Y + y * UNIT,
-            w * UNIT,
-            h * UNIT,
-            col,
-        );
+        let (y, h) = if stow > 0.0 {
+            // Draw only the visible lower edge as the flat prop slips
+            // behind the body. It does not shrink or change its width.
+            let y0 = y - 2.2 * stow;
+            let cut = y0.max(-3.0 + stow);
+            (cut, (y0 + h - cut).max(0.0))
+        } else {
+            (y, h)
+        };
+        if h > 0.0 {
+            c.rect(
+                center + x * UNIT,
+                FEET_Y + y * UNIT,
+                w * UNIT,
+                h * UNIT,
+                col,
+            );
+        }
     };
 
     // The matte rear lid faces the viewer; no display content faces outward.
@@ -3074,6 +3118,35 @@ mod tests {
         assert_eq!(c.pixels[0] >> 24, 191);
         assert!(c.pixels[0] & 255 <= c.pixels[0] >> 24);
     }
+    #[test]
+    fn solo_laptop_natural_finish_stands_and_stows_before_idle() {
+        let world = crate::World::default();
+        let y = world.area_at(crate::Vec2::new(500.0, 100.0)).bottom();
+        let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500.0, y));
+        p.state = State::Laptop;
+        p.state_time = 9.98;
+        p.state_duration = 10.0;
+        p.auto_reactions = false;
+        p.auto_activities = false;
+        let mut renderer = Renderer::new().unwrap();
+        let last = renderer.frame(&p, false).pixels.clone();
+        let top = |pixels: &[u32]| pixels.iter().position(|&pixel| pixel != 0).unwrap() / WIDTH;
+        let anchor = p.pos;
+        p.update(0.025, &world);
+        assert_eq!((p.state, p.pos), (State::Idle, anchor));
+        assert_eq!(
+            top(&last),
+            top(&renderer.frame(&p, false).pixels),
+            "stand before the regular 10s handoff, not on the Idle frame"
+        );
+        assert!(
+            !last
+                .iter()
+                .any(|v| [0xFF393638, 0xFF625B57, 0xFFB9ADA0].contains(v)),
+            "the closed laptop has already been tucked away"
+        );
+    }
+
     #[test]
     fn laptop_open_type_close_has_three_distinct_phases() {
         let mut renderer = Renderer::new().unwrap();
