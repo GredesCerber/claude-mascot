@@ -1830,13 +1830,16 @@ mod native {
                     satisfaction: e.pet.satisfaction.clamp(0.0, 100.0).round() as u8,
                 });
                 e.host.set_visible(!hidden);
-                if !hidden && render_due {
+                if hidden {
+                    e.pet.note_desktop_hidden();
+                } else if render_due {
                     renderer.show_mood = settings.show_mood;
                     let frame =
                         renderer.frame_scaled(&e.pet, settings.show_bubbles, settings.scale);
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
                     e.host.present(&frame.pixels, x, y)?;
+                    e.pet.note_desktop_presented(settings.paused);
                     presented_frames += 1;
                     if e.pet.state == claude_mascot::engine::State::Activity {
                         activity_presented_frames += 1;

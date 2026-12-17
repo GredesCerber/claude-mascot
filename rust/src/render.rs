@@ -794,14 +794,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let angry = p.satisfaction < 30.0 || activity_angry;
     let bob = if let Some(pose) = showcase_pose {
         pose.bob
-    } else if nod {
-        1.0
-    } else if p.state == State::Happy
-        && p.welcome_nod
-        && !p.dragging
-        && (3.0 / 12.0..5.0 / 12.0).contains(&state_time)
-    {
-        // A two-pose dip after the click squash, on the existing Happy clock.
+    } else if nod || p.returning_nod() {
         1.0
     } else if climbing {
         if pull {
@@ -1756,18 +1749,18 @@ mod tests {
     }
 
     #[test]
-    fn pacing_nod_changes_only_two_poses_of_the_existing_pet_reaction() {
+    fn pacing_nod_changes_only_two_poses_after_the_pet_reappears() {
         let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(500., 1040.));
         p.state = State::Idle;
-        p.pet();
-        p.time += 120.;
-        p.state = State::Idle;
-        p.pet();
+        p.note_desktop_presented(false);
         let mut ordinary = p.clone();
-        ordinary.welcome_nod = false;
-        let world = crate::World::default();
+        p.note_desktop_hidden();
+        p.note_desktop_presented(false);
         let mut changed = vec![];
         for tick in 0..12 {
+            p.time = tick as f64 / 12.;
+            ordinary.time = p.time;
+            p.note_desktop_presented(false);
             let mut a = Canvas::new(WIDTH, HEIGHT);
             let mut b = Canvas::new(WIDTH, HEIGHT);
             draw_claude(&mut a, &p);
@@ -1779,14 +1772,10 @@ mod tests {
                     FEET_Y as usize - 1
                 );
             }
-            for _ in 0..2 {
-                p.update(1. / 24., &world);
-                ordinary.update(1. / 24., &world);
-            }
             assert_eq!(p.pos, ordinary.pos);
             assert_eq!(p.state, ordinary.state);
         }
-        assert_eq!(changed, [3, 4]);
+        assert_eq!(changed, [2, 3]);
     }
 
     #[test]

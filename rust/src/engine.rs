@@ -119,9 +119,10 @@ pub struct Pet {
     pub bubble_time: f64,
     pub(crate) dialogue: Dialogue,
     pub hearts: f64,
-    // Per-pet simulation time only. No OS idle time, persistent history or clock.
-    last_touch: Option<f64>,
-    pub(crate) welcome_nod: bool,
+    // Per-instance presentation history; never stored in a saved group.
+    was_presented: bool,
+    awaiting_return: bool,
+    return_nod_started: Option<f64>,
     pub dragging: bool,
     release_pending: bool,
     placement_look: bool,
@@ -292,8 +293,9 @@ impl Pet {
             bubble_time: 0.0,
             dialogue: Dialogue::new(id),
             hearts: 0.0,
-            last_touch: None,
-            welcome_nod: false,
+            was_presented: false,
+            awaiting_return: false,
+            return_nod_started: None,
             dragging: false,
             release_pending: false,
             placement_look: false,
@@ -695,14 +697,46 @@ impl Pet {
         self.last_cursor = world.cursor;
     }
 
-    fn note_touch(&mut self) {
-        self.last_touch = Some(self.time);
-        self.welcome_nod = false;
+    /// Only a pet previously presented on the desktop may greet a return.
+    /// Hidden at startup is not a return. Repeated hidden ticks are idempotent.
+    pub fn note_desktop_hidden(&mut self) {
+        if self.was_presented {
+            self.return_nod_started = None;
+            self.awaiting_return = true;
+        }
+    }
+
+    /// Called after a successful presentation, never by gallery previews.
+    pub fn note_desktop_presented(&mut self, paused: bool) {
+        self.was_presented = true;
+        if std::mem::take(&mut self.awaiting_return) && !paused && self.can_nod() {
+            self.return_nod_started = Some(self.time);
+        }
+        if paused || !self.can_nod() {
+            self.return_nod_started = None;
+        }
+    }
+
+    fn can_nod(&self) -> bool {
+        self.auto_reactions
+            && !self.quiet_mode
+            && matches!(self.state, State::Idle | State::Walk | State::Sit)
+            && !self.dragging
+            && !self.chase
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && self.sign_off.is_none()
+    }
+
+    pub(crate) fn returning_nod(&self) -> bool {
+        self.return_nod_started.is_some_and(|start| {
+            (2.0 / 12.0..4.0 / 12.0).contains(&(self.time - start)) && self.can_nod()
+        })
     }
 
     pub fn command(&mut self, command: Command, world: &World) {
         self.placement_look = false;
-        self.note_touch();
+        self.return_nod_started = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -868,6 +902,7 @@ impl Pet {
     }
 
     pub fn drag_to(&mut self, pos: Vec2) {
+        self.return_nod_started = None;
         self.sign_off = None;
         self.clear_exploration();
         if !valid_vec(pos) {
@@ -905,7 +940,7 @@ impl Pet {
 
     pub fn release(&mut self, velocity: Vec2) {
         self.placement_look = false;
-        self.note_touch();
+        self.return_nod_started = None;
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -948,15 +983,7 @@ impl Pet {
     }
 
     pub fn pet(&mut self) {
-        let returning = self
-            .last_touch
-            .is_some_and(|last| self.time - last >= 120.0)
-            && matches!(self.state, State::Idle | State::Walk | State::Sit)
-            && !self.dragging
-            && !self.chase
-            && self.social.is_none()
-            && self.social_motion.is_none();
-        self.note_touch();
+        self.return_nod_started = None;
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -983,12 +1010,11 @@ impl Pet {
                 | State::Dizzy
         ) {
             self.set_state(State::Happy, 1.1);
-            self.welcome_nod = returning;
         }
     }
 
     pub fn jump(&mut self) {
-        self.note_touch();
+        self.return_nod_started = None;
         self.clear_exploration();
         self.cancel_auto_pursuit();
         self.attention_target = None;
@@ -3391,44 +3417,64 @@ mod responsive_engine_tests {
     }
 
     #[test]
-    fn pacing_nod_requires_a_local_return_and_cannot_repeat_on_rapid_clicks() {
-        let world = World::default();
+    fn pacing_nod_requires_a_real_return_by_the_same_pet() {
         let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 1040.));
         p.state = State::Idle;
-        p.time = 300.;
+        p.note_desktop_hidden();
+        p.note_desktop_presented(false);
+        assert_eq!(p.return_nod_started, None);
+        p.note_desktop_hidden();
+        p.note_desktop_hidden();
+        let mut other = Pet::new(2, Skin::Claude, p.pos);
+        other.state = State::Idle;
+        other.note_desktop_presented(false);
+        assert_eq!(other.return_nod_started, None);
+        let before = (p.pos, p.state, p.hearts, p.satisfaction);
+        p.note_desktop_presented(false);
+        assert_eq!(before, (p.pos, p.state, p.hearts, p.satisfaction));
+        assert!(!p.returning_nod());
+        p.time += 0.2;
+        p.note_desktop_presented(false);
+        assert!(p.returning_nod());
+        p.time += 0.2;
+        p.note_desktop_presented(false);
+        assert!(!p.returning_nod());
+        p.note_desktop_hidden();
+        p.note_desktop_presented(false);
+        p.time += 0.2;
+        assert!(p.returning_nod());
         p.pet();
-        assert!(!p.welcome_nod);
+        p.time += 130.;
         p.state = State::Idle;
-        p.time += 119.;
         p.pet();
-        assert!(!p.welcome_nod);
-        p.state = State::Idle;
-        p.time += 120.;
-        let old_pos = p.pos;
-        p.pet();
-        assert!(p.welcome_nod);
+        assert_eq!(p.return_nod_started, None);
         assert_eq!(p.state, State::Happy);
-        assert_eq!(p.pos, old_pos);
-        assert_eq!(p.hearts, 1.5);
-        p.pet();
-        assert!(!p.welcome_nod);
-        p.time += 200.;
-        p.command(Command::Sit, &world);
-        p.pet();
-        assert!(!p.welcome_nod);
-        p.time += 200.;
-        p.drag_to(old_pos);
-        p.release(Vec2::default());
-        p.state = State::Idle;
-        p.pet();
-        assert!(!p.welcome_nod);
-        p.time += 200.;
-        p.state = State::Idle;
-        p.pet();
-        assert!(p.welcome_nod);
-        p.jump();
-        assert!(!p.welcome_nod);
-        assert_eq!(p.state, State::Jump);
+    }
+
+    #[test]
+    fn pacing_nod_skips_busy_quiet_and_paused_returns_without_deferring_them() {
+        for (state, paused, quiet, dragging) in [
+            (State::Sleep, false, false, false),
+            (State::Social, false, false, false),
+            (State::Activity, false, false, false),
+            (State::Walk, false, true, false),
+            (State::Sit, true, false, false),
+            (State::Idle, false, false, true),
+        ] {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 1040.));
+            p.state = state;
+            p.quiet_mode = quiet;
+            p.dragging = dragging;
+            p.note_desktop_presented(false);
+            p.note_desktop_hidden();
+            p.note_desktop_presented(paused);
+            assert_eq!(p.state, state);
+            p.state = State::Idle;
+            p.quiet_mode = false;
+            p.dragging = false;
+            p.note_desktop_presented(false);
+            assert_eq!(p.return_nod_started, None);
+        }
     }
 
     #[test]
