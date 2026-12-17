@@ -269,50 +269,6 @@ fn tracks(id: usize) -> (Track, Track) {
                 REST_R,
             ],
         ),
-        40 => (
-            [
-                REST_L,
-                (-10., -8.),
-                (-11., -11.),
-                (-12., -13.),
-                (-12., -13.),
-                (-9., -10.),
-                (-8., -8.),
-                REST_L,
-            ],
-            [
-                REST_R,
-                (8., -8.),
-                (9., -11.),
-                (10., -13.),
-                (10., -13.),
-                (7., -10.),
-                (6., -8.),
-                REST_R,
-            ],
-        ),
-        42 => (
-            [
-                REST_L,
-                (-8., -10.),
-                (-8., -14.),
-                (-8., -16.),
-                (-8., -16.),
-                (-8., -16.),
-                (-8., -10.),
-                REST_L,
-            ],
-            [
-                REST_R,
-                (6., -10.),
-                (6., -14.),
-                (6., -16.),
-                (6., -16.),
-                (6., -16.),
-                (6., -10.),
-                REST_R,
-            ],
-        ),
         45 => (
             [
                 REST_L,
@@ -467,6 +423,9 @@ fn tracks(id: usize) -> (Track, Track) {
 }
 
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
+    if IDS.contains(&id) && super::wave41::owns(id) {
+        return Some(super::wave41::frame(id, t, duration));
+    }
     if id == 30 {
         return Some(super::advanced::gallery_31_35::frame(id, t, duration));
     }
@@ -563,11 +522,6 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
             }
             54 => {
                 f.gaze = Vec2::new(1., if s == 3 { -1. } else { 0. });
-            }
-            40 => {
-                if s == 3 || s == 4 {
-                    f.body.bob = -1.;
-                }
             }
             45 => {
                 f.gaze = Vec2::new(0., -1.);
@@ -698,6 +652,12 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
 }
 
 fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, front: bool) {
+    if IDS.contains(&id) && super::wave41::owns(id) {
+        if !front {
+            super::wave41::draw(c, id, t, facing, duration);
+        }
+        return;
+    }
     if id == 30 {
         return super::advanced::gallery_31_35::draw(c, id, t, facing, duration, front);
     }
@@ -951,41 +911,6 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
                 }
             }
         }
-        40 => {
-            // Gather a light ring: arcs open, hold, and contract into palms.
-            let radius = match s {
-                1 | 6 => 9.,
-                2 | 5 => 12.,
-                _ => 15.,
-            };
-            let color = if s == 4 { 0xE6DFD0 } else { 0xD3CFCD };
-            for (x, y) in [
-                (-radius, -12.),
-                (radius - 1., -12.),
-                (-radius + 3., -19.),
-                (radius - 4., -19.),
-                (-4., -24.),
-                (3., -24.),
-            ] {
-                p.r(x, y, 2., 1., color);
-            }
-            if s == 3 || s == 4 {
-                p.r(l.x - 1., l.y - 2., 3., 1., 0xEEE9D9);
-                p.r(r.x, r.y - 2., 3., 1., 0xEEE9D9);
-            }
-        }
-        42 => {
-            // Two hands raise a sign, present its message and lower it.
-            let y = l.y - 7.;
-            p.r(-20., y, 40., 7., 0xE9459B);
-            p.text(-19., y + 1., "IT DEPENDS", 0xE5F05F);
-            p.r(l.x + 1., l.y - 1., 1., 2., 0xAC875D);
-            p.r(r.x + 1., r.y - 1., 1., 2., 0xAC875D);
-            if s == 4 {
-                p.dot(22., y + 2., 0xE9459B);
-                p.dot(23., y + 3., 0xE9459B);
-            }
-        }
         45 => {
             // Form a heart between palms and release it into a warm cloud.
             let rise = match s {
@@ -1152,6 +1077,10 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
         }
         _ => {}
     }
+}
+
+pub(super) fn draw_dependency_lettering(c: &mut Canvas, facing: f64, a: u32, y: f64) {
+    Pen { c, f: facing, a }.text(-19., y, "IT DEPENDS", 0xE5F05F);
 }
 
 #[cfg(test)]

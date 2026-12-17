@@ -144,6 +144,9 @@ fn sorting_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
 }
 
 pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
+    if IDS.contains(&id) && super::wave41::owns(id) {
+        return Some(super::wave41::frame(id, t, d));
+    }
     if (31..=34).contains(&id) {
         return Some(gallery_31_35::frame(id, t, d));
     }
@@ -366,32 +369,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 },
                 if q == 2 || q >= 8 { 1. } else { -1. },
             );
-        }
-        41 => {
-            both(&mut f, if q < 5 { -12. } else { -15. });
-            f.gaze.y = -2.;
-        }
-        43 => {
-            lh(&mut f, -9., -10.);
-            rh(
-                &mut f,
-                if (4..7).contains(&q) { -2. } else { 9. },
-                if q < 4 {
-                    -10.
-                } else if q < 7 {
-                    -14.
-                } else {
-                    -9.
-                },
-            );
-            f.gaze.x = if q < 7 { 2. } else { -2. };
-        }
-        44 => {
-            let h = bar_height(q);
-            f.body.bob = if q == 2 || q == 9 { 2. } else { 0. };
-            let y = h - f.body.bob;
-            both(&mut f, y);
-            f.gaze.y = if q < 4 { 1. } else { -2. };
         }
         46 => {
             lh(&mut f, -9., -9.);
@@ -621,12 +598,6 @@ impl Ink<'_> {
         self.r(x + 1., y + 3., 3., 1., INK);
         self.r(x + 7., y + 2., 1., 1., if on { GREEN } else { PINK });
     }
-    fn flask(&mut self, x: f64, y: f64, col: u32, fill: f64) {
-        self.r(x + 2., y, 2., 4., 0xA6C8CA);
-        self.r(x + 1., y, 4., 1., INK);
-        self.r(x, y + 4., 6., 4., 0xA6C8CA);
-        self.r(x + 1., y + 8. - fill, 4., fill, col);
-    }
     fn laptop(&mut self, phase: usize, color: u32) {
         self.r(6., -3., 17., 2., INK);
         self.r(7., -4., 15., 1., 0xB2A5C7);
@@ -649,6 +620,10 @@ impl Ink<'_> {
 }
 
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
+    if IDS.contains(&id) && super::wave41::owns(id) {
+        super::wave41::draw(c, id, t, facing, d);
+        return;
+    }
     if (31..=34).contains(&id) {
         return gallery_31_35::draw(c, id, t, facing, d, false);
     }
@@ -1005,64 +980,6 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
                 if q == 8 {
                     p.r(x - 2., y - 2., 1., 1., PAPER);
                 }
-            }
-        }
-        41 => {
-            let count = if on { (k / 2 + 1).min(3) } else { 1 };
-            for n in 0..count {
-                let x = -15. + n as f64 * 10.;
-                let base = if n == 1 { -18. } else { -15. };
-                p.r(x + 3., base, 1., -10. - base, BLUE);
-                if n > 0 {
-                    p.line(x - 7., -11., 10., BLUE);
-                }
-                p.server(
-                    x,
-                    -20. - if n == 1 { 3. } else { 0. },
-                    [BLUE, GREEN, PURPLE][n],
-                    q >= 5,
-                );
-            }
-            if on && q >= 8 {
-                p.check(-2., -30.);
-            }
-        }
-        43 => {
-            let pouring = (4..7).contains(&q);
-            let transferred = q.saturating_sub(4).min(2) as f64;
-            p.flask(
-                l.x - 3.,
-                l.y - 4.,
-                if transferred > 0. { GREEN } else { PURPLE },
-                1. + transferred,
-            );
-            if pouring {
-                // Turn the neck toward the receiving flask, with the palm under the body.
-                p.r(r.x, r.y - 4., 6., 5., 0xA6C8CA);
-                p.r(r.x, r.y - 2., 5., 3. - transferred, BLUE);
-                p.r(r.x - 3., r.y - 3., 3., 2., 0xA6C8CA);
-                p.r(r.x - 5., r.y - 2., 2., 1., BLUE);
-                p.r(r.x - 7., r.y - 1., 2., 1., BLUE);
-                p.r(l.x, r.y, 1., 2., BLUE);
-            } else {
-                p.flask(r.x, r.y - 5., BLUE, 3. - transferred);
-            }
-            if (7..10).contains(&q) {
-                p.r(-10., -20., 1., 1., GREEN);
-                p.r(-8., -23., 2., 2., GREEN);
-                p.plus(-13., -27., GOLD);
-            }
-        }
-        44 => {
-            let h = bar_height(q) + 1.;
-            p.r(-13., h, 26., 1., 0xBCC4D2);
-            for x in [-13., 10.] {
-                p.r(x, h - 2., 3., 5., BLUE);
-                p.r(x + 1., h - 3., 1., 7., INK);
-            }
-            if q == 5 || q == 6 {
-                p.r(-16., -17., 1., 3., GOLD);
-                p.r(16., -17., 1., 3., GOLD);
             }
         }
         46 => {
@@ -1650,10 +1567,11 @@ mod tests {
 
     #[test]
     fn bar_grips_share_the_same_support_height() {
-        for q in 2..10 {
-            let f = frame(44, (q as f64 + 0.2) / 3., 4.).unwrap();
-            assert_eq!(palm(&f, 0).y, bar_height(q));
-            assert_eq!(palm(&f, 1).y, bar_height(q));
+        for p in [0.16, 0.24, 0.41, 0.50, 0.63, 0.77, 0.87] {
+            let f = frame(44, p * 4., 4.).unwrap();
+            let grip_y = crate::pack_actions::wave41::height(p) - 1.;
+            assert_eq!(palm(&f, 0).y, grip_y);
+            assert_eq!(palm(&f, 1).y, grip_y);
             assert_eq!(f.body.lifted_pair, None);
         }
     }

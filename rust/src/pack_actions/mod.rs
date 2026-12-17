@@ -9,6 +9,7 @@ mod redraw_first;
 mod restaged;
 mod revised;
 mod simple;
+mod wave41;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Frame {
     pub body: Pose,
