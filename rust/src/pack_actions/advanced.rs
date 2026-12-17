@@ -8,6 +8,7 @@ const IDS: [usize; 52] = [
     35, 39, 41, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 55, 56, 57, 58, 60, 62, 63, 65, 66, 68, 69,
     70, 71, 74,
 ];
+pub(super) mod gallery_31_35;
 const INK: u32 = 0x44506C;
 const GREEN: u32 = 0x63C493;
 const BLUE: u32 = 0x668ED4;
@@ -135,6 +136,9 @@ fn sorting_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
 }
 
 pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
+    if (31..=34).contains(&id) {
+        return Some(gallery_31_35::frame(id, t, d));
+    }
     if matches!(id, 15 | 17 | 19) {
         return super::restaged::frame(id, t, d);
     }
@@ -267,26 +271,6 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.body.body_x = [0., 0., -1., -1., 0., 1., 1., 0., 0., 0., 0., 0.][q];
             f.body.bob = f64::from(q == 2 || q == 9);
             f.gaze = Vec2::new(if q < 6 { 1. } else { -1. }, -1.);
-        }
-        31 => {
-            rh(&mut f, 9., if q == 5 || q == 8 { -10. } else { -8. });
-            f.body.bob = if q == 6 { 1. } else { 0. };
-        }
-        32 => {
-            let stride = crate::render::alt(t, 5.);
-            f.body.body_x = if stride { 1. } else { 0. };
-            f.body.lifted_pair = Some(usize::from(stride));
-            lh(&mut f, -8., if stride { -11. } else { -7. });
-            rh(&mut f, 6., if stride { -7. } else { -11. });
-        }
-        33 => {
-            rh(&mut f, 9., if q == 5 || q == 6 { -11. } else { -7. });
-            f.body.bob = if q == 3 || q == 8 { 1. } else { 0. };
-            f.gaze.y = 1.;
-        }
-        34 => {
-            both(&mut f, if q < 5 { -5. } else { -11. });
-            f.gaze.y = if q < 5 { 2. } else { -2. };
         }
         35 => {
             f.body.body_x = if q.is_multiple_of(2) { -1. } else { 1. };
@@ -583,6 +567,9 @@ impl Ink<'_> {
 }
 
 pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
+    if (31..=34).contains(&id) {
+        return gallery_31_35::draw(c, id, t, facing, d, false);
+    }
     if IDS.contains(&id) && super::revised::owns(id) {
         super::revised::draw(c, id, t, facing, d);
         return;
@@ -1330,6 +1317,9 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
 
 /// Only accessories that genuinely sit in front of the canonical shell.
 pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
+    if (31..=34).contains(&id) {
+        return gallery_31_35::draw(c, id, t, facing, d, true);
+    }
     if super::revised::owns(id) {
         return;
     }

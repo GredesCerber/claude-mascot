@@ -203,19 +203,6 @@ fn tracks(id: usize) -> (Track, Track) {
                 REST_R,
             ],
         ),
-        30 => (
-            [
-                REST_L,
-                (-10., -8.),
-                (-10., -11.),
-                (-11., -12.),
-                (-11., -12.),
-                (-10., -11.),
-                (-10., -8.),
-                REST_L,
-            ],
-            r,
-        ),
         36 => (
             l,
             [
@@ -453,6 +440,9 @@ fn tracks(id: usize) -> (Track, Track) {
 }
 
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
+    if id == 30 {
+        return Some(super::advanced::gallery_31_35::frame(id, t, duration));
+    }
     if matches!(id, 16 | 18) {
         return super::restaged::frame(id, t, duration);
     }
@@ -525,7 +515,7 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.body.body_x = [0., 0., -1., 0., 1., 0., 0., 0.][s];
                 f.gaze = Vec2::new(1., 1.);
             }
-            30 | 37 => {
+            37 => {
                 f.gaze = Vec2::new(-1., -1.);
             }
             36 | 54 => {
@@ -665,6 +655,9 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, du
 }
 
 fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, front: bool) {
+    if id == 30 {
+        return super::advanced::gallery_31_35::draw(c, id, t, facing, duration, front);
+    }
     if id == 11 {
         if !front {
             super::revised::draw(c, id, t, facing, duration);
@@ -833,21 +826,6 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
                     p.dot(x + 1., y - 1., 0xFAF3E1);
                 }
             }
-        }
-        30 => {
-            // Handle and globe travel together; the holding wrist turns the globe.
-            let x = l.x - 7.;
-            let y = l.y - 8.;
-            p.r(l.x - 2., l.y - 2., 3., 1., 0x6E5BD2);
-            p.dot(l.x - 1., l.y - 1., 0x6E5BD2);
-            p.r(x + 1., y, 5., 1., 0x6EDB89);
-            p.r(x, y + 1., 7., 5., 0x6EDB89);
-            p.r(x + 1., y + 6., 5., 1., 0x6EDB89);
-            p.r(x + 1., y + 1., 5., 5., 0x27B8A5);
-            let shift = if s == 4 { 1. } else { 0. };
-            p.r(x + 1. + shift, y + 2., 2., 2., 0x7DE18A);
-            p.r(x + 4. - shift, y + 4., 1., 2., 0x7DE18A);
-            p.r(x + 2., y + 3., 3., 1., 0x83E6B0);
         }
         36 => {
             // Unroll parchment, read rows, roll it back onto its left rod.
