@@ -822,6 +822,76 @@ mod tests {
     }
 
     #[test]
+    fn filtered_card_paints_neutral_pause_then_replays_in_the_offscreen_gallery() {
+        use std::time::Duration;
+        unsafe {
+            let (parent, mut gallery) = hidden_gallery();
+            let hwnd = gallery.hwnd();
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            let id = CATALOG
+                .iter()
+                .position(|s| s.slug == "artboard-24cla3")
+                .unwrap();
+            gallery.set_items(vec![id]); // Green shield is now at row zero.
+            gallery.set_pet(7, 0x609BD5);
+            for dpi in [1.0, 1.5, 2.0, 3.0] {
+                let (w, h) = ((300.0 * dpi) as i32, (250.0 * dpi) as i32);
+                MoveWindow(hwnd, 0, 0, w, h, 0);
+                gallery.set_display(dpi, null_mut());
+                let mut output = Buffer::default();
+                let source = GetDC(hwnd);
+                assert!(!source.is_null());
+                let created = output.resize(source, w, h);
+                ReleaseDC(hwnd, source);
+                assert!(created);
+
+                // Sample only the picture inside the final BitBlt, never the title or focus ring.
+                let mut s = gallery.state.borrow_mut();
+                let card = s.layout().bounds(0, s.scroll);
+                let sample = || {
+                    let mut colors = Vec::new();
+                    for y in (16..156).step_by(4) {
+                        for x in (-80..80).step_by(4) {
+                            let px = (card.left + card.right) / 2 + (x as f64 * dpi) as i32;
+                            let py = card.top + (y as f64 * dpi) as i32;
+                            let color = GetPixel(output.dc, px, py);
+                            assert_ne!(color, u32::MAX);
+                            colors.push(color);
+                        }
+                    }
+                    assert!(
+                        colors.iter().any(|c| *c != colors[0]),
+                        "blank preview at {dpi}x"
+                    );
+                    colors
+                };
+
+                s.selected_at =
+                    Instant::now() - Duration::from_secs_f64(CATALOG[id].duration + 0.01);
+                s.paint(output.dc);
+                assert_eq!(s.pets[id].state, State::Idle);
+                assert_eq!(s.pets[id].activity, None);
+                let neutral = sample();
+
+                let pause_start = s.selected_at;
+                assert_eq!(s.restart_selected(), Some(id));
+                assert!(s.selected_at > pause_start);
+                // The first frame can intentionally match idle. Advance the clock, not the thread.
+                s.selected_at -= Duration::from_secs_f64(CATALOG[id].duration * 0.5);
+                s.paint(output.dc);
+                assert_eq!(s.pets[id].state, State::Activity);
+                assert_eq!(s.pets[id].activity, Some(CATALOG[id].id));
+                assert_eq!(s.pets[id].id, 7);
+                assert_eq!(s.pets[id].body_color, 0x609BD5);
+                assert!(sample() != neutral, "stale preview at {dpi}x");
+                assert!(s.runs.is_empty());
+            }
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
+
+    #[test]
     fn gallery_reflow_keeps_the_current_card_in_view_without_restarting_it() {
         unsafe {
             let (parent, mut gallery) = hidden_gallery();
