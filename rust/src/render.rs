@@ -2877,7 +2877,7 @@ mod tests {
         p.command(Command::Sit, &world);
         assert_eq!(p.state_time, 1. / 12.);
         let held = crate::Vec2::new(570., y - 180.);
-        let pointer = held + crate::Vec2::new(-7., -10.);
+        let pointer = crate::Vec2::new(held.x - 7., held.y - 10.);
         let velocity = crate::Vec2::new(320., -110.);
         p.drag_from_pointer(held, pointer, velocity);
         for _ in 0..20 {
