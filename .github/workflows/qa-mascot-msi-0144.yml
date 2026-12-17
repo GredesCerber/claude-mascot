@@ -98,9 +98,16 @@ jobs:
             $p = Start-Process "$env:WINDIR/System32/msiexec.exe" -ArgumentList $args -WindowStyle Hidden -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Windows Installer returned $($p.ExitCode) for $step" }
             Note "$step exit=0"
+            if (Test-Path -LiteralPath $log) {
+              Select-String -LiteralPath $log -Pattern 'Property\(S\): (ALLUSERS|MSIINSTALLPERUSER|INSTALLFOLDER|ProductCode) =|Installation success or error status|Installation completed successfully|ProductCode from property table' |
+                Select-Object -Last 14 | ForEach-Object { Note $_.Line }
+            }
           }
           function OnDisk([string]$product, [bool]$matchesCandidate) {
-            if ([MsiQaState]::Query($product) -ne 5) { throw 'Product is not installed for this runner user' }
+            $state = [MsiQaState]::Query($product)
+            $registered = Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product"
+            Note "ProductCode=$product state=$state runner_arp=$registered exe=$(Test-Path -LiteralPath $exe) marker=$(Test-Path -LiteralPath $marker)"
+            if ($state -ne 5) { throw 'Product is not installed for this runner user' }
             if (!(Test-Path -LiteralPath $marker) -or !(Test-Path -LiteralPath $exe)) { throw 'Executable/ownership marker missing' }
             if ($matchesCandidate -and (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $artifact.executable_sha256) { throw 'Installed payload is not the exact MSVC artifact' }
           }
