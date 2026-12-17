@@ -195,6 +195,8 @@ pub struct Pet {
     last_idle_gesture: Option<usize>,
     pub(crate) walk_distance: f64,
     pub(crate) sampled_walk_distance: f64,
+    // Last walk pose on a natural stop. Visual-only, never used by physics.
+    pub(crate) walk_idle_distance: Option<f64>,
     settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
@@ -362,6 +364,7 @@ impl Pet {
             last_idle_gesture: None,
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
+            walk_idle_distance: None,
             settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
@@ -441,11 +444,20 @@ impl Pet {
                 )
         };
         let before = gait(self);
+        let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
+            .then_some((self.walk_distance, self.facing));
         let x = self.pos.x;
         let time = self.time;
         self.update_frame(dt, world);
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
             self.counterbalance = None;
+        }
+        if self.state != State::Idle || self.dragging {
+            self.walk_idle_distance = None;
+        } else if let Some((distance, facing)) = stopped_pose {
+            self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
+        } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
+            self.walk_idle_distance = None;
         }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
@@ -787,6 +799,7 @@ impl Pet {
         self.window_motion_sample = None;
         self.placement_look = false;
         self.return_nod_started = None;
+        self.walk_idle_distance = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;

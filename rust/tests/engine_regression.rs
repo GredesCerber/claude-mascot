@@ -96,6 +96,58 @@ fn horizontal_floor_throw_rebounds_during_landing_slide() {
 }
 
 #[test]
+fn walking_keeps_the_planted_pair_fixed_in_world_pixels() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut w = world();
+    w.cursor = Vec2::default();
+    let mut renderer = Renderer::new().unwrap();
+    renderer.show_mood = false;
+    for facing in [-1., 1.] {
+        for scale in [0.75, 1., 3.] {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(500., 700.));
+            p.state = State::Walk;
+            p.facing = facing;
+            p.display_scale = scale;
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            let mut first_support: Option<(f64, f64)> = None;
+            let mut checked = 0;
+            for _ in 0..80 {
+                for _ in 0..4 {
+                    p.update(1. / 240., &w);
+                }
+                assert_eq!(p.state, State::Walk);
+                let frame = renderer.frame_scaled(&p, false, scale);
+                let bottom = frame.pixels.iter().rposition(|&px| px != 0).unwrap() / frame.width;
+                assert!((bottom as f64 - (FEET_Y * scale - 1.)).abs() <= 1.);
+                let row = &frame.pixels[bottom * frame.width..(bottom + 1) * frame.width];
+                let paws: Vec<_> = row
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, px)| *px != 0 && (i == 0 || row[i - 1] == 0))
+                    .map(|(i, _)| p.pos.x + i as f64 - FEET_X * scale)
+                    .collect();
+                if let [plant, _] = paws[..] {
+                    let (initial_paw, initial_root) =
+                        *first_support.get_or_insert((plant, p.pos.x));
+                    if (p.pos.x - initial_root).abs() >= 3. {
+                        checked += 1;
+                        assert!((plant - initial_paw).abs() <= scale + 0.6,
+                            "stance slides at {scale}/{facing}: {initial_paw} -> {plant}, body {initial_root} -> {}", p.pos.x);
+                    }
+                } else {
+                    first_support = None;
+                }
+            }
+            assert!(
+                checked >= 4,
+                "test must observe several complete planting ranges {scale}/{facing}"
+            );
+        }
+    }
+}
+
+#[test]
 fn walking_pet_turns_at_outer_wall_instead_of_walking_in_place() {
     let w = world();
     let mut p = Pet::new(222, Skin::Claude, Vec2::new(975.0, 700.0));

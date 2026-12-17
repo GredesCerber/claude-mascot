@@ -43,7 +43,10 @@ pub(crate) fn body_angle(p: &Pet) -> f64 {
     }
 }
 
-/// Sprite poses share one stepped clock; world-space physics stays at 240 Hz.
+pub(crate) const WALK_SETTLE_TIME: f64 = 0.16;
+
+/// Sprite gestures share one stepped clock; world-space physics stays at 240 Hz.
+/// Planted legs compensate root translation between held gesture poses.
 pub(crate) fn pose_time(time: f64) -> f64 {
     if time.is_finite() {
         (time.max(0.0) * 12.0 + 1e-8).floor() / 12.0
@@ -718,19 +721,32 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         [8., 6., 10., 7.][profile]
     };
+    let settle = if p.state == State::Idle && !p.dragging {
+        p.walk_idle_distance
+            .filter(|_| p.state_time < WALK_SETTLE_TIME)
+    } else {
+        None
+    };
+    let walk = if walking {
+        Some((p.walk_distance, 1.0))
+    } else {
+        settle.map(|distance| (distance, 1.0 - p.state_time / WALK_SETTLE_TIME))
+    };
+    let walk_step = walk.map(|(distance, blend)| {
+        let cycle = (distance / (2.0 * quarter)).floor() as usize;
+        let within = distance.rem_euclid(2.0 * quarter);
+        (cycle % 2, within, blend)
+    });
     let stride = ((p.sampled_walk_distance / quarter + 1e-8).floor() as u64) % 4;
     let passing = stride % 2 == 1;
     let phase = (stride / 2) as usize;
-    // In the contact beat both pairs meet the ground and the body drops
-    // over the accepting support. In the passing beat the other pair lifts.
-    // This shares the existing distance clock, independent of render FPS.
-    let walk_load = if walking && phase == 0 {
-        0.5
-    } else if walking {
-        -0.5
-    } else {
-        0.0
-    };
+    let walk_load = walk_step.map_or(0., |(swing, _, blend)| {
+        if swing == 0 {
+            0.5 * blend
+        } else {
+            -0.5 * blend
+        }
+    });
     let push_off = running && passing;
     let climbing = p.state == State::Climb && !p.dragging;
     // Six deliberate holds per second: reach, grip, pull on each side.
@@ -877,9 +893,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         } else {
             -1.0
         }
-    } else if walking && !passing {
-        0.5
-    } else if inhale || push_off || (walking && passing) {
+    } else if let Some((_, within, blend)) = walk_step {
+        (if within < quarter { 0.5 } else { -1.0 }) * blend
+    } else if inhale || push_off {
         -1.0
     } else {
         0.0
@@ -898,25 +914,15 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } + bob
         - tuck;
     let upper_shift = std::cell::Cell::new(0.0);
+    let squash = if activity.is_some() || grip.is_some() {
+        0.
+    } else {
+        p.squash.clamp(0.0, 1.0)
+    };
+    let squash = (squash * 4.).round() / 4.;
+    let sx = 1. + squash * 0.16;
+    let sy = 1. - squash * 0.32;
     let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let sx = 1.0
-            + (((if activity.is_some() || grip.is_some() {
-                0.0
-            } else {
-                p.squash.clamp(0.0, 1.0)
-            }) * 4.0)
-                .round()
-                / 4.0)
-                * 0.16;
-        let sy = 1.0
-            - (((if activity.is_some() || grip.is_some() {
-                0.0
-            } else {
-                p.squash.clamp(0.0, 1.0)
-            }) * 4.0)
-                .round()
-                / 4.0)
-                * 0.32;
         let xx = if p.facing >= 0.0 { x } else { -x - w };
         c.rect(
             FEET_X + (xx + upper_shift.get() * p.facing.signum()) * 5.0 * sx,
@@ -984,6 +990,49 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                         palette.shadow,
                     );
                 }
+            }
+        } else if let Some((swing, within, blend)) = walk_step {
+            // Local foot coordinates cancel translational root travel while
+            // planted. The continued stance of the outgoing pair is two
+            // quarters older. Only after release may that pair travel forward.
+            let outgoing = i / 2 == swing;
+            let lead = 1.5 * quarter;
+            let (offset, lift) = if !outgoing {
+                (lead - within, 0.0)
+            } else if within < quarter {
+                (lead - 2.0 * quarter - within, 0.0)
+            } else {
+                let t = (within - quarter) / quarter;
+                let eased = t * t * (3.0 - 2.0 * t);
+                (
+                    (2.0 * eased - 1.0) * lead,
+                    (std::f64::consts::PI * t).sin() * 2.4,
+                )
+            };
+            let unit = 5.0 * sx * p.display_scale.clamp(0.5, 3.0);
+            // The two inner toes must not collapse into one mark when a
+            // wide stride crosses the sprite at small display scales.
+            let clearance = ((2.0 * quarter + 2.5 - 4.0 * unit) / (2.0 * unit)).max(0.0);
+            let spread = if i < 2 { -clearance } else { clearance };
+            let hip = *lx + walk_load * 0.75;
+            let foot = *lx + (spread + offset / unit) * blend;
+            let sole = -lift * blend;
+            let hip_y = (-3.0 + bob).min(sole - 0.8);
+            // Four shallow pixel steps connect hip and sole without drawing
+            // one long, horizontal knee when the body passes its planted foot.
+            let mut previous = hip;
+            for j in 0..4 {
+                let t = (j + 1) as f64 / 4.0;
+                let x = hip + (foot - hip) * t;
+                let y = hip_y + (sole - hip_y) * (t - 0.25);
+                let h = (sole - hip_y) * 0.25;
+                let (left, right) = match j {
+                    3 => (x, x),
+                    2 => (foot.min(previous), foot.max(previous)),
+                    _ => (x.min(previous), x.max(previous)),
+                };
+                px(left, y, right - left + 1.0, h, palette.shadow);
+                previous = x;
             }
         } else if climbing {
             let pair_phase = climb_phase / 3;
@@ -1056,9 +1105,6 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
             } else if running && lifted {
                 (*lx + if push_off { 1.0 } else { -1.0 }, -4.0, 2.0)
-            } else if walking && lifted && passing {
-                let extra_lift = f64::from(profile == 1);
-                (*lx + 1.0, -3.0 + bob, 2.0 - bob - extra_lift)
             } else {
                 // Keep planted feet touching the floor and joined to the
                 // torso even on the raised half of a stride.
@@ -1887,6 +1933,7 @@ mod tests {
             "feet must stay planted without travel"
         );
         p.sampled_walk_distance = 26.0;
+        p.walk_distance = p.sampled_walk_distance;
         assert!(
             held != renderer.frame(&p, false).pixels,
             "a step advances after travel"
@@ -1921,6 +1968,7 @@ mod tests {
                 pet.state_time = pet.time;
                 pet.sampled_walk_distance =
                     pet.time * if state == State::Run { 150.0 } else { 55.0 };
+                pet.walk_distance = pet.sampled_walk_distance;
                 let canvas = renderer.frame(&pet, false);
                 let top = canvas.pixels.iter().position(|&c| c != 0).unwrap() / WIDTH;
                 let bottom = canvas.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
@@ -1954,6 +2002,7 @@ mod tests {
                     let mut top_start = None;
                     for (distance, ground_paws) in samples {
                         pet.sampled_walk_distance = distance;
+                        pet.walk_distance = distance;
                         let frame = renderer.frame_scaled(&pet, false, scale);
                         let mut row = (FEET_Y * scale).round() as usize - 1;
                         // Nearest-neighbor sampling rounds differently at 75%;
@@ -1989,6 +2038,42 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn stopping_midstep_keeps_the_first_idle_footprint_and_then_settles() {
+        let mut renderer = Renderer::new().unwrap();
+        renderer.show_mood = false;
+        let w = crate::World::default();
+        for facing in [-1., 1.] {
+            let p = Pet::new(
+                1,
+                Skin::Claude,
+                crate::Vec2::new(500., w.area_at(crate::Vec2::new(500., 100.)).bottom()),
+            );
+            let mut p = p;
+            p.state = State::Walk;
+            p.facing = facing;
+            p.walk_distance = 10.;
+            p.sampled_walk_distance = 10.;
+            p.state_duration = 0.001;
+            p.auto_reactions = false;
+            p.auto_activities = false;
+            let lower = (FEET_Y as usize - 7) * WIDTH;
+            let before = renderer.frame(&p, false).pixels[lower..].to_vec();
+            let pos = p.pos;
+            p.update(1. / 240., &w);
+            assert_eq!((p.pos, p.state), (pos, State::Idle));
+            assert!(renderer.frame(&p, false).pixels[lower..] == before);
+            for _ in 0..40 {
+                p.update(1. / 240., &w);
+            }
+            assert_eq!(
+                (p.pos, p.state, p.walk_idle_distance),
+                (pos, State::Idle, None)
+            );
+            assert!(renderer.frame(&p, false).pixels[lower..] != before);
         }
     }
 
