@@ -2451,7 +2451,9 @@ mod tests {
         let absolute = p.pos;
         let torso_top = |pixels: &[u32]| {
             pixels
-                .chunks_exact(WIDTH)
+                .as_chunks::<WIDTH>()
+                .0
+                .iter()
                 .position(|row| row[FEET_X as usize] != 0)
                 .unwrap()
         };

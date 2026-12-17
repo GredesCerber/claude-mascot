@@ -792,58 +792,6 @@ mod native {
         }
     }
 
-    #[cfg(test)]
-    mod native_pointer_tests {
-        use super::*;
-        use claude_mascot::engine::State;
-
-        fn pending(moved: bool) -> Option<Drag> {
-            Some(Drag {
-                offset: Vec2::new(12., 20.),
-                start: Vec2::new(100., 100.),
-                samples: claude_mascot::timing::DragVelocity::default(),
-                moved,
-            })
-        }
-
-        #[test]
-        fn cancelled_press_is_not_a_pet_or_an_animation_change() {
-            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
-            pet.state = State::Idle;
-            let mut drag = pending(false);
-            finish_pointer_drag(&mut drag, &mut pet, None);
-            assert!(drag.is_none());
-            assert_eq!(pet.state, State::Idle);
-            assert_eq!(pet.hearts, 0.);
-            finish_pointer_drag(&mut drag, &mut pet, Some((Instant::now(), Vec2::default())));
-            assert_eq!(pet.state, State::Idle);
-            let mut drag = pending(false);
-            finish_pointer_drag(&mut drag, &mut pet, Some((Instant::now(), Vec2::default())));
-            assert_eq!(pet.state, State::Happy);
-            assert!(pet.hearts > 0.);
-        }
-
-        #[test]
-        fn capture_loss_drops_at_last_pose_without_throw_or_affection() {
-            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
-            let last = Vec2::new(200., 300.);
-            pet.drag_to(last);
-            let before = pet.satisfaction;
-            let mut drag = pending(true);
-            finish_pointer_drag(&mut drag, &mut pet, None);
-            assert!(drag.is_none());
-            assert!(!pet.dragging);
-            assert_eq!(pet.state, State::Fall);
-            assert_eq!(pet.pos, last);
-            assert_eq!(pet.vel, Vec2::default());
-            assert_eq!(pet.satisfaction, before);
-            assert_eq!(pet.hearts, 0.);
-            pet.update(1. / 60., &World::default());
-            assert_eq!(pet.pos.x, last.x);
-            assert!(pet.pos.y > last.y);
-        }
-    }
-
     struct Entry {
         pet: Pet,
         host: NativeHost,
@@ -1955,6 +1903,58 @@ mod native {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod native_pointer_tests {
+        use super::*;
+        use claude_mascot::engine::State;
+
+        fn pending(moved: bool) -> Option<Drag> {
+            Some(Drag {
+                offset: Vec2::new(12., 20.),
+                start: Vec2::new(100., 100.),
+                samples: claude_mascot::timing::DragVelocity::default(),
+                moved,
+            })
+        }
+
+        #[test]
+        fn cancelled_press_is_not_a_pet_or_an_animation_change() {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
+            pet.state = State::Idle;
+            let mut drag = pending(false);
+            finish_pointer_drag(&mut drag, &mut pet, None);
+            assert!(drag.is_none());
+            assert_eq!(pet.state, State::Idle);
+            assert_eq!(pet.hearts, 0.);
+            finish_pointer_drag(&mut drag, &mut pet, Some((Instant::now(), Vec2::default())));
+            assert_eq!(pet.state, State::Idle);
+            let mut drag = pending(false);
+            finish_pointer_drag(&mut drag, &mut pet, Some((Instant::now(), Vec2::default())));
+            assert_eq!(pet.state, State::Happy);
+            assert!(pet.hearts > 0.);
+        }
+
+        #[test]
+        fn capture_loss_drops_at_last_pose_without_throw_or_affection() {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 100.));
+            let last = Vec2::new(200., 300.);
+            pet.drag_to(last);
+            let before = pet.satisfaction;
+            let mut drag = pending(true);
+            finish_pointer_drag(&mut drag, &mut pet, None);
+            assert!(drag.is_none());
+            assert!(!pet.dragging);
+            assert_eq!(pet.state, State::Fall);
+            assert_eq!(pet.pos, last);
+            assert_eq!(pet.vel, Vec2::default());
+            assert_eq!(pet.satisfaction, before);
+            assert_eq!(pet.hearts, 0.);
+            pet.update(1. / 60., &World::default());
+            assert_eq!(pet.pos.x, last.x);
+            assert!(pet.pos.y > last.y);
+        }
     }
 }
 
