@@ -783,7 +783,7 @@ mod native {
             (Some(mut d), Some((now, p))) if d.moved => {
                 // Sample the actual endpoint (and any pause before release).
                 let v = d.samples.push(now, p);
-                pet.drag_to(Vec2::new(p.x + d.offset.x, p.y + d.offset.y));
+                pet.drag_from_pointer(Vec2::new(p.x + d.offset.x, p.y + d.offset.y), p, v);
                 pet.release_from_pointer(v);
             }
             (Some(_), Some(_)) => pet.pet(),

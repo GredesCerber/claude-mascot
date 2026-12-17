@@ -1126,12 +1126,15 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } + bob
         - tuck
         + 3.0 * stretch_prep;
-    let (drag_grip, drag_lag) = p
-        .pointer_drag_appearance()
-        .unwrap_or((crate::Vec2::new(0.0, -35.0), crate::Vec2::default()));
+    let (drag_grip, drag_lag, drag_weight) = p.pointer_drag_appearance().unwrap_or((
+        crate::Vec2::new(0.0, -35.0),
+        crate::Vec2::default(),
+        f64::from(p.dragging),
+    ));
     let drag_x = drag_lag.x * p.facing.signum() / UNIT;
     let drag_y = drag_lag.y / UNIT;
-    let drape = |y: f64| drag_x * ((y - drag_grip.y / UNIT) / 7.0).clamp(-0.75, 1.0);
+    let drape = |y: f64| drag_weight * drag_x * ((y - drag_grip.y / UNIT) / 7.0).clamp(-0.75, 1.0);
+    let displace = |a, b| a + (b - a) * drag_weight;
     let slack = (p.time * 8.5).sin();
 
     let upper_shift = std::cell::Cell::new(0.0);
@@ -1298,12 +1301,17 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 if lifted { 2.0 } else { 4.0 },
                 palette.shadow,
             );
-        } else if p.dragging {
+        } else if drag_weight > 0.0 || p.dragging {
             let side = if i / 2 == 0 { -1.0 } else { 1.0 };
-            let hip_y = top + 7.1;
+            let hip_y = displace(-3.0, top + 7.1);
             let hip_x = *lx + drape(hip_y);
-            let foot_x = *lx + drape(-0.3) + drag_x * 0.38 + slack * 0.24 * side;
-            let sole = 0.1 + drag_y * 0.40 + slack * 0.40 * side;
+            let foot_x = *lx + drape(-0.3) + drag_weight * (drag_x * 0.38 + slack * 0.24 * side);
+            let rest = if p.state == State::Fall && !descending {
+                -1.0
+            } else {
+                0.0
+            };
+            let sole = displace(rest, 0.1 + drag_y * 0.40 + slack * 0.40 * side);
             draw_gait_leg(&mut px, hip_x, foot_x, hip_y, sole, palette.shadow);
         } else if p.state == State::Hold {
             px(
@@ -1398,7 +1406,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     };
     let torso_x = -6. + 2. * profile_shape;
     let torso_w = 12. - 3. * profile_shape;
-    if p.dragging && drag_x.abs() > 0.02 {
+    if (drag_weight * drag_x).abs() > 0.02 {
         // Shear the torso around the actual hit row. The body root and the
         // pixel row being pulled lead; the rest drapes in the opposite
         // direction. No rotation around the feet or fake pointer attachment.
@@ -1532,6 +1540,50 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let swing = if phase == 0 { reach } else { -reach };
         px(-8.0, top + 3.0 + swing, 2.0, 2.0, palette.body);
         px(6.0, top + 3.0 - swing, 2.0, 2.0, palette.body);
+    } else if drag_weight > 0.0 || p.dragging {
+        // Aim for the genuine airborne rest pose only after the hands are
+        // free. No overhead grip or change to the body trajectory.
+        for side in [-1.0_f64, 1.0] {
+            let shoulder_y = top + 4.1;
+            let shoulder_x = side * 5.2 + drape(shoulder_y);
+            let rest_y = top
+                + if p.dragging {
+                    4.0
+                } else if brace {
+                    6.0
+                } else if descending {
+                    3.5 + side * 0.5
+                } else {
+                    2.0
+                };
+            let wrist_y = displace(
+                rest_y,
+                (top + 6.65 + side * (drag_x * 0.45 + 0.65 * slack) + drag_y * 0.20)
+                    .max(shoulder_y + 1.4),
+            );
+            let wrist_x = displace(side * 7.0, side * 6.8 + drag_x * 0.55) + drape(wrist_y);
+            if drag_weight > 0.04 {
+                for j in 0..6 {
+                    let t = j as f64 / 5.0;
+                    px(
+                        shoulder_x + (wrist_x - shoulder_x) * t - 0.48,
+                        shoulder_y + (wrist_y - shoulder_y) * t - 0.50,
+                        1.1,
+                        1.15,
+                        palette.body,
+                    );
+                }
+            }
+            let paw_w = displace(2.0, 1.45);
+            let paw_h = displace(2.0, 1.15);
+            px(
+                wrist_x - paw_w / 2.0,
+                wrist_y - paw_h / 2.0,
+                paw_w,
+                paw_h,
+                palette.body,
+            );
+        }
     } else if let Some((aim, reach, attached)) = p.cursor_arm_pose() {
         let center_x = aim.x * p.facing.signum() / UNIT - upper_shift.get();
         let center_y = aim.y / UNIT;
@@ -1907,23 +1959,6 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         px(side, top - 1.0, 2.0, 3.0, palette.body);
         px(side - side.signum(), top - 1.0, 2.0, 1.0, palette.highlight);
         px(-2.0 - side, arm, 2.0, 2.0, palette.body);
-    } else if p.dragging {
-        for side in [-1.0_f64, 1.0] {
-            let shoulder_y = top + 4.1;
-            let shoulder_x = side * 5.2 + drape(shoulder_y);
-            let wrist_y = (top + 7.0 + side * (drag_x * 0.45 + 0.65 * slack) + drag_y * 0.20)
-                .max(shoulder_y + 1.4);
-            let wrist_x = side * 6.2 + drape(wrist_y) + drag_x * 0.55;
-            draw_gait_leg(
-                &mut px,
-                shoulder_x,
-                wrist_x,
-                shoulder_y,
-                wrist_y,
-                palette.body,
-            );
-            px(wrist_x - 0.15, wrist_y - 0.9, 1.45, 1.05, palette.body);
-        }
     } else {
         px(-8.0, arm, 2.0, 2.0, palette.body);
         px(6.0, arm, 2.0, 2.0, palette.body);

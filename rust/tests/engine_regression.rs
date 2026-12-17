@@ -1520,3 +1520,68 @@ fn pointer_drag_appearance_never_produces_a_throw_on_cancel_or_changes_a_real_th
         reference.update(0.01, &w);
     }
 }
+
+#[test]
+fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
+    use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
+    let mut renderer = Renderer::new().unwrap();
+    let w = world();
+    let start = Vec2::new(590., 335.);
+    let mut p = Pet::new(19, Skin::Claude, start);
+    p.auto_reactions = false;
+    let mut reference = p.clone();
+    for _ in 0..9 {
+        p.drag_from_pointer(start, Vec2::new(585., 303.), Vec2::default());
+        reference.drag_to(start);
+        p.update(0.02, &w);
+        reference.update(0.02, &w);
+    }
+    let paw = |p: &Pet, r: &mut Renderer| {
+        let f = r.frame_scaled(p, false, 1.);
+        let mut y_total = 0.;
+        let mut n = 0;
+        for y in (FEET_Y as usize - 54)..(FEET_Y as usize - 6) {
+            for x in (FEET_X as usize + 30)..(FEET_X as usize + 45) {
+                if f.pixels[y * f.width + x] >> 24 > 0 {
+                    y_total += y as f64;
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 0);
+        y_total / n as f64 + p.pos.y - FEET_Y
+    };
+    let before = paw(&p, &mut renderer);
+    p.release(Vec2::default());
+    reference.release(Vec2::default());
+    assert!(!p.dragging);
+    assert_eq!(p.state, State::Fall);
+    assert_eq!(p.pos, start);
+    p.update(0.02, &w);
+    reference.update(0.02, &w);
+    assert!(p.pos.y > start.y);
+    assert_eq!(p.pos, reference.pos);
+    let after = paw(&p, &mut renderer);
+    let mut regrabbed = p.clone();
+    let mut fresh = reference.clone();
+    let new_root = Vec2::new(660., 380.);
+    let new_hit = Vec2::new(677., 340.);
+    let new_sample = Vec2::new(-900., 350.);
+    regrabbed.drag_from_pointer(new_root, new_hit, new_sample);
+    fresh.drag_from_pointer(new_root, new_hit, new_sample);
+    regrabbed.update(0.02, &w);
+    fresh.update(0.02, &w);
+    assert_eq!(regrabbed.pos, new_root);
+    let grabbed = renderer.frame_scaled(&regrabbed, false, 1.).pixels.clone();
+    assert_eq!(grabbed, renderer.frame_scaled(&fresh, false, 1.).pixels);
+    assert!(
+        (after - before).abs() < 11.,
+        "hands snapped on release: {before} -> {after}"
+    );
+    for _ in 0..5 {
+        p.update(0.02, &w);
+        reference.update(0.02, &w);
+    }
+    let first = renderer.frame_scaled(&p, false, 1.).pixels.clone();
+    assert_eq!(first, renderer.frame_scaled(&reference, false, 1.).pixels);
+}
