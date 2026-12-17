@@ -374,29 +374,74 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             );
         }
         50 => {
-            both(&mut f, if q < 5 { -6. } else { -12. });
-            f.gaze.y = if q < 5 { 2. } else { -3. };
+            // Notice the near cap, inspect it at soil level, then recoil
+            // slightly when the second cap grows on the opposite side.
+            let poses = [
+                ((-9., -8.), (6., -8.), 0., 0.),
+                ((-11., -7.), (6., -7.), -1., 1.),
+                ((-13., -6.), (7., -8.), -1., 2.),
+                ((-11., -8.), (6., -8.), -1., 1.),
+                ((-9., -11.), (8., -10.), 0., 0.),
+                ((-8., -8.), (9., -9.), 1., 0.),
+                ((-8., -8.), (10., -11.), 1., 0.),
+                ((-8., -8.), (7., -8.), 0., 0.),
+            ];
+            let (left, right, x, bob) = poses[q - 2];
+            lh(&mut f, left.0, left.1);
+            rh(&mut f, right.0, right.1);
+            f.body.body_x = x;
+            f.body.bob = bob;
+            f.gaze = Vec2::new(if q < 6 { -2. } else { 2. }, if q == 6 { -1. } else { 1. });
         }
         51 => {
-            rh(&mut f, 10., if q < 5 { -4. } else { -6. });
-            f.body.bob = if q < 5 { 1. } else { 0. };
-            f.gaze.y = 2.;
+            // Two distinct scoops, touches and releases at fixed planters.
+            let poses = [
+                ((-10., -7.), (6., -8.), -1., 1.),
+                ((-12., -5.), (6., -8.), -1., 2.),
+                ((-10., -7.), (7., -8.), 0., 1.),
+                ((-8., -8.), (9., -7.), 0., 0.),
+                ((-8., -8.), (12., -5.), 1., 1.),
+                ((-8., -8.), (10., -7.), 1., 0.),
+                ((-8., -8.), (8., -11.), 0., 0.),
+                ((-8., -8.), (6., -8.), 0., 0.),
+            ];
+            let (left, right, x, bob) = poses[q - 2];
+            lh(&mut f, left.0, left.1);
+            rh(&mut f, right.0, right.1);
+            f.body.body_x = x;
+            f.body.bob = bob;
+            f.gaze = Vec2::new(if q < 5 { -2. } else { 2. }, if q < 8 { 2. } else { -1. });
         }
         52 => {
-            lh(&mut f, -9., if q < 6 { -13. } else { -9. });
-            rh(&mut f, 8., if q < 6 { -9. } else { -14. });
-            f.gaze.x = if q < 6 { -2. } else { 2. };
+            // Left input, transfer attention, right input, then wait for result.
+            let poses = [
+                ((-9., -9.), (6., -8.), 0., 0.),
+                ((-12., -13.), (6., -9.), -1., 0.),
+                ((-9., -11.), (7., -8.), -1., 1.),
+                ((-8., -8.), (9., -10.), 0., 0.),
+                ((-8., -8.), (12., -13.), 1., 0.),
+                ((-7., -9.), (9., -10.), 1., 1.),
+                ((-8., -12.), (8., -12.), 0., 0.),
+                ((-8., -8.), (6., -8.), 0., 0.),
+            ];
+            let (left, right, x, bob) = poses[q - 2];
+            lh(&mut f, left.0, left.1);
+            rh(&mut f, right.0, right.1);
+            f.body.body_x = x;
+            f.body.bob = bob;
+            f.gaze = Vec2::new(
+                if q < 5 {
+                    -2.
+                } else if q < 8 {
+                    2.
+                } else {
+                    0.
+                },
+                -1.,
+            );
         }
         53 => {
-            lh(&mut f, -8., -10.);
-            rh(
-                &mut f,
-                -7.,
-                [
-                    -8., -8., -14., -14., -11., -11., -8., -8., -8., -8., -8., -8.,
-                ][q],
-            );
-            f.gaze.y = 1.;
+            return Some(audit_pose(t, d).0);
         }
         55 => {
             if q < 6 {
@@ -514,6 +559,96 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
         _ => unreachable!(),
     }
     Some(f)
+}
+
+// Audit pencil passes from a ledge to the hand and back without a
+// screen-spanning prop jump; only the sheet retains the three marks.
+fn audit_pose(t: f64, d: f64) -> (Frame, AuditPencil, usize) {
+    let tick = stage(t, d, 48);
+    let mut f = Frame::neutral();
+    let track = [
+        (8., -8.),
+        (10., -8.),
+        (12., -7.),
+        (14., -6.),
+        (16., -5.),
+        (18., -4.),
+        (19., -4.),
+        (18., -5.),
+        (17., -6.),
+        (15., -8.),
+        (14., -10.),
+        (14., -12.),
+        (14., -13.),
+        (14., -13.),
+        (15., -12.),
+        (15., -11.),
+        (14., -10.),
+        (14., -10.),
+        (14., -10.),
+        (15., -9.),
+        (15., -8.),
+        (14., -7.),
+        (14., -7.),
+        (14., -7.),
+        (14., -7.),
+        (15., -6.),
+        (16., -5.),
+        (17., -4.),
+        (18., -4.),
+        (19., -4.),
+        (19., -4.),
+        (17., -5.),
+        (14., -6.),
+        (12., -7.),
+        (10., -8.),
+        (8., -8.),
+    ];
+    if (5..5 + track.len()).contains(&tick) {
+        let (x, y) = track[tick - 5];
+        rh(&mut f, (x - 4_f64).max(6.), y);
+        f.gaze = Vec2::new(2., if tick <= 11 || tick >= 32 { 1. } else { 0. });
+        lh(
+            &mut f,
+            -8.,
+            if (15..29).contains(&tick) { -7. } else { -8. },
+        );
+    }
+    let r = palm(&f, 1);
+    let pencil = if [12, 32].contains(&tick) {
+        AuditPencil {
+            x: r.x - 2.,
+            y: r.y + 1.,
+            tilt: 1,
+        }
+    } else if (13..32).contains(&tick) {
+        // Bare tip at the left, then wood and grip, then the eraser.
+        AuditPencil {
+            x: r.x - 3.,
+            y: r.y,
+            tilt: 2,
+        }
+    } else if tick == 33 {
+        AuditPencil {
+            x: r.x - 1.,
+            y: -3.,
+            tilt: 0,
+        }
+    } else {
+        // Same exact nib position lying in its tray and at both handoffs.
+        AuditPencil {
+            x: 14.,
+            y: -3.,
+            tilt: 0,
+        }
+    };
+    (f, pencil, tick)
+}
+
+struct AuditPencil {
+    x: f64,
+    y: f64,
+    tilt: u8,
 }
 
 struct Ink<'a> {
@@ -1016,69 +1151,129 @@ pub(crate) fn draw(c: &mut Canvas, id: usize, t: f64, facing: f64, d: f64) {
             }
         }
         50 => {
-            if on {
-                for n in 0..2 {
-                    let x = if n == 0 { -14. } else { 10. };
-                    if k < n {
-                        continue;
-                    }
-                    let h = (k - n + 1).min(5) as f64;
-                    p.r(x, -1. - h, 2., h, PAPER);
-                    p.r(x - 3., -3. - h, 8., 2., PURPLE);
-                    p.r(x - 1., -4. - h, 4., 1., BLUE);
-                    p.r(x - 2., -3. - h, 1., 1., PAPER);
-                    if q >= 7 {
-                        p.r(x + 2., -3. - h, 1., 1., PINK);
+            // Two kinds on fixed soil: stem, rounded cap, then speckles.
+            // The second starts later, with a squat bell rather than a copy.
+            for (x, stem, cap, shade) in [
+                (
+                    -16.,
+                    [0., 1., 2., 4., 5., 5., 5., 5.][q.saturating_sub(2)],
+                    PURPLE,
+                    0x7756A4,
+                ),
+                (
+                    14.,
+                    [0., 0., 0., 0., 1., 2., 3., 3.][q.saturating_sub(2)],
+                    BLUE,
+                    0x405D9A,
+                ),
+            ] {
+                p.r(x - 5., -1., 11., 1., 0x786153);
+                if stem > 0. {
+                    p.r(x, -1. - stem, 2., stem, PAPER);
+                    if stem >= 2. {
+                        let (left, width) = if x < 0. { (x - 4., 9.) } else { (x - 3., 7.) };
+                        p.r(left, -3. - stem, width, 2., cap);
+                        p.r(left + 1., -4. - stem, width - 2., 1., cap);
+                        p.r(left, -2. - stem, width, 1., shade);
+                        if stem >= 3. {
+                            p.r(x - 1., -4. - stem, 1., 1., PAPER);
+                            p.r(
+                                x + 2.,
+                                -3. - stem,
+                                1.,
+                                1.,
+                                if x < 0. { PINK } else { PAPER },
+                            );
+                        }
                     }
                 }
             }
         }
         51 => {
-            p.r(9., -1., 15., 1., GOLD);
-            if on {
-                p.plant(13., -2., (k + 1).min(7) as f64);
-                if q >= 5 {
-                    p.plant(19., -2., (k - 2).min(5) as f64);
+            for (x, color) in [(-15., 0x98685F), (14., 0xB07E4F)] {
+                p.r(x - 2., -3., 6., 3., color);
+                p.r(x - 3., -4., 8., 1., PAPER);
+            }
+            if q == 2 {
+                p.r(l.x - 2., l.y, 2., 1., GOLD);
+            }
+            if q == 5 {
+                p.r(r.x + 1., r.y, 2., 1., GOLD);
+            }
+            let h1 = [0., 0., 1., 2., 4., 5., 6., 6.][q.saturating_sub(2)];
+            let h2 = [0., 0., 0., 0., 0., 1., 3., 5.][q.saturating_sub(2)];
+            for (x, height) in [(-15., h1), (14., h2)] {
+                if height > 0. {
+                    p.plant(x, -4., height);
+                    if height == 2. || height == 3. {
+                        p.r(x - 1., -5. - height, 3., 1., GREEN);
+                    }
                 }
-                if q < 5 {
-                    p.r(r.x + 1., r.y, 2., 2., GREEN);
-                }
-                if q == 6 || q == 7 {
-                    p.r(11., -10., 1., 2., BLUE);
-                    p.r(15., -9., 1., 2., BLUE);
-                }
+            }
+            if q == 3 || q == 6 {
+                let x = if q == 3 { -15. } else { 14. };
+                p.r(x, -5., 1., 1., GOLD);
+                p.r(x - 5., -6., 1., 1., 0xA17854);
+                p.r(x + 4., -7., 1., 1., 0xA17854);
             }
         }
         52 => {
-            if on {
-                let pts = [(-13., -23.), (-15., -8.), (11., -24.), (14., -9.)];
-                for (n, &(x, y)) in pts.iter().take((k + 1).min(4)).enumerate() {
-                    if n % 2 == 0 {
-                        p.plus(x, y, [PINK, BLUE, GOLD, GREEN][n]);
-                    } else {
-                        p.r(x, y, 1., 5., BLUE);
-                        p.line(x, y, 4., BLUE);
-                        p.line(x, y + 4., 4., BLUE);
-                    }
+            // Fixed lanes preserve where each pulse came from; the output
+            // stays dark until both physically touched inputs have fired.
+            p.r(-19., -19., 7., 7., if q >= 3 { BLUE } else { INK });
+            p.r(12., -19., 7., 7., if q >= 6 { PINK } else { INK });
+            p.plus(-17., -17., PAPER);
+            p.r(14., -17., 3., 3., PAPER);
+            p.r(15., -16., 1., 1., if q >= 6 { PINK } else { INK });
+            p.line(-15., -23., 30., INK);
+            p.r(-15., -23., 1., 4., INK);
+            p.r(14., -23., 1., 4., INK);
+            for (x, color, first) in [(-14., BLUE, 3usize), (13., PINK, 6usize)] {
+                if q >= first {
+                    let reach = ((q - first + 1) * 7).min(14) as f64;
+                    p.line(if x < 0. { x } else { x - reach + 1. }, -23., reach, color);
                 }
-                if q >= 8 {
-                    p.line(-4., -27., 8., GREEN);
-                }
+            }
+            p.r(-2., -28., 5., 6., if q >= 8 { GREEN } else { INK });
+            if q >= 8 {
+                p.check(-3., -34.);
             }
         }
         53 => {
-            p.r(-13., -17., 9., 13., PAPER);
-            for n in 0..4 {
-                p.line(-12., -15. + n as f64 * 2., 5. - (n % 2) as f64, GREEN);
-            }
-            p.r(r.x + 1., r.y - 3., 1., 6., GOLD);
-            if on && q >= 5 {
-                for n in 0..(k - 2).min(3) {
-                    p.r(-5., -15. + n as f64 * 3., 1., 1., GREEN);
+            let (_, pen, tick) = audit_pose(t, d);
+            if (5..44).contains(&tick) {
+                p.r(6., -17., 12., 13., PAPER);
+                p.r(6., -17., 12., 2., INK);
+                p.r(10., -18., 4., 2., 0xA2A9B7);
+                p.r(8., -4., 9., 1., INK);
+                p.r(13., -2., 6., 1., INK);
+                for (i, beat) in [17, 22, 27].into_iter().enumerate() {
+                    let y = -13. + i as f64 * 3.;
+                    p.r(7., y, 2., 2., if tick >= beat { GREEN } else { 0xA4AEAC });
+                    p.line(10., y, 6. - i as f64, INK);
+                    if tick >= beat {
+                        p.r(8., y - 1., 1., 1., GREEN);
+                    }
                 }
-            }
-            if q >= 8 {
-                p.check(5., -23.);
+                if tick >= 29 {
+                    p.check(13., -22.);
+                }
+                let (x, y) = (pen.x, pen.y);
+                if pen.tilt == 2 {
+                    p.r(x, y + 1., 1., 1., 0xAFA891);
+                    p.r(x + 1., y + 1., 2., 1., GOLD);
+                    p.r(x + 3., y, 2., 1., GOLD);
+                    p.r(x + 5., y - 1., 1., 1., PINK);
+                } else if pen.tilt == 1 {
+                    p.r(x, y, 1., 1., 0xAFA891);
+                    p.r(x + 1., y, 2., 1., GOLD);
+                    p.r(x + 3., y - 1., 2., 1., GOLD);
+                    p.r(x + 5., y - 1., 1., 1., PINK);
+                } else {
+                    p.r(x, y, 1., 1., 0xAFA891);
+                    p.r(x + 1., y, 3., 1., GOLD);
+                    p.r(x + 4., y, 1., 1., PINK);
+                }
             }
         }
         55 => {
@@ -1382,6 +1577,38 @@ pub(crate) fn draw_foreground(c: &mut Canvas, id: usize, t: f64, facing: f64, d:
 mod tests {
     use super::*;
     use crate::render::{FEET_X, FEET_Y, UNIT};
+    #[test]
+    fn audit_pencil_uses_one_slot_and_same_grip_at_both_handoffs() {
+        let d = 3.8;
+        let sample = |tick| audit_pose((tick as f64 + 0.5) * d / 48., d);
+        for tick in [10, 11, 34, 35, 36] {
+            let (_, pencil, _) = sample(tick);
+            assert_eq!((pencil.x, pencil.y, pencil.tilt), (14., -3., 0));
+        }
+        for tick in 12..33 {
+            let (f, pencil, _) = sample(tick);
+            let hand = palm(&f, 1);
+            let shallow = [12, 32].contains(&tick);
+            assert_eq!(pencil.tilt, if shallow { 1 } else { 2 });
+            assert_eq!(pencil.x + if shallow { 2. } else { 3. }, hand.x);
+            assert_eq!(pencil.y - f64::from(shallow), hand.y);
+            let next = palm(&sample(tick + 1).0, 1);
+            assert!((hand.x - next.x).abs() <= 2. && (hand.y - next.y).abs() <= 2.);
+        }
+        for tick in 10..36 {
+            let (_, held, _) = sample(tick);
+            let (_, next, _) = sample(tick + 1);
+            assert!(
+                (held.x - next.x).abs() <= 2. && (held.y - next.y).abs() <= 3.,
+                "pencil tip changed too far at beat {tick}"
+            );
+        }
+        for (tick, row) in [(17, -12.), (22, -9.), (27, -6.)] {
+            let (_, p, _) = sample(tick);
+            assert_eq!((p.x, p.y + 1.), (7., row));
+        }
+    }
+
     #[test]
     fn ownership_and_neutral_boundaries() {
         for id in 0..78 {

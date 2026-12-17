@@ -27,7 +27,7 @@ fn boundaries(id: usize) -> [f64; 7] {
         38 => [0.09, 0.21, 0.34, 0.47, 0.62, 0.78, 0.94],
         40 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.81, 0.94],
         42 => [0.07, 0.18, 0.30, 0.45, 0.63, 0.80, 0.93],
-        54 => [0.05, 0.18, 0.31, 0.47, 0.66, 0.82, 0.94],
+        54 => [0.07, 0.20, 0.34, 0.48, 0.67, 0.83, 0.94],
         59 => [0.06, 0.18, 0.32, 0.46, 0.60, 0.77, 0.93],
         61 => [0.04, 0.16, 0.28, 0.46, 0.68, 0.83, 0.95],
         64 => [0.07, 0.20, 0.33, 0.45, 0.59, 0.78, 0.94],
@@ -36,6 +36,12 @@ fn boundaries(id: usize) -> [f64; 7] {
         _ => [0.07, 0.20, 0.34, 0.48, 0.62, 0.77, 0.93],
     }
 }
+fn page_turn(fraction: f64) -> f64 {
+    // Signed projected width crossing the fixed spine at a single edge-on pose.
+    let beat = (((fraction - 0.34) / 0.33) * 9.).floor().clamp(0., 8.) as usize;
+    [7., 5., 3., 1., 0., -1., -3., -5., -7.][beat]
+}
+
 fn cue(id: usize, t: f64, d: f64) -> usize {
     boundaries(id).iter().filter(|&&cut| t >= cut * d).count()
 }
@@ -271,21 +277,21 @@ fn tracks(id: usize) -> (Track, Track) {
         54 => (
             [
                 REST_L,
-                (-6., -8.),
-                (13., -9.),
-                (13., -12.),
-                (9., -12.),
-                (5., -6.),
-                (-6., -8.),
+                (-7., -8.),
+                (-3., -7.),
+                (6., -9.),
+                (9., -10.),
+                (3., -7.),
+                (-4., -8.),
                 REST_L,
             ],
             [
                 REST_R,
                 (8., -7.),
+                (8., -9.),
                 (8., -10.),
                 (8., -10.),
-                (8., -10.),
-                (8., -10.),
+                (8., -9.),
                 (8., -7.),
                 REST_R,
             ],
@@ -501,7 +507,10 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.gaze = Vec2::new(1., if s == 3 || s == 4 { -1. } else { 1. });
             }
             54 => {
-                f.gaze = Vec2::new(1., if s == 3 { -1. } else { 0. });
+                // Follow the lines down the sheet; glancing up is the result,
+                // not a head snap in the middle of the page movement.
+                f.body.bob = [0., 1., 1., 0., 0., 1., 1., 0.][s];
+                f.gaze = Vec2::new(2., [0., 1., 2., 1., 0., 1., 0., 0.][s]);
             }
             45 => {
                 f.gaze = Vec2::new(0., -1.);
@@ -912,25 +921,45 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             }
         }
         54 => {
-            // Read rows before turning a page around its fixed spine.
+            // The bottom spine belongs to the right palm. The opposite
+            // index finger lifts one leaf; the hinge itself never moves.
             let x = r.x + 1.;
             let y = r.y - 7.;
-            p.r(x, y, 7., 9., 0xE3DC9A);
-            p.r(x, y, 1., 9., 0xAFA956);
-            for row in 0..3 {
-                p.r(x + 2., y + 2. + row as f64 * 2., 4., 1., 0xB7B66C);
+            let closed = s == 1 || s == 6;
+            let width = if closed { 5. } else { 9. };
+            p.r(x, y, width, 7., 0xE3DC9A);
+            p.r(x, y + 7., width, 1., 0xAFA956);
+            p.r(x, y, 1., 8., 0xAFA956);
+            if closed {
+                p.r(x + 2., y + 1., 2., 1., 0xF1EBC5);
+                p.r(x + 4., y + 2., 1., 4., 0x9A7950);
+            } else if s < 4 {
+                for row in 0..3 {
+                    p.r(
+                        x + 2.,
+                        y + 1. + row as f64 * 2.,
+                        3. + f64::from(row % 2 == 0),
+                        1.,
+                        0xA1A86C,
+                    );
+                }
+            } else {
+                for (n, h) in [2., 3., 5.].into_iter().enumerate() {
+                    p.r(x + 2. + n as f64 * 2., y + 6. - h, 1., h, 0x65A68E);
+                }
+                p.r(x + 2., y + 6., 6., 1., 0xAFA956);
             }
-            if s == 3 {
-                p.r(x + 5., y, 2., 8., 0xFFF1C2);
-                p.r(x + 4., y + 1., 1., 6., 0xC9C086);
-            }
-            if s == 4 {
-                p.r(x + 1., y, 2., 8., 0xFFF1C2);
-                p.r(x - 1., y + 1., 2., 6., 0xFFF1C2);
-            }
-            if s == 5 {
-                p.r(x + 2., y + 2., 3., 1., 0xACAF61);
-                p.r(x + 2., y + 6., 2., 1., 0xACAF61);
+            if (3..=4).contains(&s) {
+                let leaf = page_turn(t / duration);
+                if leaf > 0. {
+                    p.r(x + 1., y, leaf, 6., 0xFFF1C2);
+                    p.r(x + leaf, y + 1., 1., 5., 0xC9C086);
+                } else if leaf < 0. {
+                    p.r(x + leaf, y, -leaf, 6., 0xFFF1C2);
+                    p.r(x + leaf, y + 1., 1., 5., 0xC9C086);
+                } else {
+                    p.r(x, y, 1., 6., 0xFFF1C2);
+                }
             }
         }
         59 => {
@@ -1215,6 +1244,15 @@ mod tests {
         assert_eq!(key.x + 5., lock.x + 4.);
         assert_eq!(key.y, lock.y - 2.);
     }
+    #[test]
+    fn one_reader_leaf_passes_the_hinge_without_a_width_jump() {
+        let beats: Vec<_> = (0..9)
+            .map(|n| page_turn(0.34 + 0.33 * (n as f64 + 0.5) / 9.))
+            .collect();
+        assert_eq!(beats, [7., 5., 3., 1., 0., -1., -3., -5., -7.]);
+        assert!(beats.windows(2).all(|pair| (pair[0] - pair[1]).abs() <= 2.));
+    }
+
     #[test]
     fn scroll_unrolls_between_both_hands_and_closes_below_the_face() {
         let f = frame(36, 2., 4.).unwrap();
