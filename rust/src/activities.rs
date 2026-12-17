@@ -1359,18 +1359,46 @@ mod tests {
 
     #[test]
     fn activity_layer_never_draws_the_imported_mascot_body_or_face() {
+        let mut canvas = Canvas::new(280, 240);
         for (i, spec) in CATALOG.iter().enumerate() {
-            let mut canvas = Canvas::new(280, 240);
-            draw_activity(&mut canvas, ActivityId(i as u8), 1.2, 1.0, Vec2::default());
-            crate::pack_actions::draw_foreground(&mut canvas, i, 1.2, 1.0, spec.duration);
-            assert!(
-                !canvas.pixels.contains(&0xFFD97757),
-                "scene {i} drew source body orange"
+            let mut has_props = false;
+            for phase in 0..=12 {
+                let t = spec.duration * f64::from(phase) / 12.0;
+                canvas.clear();
+                draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
+                crate::pack_actions::draw_foreground(&mut canvas, i, t, 1.0, spec.duration);
+                assert!(
+                    !canvas.pixels.contains(&0xFFD97757),
+                    "scene {} drew source body orange at phase {phase}",
+                    spec.slug
+                );
+                has_props |= canvas.pixels.iter().any(|&p| p != 0);
+            }
+            assert!(has_props, "scene {} has no prop/effect activity", spec.slug);
+        }
+    }
+
+    #[test]
+    fn sleepy_scene_leaves_anticipation_empty_and_adds_zs_only_in_the_sleep_hold() {
+        let spec = &CATALOG[5];
+        assert_eq!(spec.slug, "artboard-24cla2");
+        let mut canvas = Canvas::new(280, 240);
+        for (t, expected) in [
+            (0.0, false),
+            (1.2, false),
+            (spec.duration * 0.5, true),
+            (spec.duration, false),
+        ] {
+            canvas.clear();
+            draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
+            crate::pack_actions::draw_foreground(
+                &mut canvas,
+                spec.id.index(),
+                t,
+                1.0,
+                spec.duration,
             );
-            assert!(
-                canvas.pixels.iter().any(|&p| p != 0),
-                "scene {i} has no prop/effect activity"
-            );
+            assert_eq!(canvas.pixels.iter().any(|&px| px != 0), expected, "t={t}");
         }
     }
 

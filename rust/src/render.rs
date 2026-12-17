@@ -4064,27 +4064,101 @@ mod tests {
     #[test]
     fn activity_state_uses_pack_drawing_path() {
         let mut renderer = Renderer::new().unwrap();
+        let mut actor = Canvas::new(WIDTH, HEIGHT);
+        let mut foreground = Canvas::new(WIDTH, HEIGHT);
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Activity;
+        let palette = crate::palette::Palette::from_rgb(pet.body_color);
+        let canonical = [
+            palette.body,
+            palette.shadow,
+            palette.highlight,
+            palette.eyes,
+        ];
         for (index, spec) in crate::activities::CATALOG.iter().enumerate() {
-            pet.activity = Some(crate::activities::ActivityId::new(index).unwrap());
-            pet.state_time = spec.duration * 0.5;
-            let activity = &renderer.frame(&pet, false).pixels;
-            assert_eq!(
-                activity[184 * WIDTH + 140],
-                0xFFD97757,
-                "{} torso",
+            pet.activity = Some(spec.id);
+            let mut unobscured_face = false;
+            for phase in [0.0, 0.2, 0.45, 0.5, 0.65, 0.85] {
+                pet.state_time = spec.duration * phase;
+                pet.time = pet.state_time;
+                actor.clear();
+                foreground.clear();
+                draw_claude(&mut actor, &pet);
+                crate::pack_actions::draw_foreground(
+                    &mut foreground,
+                    index,
+                    pet.state_time,
+                    pet.facing,
+                    spec.duration,
+                );
+                let activity = &renderer.frame(&pet, false).pixels;
+                let mut body = 0;
+                let mut eyes = [false; 2];
+                for (i, &color) in actor.pixels.iter().enumerate() {
+                    if !canonical.contains(&color) || foreground.pixels[i] != 0 {
+                        continue;
+                    }
+                    assert_eq!(
+                        activity[i], color,
+                        "{} unoccluded canonical pixel {i} at phase {phase}",
+                        spec.slug
+                    );
+                    if color == palette.body {
+                        body += 1;
+                    }
+                    if color == palette.eyes && (150..205).contains(&(i / WIDTH)) {
+                        let x = i % WIDTH;
+                        eyes[0] |= (102..144).contains(&x);
+                        eyes[1] |= (145..182).contains(&x);
+                    }
+                }
+                assert!(
+                    body >= 500,
+                    "{} too little visible torso at phase {phase}",
+                    spec.slug
+                );
+                unobscured_face |= eyes[0] && eyes[1];
+                assert_eq!(activity[0], 0, "{} transparent margin", spec.slug);
+            }
+            assert!(
+                unobscured_face,
+                "{} never shows the two canonical eyes",
                 spec.slug
             );
-            for (eye_x, label) in [(120, "left"), (155, "right")] {
-                // Counterweight sway moves the entire canonical face by one cell.
-                let eye_present = (165..189).any(|y| {
-                    (eye_x - 5..eye_x + 17).any(|x| activity[y * WIDTH + x] == 0xFF1B1B1B)
-                });
-                assert!(eye_present, "{} canonical {label} eye", spec.slug);
-            }
-            assert_eq!(activity[0], 0, "{} transparent margin", spec.slug);
         }
+        let coffee = &crate::activities::CATALOG[1];
+        assert_eq!(coffee.slug, "angry-pixel-coffee");
+        pet.activity = Some(coffee.id);
+        pet.state_time = coffee.duration * 0.5;
+        pet.time = pet.state_time;
+        actor.clear();
+        foreground.clear();
+        draw_claude(&mut actor, &pet);
+        crate::pack_actions::draw_foreground(
+            &mut foreground,
+            coffee.id.index(),
+            pet.state_time,
+            pet.facing,
+            coffee.duration,
+        );
+        let contact = 184 * WIDTH + 140;
+        assert_eq!(
+            actor.pixels[contact], palette.body,
+            "canonical torso under the mug"
+        );
+        assert_eq!(
+            foreground.pixels[contact], 0xFF506D63,
+            "authored mug handle contact"
+        );
+        assert_eq!(renderer.frame(&pet, false).pixels[contact], 0xFF506D63);
+        pet.state_time = 0.0;
+        pet.time = 0.0;
+        assert_eq!(
+            renderer.frame(&pet, false).pixels[contact],
+            palette.body,
+            "rest pose unobscured"
+        );
+
         let preview_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("work/qa-0.5.0/previews");
         std::fs::create_dir_all(&preview_dir).unwrap();
         renderer
