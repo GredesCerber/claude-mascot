@@ -199,6 +199,8 @@ pub struct Pet {
     pub(crate) walk_idle_distance: Option<f64>,
     /// Presentation-only: begin the natural wake stretch low, on planted paws.
     pub(crate) wake_stretch: bool,
+    /// Unfinished visual stance after a grounded Chase stop or reversal.
+    pub(crate) chase_plant: Option<crate::render::ChasePlant>,
     settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
@@ -368,6 +370,7 @@ impl Pet {
             sampled_walk_distance: 0.0,
             walk_idle_distance: None,
             wake_stretch: false,
+            chase_plant: None,
             settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
@@ -449,7 +452,10 @@ impl Pet {
         let before = gait(self);
         let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
             .then_some((self.walk_distance, self.facing));
-        let x = self.pos.x;
+        let chase_before =
+            (dt > 0. && self.state == State::Chase && !self.dragging && self.walk_distance > 1.)
+                .then(|| crate::render::ChaseFootprint::of(self));
+        let (x, y, facing, surface) = (self.pos.x, self.pos.y, self.facing, self.surface_id);
         let time = self.time;
         self.update_frame(dt, world);
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
@@ -461,6 +467,29 @@ impl Pet {
             self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
         } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
             self.walk_idle_distance = None;
+        }
+        // Preserve the outgoing painted support, not its movement. Loss
+        // of support, jumps, a competing pose and layout shifts own the sprite.
+        if chase_before.is_some() || self.chase_plant.is_some() {
+            let stable_chase_ground = matches!(self.state, State::Chase | State::Idle)
+                && !self.dragging
+                && self.social.is_none()
+                && self.balance_pose().is_none()
+                && self.surface_id == surface
+                && self.pos.y == y
+                && (self.pos.x - x).abs() <= 400. * dt;
+            if !stable_chase_ground {
+                self.chase_plant = None;
+            } else if let Some(before) =
+                chase_before.filter(|_| self.state == State::Idle || self.facing != facing)
+            {
+                self.chase_plant = Some(before.plant(self.time));
+            } else if self
+                .chase_plant
+                .is_some_and(|plant| !plant.active(self.time))
+            {
+                self.chase_plant = None;
+            }
         }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
@@ -805,6 +834,7 @@ impl Pet {
         self.placement_look = false;
         self.return_nod_started = None;
         self.walk_idle_distance = None;
+        self.chase_plant = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;

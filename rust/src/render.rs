@@ -1,7 +1,7 @@
 //! CPU renderer. Pixels are premultiplied ARGB u32 (BGRA in little-endian memory).
 //! No native handles or behavior decisions live here.
 use crate::activities::ActivityGroup;
-use crate::engine::{BalancePace, Pet, State, CURSOR_HOLD_DY};
+use crate::engine::{corner_ease, BalancePace, Pet, State, CURSOR_HOLD_DY};
 use crate::social::{SocialKind, SocialRole};
 use fontdue::{Font, FontSettings};
 use std::{collections::BTreeMap, path::Path};
@@ -675,6 +675,130 @@ fn draw_gait_leg(
     }
 }
 
+const CHASE_PLANT_TIME: f64 = 0.18;
+const GAIT_TOES: [f64; 4] = [-5., -3., 2., 4.];
+const RUN_QUARTERS: [f64; 4] = [13., 12.5, 16., 14.];
+
+fn run_phase(distance: f64, quarter: f64) -> (usize, f64) {
+    let length = 2.0 * quarter;
+    let cycle = (distance / length).floor() as usize;
+    (cycle % 2, distance.rem_euclid(length) / length)
+}
+
+fn run_foot(i: usize, cell: f64, quarter: f64, swing: usize, progress: f64) -> (f64, f64) {
+    let smooth = progress * progress * (3.0 - 2.0 * progress);
+    let (travel, lift) = if i / 2 == swing {
+        (
+            (2.0 * smooth - 1.0) * quarter,
+            (std::f64::consts::PI * progress).sin() * 3.1,
+        )
+    } else {
+        ((1.0 - 2.0 * progress) * quarter, 0.0)
+    };
+    let clearance = ((2.0 * quarter + 2.5 - 4.0 * cell) / (2.0 * cell)).max(0.0);
+    let spread = if i < 2 { -clearance } else { clearance };
+    (GAIT_TOES[i] + spread + travel / cell, -lift)
+}
+
+/// Brief presentation handoff. Physical facing and position remain authoritative.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChasePlant {
+    at: f64,
+    x: f64,
+    /// Previous toes in world order: horizontal offset from x, local sole height.
+    feet: [(f64, f64); 4],
+    bob: f64,
+}
+impl ChasePlant {
+    pub(crate) fn active(self, now: f64) -> bool {
+        (0.0..CHASE_PLANT_TIME).contains(&(now - self.at))
+    }
+
+    fn foot(self, i: usize, frame: ChaseFootprint, target: (f64, f64)) -> (f64, f64) {
+        let index = if frame.direction < 0. { 3 - i } else { i };
+        let (from_x, from_y) = self.feet[index];
+        let from_x = (self.x - frame.x + from_x) * frame.direction / frame.cell - 0.5;
+        let t = ((frame.now - self.at) / CHASE_PLANT_TIME).clamp(0., 1.);
+        let weight = corner_ease(t);
+        // The outgoing support gets a short loaded contact. The next
+        // support can touch down before that pair releases, never after it.
+        let loaded = from_y == 0.;
+        let place_from = if loaded {
+            corner_ease((t - 0.34) / 0.66)
+        } else {
+            weight
+        };
+        let sole = if loaded && !frame.running && t > 0.48 {
+            // On a brake, set down the free paws before picking up the
+            // loaded pair to close the stance, rather than sliding all four.
+            -((t - 0.48) / 0.52 * std::f64::consts::PI).sin() * 0.75
+        } else if (loaded && t < 0.48) || (target.1 == 0. && t > 0.32) {
+            0.
+        } else {
+            from_y * (1. - weight) + target.1 * weight
+        };
+        (from_x * (1. - place_from) + target.0 * place_from, sole)
+    }
+
+    fn bob(self, now: f64, target: f64) -> f64 {
+        let t = ((now - self.at) / CHASE_PLANT_TIME).clamp(0., 1.);
+        let weight = corner_ease(t);
+        self.bob * (1. - weight) + target * weight + (t * std::f64::consts::PI).sin() * 0.55
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ChaseFootprint {
+    now: f64,
+    x: f64,
+    cell: f64,
+    direction: f64,
+    distance: f64,
+    sampled: f64,
+    running: bool,
+    quarter: f64,
+    prior: Option<ChasePlant>,
+}
+
+impl ChaseFootprint {
+    pub(crate) fn of(p: &Pet) -> Self {
+        let squash = (p.squash.clamp(0., 1.) * 4.).round() / 4.;
+        Self {
+            now: p.time,
+            x: p.pos.x,
+            cell: 5. * (1. + squash * 0.16) * p.display_scale.clamp(0.5, 3.0),
+            direction: if p.facing < 0. { -1. } else { 1. },
+            distance: p.walk_distance,
+            sampled: p.sampled_walk_distance,
+            running: p.state == State::Chase,
+            quarter: RUN_QUARTERS[p.motion_profile()],
+            prior: p.chase_plant.filter(|old| old.active(p.time)),
+        }
+    }
+
+    pub(crate) fn plant(self, at: f64) -> ChasePlant {
+        let stance = run_phase(self.distance, self.quarter);
+        let feet = std::array::from_fn(|world_index| {
+            let i = if self.direction < 0. {
+                3 - world_index
+            } else {
+                world_index
+            };
+            let current = run_foot(i, self.cell, self.quarter, stance.0, stance.1);
+            let (x, y) = self.prior.map_or(current, |old| old.foot(i, self, current));
+            (self.direction * (x + 0.5) * self.cell, y)
+        });
+        let passing = ((self.sampled / self.quarter + 1e-8).floor() as u64) % 2 == 1;
+        let bob = if passing { -1. } else { 0. };
+        ChasePlant {
+            at,
+            x: self.x,
+            feet,
+            bob: self.prior.map_or(bob, |old| old.bob(self.now, bob)),
+        }
+    }
+}
+
 fn draw_claude(c: &mut Canvas, p: &Pet) {
     let animation_time = pose_time(p.time);
     let state_time = pose_time(p.state_time);
@@ -746,7 +870,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     // A slow walk has longer contacts. Running covers more ground per
     // step, so we never strobe between the same two poses at 150 px/s.
     let quarter = if running {
-        [13., 12.5, 16., 14.][profile]
+        RUN_QUARTERS[profile]
     } else {
         [8., 6., 10., 7.][profile]
     };
@@ -779,11 +903,15 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         }
     });
     let push_off = running && passing;
-    let run_step = running.then(|| {
-        let length = 2.0 * quarter;
-        let cycle = (p.walk_distance / length).floor() as usize;
-        (cycle % 2, p.walk_distance.rem_euclid(length) / length)
+    let run_step = running.then(|| run_phase(p.walk_distance, quarter));
+    let chase_plant = p.chase_plant.filter(|plant| {
+        !p.dragging
+            && balance.is_none()
+            && p.social.is_none()
+            && matches!(p.state, State::Chase | State::Idle)
+            && plant.active(p.time)
     });
+    let chase_frame = chase_plant.map(|plant| (plant, ChaseFootprint::of(p)));
     let climbing = p.state == State::Climb && !p.dragging;
     // Six deliberate holds per second: reach, grip, pull on each side.
     // Positions remain tied to the real window; the pose never moves it.
@@ -792,7 +920,6 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let brace = descending && vy >= 450.0;
     let launch = rising && vy < -450.0;
     let edge_climbing = climbing && !p.climb_front;
-    use crate::engine::corner_ease;
     let (gap, rim_x, open) = grip.unwrap_or((0., 0., 0.));
     let rim_x = rim_x / UNIT;
     let reach = corner_ease((79. - gap) / 25.);
@@ -980,6 +1107,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         0.0
     };
+    let bob = chase_plant.map_or(bob, |plant| plant.bob(p.time, bob));
     // Lower the torso over three poses. Use the full-height body as
     // support until the last pixel settles; never move the feet anchor.
     let tuck = if p.state == State::Sit && !p.dragging {
@@ -1017,7 +1145,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             col,
         );
     };
-    for (i, lx) in [-5.0, -3.0, 2.0, 4.0].iter().enumerate() {
+    for (i, lx) in GAIT_TOES.iter().enumerate() {
         if let Some(pose) = showcase_pose {
             let lifted = pose.lifted_pair == Some(i / 2);
             let leg_top = (-3.0 + bob).min(-4.0);
@@ -1076,6 +1204,13 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                     );
                 }
             }
+        } else if let Some((plant, frame)) = chase_frame {
+            let target = run_step.map_or((*lx, 0.), |(swing, progress)| {
+                run_foot(i, frame.cell, quarter, swing, progress)
+            });
+            let (foot, sole) = plant.foot(i, frame, target);
+            let hip_y = (-3.0 + bob).min(sole - 0.8);
+            draw_gait_leg(&mut px, *lx, foot, hip_y, sole, palette.shadow);
         } else if let Some((swing, within, blend)) = walk_step {
             // Local foot coordinates cancel translational root travel while
             // planted. The continued stance of the outgoing pair is two
@@ -1108,29 +1243,10 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             // The same 2*quarter stride as before, with the heel now pinned
             // against actual root travel instead of a held local offset.
             // The other pair takes off and swings back to the next contact.
-            let passing = i / 2 == swing;
-            let smooth = progress * progress * (3.0 - 2.0 * progress);
-            let (travel, lift) = if passing {
-                (
-                    (2.0 * smooth - 1.0) * quarter,
-                    (std::f64::consts::PI * progress).sin() * 3.1,
-                )
-            } else {
-                ((1.0 - 2.0 * progress) * quarter, 0.0)
-            };
             let cell = 5.0 * sx * p.display_scale.clamp(0.5, 3.0);
-            let clearance = ((2.0 * quarter + 2.5 - 4.0 * cell) / (2.0 * cell)).max(0.0);
-            let spread = if i < 2 { -clearance } else { clearance };
-            let sole = -lift;
+            let (foot, sole) = run_foot(i, cell, quarter, swing, progress);
             let hip_y = (-3.0 + bob).min(sole - 0.8);
-            draw_gait_leg(
-                &mut px,
-                *lx,
-                *lx + spread + travel / cell,
-                hip_y,
-                sole,
-                palette.shadow,
-            );
+            draw_gait_leg(&mut px, *lx, foot, hip_y, sole, palette.shadow);
         } else if climbing {
             let pair_phase = climb_phase / 3;
             let pair = i / 2;
@@ -2217,6 +2333,104 @@ mod tests {
             );
             assert!(renderer.frame(&p, false).pixels[lower..] != before);
         }
+    }
+
+    fn chase_floor_centers(renderer: &mut Renderer, pet: &Pet) -> Vec<f64> {
+        let frame = renderer.frame(pet, false);
+        let start = (FEET_Y as usize - 1) * frame.width;
+        let row = &frame.pixels[start..start + frame.width];
+        let mut centers = Vec::new();
+        let mut x = 0;
+        while x < row.len() {
+            if row[x] == 0 {
+                x += 1;
+                continue;
+            }
+            let x0 = x;
+            while x < row.len() && row[x] != 0 {
+                x += 1;
+            }
+            centers.push(pet.pos.x + (x0 + x - 1) as f64 * 0.5 - FEET_X);
+        }
+        centers
+    }
+
+    fn chaser_test_instance(direction: f64) -> (Pet, crate::World) {
+        let mut world = crate::World::default();
+        let x = 500.;
+        let y = world.area_at(crate::Vec2::new(x, 100.)).bottom();
+        world.cursor = crate::Vec2::new(x + 300. * direction, y - 24.);
+        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::new(x, y));
+        pet.auto_reactions = false;
+        pet.auto_activities = false;
+        pet.command(crate::engine::Command::Chase, &world);
+        pet.state = State::Chase;
+        pet.facing = direction;
+        pet.walk_distance = 10.;
+        pet.sampled_walk_distance = 10.;
+        (pet, world)
+    }
+
+    #[test]
+    fn chase_brake_keeps_the_loaded_paws_before_neutral() {
+        let mut renderer = Renderer::new().unwrap();
+        for direction in [-1., 1.] {
+            let (mut pet, mut world) = chaser_test_instance(direction);
+            let before = chase_floor_centers(&mut renderer, &pet);
+            assert_eq!(before.len(), 2);
+            let position = pet.pos;
+            world.cursor.x = pet.pos.x;
+            pet.update(1. / 240., &world);
+            assert_eq!((pet.state, pet.pos), (State::Idle, position));
+            assert_eq!(chase_floor_centers(&mut renderer, &pet), before);
+            for _ in 0..49 {
+                pet.update(1. / 240., &world);
+            }
+            assert_eq!((pet.state, pet.pos), (State::Idle, position));
+            assert_eq!(chase_floor_centers(&mut renderer, &pet).len(), 4);
+        }
+    }
+
+    #[test]
+    fn chase_turn_does_not_mirror_the_planted_paws() {
+        let mut renderer = Renderer::new().unwrap();
+        for direction in [-1., 1.] {
+            let (mut pet, mut world) = chaser_test_instance(direction);
+            let before = chase_floor_centers(&mut renderer, &pet);
+            assert_eq!(before.len(), 2);
+            world.cursor.x = pet.pos.x - 300. * direction;
+            let x = pet.pos.x;
+            pet.update(1. / 240., &world);
+            assert_eq!(pet.facing, -direction, "physical turn still happens now");
+            assert_eq!(pet.pos.x, x - direction * 150. / 240.);
+            let after = chase_floor_centers(&mut renderer, &pet);
+            for previous in before {
+                assert!(
+                    after.iter().any(|next| (next - previous).abs() <= 1.0),
+                    "painted sole jumped on a physical turn: {previous} -> {after:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn chase_visual_handoff_can_retarget_but_never_delays_a_command() {
+        let mut renderer = Renderer::new().unwrap();
+        let (mut pet, mut world) = chaser_test_instance(1.);
+        let initial = chase_floor_centers(&mut renderer, &pet);
+        for direction in [-1., 1., -1., 1.] {
+            world.cursor.x = pet.pos.x + direction * 250.;
+            pet.update(1. / 240., &world);
+            assert_eq!(pet.facing, direction);
+            assert!(pet.chase_plant.is_some());
+            let current = chase_floor_centers(&mut renderer, &pet);
+            assert!(initial
+                .iter()
+                .all(|old| current.iter().any(|new| (new - old).abs() <= 1.0)));
+        }
+        pet.command(crate::engine::Command::Sit, &world);
+        assert_eq!(pet.state, State::Sit);
+        assert!(pet.chase_plant.is_none());
     }
 
     #[test]
