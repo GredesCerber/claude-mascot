@@ -876,7 +876,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 2.2 * corner_ease((51. - gap) / 48.)
             };
             let lift = (traditional * (1. - reach) + tuck * reach) * (1. - open);
-            px(*lx - lift * 0.42, -4., 1., 4. - lift, palette.shadow);
+            let hip_y = (-4.0_f64).min(top + 7.55);
+            let hip_x = (*lx - lift * 0.42).max(-6.1 + 2. * profile_shape);
+            px(hip_x, hip_y, 1., -lift - hip_y, palette.shadow);
         } else if climbing {
             let pair_phase = climb_phase / 3;
             let pair = i / 2;
