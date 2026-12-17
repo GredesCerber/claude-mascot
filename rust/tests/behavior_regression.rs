@@ -213,3 +213,83 @@ fn walking_toward_friend_hops_over_and_lands_on_far_side() {
     assert!(walker.pos.x > friend_x + 35.0);
     assert!(walker.pos.x.is_finite() && walker.pos.y.is_finite() && walker.vel.y.is_finite());
 }
+
+fn ledge_walkers(width: f64) -> (World, [Pet; 2], BehaviorCoordinator) {
+    let mut w = World::default();
+    w.windows.push(WindowInfo {
+        id: 8,
+        rect: Rect::new(300., 600., width, 300.),
+        title: String::new(),
+        active: false,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
+    });
+    let mut walkers = [pet(7, 400., 600.), pet(12, 520., 600.)];
+    for (p, dir) in walkers.iter_mut().zip([1., -1.]) {
+        p.surface = Some(0);
+        p.auto_activities = false;
+        p.auto_reactions = false;
+        p.update(0., &w);
+        p.state = State::Walk;
+        p.facing = dir;
+    }
+    (
+        w,
+        walkers,
+        BehaviorCoordinator::new(BehaviorSettings::default()),
+    )
+}
+
+#[test]
+fn courtesy_on_ledge_uses_id_then_resumes_walk_without_a_second_jump() {
+    use claude_mascot::{behavior::BehaviorIntent, contacts::ContactCoordinator};
+    for reversed in [true, false] {
+        let (w, mut pets, mut b) = ledge_walkers(650.);
+        let mut contacts = ContactCoordinator::new();
+        if reversed {
+            pets.reverse();
+        }
+        b.update(0.01, pets.iter_mut(), &w);
+        pets.sort_by_key(|p| p.id);
+        assert_eq!(pets[0].state, State::Jump);
+        assert_eq!(
+            b.last_intent(12),
+            Some((BehaviorReason::CrossingPath, BehaviorIntent::Hold))
+        );
+        assert!(pets[1].attention_target.unwrap().y < 500.);
+        for step in 1..=55 {
+            for p in &mut pets {
+                p.update(0.01, &w);
+            }
+            contacts.update(0.01, pets.iter_mut(), &w);
+            b.update(0.01, pets.iter_mut(), &w);
+            if step <= 32 {
+                assert_eq!(pets[1].pos.x, 520.);
+            }
+            assert_eq!(pets[1].pos.y, 600.);
+        }
+        assert!(pets[1].pos.x < 515.);
+        assert!(pets[1].attention_target.is_none());
+        assert_eq!(contacts.strong_impacts, 0);
+    }
+}
+
+#[test]
+fn courtesy_needs_safe_launch_and_never_restores_a_cancelled_walk() {
+    use claude_mascot::engine::Command;
+    let (w, mut pets, mut b) = ledge_walkers(285.);
+    b.update(0.05, pets.iter_mut(), &w);
+    assert!(pets
+        .iter()
+        .all(|p| p.attention_target.is_none() && p.state != State::Jump));
+    let (w, mut pets, mut b) = ledge_walkers(650.);
+    b.update(0.05, pets.iter_mut(), &w);
+    pets[1].command(Command::Sit, &w);
+    for _ in 0..14 {
+        pets[1].update(0.05, &w);
+        b.update(0.05, [&mut pets[1]], &w);
+    }
+    assert_eq!(pets[1].state, State::Sit);
+    assert_eq!(pets[1].pos.x, 520.);
+}

@@ -176,6 +176,9 @@ impl BehaviorCoordinator {
             slots[count] = Some(pet);
             count += 1;
         }
+        // Resolve lower-id jumpers before their yielding partners, even
+        // after the desktop list has been reordered.
+        slots[..count].sort_unstable_by_key(|slot| slot.as_deref().unwrap().id);
         for state in &mut self.stored {
             if state.active && !slots.iter().take(count).flatten().any(|p| p.id == state.id) {
                 *state = Stored::default();
@@ -221,6 +224,9 @@ impl BehaviorCoordinator {
             let Some(a) = self.entries[i] else {
                 continue;
             };
+            if slots[i].as_deref().unwrap().yield_time > 0.0 {
+                continue;
+            }
             let mut vx = 0.0;
             let mut steer = false;
             let mut jumped = false;
@@ -284,6 +290,32 @@ impl BehaviorCoordinator {
                             .is_some_and(|p| p.behavior_jump_over(target, world));
                         if success {
                             jumped = true;
+                            // Only ask for right of way after a safe launch.
+                            // On a short ledge both keep the spacing fallback.
+                            if both && b.movable && a.key.0.is_some() {
+                                if let Some(peer) = slots.iter_mut().flatten().find(|p| {
+                                    p.id == b.id
+                                        && p.state == State::Walk
+                                        && !p.has_exploration_route()
+                                        && p.yield_time == 0.0
+                                }) {
+                                    let pause = 0.36 * a.scale.sqrt();
+                                    peer.behavior_steer(None, dt);
+                                    peer.yield_time = pause;
+                                    if peer.state_duration > 0.0 {
+                                        peer.state_duration += pause;
+                                    }
+                                    peer.attention_time = pause;
+                                    peer.attention_target =
+                                        Some(crate::Vec2::new(a.x, peer.pos.y - 140.0 * a.scale));
+                                    self.record(
+                                        b.id,
+                                        BehaviorReason::CrossingPath,
+                                        BehaviorIntent::Hold,
+                                        pause,
+                                    );
+                                }
+                            }
                             self.steering_count = self.steering_count.saturating_add(1);
                             let idx = self
                                 .stored
@@ -416,7 +448,7 @@ impl BehaviorCoordinator {
             .position(|s| s.active && s.id == id)
             .or_else(|| self.stored.iter().position(|s| !s.active))
             .unwrap_or(0);
-        let steering = self.stored[idx].steering;
+        let steering = self.stored[idx].steering && intent != BehaviorIntent::Hold;
         let hop_cooldown = self.stored[idx].hop_cooldown;
         let context_cooldown = self.stored[idx].context_cooldown;
         let remaining = if self.stored[idx].active

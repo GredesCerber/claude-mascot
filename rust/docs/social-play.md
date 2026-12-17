@@ -5,6 +5,11 @@ requests are resolved against the current pet list on the next scheduler tick;
 autonomous play is deterministic and infrequent. It never moves the operating
 system cursor.
 
+If a friend disappears or leaves the nearby range during an automatic
+invitation, the inviter releases the approach and looks at the last known
+position for 0.65 s. It cannot immediately start another automatic meeting.
+Manual commands, long-distance menu requests and loss of support take priority.
+
 ## Tag
 
 Tag lasts about 7.5 seconds on a shared, sufficiently wide floor or visible
@@ -36,6 +41,11 @@ walking can also trigger a single jump over a friend, separate from this game.
 Greeting, dancing and comfort work from a distance without pulling friends
 together. High-five and shared laptop use separate, closer, scale-aware ranges.
 
+Completing a high-five, dance or shared laptop scene leaves a five-frame
+acknowledgment: the initiator raises a palm and their friend nods. It plays
+after both are free, never on cancellation. Dragging, sitting or starting
+another scene takes precedence immediately.
+
 ## Rough play
 
 A short, friendly shove between two content Claudes on one wide support. Both
@@ -65,7 +75,7 @@ cooldown prevents a second launch from the same collision. The body stays below
 the top of the work area and inside its walls. Petting, jumping, dragging and
 commands interrupt the tumble or dizziness. The renderer rotates only the body
 sprite, sampled on the shared 12 Hz pose clock in 15 degree nearest-neighbor
-steps; speech and the mood meter stay upright.
+steps; speech stays upright.
 
 All interactions are cancelled when actor identity, support, or manual input
 becomes invalid. No pair may claim a ghost actor after list compaction because

@@ -27,8 +27,11 @@ have to approach one another to greet, dance or offer comfort. Contact actions
 such as high-five have a separate, closer distance range.
 
 Crowding produces bounded steering with hysteresis. During ordinary walking,
-a pet can jump over a friend when the runway and headroom allow it. Otherwise
-it yields or waits. This is distinct from throwing a pet into another pet.
+a pet can jump over a friend when the runway and headroom allow it. For
+head-on walkers on a window ledge, the lower stable ID takes the jump. After a
+safe launch the other pauses mid-step and looks up for about 0.36 s at normal
+scale. This does not suspend support checks, contact physics or commands.
+Without a safe launch it yields or waits. This is distinct from throwing a pet into another pet.
 Sleep, manual actions, different windows and monitor-separated supports are
 not treated as a reason to pull two pets together.
 

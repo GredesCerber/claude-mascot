@@ -97,12 +97,16 @@ Use the size slider to scale the whole crew from 75% to 300% in 5% steps.
 Right-click a pet or the tray icon and choose **Open settings…** to open the
 separate dark preferences window.
 
-- **Appearance:** Change individual colors, scale, speech, and mood display.
+- **Appearance:** Change individual colors, scale, and speech bubbles.
   Assign different palette colors to the whole crew in one click.
+- **Pause:** While paused, **Resume** is the first item in the pet and tray menus.
 - **Actions:** Give the selected pet a command or start a group activity.
   Group activities need at least two pets.
 - **Behavior:** Adjust overall activity and how often pets wander, play, explore,
   chase, and talk. Pick from three presets, from calm to chaotic.
+  **Quiet mode** turns off new automatic walks, activities, cursor chases and
+  game invitations for all pets. Unlike Pause, it still lets you pet, drag or
+  give commands. Switch it off to use your saved rates again.
 - **Friends:** Add, remove, or rename pets, save lineups, adjust spacing, and
   bring every pet back on screen.
 - **Windows & icons:** Let pets jump onto desktop shortcuts and try

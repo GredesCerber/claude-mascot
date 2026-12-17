@@ -164,6 +164,7 @@ struct GalleryState {
     scroll: i32,
     width: i32,
     height: i32,
+    pet_id: u64,
     color: u32,
     start: Instant,
     selected_at: Instant,
@@ -189,12 +190,11 @@ impl AnimationGallery {
         font: HFONT,
     ) -> Result<Self, String> {
         ensure_class()?;
-        let mut renderer = Renderer::new()?;
-        renderer.show_mood = false;
+        let renderer = Renderer::new()?;
         let pets = CATALOG
             .iter()
             .map(|spec| {
-                let mut p = Pet::new(spec.id.index() as u64 + 1, Skin::Claude, Vec2::default());
+                let mut p = Pet::new(1, Skin::Claude, Vec2::default());
                 p.state = State::Activity;
                 p.activity = Some(spec.id);
                 p
@@ -213,6 +213,7 @@ impl AnimationGallery {
             scroll: 0,
             width: w,
             height: h,
+            pet_id: 1,
             color: 0xD97757,
             start: Instant::now(),
             selected_at: Instant::now(),
@@ -287,18 +288,19 @@ impl AnimationGallery {
     }
     pub fn set_display(&mut self, dpi: f64, font: HFONT) {
         let mut state = self.state.borrow_mut();
-        state.scroll = (state.scroll as f64 * dpi / state.dpi).round() as i32;
-        state.dpi = dpi;
         state.font = font;
         unsafe {
-            state.update_scroll();
-            InvalidateRect(self.hwnd, null(), 0);
+            state.reflow(dpi);
         }
     }
-    pub fn set_color(&mut self, color: u32) {
+    pub fn set_pet(&mut self, pet_id: u64, color: u32) {
         let mut state = self.state.borrow_mut();
-        if state.color != color {
+        if state.pet_id != pet_id || state.color != color {
+            state.pet_id = pet_id;
             state.color = color;
+            for pet in &mut state.pets {
+                pet.id = pet_id;
+            }
             unsafe {
                 InvalidateRect(self.hwnd, null(), 0);
             }
@@ -308,6 +310,9 @@ impl AnimationGallery {
         unsafe {
             self.state.borrow_mut().set_active(active);
         }
+    }
+    pub fn restart_selected(&mut self) -> Option<usize> {
+        unsafe { self.state.borrow_mut().restart_selected() }
     }
     pub fn take_runs(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.state.borrow_mut().runs)
@@ -333,6 +338,36 @@ impl GalleryState {
             InvalidateRect(self.hwnd, null(), 0);
         } else {
             KillTimer(self.hwnd, TIMER);
+        }
+    }
+    unsafe fn reflow(&mut self, dpi: f64) {
+        // A pixel offset refers to different cards when the column count changes.
+        // Follow a visible selection, but respect scrolling away from it to browse.
+        let old = self.layout();
+        let selected = self
+            .selected
+            .and_then(|id| self.items.iter().position(|&item| item == id))
+            .filter(|&row| {
+                let rect = old.bounds(row, self.scroll);
+                rect.bottom > 0 && rect.top < self.height
+            });
+        let row = selected.unwrap_or_else(|| {
+            old.visible(self.items.len(), self.scroll, self.height)
+                .start
+        });
+        let top = old.bounds(row, self.scroll).top;
+        let mut offset = (top as f64 * dpi / self.dpi).round() as i32;
+        self.dpi = dpi;
+        self.update_scroll();
+        let layout = self.layout();
+        if selected.is_some() {
+            offset = offset.clamp(0, (self.height - layout.card_h).max(0));
+        }
+        let target = layout.bounds(row, 0).top - offset;
+        if target != self.scroll {
+            self.scroll_to(target);
+        } else {
+            InvalidateRect(self.hwnd, null(), 0);
         }
     }
     unsafe fn update_scroll(&mut self) {
@@ -414,15 +449,20 @@ impl GalleryState {
             }
         }
     }
+    unsafe fn restart_selected(&mut self) -> Option<usize> {
+        let id = self.selected?;
+        self.select(id, true);
+        self.ensure_selected_visible();
+        Some(id)
+    }
+    unsafe fn play_selected(&mut self) {
+        if let Some(id) = self.restart_selected() {
+            self.runs.push(id);
+        }
+    }
     unsafe fn key(&mut self, key: u32) {
         if key == 0x0D || key == 0x20 {
-            if let Some(id) = self.selected {
-                // Restart the preview just like a double click. A replay
-                // should not begin half way through a looping gallery card.
-                self.select(id, true);
-                self.ensure_selected_visible();
-                self.runs.push(id);
-            }
+            self.play_selected();
             return;
         }
         let Some(row) = self
@@ -658,10 +698,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     s.hwnd = hwnd;
     match msg {
         WM_SIZE => {
-            s.width = (lparam as u32 & 65535) as i32;
-            s.height = (lparam as u32 >> 16) as i32;
-            s.update_scroll();
-            InvalidateRect(hwnd, null(), 0);
+            let dpi = s.dpi;
+            s.reflow(dpi);
             0
         }
         WM_SHOWWINDOW => {
@@ -691,9 +729,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let y = (lparam as u32 >> 16) as i16 as i32;
             if let Some(row) = s.layout().hit(x, y, s.scroll, s.items.len()) {
                 let id = s.items[row];
-                s.select(id, true);
                 if msg == WM_LBUTTONDBLCLK {
-                    s.runs.push(id);
+                    s.selected = Some(id);
+                    s.play_selected();
+                } else {
+                    s.select(id, true);
                 }
             }
             0
@@ -761,26 +801,91 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    unsafe fn hidden_gallery() -> (HWND, AnimationGallery) {
+        let parent = CreateWindowExW(
+            0,
+            wide("STATIC").as_ptr(),
+            wide("test").as_ptr(),
+            WS_OVERLAPPED,
+            0,
+            0,
+            600,
+            400,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!parent.is_null());
+        let gallery = AnimationGallery::new(parent, 1, 0, 0, 300, 250, 1.0, null_mut()).unwrap();
+        (parent, gallery)
+    }
+
+    #[test]
+    fn gallery_reflow_keeps_the_current_card_in_view_without_restarting_it() {
+        unsafe {
+            let (parent, mut gallery) = hidden_gallery();
+            let items: Vec<_> = (0..CATALOG.len()).step_by(2).collect();
+            let row = 17;
+            let id = items[row];
+            gallery.select(id);
+            gallery.set_items(items);
+            let since = gallery.state.borrow().selected_at;
+            for (width, dpi) in [(900, 1.0), (900, 1.5), (400, 1.5), (400, 1.0)] {
+                MoveWindow(gallery.hwnd(), 0, 0, width, 420, 0);
+                gallery.set_display(dpi, null_mut());
+                let state = gallery.state.borrow();
+                let rect = state.layout().bounds(row, state.scroll);
+                assert!(
+                    rect.top >= 0 && rect.bottom <= state.height,
+                    "at width {width} dpi {dpi}: card {}..{}, viewport {}",
+                    rect.top,
+                    rect.bottom,
+                    state.height
+                );
+                assert_eq!(state.selected, Some(id));
+                assert_eq!(state.selected_at, since);
+                assert!(state.runs.is_empty());
+            }
+            // Browsing away from the selection must not snap back to that selection.
+            SendMessageW(gallery.hwnd(), WM_VSCROLL, SB_TOP as usize, 0);
+            MoveWindow(gallery.hwnd(), 0, 0, 900, 420, 0);
+            assert_eq!(gallery.state.borrow().scroll, 0);
+            gallery.state.borrow_mut().scroll_to(500);
+            let anchor = {
+                let state = gallery.state.borrow();
+                let first = state
+                    .layout()
+                    .visible(state.items.len(), state.scroll, state.height)
+                    .start;
+                (first, state.layout().bounds(first, state.scroll).top)
+            };
+            MoveWindow(gallery.hwnd(), 0, 0, 400, 420, 0);
+            let state = gallery.state.borrow();
+            assert_eq!(state.layout().bounds(anchor.0, state.scroll).top, anchor.1);
+            drop(state);
+            gallery.set_items(Vec::new());
+            MoveWindow(gallery.hwnd(), 0, 0, 900, 420, 0);
+            assert_eq!(gallery.state.borrow().scroll, 0);
+            assert_eq!(gallery.selected(), None);
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
+
     #[test]
     fn filtering_keeps_selection_visible_and_updates_its_name() {
         unsafe {
-            let parent = CreateWindowExW(
-                0,
-                wide("STATIC").as_ptr(),
-                wide("test").as_ptr(),
-                WS_OVERLAPPED,
-                0,
-                0,
-                600,
-                400,
-                null_mut(),
-                null_mut(),
-                GetModuleHandleW(null()),
-                null(),
-            );
-            assert!(!parent.is_null());
-            let mut gallery =
-                AnimationGallery::new(parent, 1, 0, 0, 300, 250, 1.0, null_mut()).unwrap();
+            let (parent, mut gallery) = hidden_gallery();
+            let selected_since = gallery.state.borrow().selected_at;
+            let colors = 0xD97757;
+            for id in [4, 2] {
+                gallery.set_pet(id, colors);
+                let state = gallery.state.borrow();
+                assert_eq!(state.selected_at, selected_since);
+                assert_eq!(state.pets.len(), CATALOG.len());
+                assert!(state.pets.iter().all(|pet| pet.id == id));
+            }
             for key in 0x21..=0x24 {
                 let mut message: MSG = std::mem::zeroed();
                 message.wParam = key;
@@ -812,7 +917,14 @@ mod tests {
                 assert_eq!(gallery.state.borrow().selected_at, replay);
                 assert_eq!(gallery.take_runs(), vec![last]);
             }
+            let old = Instant::now() - std::time::Duration::from_secs(2);
+            gallery.state.borrow_mut().selected_at = old;
+            assert_eq!(gallery.restart_selected(), Some(last));
+            assert!(gallery.state.borrow().selected_at > old);
+            assert!(gallery.take_runs().is_empty());
             gallery.set_items(Vec::new());
+            assert_eq!(gallery.restart_selected(), None);
+            assert!(gallery.take_runs().is_empty());
             let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
             assert!(String::from_utf16_lossy(&name[..n as usize]).contains("no matches"));
             drop(gallery);

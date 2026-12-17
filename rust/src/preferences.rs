@@ -57,6 +57,7 @@ const ID_RETURN_ALL: i32 = 2022;
 const ID_PET: i32 = 100;
 const ID_LANGUAGE: i32 = 109;
 const ID_FPS: i32 = 101;
+const FPS_PRESETS: [u32; 5] = [30, 60, 120, 144, 240];
 const ID_SCALE: i32 = 102;
 const ID_RESET_SCALE: i32 = 106;
 const ID_HIDE_FULLSCREEN: i32 = 107;
@@ -64,7 +65,6 @@ const ID_AUTOSTART: i32 = 108;
 const ID_INTENSITY: i32 = 103;
 const ID_MIN_GAP: i32 = 104;
 const ID_MAX_GAP: i32 = 105;
-const ID_MOOD: i32 = 110;
 const ID_BUBBLES: i32 = 111;
 const ID_REACTIONS: i32 = 112;
 const ID_ACTIVITIES: i32 = 113;
@@ -78,6 +78,7 @@ const ID_CHOOSE_COLOR: i32 = 120;
 const ID_COLOR_BUTTON: i32 = 140;
 const ID_RESET_COLOR: i32 = 121;
 const ID_DISTINCT_COLORS: i32 = 122;
+const ID_QUIET_MODE: i32 = 123;
 const ID_ACTIVITY: i32 = 130;
 const ID_RUN_ACTIVITY: i32 = 131;
 const ID_ACTIVITY_SEARCH: i32 = 132;
@@ -107,10 +108,10 @@ pub struct PreferencesState {
     pub fps: u32,
     pub scale: f64,
     pub intensity: u8,
+    pub quiet_mode: bool,
     pub frequencies: Frequencies,
     pub min_gap: f64,
     pub max_gap: f64,
-    pub show_mood: bool,
     pub show_bubbles: bool,
     pub auto_reactions: bool,
     pub auto_activities: bool,
@@ -134,10 +135,10 @@ impl Default for PreferencesState {
             fps: 60,
             scale: 1.0,
             intensity: 50,
+            quiet_mode: false,
             frequencies: Frequencies::default(),
             min_gap: 24.0,
             max_gap: 96.0,
-            show_mood: true,
             show_bubbles: true,
             auto_reactions: true,
             auto_activities: true,
@@ -169,7 +170,6 @@ pub enum PreferencesEvent {
     RemovePet,
     ReturnAll,
     SetSpacing(f64, f64),
-    ToggleMood(bool),
     ToggleBubbles(bool),
     ToggleReactions(bool),
     ToggleActivities(bool),
@@ -177,6 +177,7 @@ pub enum PreferencesEvent {
     ToggleDesktop(bool),
     ToggleUiPerches(bool),
     TogglePaused(bool),
+    ToggleQuietMode(bool),
     ToggleHideFullscreen(bool),
     ToggleAutostart(bool),
     ToggleAutoUpdates(bool),
@@ -231,7 +232,9 @@ struct WindowState {
     pet_items: Vec<u64>,
     pet_labels: Vec<String>,
     company_labels: Vec<String>,
+    pending_company: Option<String>,
     fps_combo: HWND,
+    custom_fps: Option<u32>,
     scale_slider: HWND,
     scale_value: HWND,
     intensity: HWND,
@@ -279,7 +282,9 @@ impl WindowState {
             pet_items: Vec::new(),
             pet_labels: Vec::new(),
             company_labels: Vec::new(),
+            pending_company: None,
             fps_combo: null_mut(),
+            custom_fps: None,
             scale_slider: null_mut(),
             scale_value: null_mut(),
             intensity: null_mut(),
@@ -389,6 +394,7 @@ impl PreferencesWindow {
     pub fn show(&mut self, state: PreferencesState) {
         self.state.data = state;
         unsafe {
+            sync_companies(&mut self.state);
             sync_controls(&mut self.state, true);
             ShowWindow(self.hwnd, SW_SHOWNORMAL);
             // A process launched with STARTUPINFO.wShowWindow=SW_HIDE can have
@@ -413,20 +419,14 @@ impl PreferencesWindow {
     }
     /// Drain actions emitted by native controls since the previous frame.
     pub fn poll(&mut self) -> Vec<PreferencesEvent> {
-        if let Some(gallery) = self.state.gallery.as_mut() {
-            self.state.events.extend(
-                gallery
-                    .take_runs()
-                    .into_iter()
-                    .map(|id| PreferencesEvent::RunAction(100 + id as u16)),
-            );
-        }
+        drain_gallery_runs(&mut self.state);
         std::mem::take(&mut self.state.events)
     }
     /// Update values while preserving actively edited spacing fields.
     pub fn sync(&mut self, state: PreferencesState) {
         self.state.data = state;
         unsafe {
+            sync_companies(&mut self.state);
             sync_controls(&mut self.state, false);
         }
     }
@@ -879,7 +879,17 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         260,
     )?;
     s.build_page = 1;
-    y = 150;
+    checkbox(
+        s,
+        crate::language::text(
+            "Quiet mode: fewer distractions, commands still work",
+            "Тихий режим: меньше движений, команды работают",
+        ),
+        ID_QUIET_MODE,
+        20,
+        150,
+    )?;
+    y = 188;
     heading(
         s,
         crate::language::text("Behavior", "Поведение"),
@@ -928,7 +938,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             title,
             ID_PRESET_BASE + index as i32,
             20 + index as i32 * 180,
-            230,
+            268,
             165,
         )?;
     }
@@ -942,7 +952,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     .iter()
     .enumerate()
     {
-        let row = 280 + index as i32 * 42;
+        let row = 318 + index as i32 * 42;
         label(s, title, 20, row, 280)?;
         let control = combo(s, ID_FREQ_BASE + index as i32, 320, row, 220)?;
         for item in [
@@ -982,8 +992,8 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         150,
     )?;
     s.fps_combo = combo(s, ID_FPS, 190, y, 400)?;
-    for item in ["30 FPS", "60 FPS", "120 FPS", "144 FPS", "240 FPS"] {
-        combo_item(s.fps_combo, item);
+    for fps in FPS_PRESETS {
+        combo_item(s.fps_combo, &format!("{fps} FPS"));
     }
     label(
         s,
@@ -1220,7 +1230,7 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             "Чем выше, тем чаще питомцы действуют сами.",
         ),
         190,
-        188,
+        226,
         400,
     )?;
     s.build_page = 6;
@@ -1288,10 +1298,6 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             crate::language::text("Start with Windows", "Запускать вместе с Windows"),
         ),
         (
-            ID_MOOD,
-            crate::language::text("Show mood", "Показывать настроение"),
-        ),
-        (
             ID_BUBBLES,
             crate::language::text("Show speech bubbles", "Показывать реплики"),
         ),
@@ -1332,13 +1338,12 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
         ),
     ] {
         let (page, top) = match id {
-            ID_MOOD => (0, 324),
-            ID_BUBBLES => (0, 361),
+            ID_BUBBLES => (0, 324),
             ID_HIDE_FULLSCREEN => (4, 370),
             ID_AUTOSTART => (4, 407),
-            ID_REACTIONS => (1, 510),
-            ID_ACTIVITIES => (1, 547),
-            ID_PAUSED => (1, 584),
+            ID_REACTIONS => (1, 548),
+            ID_ACTIVITIES => (1, 585),
+            ID_PAUSED => (1, 622),
             ID_SOCIAL => (3, 555),
             ID_DESKTOP => (2, 230),
             ID_UI_PERCHES => (2, 267),
@@ -1509,20 +1514,48 @@ unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     select_page(s, 0);
     Ok(())
 }
-fn activity_matches(index: usize, query: &str) -> bool {
-    let spec = &CATALOG[index];
-    let text = format!(
-        "{} {} {} {}",
-        spec.group.label_ru(),
-        spec.title_ru,
-        spec.group.label_en(),
-        spec.title_en
-    )
-    .to_lowercase();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|term| text.contains(term))
+fn gallery_search_key(text: &str) -> String {
+    text.to_lowercase().replace('ё', "е")
+}
+
+fn matching_activities(query: &str) -> Vec<usize> {
+    // Titles and groups are fixed in both languages, independent of the UI locale.
+    static INDEX: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        CATALOG
+            .iter()
+            .map(|spec| {
+                let text = gallery_search_key(&format!(
+                    "{} {} {} {}",
+                    spec.group.label_ru(),
+                    spec.title_ru,
+                    spec.group.label_en(),
+                    spec.title_en
+                ));
+                let joined = spec.title_en.to_ascii_lowercase().replace([' ', '-'], "");
+                (text, joined)
+            })
+            .collect()
+    });
+    let key = gallery_search_key(query);
+    let terms = key.split_whitespace();
+    let find = |allow_joined: bool| {
+        (0..index.len())
+            .filter(|&i| {
+                let (text, joined) = &index[i];
+                terms
+                    .clone()
+                    .all(|term| text.contains(term) || (allow_joined && joined.contains(term)))
+            })
+            .collect::<Vec<_>>()
+    };
+    // Accept "checkmark" and "onscreen" without polluting ordinary substring results.
+    let matches = find(false);
+    if matches.is_empty() {
+        find(true)
+    } else {
+        matches
+    }
 }
 unsafe fn update_activity_status(s: &mut WindowState) {
     let selected = s.gallery.as_ref().and_then(|g| g.selected());
@@ -1555,9 +1588,7 @@ unsafe fn filter_activities(s: &mut WindowState, query: &str) {
         GetDlgItem(s.hwnd, ID_CLEAR_SEARCH),
         i32::from(!query.is_empty()),
     );
-    s.activity_items = (0..CATALOG.len())
-        .filter(|&i| activity_matches(i, query))
-        .collect();
+    s.activity_items = matching_activities(query);
     if let Some(gallery) = s.gallery.as_mut() {
         gallery.set_items(s.activity_items.clone());
     }
@@ -1589,9 +1620,46 @@ unsafe fn layout_gallery(s: &mut WindowState) {
     }
 }
 
+unsafe fn update_group_buttons(s: &WindowState) {
+    let selected = SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_GETCURSEL, 0, 0) >= 0;
+    EnableWindow(GetDlgItem(s.hwnd, ID_LOAD_SET), selected as i32);
+    EnableWindow(GetDlgItem(s.hwnd, ID_DELETE_SET), selected as i32);
+}
+
+unsafe fn select_group(s: &WindowState, name: Option<&str>) {
+    let index = name
+        .and_then(|name| s.company_labels.iter().position(|label| label == name))
+        .unwrap_or(usize::MAX);
+    SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_SETCURSEL, index, 0);
+    update_group_buttons(s);
+}
+
+// Only the application can confirm a save. Local control refreshes (e.g.
+// pause) must not consume the request before the new labels arrive.
+unsafe fn sync_companies(s: &mut WindowState) {
+    let sets = GetDlgItem(s.hwnd, ID_SET_COMBO);
+    if s.company_labels != s.data.company_names {
+        let initial = s.company_labels.is_empty();
+        SendMessageW(sets, CB_RESETCONTENT, 0, 0);
+        for name in &s.data.company_names {
+            combo_item(sets, name);
+        }
+        s.company_labels.clone_from(&s.data.company_names);
+        // A delete must not silently arm the next group for deletion.
+        if initial && !s.company_labels.is_empty() {
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+        }
+    }
+    if let Some(name) = s.pending_company.take() {
+        select_group(s, Some(&name));
+    } else {
+        update_group_buttons(s);
+    }
+}
+
 unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     if let Some(gallery) = s.gallery.as_mut() {
-        gallery.set_color(s.data.body_color);
+        gallery.set_pet(s.data.selected_pet_id, s.data.body_color);
     }
     let focused = GetFocus();
     if force
@@ -1611,20 +1679,6 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         s.pet_items.clone_from(&s.data.pet_ids);
         s.pet_labels.clone_from(&s.data.pet_names);
     }
-    if s.company_labels != s.data.company_names {
-        let sets = GetDlgItem(s.hwnd, ID_SET_COMBO);
-        SendMessageW(sets, CB_RESETCONTENT, 0, 0);
-        for name in &s.data.company_names {
-            combo_item(sets, name);
-        }
-        s.company_labels.clone_from(&s.data.company_names);
-        if !s.company_labels.is_empty() {
-            SendMessageW(sets, CB_SETCURSEL, 0, 0);
-        }
-    }
-    let has_selection = SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_GETCURSEL, 0, 0) >= 0;
-    EnableWindow(GetDlgItem(s.hwnd, ID_LOAD_SET), has_selection as i32);
-    EnableWindow(GetDlgItem(s.hwnd, ID_DELETE_SET), has_selection as i32);
     if force || focused != s.pet_combo {
         let selected = s
             .data
@@ -1635,15 +1689,17 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         SendMessageW(s.pet_combo, CB_SETCURSEL, selected, 0);
     }
     if force || focused != s.fps_combo {
-        let fps_index = [30, 60, 120, 144, 240]
-            .iter()
-            .position(|&fps| fps == s.data.fps)
+        let fps_index = FPS_PRESETS
+            .into_iter()
+            .chain(s.custom_fps)
+            .position(|fps| fps == s.data.fps)
             .unwrap_or_else(|| {
-                if SendMessageW(s.fps_combo, CB_GETCOUNT, 0, 0) > 5 {
-                    SendMessageW(s.fps_combo, CB_DELETESTRING, 5, 0);
+                // Keep the custom row selectable even after choosing a preset.
+                if s.custom_fps.replace(s.data.fps).is_some() {
+                    SendMessageW(s.fps_combo, CB_DELETESTRING, FPS_PRESETS.len(), 0);
                 }
                 combo_item(s.fps_combo, &format!("{} FPS", s.data.fps));
-                5
+                FPS_PRESETS.len()
             });
         SendMessageW(s.fps_combo, CB_SETCURSEL, fps_index, 0);
     }
@@ -1697,7 +1753,6 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     for (id, value) in [
         (ID_HIDE_FULLSCREEN, s.data.hide_fullscreen),
         (ID_AUTOSTART, s.data.autostart),
-        (ID_MOOD, s.data.show_mood),
         (ID_BUBBLES, s.data.show_bubbles),
         (ID_REACTIONS, s.data.auto_reactions),
         (ID_ACTIVITIES, s.data.auto_activities),
@@ -1705,6 +1760,7 @@ unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         (ID_DESKTOP, s.data.desktop_perches),
         (ID_UI_PERCHES, s.data.ui_perches),
         (ID_PAUSED, s.data.paused),
+        (ID_QUIET_MODE, s.data.quiet_mode),
         (ID_AUTO_UPDATES, s.data.auto_updates),
         (ID_AUTO_INSTALL, s.data.auto_install_updates),
     ] {
@@ -2031,9 +2087,25 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
+fn drain_gallery_runs(s: &mut WindowState) {
+    if let Some(gallery) = s.gallery.as_mut() {
+        s.events.extend(
+            gallery
+                .take_runs()
+                .into_iter()
+                .map(|id| PreferencesEvent::RunAction(100 + id as u16)),
+        );
+    }
+}
+
 unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
     let id = (wparam & 0xffff) as i32;
     let code = ((wparam >> 16) & 0xffff) as u32;
+    // Keyboard/double-click plays are queued by the child control. Dispatch them
+    // before the next click or pet switch can change their target in this frame.
+    if matches!(code, BN_CLICKED | CBN_SELCHANGE) {
+        drain_gallery_runs(s);
+    }
     let control = lparam as HWND;
     if matches!(code, EN_SETFOCUS | CBN_SETFOCUS | BN_SETFOCUS) && !control.is_null() {
         if let Some(child) = s
@@ -2066,7 +2138,9 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                     ID_SET_NAME
                 },
             );
-            let mut value = [0u16; 129];
+            // Validate the full input: 64 non-BMP characters already occupy
+            // 128 UTF-16 units. Saving a truncated prefix could replace a group.
+            let mut value = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
             let n = GetWindowTextW(edit, value.as_mut_ptr(), value.len() as i32);
             let name = String::from_utf16_lossy(&value[..n.max(0) as usize])
                 .trim()
@@ -2099,16 +2173,30 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 s.events.push(if id == ID_RENAME_PET {
                     PreferencesEvent::RenamePet(name)
                 } else {
+                    // Do not leave a different group armed while saving.
+                    select_group(s, Some(&name));
+                    s.pending_company = Some(name.clone());
                     PreferencesEvent::SaveCompany(name)
                 });
             }
         }
         (ID_LOAD_SET, BN_CLICKED) | (ID_DELETE_SET, BN_CLICKED) => {
+            // Indices are stale until the queued deletion has been applied.
+            if s.events
+                .iter()
+                .any(|e| matches!(e, PreferencesEvent::DeleteCompany(_)))
+            {
+                return;
+            }
             let index = SendMessageW(GetDlgItem(s.hwnd, ID_SET_COMBO), CB_GETCURSEL, 0, 0);
             if index >= 0 && (index as usize) < s.data.company_names.len() {
                 s.events.push(if id == ID_LOAD_SET {
                     PreferencesEvent::LoadCompany(index as usize)
                 } else {
+                    // A repeated click in this frame would otherwise remove
+                    // the group that shifts into the same index.
+                    s.pending_company = None;
+                    select_group(s, None);
                     PreferencesEvent::DeleteCompany(index as usize)
                 });
             } else {
@@ -2118,11 +2206,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 );
             }
         }
-        (ID_SET_COMBO, CBN_SELCHANGE) => {
-            let valid = SendMessageW(control, CB_GETCURSEL, 0, 0) >= 0;
-            EnableWindow(GetDlgItem(s.hwnd, ID_LOAD_SET), valid as i32);
-            EnableWindow(GetDlgItem(s.hwnd, ID_DELETE_SET), valid as i32);
-        }
+        (ID_SET_COMBO, CBN_SELCHANGE) => update_group_buttons(s),
         (ID_ADD_PET, BN_CLICKED) => s.events.push(PreferencesEvent::AddPet),
         (ID_REMOVE_PET, BN_CLICKED) => s.events.push(PreferencesEvent::RemovePet),
         (ID_RETURN_ALL, BN_CLICKED) => s.events.push(PreferencesEvent::ReturnAll),
@@ -2186,12 +2270,11 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             }
         }
         (ID_FPS, CBN_SELCHANGE) => {
-            let fps = [30, 60, 120, 144, 240]
-                .get(SendMessageW(s.fps_combo, CB_GETCURSEL, 0, 0) as usize)
-                .copied()
-                .unwrap_or(s.data.fps);
-            s.data.fps = fps;
-            s.events.push(PreferencesEvent::SetFps(fps));
+            let index = SendMessageW(s.fps_combo, CB_GETCURSEL, 0, 0) as usize;
+            if let Some(fps) = FPS_PRESETS.into_iter().chain(s.custom_fps).nth(index) {
+                s.data.fps = fps;
+                s.events.push(PreferencesEvent::SetFps(fps));
+            }
         }
         (ID_RESET_SCALE, BN_CLICKED) => {
             s.data.scale = 1.0;
@@ -2204,7 +2287,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
         (ID_RESET_COLOR, BN_CLICKED) => s.events.push(PreferencesEvent::ResetColor),
         (ID_ACTIVITY, GALLERY_CHANGED) => update_activity_status(s),
         (ID_RUN_ACTIVITY, BN_CLICKED) => {
-            if let Some(catalog_index) = s.gallery.as_ref().and_then(|g| g.selected()) {
+            if let Some(catalog_index) = s.gallery.as_mut().and_then(|g| g.restart_selected()) {
                 s.events
                     .push(PreferencesEvent::RunAction(100 + catalog_index as u16));
             }
@@ -2242,8 +2325,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
             }
         }
         (_, BN_CLICKED)
-            if id == ID_MOOD
-                || id == ID_HIDE_FULLSCREEN
+            if id == ID_HIDE_FULLSCREEN
                 || id == ID_AUTOSTART
                 || id == ID_BUBBLES
                 || id == ID_REACTIONS
@@ -2252,6 +2334,7 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                 || id == ID_DESKTOP
                 || id == ID_UI_PERCHES
                 || id == ID_PAUSED
+                || id == ID_QUIET_MODE
                 || id == ID_AUTO_UPDATES
                 || id == ID_AUTO_INSTALL =>
         {
@@ -2265,13 +2348,13 @@ unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam: LPARAM) {
                     s.data.autostart = value;
                     s.events.push(PreferencesEvent::ToggleAutostart(value));
                 }
-                ID_MOOD => {
-                    s.data.show_mood = value;
-                    s.events.push(PreferencesEvent::ToggleMood(value));
-                }
                 ID_BUBBLES => {
                     s.data.show_bubbles = value;
                     s.events.push(PreferencesEvent::ToggleBubbles(value));
+                }
+                ID_QUIET_MODE => {
+                    s.data.quiet_mode = value;
+                    s.events.push(PreferencesEvent::ToggleQuietMode(value));
                 }
                 ID_REACTIONS => {
                     s.data.auto_reactions = value;
@@ -2789,6 +2872,108 @@ mod tests {
         }
     }
     #[test]
+    fn company_save_selects_the_saved_group_once() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        let mut state = PreferencesState {
+            company_names: vec!["First".into()],
+            ..PreferencesState::default()
+        };
+        unsafe {
+            let sets = GetDlgItem(panel.hwnd, ID_SET_COMBO);
+            let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
+            let load = GetDlgItem(panel.hwnd, ID_LOAD_SET);
+            panel.sync(state.clone());
+            for _ in 0..2 {
+                // Saving a new group appends it; replacing it keeps the same labels.
+                SendMessageW(sets, CB_SETCURSEL, 0, 0);
+                set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "Team");
+                handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
+                assert_eq!(
+                    panel.poll(),
+                    vec![PreferencesEvent::SaveCompany("Team".into())]
+                );
+                state.company_names = vec!["First".into(), "Team".into()];
+                panel.sync(state.clone());
+                handle_command(&mut panel.state, ID_LOAD_SET as usize, load as isize);
+                assert_eq!(panel.poll(), vec![PreferencesEvent::LoadCompany(1)]);
+            }
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+            panel.sync(state);
+            assert_eq!(SendMessageW(sets, CB_GETCURSEL, 0, 0), 0);
+        }
+    }
+    #[test]
+    fn company_delete_does_not_retarget_another_group() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            let delete = GetDlgItem(panel.hwnd, ID_DELETE_SET);
+            panel.sync(PreferencesState {
+                company_names: vec!["First".into(), "Second".into()],
+                ..PreferencesState::default()
+            });
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            let sets = GetDlgItem(panel.hwnd, ID_SET_COMBO);
+            assert_eq!(SendMessageW(sets, CB_GETCURSEL, 0, 0), -1);
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
+            panel.sync(PreferencesState {
+                company_names: vec!["Second".into()],
+                ..PreferencesState::default()
+            });
+            assert_eq!(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
+                0
+            );
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            assert!(panel.poll().is_empty());
+            SendMessageW(sets, CB_SETCURSEL, 0, 0);
+            handle_command(
+                &mut panel.state,
+                ID_SET_COMBO as usize | ((CBN_SELCHANGE as usize) << 16),
+                sets as isize,
+            );
+            assert_ne!(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
+                0
+            );
+            handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
+            assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
+        }
+    }
+    #[test]
+    fn company_names_reject_oversized_unicode_without_overwriting_a_prefix() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        let name = "\u{1f43e}".repeat(64);
+        panel.sync(PreferencesState {
+            company_names: vec![name.clone()],
+            ..PreferencesState::default()
+        });
+        unsafe {
+            let edit = GetDlgItem(panel.hwnd, ID_SET_NAME);
+            let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
+            set_text(edit, &format!("{name}X"));
+            assert_eq!(GetWindowTextLengthW(edit), 129);
+            handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
+            assert!(
+                panel.poll().is_empty(),
+                "must not overwrite the matching prefix"
+            );
+
+            set_text(GetDlgItem(panel.hwnd, ID_NAME_EDIT), &format!("{name}X"));
+            handle_command(
+                &mut panel.state,
+                ID_RENAME_PET as usize,
+                GetDlgItem(panel.hwnd, ID_RENAME_PET) as isize,
+            );
+            assert!(panel.poll().is_empty());
+
+            set_text(edit, &name);
+            handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
+            assert_eq!(panel.poll(), vec![PreferencesEvent::SaveCompany(name)]);
+        }
+    }
+    #[test]
     fn names_and_companies_dispatch_control_values() {
         let mut panel = PreferencesWindow::new().unwrap();
         unsafe {
@@ -2827,6 +3012,53 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn pacing_quiet_checkbox_is_bilingual_and_does_not_overwrite_presets() {
+        use crate::language::{self, Language};
+        let previous = language::current();
+        for (lang, prefix) in [
+            (Language::English, "Quiet mode"),
+            (Language::Russian, "Тихий режим"),
+        ] {
+            language::set(lang);
+            let mut panel = PreferencesWindow::new().unwrap();
+            unsafe {
+                select_page(&mut panel.state, 1);
+                let control = GetDlgItem(panel.hwnd, ID_QUIET_MODE);
+                assert!(!control.is_null());
+                let mut title = [0u16; 120];
+                let n = GetWindowTextW(control, title.as_mut_ptr(), 120);
+                assert!(String::from_utf16_lossy(&title[..n as usize]).starts_with(prefix));
+                assert_eq!(SendMessageW(control, BM_GETCHECK, 0, 0), 0);
+                for enabled in [true, false] {
+                    SendMessageW(control, BM_SETCHECK, usize::from(enabled), 0);
+                    SendMessageW(
+                        panel.hwnd,
+                        WM_COMMAND,
+                        ID_QUIET_MODE as usize,
+                        control as isize,
+                    );
+                    assert_eq!(panel.poll(), [PreferencesEvent::ToggleQuietMode(enabled)]);
+                    assert_eq!(panel.state.data.quiet_mode, enabled);
+                    assert_eq!(panel.state.data.frequencies, Frequencies::default());
+                    assert!(!panel.state.data.paused);
+                }
+                let calm = GetDlgItem(panel.hwnd, ID_PRESET_BASE);
+                SendMessageW(
+                    panel.hwnd,
+                    WM_COMMAND,
+                    ID_PRESET_BASE as usize,
+                    calm as isize,
+                );
+                assert_eq!(
+                    panel.poll(),
+                    [PreferencesEvent::SetFrequencies(Frequencies::uniform(25))]
+                );
+            }
+        }
+        language::set(previous);
+    }
+
     #[test]
     fn distinct_colors_button_dispatches_only_on_click() {
         let mut panel = PreferencesWindow::new().unwrap();
@@ -2884,6 +3116,52 @@ mod tests {
         }
     }
     #[test]
+    fn gallery_search_keeps_literal_hits_for_all_titles_and_substrings() {
+        for (id, spec) in CATALOG.iter().enumerate() {
+            for title in [spec.title_ru, spec.title_en] {
+                assert!(matching_activities(title).contains(&id), "{title}");
+            }
+        }
+        let has_title = |title: &str| {
+            matching_activities("es")
+                .iter()
+                .any(|&id| CATALOG[id].title_en == title)
+        };
+        assert!(has_title("Tiny trees"));
+        assert!(!has_title("Blue suit")); // "es" only spans the space in "bluesuit".
+    }
+
+    #[test]
+    fn gallery_search_accepts_common_spellings_without_playing_a_scene() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        unsafe {
+            select_page(&mut panel.state, 5);
+            let search = GetDlgItem(panel.hwnd, ID_ACTIVITY_SEARCH);
+            for (query, title) in [
+                ("зеленый щит", "Green shield"),
+                ("ЗЕЛЁНЫЙ щит", "Green shield"),
+                ("  nature  зеленый    лист ", "Green leaf"),
+                ("пузырек мыслей", "Thought bubble"),
+                ("on-screen note", "On-screen note"),
+                ("onscreen note", "On-screen note"),
+                ("checkmark", "Green check mark"),
+                ("lightbulb", "Light bulb moment"),
+            ] {
+                set_text(search, query);
+                let expected = CATALOG
+                    .iter()
+                    .position(|item| item.title_en == title)
+                    .unwrap();
+                assert_eq!(panel.state.activity_items, vec![expected], "{query}");
+                assert_eq!(
+                    panel.state.gallery.as_ref().unwrap().selected(),
+                    Some(expected)
+                );
+            }
+            assert!(panel.poll().is_empty());
+        }
+    }
+    #[test]
     fn clearing_gallery_search_restores_all_cards_without_playing_a_scene() {
         let mut panel = PreferencesWindow::new().unwrap();
         unsafe {
@@ -2900,6 +3178,41 @@ mod tests {
             assert!(panel.poll().is_empty());
         }
     }
+    #[test]
+    fn gallery_replay_precedes_a_pet_switch_in_the_same_frame() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        panel.sync(PreferencesState {
+            pet_ids: vec![1, 2],
+            pet_names: vec!["First".into(), "Second".into()],
+            ..PreferencesState::default()
+        });
+        unsafe {
+            filter_activities(&mut panel.state, "green shield");
+            let first = panel.state.gallery.as_ref().unwrap().selected().unwrap();
+            SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x0D, 0);
+            let combo = panel.state.pet_combo;
+            SendMessageW(combo, CB_SETCURSEL, 1, 0);
+            SendMessageW(
+                panel.hwnd,
+                WM_COMMAND,
+                ID_PET as usize | ((CBN_SELCHANGE as usize) << 16),
+                combo as LPARAM,
+            );
+            filter_activities(&mut panel.state, "green orb");
+            let second = panel.state.gallery.as_ref().unwrap().selected().unwrap();
+            SendMessageW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), BM_CLICK, 0, 0);
+            assert_eq!(
+                panel.poll(),
+                vec![
+                    PreferencesEvent::RunAction(100 + first as u16),
+                    PreferencesEvent::SelectPet(2),
+                    PreferencesEvent::RunAction(100 + second as u16),
+                ]
+            );
+            assert!(panel.poll().is_empty());
+        }
+    }
+
     #[test]
     fn gallery_keyboard_launches_the_filtered_catalog_item() {
         let mut panel = PreferencesWindow::new().unwrap();
@@ -2932,8 +3245,8 @@ mod tests {
             panel.state.gallery.as_mut().unwrap().select(target);
             handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
             assert_eq!(
-                panel.state.events.pop(),
-                Some(PreferencesEvent::RunAction(100 + target as u16))
+                panel.poll(),
+                vec![PreferencesEvent::RunAction(100 + target as u16)]
             );
             filter_activities(&mut panel.state, "zzzz-no-such-activity");
             assert!(panel.state.activity_items.is_empty());
@@ -2943,7 +3256,7 @@ mod tests {
                 0
             );
             handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
-            assert!(panel.state.events.is_empty());
+            assert!(panel.poll().is_empty());
             filter_activities(&mut panel.state, "");
             assert_eq!(panel.state.activity_items.len(), CATALOG.len());
         }
@@ -3196,6 +3509,31 @@ mod tests {
         }
     }
     #[test]
+    fn custom_fps_can_be_reselected_after_a_preset() {
+        let mut panel = PreferencesWindow::new().unwrap();
+        let fps = panel.state.fps_combo;
+        let change = ID_FPS as usize | ((CBN_SELCHANGE as usize) << 16);
+        unsafe {
+            for custom in [75, 90] {
+                panel.sync(PreferencesState {
+                    fps: custom,
+                    ..PreferencesState::default()
+                });
+                assert_eq!(SendMessageW(fps, CB_GETCOUNT, 0, 0), 6);
+                SendMessageW(fps, CB_SETCURSEL, 1, 0);
+                handle_command(&mut panel.state, change, fps as isize);
+                assert_eq!(panel.poll(), vec![PreferencesEvent::SetFps(60)]);
+                panel.sync(PreferencesState::default());
+                SendMessageW(fps, CB_SETCURSEL, 5, 0);
+                handle_command(&mut panel.state, change, fps as isize);
+                assert_eq!(panel.poll(), vec![PreferencesEvent::SetFps(custom)]);
+                SendMessageW(fps, CB_SETCURSEL, usize::MAX, 0);
+                handle_command(&mut panel.state, change, fps as isize);
+                assert!(panel.poll().is_empty());
+            }
+        }
+    }
+    #[test]
     fn real_controls_represent_preferences_and_scroll_more_than_once() {
         let mut panel = PreferencesWindow::new().unwrap();
         panel.sync(PreferencesState {
@@ -3203,7 +3541,7 @@ mod tests {
             selected_pet_id: 7,
             fps: 120,
             intensity: 80,
-            show_mood: true,
+            show_bubbles: true,
             ..PreferencesState::default()
         });
         unsafe {
@@ -3214,18 +3552,22 @@ mod tests {
                 panel.state.gallery.as_ref().unwrap().item_count(),
                 CATALOG.len()
             );
+            assert!(
+                GetDlgItem(panel.hwnd, 110).is_null(),
+                "old mood bar control"
+            );
             // TBM_GETPOS is WM_USER (not exported by this windows-sys version).
             assert_eq!(SendMessageW(panel.state.intensity, WM_USER, 0, 0), 80);
             assert_eq!(
-                SendMessageW(GetDlgItem(panel.hwnd, ID_MOOD), BM_GETCHECK, 0, 0),
+                SendMessageW(GetDlgItem(panel.hwnd, ID_BUBBLES), BM_GETCHECK, 0, 0),
                 BST_CHECKED as isize
             );
             panel.sync(PreferencesState {
-                show_mood: false,
+                show_bubbles: false,
                 ..PreferencesState::default()
             });
             assert_eq!(
-                SendMessageW(GetDlgItem(panel.hwnd, ID_MOOD), BM_GETCHECK, 0, 0),
+                SendMessageW(GetDlgItem(panel.hwnd, ID_BUBBLES), BM_GETCHECK, 0, 0),
                 0
             );
             panel.sync(PreferencesState {

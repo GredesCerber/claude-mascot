@@ -76,6 +76,7 @@ pub struct Settings {
     pub target_fps: u32,
     pub hide_fullscreen: bool,
     pub show_bubbles: bool,
+    /// Legacy indicator preference, preserved when rewriting older profiles.
     pub show_mood: bool,
     pub social_enabled: bool,
     pub auto_activities: bool,
@@ -92,6 +93,8 @@ pub struct Settings {
     /// Frequency of optional activities, from quiet (0) to lively (100).
     pub activity_intensity: u8,
     pub frequencies: Frequencies,
+    /// Suppresses new automatic play without replacing personal presets.
+    pub quiet_mode: bool,
     pub paused: bool,
     pub auto_updates: bool,
     /// Download/install without a prompt only after explicit opt-in.
@@ -123,6 +126,7 @@ impl Default for Settings {
             company_sets: Vec::new(),
             activity_intensity: 50,
             frequencies: Frequencies::default(),
+            quiet_mode: false,
             paused: false,
             auto_updates: true,
             auto_install_updates: false,
@@ -131,6 +135,27 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub fn effective_frequencies(&self) -> Frequencies {
+        if self.quiet_mode {
+            Frequencies::uniform(0)
+        } else {
+            self.frequencies
+        }
+    }
+
+    /// Apply an overlay only at runtime. The saved controls retain their values.
+    pub fn apply_behavior(&self, pet: &mut crate::engine::Pet) {
+        pet.quiet_mode = self.quiet_mode;
+        pet.activity_intensity = if self.quiet_mode {
+            0
+        } else {
+            self.activity_intensity
+        };
+        pet.frequencies = self.effective_frequencies();
+        pet.auto_activities = !self.quiet_mode && self.auto_activities;
+        pet.auto_reactions = !self.quiet_mode && self.auto_reactions;
+    }
+
     pub fn startup_pets(&self, count_override: Option<usize>) -> Vec<PetAppearance> {
         let mut pets = self.pet_appearances.clone();
         if pets.is_empty() {
@@ -513,6 +538,52 @@ mod tests {
         assert_eq!(s.update_repo, DEFAULT_UPDATE_REPOSITORY);
     }
     #[test]
+    fn startup_defaults_to_play_and_keeps_a_saved_pause() {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "mascot-startup-play-{}-{timestamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("settings.json");
+
+        assert!(!Settings::load(&path).unwrap().paused);
+        assert!(!path.exists(), "loading defaults must not create a profile");
+
+        for (source, paused) in [
+            (r#"{"target_fps":240}"#, false),
+            (r#"{"target_fps":240,"paused":false}"#, false),
+            (r#"{"target_fps":240,"paused":true}"#, true),
+        ] {
+            std::fs::write(&path, source).unwrap();
+            let settings = Settings::load(&path).unwrap();
+            assert_eq!(settings.target_fps, 240);
+            assert_eq!(settings.paused, paused, "{source}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+            // A subsequent normal startup save must not reset an explicit Pause.
+            settings.save(&path).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().paused, paused);
+        }
+
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn retired_mood_bar_setting_survives_a_config_round_trip() {
+        for enabled in [false, true] {
+            let old_json = format!(r#"{{"show_mood":{enabled},"show_bubbles":false}}"#);
+            let loaded: Settings = serde_json::from_str(&old_json).unwrap();
+            let saved = serde_json::to_value(&loaded).unwrap();
+            assert_eq!(saved["show_mood"], serde_json::json!(enabled));
+            assert_eq!(saved["show_bubbles"], serde_json::json!(false));
+        }
+    }
+    #[test]
     fn legacy_update_channel_migrates_without_resetting_preferences() {
         let path = std::env::temp_dir().join(format!(
             "mascot-channel-migration-{}.json",
@@ -714,6 +785,91 @@ mod pet_appearance_tests {
 #[cfg(test)]
 mod frequency_tests {
     use super::*;
+    #[test]
+    fn pacing_quiet_mode_keeps_legacy_defaults_and_restores_custom_preferences() {
+        let mut settings: Settings = serde_json::from_str(
+            r#"{"activity_intensity":75,"frequencies":{"wandering":25,"social":100},"auto_activities":false}"#
+        ).unwrap();
+        assert!(!settings.quiet_mode);
+        let saved = settings.frequencies;
+        settings.quiet_mode = true;
+        let mut restored: Settings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(restored.quiet_mode);
+        assert_eq!(restored.frequencies, saved);
+        assert_eq!(restored.effective_frequencies(), Frequencies::uniform(0));
+        let mut p = crate::engine::Pet::new(1, Skin::Claude, crate::Vec2::default());
+        restored.apply_behavior(&mut p);
+        assert_eq!(p.activity_intensity, 0);
+        assert!(!p.auto_activities && !p.auto_reactions);
+        restored.quiet_mode = false;
+        restored.apply_behavior(&mut p);
+        assert_eq!(p.activity_intensity, 75);
+        assert_eq!(p.frequencies, saved);
+        assert!(!p.auto_activities && p.auto_reactions);
+    }
+
+    #[test]
+    fn pacing_quiet_mode_stops_new_bursts_but_allows_requested_games_and_gestures() {
+        use crate::engine::{Command, Pet, State};
+        use crate::social::{SocialCoordinator, SocialKind};
+        use crate::{Rect, Vec2, WindowInfo, World};
+
+        let settings = Settings {
+            quiet_mode: true,
+            activity_intensity: 100,
+            frequencies: Frequencies::uniform(100),
+            ..Settings::default()
+        };
+        let world = World {
+            cursor: Vec2::new(850., 1020.),
+            video_window: Some(87),
+            windows: vec![WindowInfo {
+                id: 87,
+                rect: Rect::new(100., 400., 800., 180.),
+                title: String::new(),
+                active: true,
+                fullscreen: false,
+                is_file_manager: false,
+                is_desktop_icon: false,
+            }],
+            ..World::default()
+        };
+        let mut pets = [1, 2].map(|id| {
+            let mut p = Pet::new(id, Skin::Claude, Vec2::new(190. + 110. * id as f64, 1040.));
+            p.state = State::Idle;
+            settings.apply_behavior(&mut p);
+            p
+        });
+        let mut social = SocialCoordinator::new();
+        social.frequency = settings.effective_frequencies().social;
+        for _ in 0..3600 {
+            for p in &mut pets {
+                p.update(1. / 60., &world);
+                assert_eq!(p.state, State::Idle);
+                assert!(p.social.is_none() && p.social_motion.is_none());
+            }
+            social.update(1. / 60., &mut pets, &world);
+        }
+        social.request_for(1, Some(SocialKind::Greeting));
+        social.update(0., &mut pets, &world);
+        assert_eq!(pets[0].social.unwrap().kind, SocialKind::Greeting);
+        let p = &mut pets[0];
+        p.command(Command::Wave, &world);
+        p.update(0.02, &world);
+        assert_eq!(p.state, State::Wave);
+        p.command(Command::Wander, &world);
+        p.pet();
+        assert_eq!(p.state, State::Happy);
+        p.jump();
+        assert_eq!(p.state, State::Jump);
+        let p = &mut pets[1];
+        p.command(Command::Chase, &world);
+        p.update(0.02, &world);
+        assert!(p.chase);
+        assert_eq!(p.state, State::Chase);
+    }
+
     #[test]
     fn legacy_and_custom_frequencies_round_trip() {
         let legacy: Settings = serde_json::from_str(

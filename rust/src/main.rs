@@ -814,10 +814,10 @@ mod native {
             fps: settings.target_fps,
             scale: settings.scale,
             intensity: settings.activity_intensity,
+            quiet_mode: settings.quiet_mode,
             frequencies: settings.frequencies,
             min_gap: settings.personal_space_min,
             max_gap: settings.personal_space_max,
-            show_mood: settings.show_mood,
             show_bubbles: settings.show_bubbles,
             auto_reactions: settings.auto_reactions,
             auto_activities: settings.auto_activities,
@@ -852,8 +852,7 @@ mod native {
             .iter()
             .find(|p| p.id == pet.id)
             .map_or(settings.body_color, |p| p.color);
-        pet.activity_intensity = settings.activity_intensity;
-        pet.frequencies = settings.frequencies;
+        settings.apply_behavior(&mut pet);
         Ok(Entry {
             pet,
             host: host(settings, tray)?,
@@ -928,8 +927,6 @@ mod native {
             settings.save(&o.config)?;
         }
         for entry in &mut entries {
-            entry.pet.auto_activities = settings.auto_activities;
-            entry.pet.auto_reactions = settings.auto_reactions;
             entry.pet.display_scale = settings.scale;
             if let Some(activity) = o.activity {
                 entry.pet.command(Command::Activity(activity), &world);
@@ -937,7 +934,7 @@ mod native {
         }
         let mut social = claude_mascot::social::SocialCoordinator::new();
         social.enabled = settings.social_enabled;
-        social.frequency = settings.frequencies.social;
+        social.frequency = settings.effective_frequencies().social;
         let mut behavior = BehaviorCoordinator::new(behavior_settings(
             settings.personal_space_min,
             settings.personal_space_max,
@@ -1117,7 +1114,7 @@ mod native {
                                     // Reusing the last nonzero move would fling a stationary pet.
                                     let v = d.samples.push(now, p);
                                     e.pet.drag_to(Vec2::new(p.x + d.offset.x, p.y + d.offset.y));
-                                    e.pet.release(v);
+                                    e.pet.release_from_pointer(v);
                                 } else {
                                     e.pet.pet();
                                 }
@@ -1272,7 +1269,7 @@ mod native {
                             contacts = claude_mascot::contacts::ContactCoordinator::new();
                             social = claude_mascot::social::SocialCoordinator::new();
                             social.enabled = settings.social_enabled;
-                            social.frequency = settings.frequencies.social;
+                            social.frequency = settings.effective_frequencies().social;
                             behavior = BehaviorCoordinator::new(behavior_settings(
                                 settings.personal_space_min,
                                 settings.personal_space_max,
@@ -1290,10 +1287,6 @@ mod native {
                                 settings.personal_space_max = max;
                                 save = true;
                             }
-                        }
-                        ToggleMood(value) => {
-                            settings.show_mood = value;
-                            save = true;
                         }
                         ToggleBubbles(value) => {
                             settings.show_bubbles = value;
@@ -1318,6 +1311,10 @@ mod native {
                         ToggleAutostart(value) => {
                             settings::set_autostart(value)?;
                             autostart = value;
+                        }
+                        ToggleQuietMode(value) => {
+                            settings.quiet_mode = value;
+                            save = true;
                         }
                         TogglePaused(value) => {
                             settings.paused = value;
@@ -1394,8 +1391,8 @@ mod native {
                         save = true;
                     }
                     31 => running = false,
-                    40 => {
-                        settings.paused = !settings.paused;
+                    platform::RESUME_COMMAND_ID if settings.paused => {
+                        settings.paused = false;
                         save = true;
                     }
                     41 => {
@@ -1408,10 +1405,6 @@ mod native {
                     }
                     43 => {
                         settings.show_bubbles = !settings.show_bubbles;
-                        save = true;
-                    }
-                    44 => {
-                        settings.show_mood = !settings.show_mood;
                         save = true;
                     }
                     45 => {
@@ -1577,7 +1570,7 @@ mod native {
                 contacts = claude_mascot::contacts::ContactCoordinator::new();
                 social = claude_mascot::social::SocialCoordinator::new();
                 social.enabled = settings.social_enabled;
-                social.frequency = settings.frequencies.social;
+                social.frequency = settings.effective_frequencies().social;
                 behavior = BehaviorCoordinator::new(behavior_settings(
                     settings.personal_space_min,
                     settings.personal_space_max,
@@ -1634,9 +1627,10 @@ mod native {
                         Pet::new(
                             next_id,
                             skin,
-                            Vec2::new(
-                                (world.cursor.x + 50.0).clamp(area.x + 60.0, area.right() - 60.0),
-                                area.y + 60.0,
+                            claude_mascot::company::spawn_position(
+                                area,
+                                world.cursor.x,
+                                settings.scale,
                             ),
                         ),
                         &settings,
@@ -1740,17 +1734,14 @@ mod native {
                 }
             }
             social.enabled = settings.social_enabled;
-            social.frequency = settings.frequencies.social;
+            social.frequency = settings.effective_frequencies().social;
             behavior.set_settings(behavior_settings(
                 settings.personal_space_min,
                 settings.personal_space_max,
             ));
             for entry in &mut entries {
-                entry.pet.auto_activities = settings.auto_activities;
-                entry.pet.auto_reactions = settings.auto_reactions;
+                settings.apply_behavior(&mut entry.pet);
                 entry.pet.display_scale = settings.scale;
-                entry.pet.activity_intensity = settings.activity_intensity;
-                entry.pet.frequencies = settings.frequencies;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
             let hidden = settings.hide_fullscreen && world.fullscreen_active();
@@ -1819,7 +1810,6 @@ mod native {
                     scale: settings.scale,
                     target_fps: settings.target_fps,
                     show_bubbles: settings.show_bubbles,
-                    show_mood: settings.show_mood,
                     social_enabled: settings.social_enabled,
                     auto_activities: settings.auto_activities,
                     auto_reactions: settings.auto_reactions,
@@ -1830,13 +1820,15 @@ mod native {
                     satisfaction: e.pet.satisfaction.clamp(0.0, 100.0).round() as u8,
                 });
                 e.host.set_visible(!hidden);
-                if !hidden && render_due {
-                    renderer.show_mood = settings.show_mood;
+                if hidden {
+                    e.pet.note_desktop_hidden();
+                } else if render_due {
                     let frame =
                         renderer.frame_scaled(&e.pet, settings.show_bubbles, settings.scale);
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
                     e.host.present(&frame.pixels, x, y)?;
+                    e.pet.note_desktop_presented(settings.paused);
                     presented_frames += 1;
                     if e.pet.state == claude_mascot::engine::State::Activity {
                         activity_presented_frames += 1;

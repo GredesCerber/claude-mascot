@@ -125,3 +125,32 @@ fn setting_zero_intensity_during_a_walk_stops_further_autonomous_choices() {
         assert_eq!(pet.pos, position);
     }
 }
+
+#[test]
+fn moving_pet_settles_before_sleep_and_input_can_cancel_it() {
+    let mut world = World {
+        idle_seconds: 60.0,
+        ..World::default()
+    };
+    let mut pet = grounded_pet(71);
+    pet.state = State::Walk;
+    pet.activity_intensity = 0;
+    pet.update(0.05, &world);
+    assert_eq!(pet.state, State::Sit);
+    let settled_at = pet.pos;
+    for _ in 0..4 {
+        pet.update(0.05, &world);
+        assert_eq!(pet.state, State::Sit);
+        assert_eq!(pet.pos, settled_at);
+    }
+    world.idle_seconds = 0.0;
+    pet.update(0.05, &world);
+    assert_eq!(pet.state, State::Idle);
+
+    pet.state = State::Run;
+    world.idle_seconds = 60.0;
+    for _ in 0..20 {
+        pet.update(0.05, &world);
+    }
+    assert_eq!(pet.state, State::Sleep);
+}

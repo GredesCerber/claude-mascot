@@ -31,7 +31,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     fs::create_dir_all(&out)?;
     let mut renderer = Renderer::new()?;
-    renderer.show_mood = false;
     for spec in CATALOG
         .iter()
         .filter(|spec| slugs.is_empty() || slugs.iter().any(|s| s == spec.slug))

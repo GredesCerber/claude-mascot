@@ -1394,7 +1394,6 @@ mod tests {
     fn every_catalog_scene_has_multiple_held_poses_and_clears_both_prop_layers() {
         use std::hash::{Hash, Hasher};
         let mut renderer = crate::render::Renderer::new().unwrap();
-        renderer.show_mood = false;
         for spec in &CATALOG {
             let mut pet = crate::engine::Pet::new(1, crate::engine::Skin::Claude, Vec2::default());
             pet.state = crate::engine::State::Activity;

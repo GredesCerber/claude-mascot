@@ -9,10 +9,32 @@ pub fn available_name<'a>(pets: impl IntoIterator<Item = (u64, Option<&'a str>)>
                 .unwrap_or_else(|| crate::localized_format!("Claude #{id}", "Клод №{id}"))
         })
         .collect();
+    // Saved names are literal, even after a language switch. Reserve each
+    // default number in both languages without rewriting anyone's name.
     (1..=used.len() + 1)
-        .map(|number| crate::localized_format!("Claude #{number}", "Клод №{number}"))
-        .find(|name| !used.contains(name))
+        .find_map(|number| {
+            let en = format!("Claude #{number}");
+            let ru = format!("Клод №{number}");
+            if used.contains(&en) || used.contains(&ru) {
+                return None;
+            }
+            Some(if crate::language::russian() { ru } else { en })
+        })
         .unwrap()
+}
+/// Initial feet anchor when adding one pet next to the cursor.
+pub fn spawn_position(area: Rect, cursor_x: f64, scale: f64) -> Vec2 {
+    let inset = 60.0_f64.max(40.0 * scale);
+    let x = if area.w <= 2.0 * inset {
+        area.x + area.w * 0.5
+    } else {
+        (cursor_x + 50.0).clamp(area.x + inset, area.right() - inset)
+    };
+    Vec2::new(x, area.y + row_height(scale).min(area.h))
+}
+
+fn row_height(scale: f64) -> f64 {
+    (60.0 * scale).max(55.0 * scale + 8.0)
 }
 /// Arrange up to eight pets without body contacts when the work area permits.
 pub fn positions(area: Rect, scale: f64, count: usize) -> Vec<Vec2> {
@@ -21,7 +43,7 @@ pub fn positions(area: Rect, scale: f64, count: usize) -> Vec<Vec2> {
         return Vec::new();
     }
     let width = 80.0 * scale;
-    let height = (60.0 * scale).max(55.0 * scale + 8.0);
+    let height = row_height(scale);
     let columns = ((area.w / width).floor() as usize).clamp(1, count);
     let rows = count.div_ceil(columns);
     let x_step = width.min(area.w / columns as f64);
@@ -58,6 +80,25 @@ mod tests {
         );
     }
     #[test]
+    fn switching_languages_preserves_number_slots_but_not_custom_name_suffixes() {
+        use crate::language::{set, Language};
+
+        set(Language::Russian);
+        assert_eq!(
+            available_name([(1, None), (15, Some("Claude #2"))]),
+            "Клод №3"
+        );
+        set(Language::English);
+        assert_eq!(
+            available_name([(1, None), (21, Some("Клод №2"))]),
+            "Claude #3"
+        );
+        assert_eq!(
+            available_name([(1, None), (21, Some("Клод №2 мой")), (7, Some("Клод №3"))]),
+            "Claude #2"
+        );
+    }
+    #[test]
     fn all_supported_scales_and_counts_fit_without_contacts() {
         for area in [
             Rect::new(0.0, 0.0, 1920.0, 1080.0),
@@ -80,6 +121,23 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn adding_a_pet_centers_it_in_a_tiny_work_area() {
+        let area = Rect::new(-120.0, -200.0, 30.0, 20.0);
+        assert_eq!(spawn_position(area, -100.0, 1.0), Vec2::new(-105.0, -180.0));
+    }
+    #[test]
+    fn adding_a_pet_keeps_the_scaled_body_visible_near_monitor_edges() {
+        let area = Rect::new(-1920.0, -200.0, 1920.0, 1080.0);
+        for scale in [3.0, 2.0, 1.5, 1.0, 0.75] {
+            for cursor_x in [area.x, area.right() - 1.0, area.right() + 50.0] {
+                let p = spawn_position(area, cursor_x, scale);
+                assert!(p.x - 38.0 * scale >= area.x && p.x + 38.0 * scale <= area.right());
+                assert!(p.y - (55.0 * scale + 8.0) >= area.y && p.y <= area.bottom());
+            }
+        }
+        assert_eq!(spawn_position(area, -900.0, 1.0).x, -850.0);
     }
     #[test]
     fn tiny_work_area_is_bounded_and_never_panics() {

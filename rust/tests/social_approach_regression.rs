@@ -249,3 +249,75 @@ fn closing_window_during_approach_releases_both_pets() {
         .all(|p| p.social.is_none() && p.social_motion.is_none()));
     assert_eq!(s.stats.started, 0);
 }
+
+fn invited_pair() -> (World, Vec<Pet>, SocialCoordinator) {
+    let (w, mut pets, mut s, _, _) = setup(1.0);
+    pets[1].pos.x = 690.0;
+    s.frequency = 50;
+    for _ in 0..44 {
+        s.update(0.05, &mut pets, &w);
+    }
+    assert!(matches!(
+        pets[0].social_motion,
+        Some(SocialMotion::Run { .. })
+    ));
+    (w, pets, s)
+}
+
+#[test]
+fn courtesy_lost_invitation_looks_once_at_the_last_position_then_releases() {
+    for removed in [false, true] {
+        let (w, mut pets, mut s) = invited_pair();
+        if removed {
+            pets.pop();
+        } else {
+            pets[1].pos.x = 1000.;
+        }
+        s.update(0.01, pets.iter_mut().rev(), &w);
+        assert!(pets
+            .iter()
+            .all(|p| p.social.is_none() && p.social_motion.is_none()));
+        assert_eq!(pets[0].state, State::LookAround);
+        assert_eq!(pets[0].attention_target.unwrap().x, 690.);
+        assert!(pets[0].bubble.is_none());
+        if !removed {
+            pets[1].pos.x = 460.;
+        }
+        for _ in 0..14 {
+            pets[0].update(0.05, &w);
+            s.update(0.05, &mut pets, &w);
+            s.update(0.0, &mut pets, &w);
+        }
+        assert_eq!(pets[0].state, State::Idle);
+        assert!(pets[0].attention_target.is_none());
+        assert_eq!(s.stats.started, 0);
+        assert_eq!(s.stats.completed, 0);
+    }
+}
+
+#[test]
+fn courtesy_no_glance_on_manual_invite_disable_or_interruption() {
+    for action in 0..4 {
+        let (w, mut pets, mut s) = invited_pair();
+        pets.pop();
+        match action {
+            0 => pets[0].command(Command::Sit, &w),
+            1 => pets[0].drag_to(Vec2::new(305., 500.)),
+            2 => s.frequency = 0,
+            _ => s.enabled = false,
+        }
+        s.update(0.05, &mut pets, &w);
+        assert_eq!(
+            pets[0].state,
+            [State::Sit, State::Thrown, State::Idle, State::Idle][action]
+        );
+        assert!(pets[0].attention_target.is_none());
+    }
+    let (w, mut pets, mut s, _, _) = setup(1.);
+    s.request_for(1, Some(SocialKind::Greeting));
+    s.update(0., &mut pets, &w);
+    pets.pop();
+    s.update(0.05, &mut pets, &w);
+    assert_eq!(pets[0].state, State::Idle);
+    assert!(pets[0].attention_target.is_none());
+}

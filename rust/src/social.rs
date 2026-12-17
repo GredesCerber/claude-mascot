@@ -7,6 +7,9 @@ use crate::{
 const CAP: usize = 8;
 const TICK: f64 = 0.1;
 const INITIAL_DELAY: f64 = 2.0;
+// A long scene can use up its entire start-based cooldown. Give both pets
+// a brief break between games so they can finish the reaction and settle.
+const COMPLETED_PAIR_REST: f64 = 2.0;
 const MAX_DISTANCE: f64 = 600.0;
 const GRAVITY: f64 = crate::engine::GRAVITY;
 const PAIR_CAP: usize = CAP * (CAP - 1) / 2;
@@ -54,6 +57,15 @@ pub struct SocialActivity {
     pub elapsed: f64,
     /// Vector from this pet's feet to its partner's feet, in desktop pixels.
     pub partner_offset: Vec2,
+}
+
+pub(crate) const SIGN_OFF_DURATION: f64 = 5.0 / 12.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SignOff {
+    pub role: SocialRole,
+    pub started: f64,
+    pub direction: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,6 +157,7 @@ struct Approach {
     kind: SocialKind,
     support: Rect,
     target_x: f64,
+    last_seen: Vec2,
     elapsed: f64,
     scales: [f64; 2],
     manual: bool,
@@ -1582,6 +1595,7 @@ impl SocialCoordinator {
             kind,
             support,
             target_x,
+            last_seen: b.eye_position(),
             elapsed: 0.0,
             scales: [a.display_scale, b.display_scale],
             manual,
@@ -1657,7 +1671,19 @@ impl SocialCoordinator {
         let Some(mut a) = self.approach else { return };
         let reply_now = a.elapsed < REPLY_DELAY && a.elapsed + dt >= REPLY_DELAY;
         a.elapsed += dt;
-        let positions = find(refs, n, a.a).zip(find(refs, n, a.b));
+        let initiator = find(refs, n, a.a);
+        let partner = find(refs, n, a.b);
+        let positions = initiator.zip(partner);
+        // An automatic invite is local. Do not keep walking to a stale
+        // destination when the friend has gone elsewhere. Manual requests
+        // deliberately allow longer approaches and retain their own feedback.
+        let lost_friend = !a.manual
+            && positions.is_none_or(|(i, j)| {
+                let p = refs[i].as_deref().unwrap();
+                let q = refs[j].as_deref().unwrap();
+                !near_on_support(p, q, world)
+                    || pair_distance(p, q) > NEARBY_APPROACH_DISTANCE * pair_scale(p, q)
+            });
         let valid = positions.is_some_and(|(i, j)| {
             let p = refs[i].as_deref().unwrap();
             let q = refs[j].as_deref().unwrap();
@@ -1682,13 +1708,47 @@ impl SocialCoordinator {
             !approach_path_clear(refs, n, a, refs[i].as_deref().unwrap().pos.x)
         });
         if !valid
+            || lost_friend
             || a.elapsed > 12.0
             || blocked
             || self.request.is_some()
             || (!a.manual && self.frequency == 0)
         {
+            let glance = initiator.filter(|&i| {
+                let pet = refs[i].as_deref().unwrap();
+                lost_friend
+                    && self.request.is_none()
+                    && self.frequency > 0
+                    && pet.social.is_some_and(|scene| {
+                        scene.partner_id == a.b
+                            && scene.kind == SocialKind::Greeting
+                            && scene.role == SocialRole::Initiator
+                    })
+                    && matches!(pet.state, State::Social | State::Run)
+                    && pet.socially_supported(world)
+                    && support_rect_matches(pet, a.support, world)
+                    && willing_to_socialize(pet)
+            });
             self.approach = None;
             self.clear_approach(a, refs, n, world);
+            if let Some(i) = glance {
+                let pet = refs[i].as_deref_mut().unwrap();
+                if available_on_support(pet, world) && pet.state == State::Idle {
+                    pet.state = State::LookAround;
+                    pet.state_duration = 0.65;
+                    pet.attention_time = pet.state_duration;
+                    pet.attention_target = Some(a.last_seen);
+                    if pet.bubble.as_deref().is_some_and(|text| {
+                        crate::dialogue::SpeechEvent::SocialInvite
+                            .lines()
+                            .contains(&text)
+                    }) {
+                        pet.bubble = None;
+                        pet.bubble_time = 0.0;
+                    }
+                    cooldown(&mut self.cooldowns, a.a, 3.0);
+                }
+            }
             if a.manual && valid && (a.elapsed > 12.0 || blocked) && self.request.is_none() {
                 if let Some(i) = find(refs, n, a.a) {
                     refs[i]
@@ -1721,6 +1781,7 @@ impl SocialCoordinator {
                     .unwrap()
                     .say_social(SocialKind::Greeting, SocialRole::Partner);
             }
+            a.last_seen = refs[j].as_deref().unwrap().eye_position();
             self.approach = Some(a);
         }
     }
@@ -1933,6 +1994,7 @@ impl SocialCoordinator {
                         .is_some_and(|s| s.partner_id == if id == p.a { p.b } else { p.a })
                     {
                         pet.social = None;
+                        pet.sign_off = None;
                         if pet.state == State::Social
                             || (matches!(p.kind, SocialKind::Tag | SocialKind::RoughPlay)
                                 && pet.state == State::Run)
@@ -1941,6 +2003,28 @@ impl SocialCoordinator {
                                 && pet.state == State::Laptop)
                         {
                             pet.set_social_end(world);
+                        }
+                        // Complete the pair first. These five render ticks do not
+                        // extend the game, own the actors or affect their mood.
+                        if completed
+                            && owns_marker
+                            && pet.state == State::Idle
+                            && matches!(
+                                p.kind,
+                                SocialKind::HighFive
+                                    | SocialKind::DanceTogether
+                                    | SocialKind::ShareLaptop
+                            )
+                        {
+                            pet.sign_off = Some(SignOff {
+                                role: if id == p.a {
+                                    SocialRole::Initiator
+                                } else {
+                                    SocialRole::Partner
+                                },
+                                started: pet.time,
+                                direction: pet.facing,
+                            });
                         }
                     }
                 }
@@ -1974,6 +2058,16 @@ impl SocialCoordinator {
             }
         }
         if completed {
+            for id in [p.a, p.b] {
+                let remaining = self
+                    .cooldowns
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map_or(0.0, |c| c.remaining);
+                if remaining < COMPLETED_PAIR_REST {
+                    cooldown(&mut self.cooldowns, id, COMPLETED_PAIR_REST);
+                }
+            }
             self.stats.completed += 1;
         } else {
             self.stats.cancelled += 1;
@@ -2185,7 +2279,7 @@ fn active_play_willing(p: &Pet) -> bool {
         && p.satisfaction >= 55.0
         && p.behavior_manual_lock <= 0.0
 }
-fn duration(k: SocialKind) -> f64 {
+pub(crate) fn duration(k: SocialKind) -> f64 {
     match k {
         SocialKind::Greeting => 4.0,
         SocialKind::HighFive => 2.0,
@@ -2587,5 +2681,160 @@ mod tower_selection_tests {
             seen.insert(coordinator.tower.unwrap().len);
         }
         assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![2, 3, 4, 5]);
+    }
+}
+
+#[cfg(test)]
+mod full_life_pair_tests {
+    use super::*;
+    use crate::{
+        behavior::{BehaviorCoordinator, BehaviorSettings},
+        contacts::ContactCoordinator,
+        engine::Command,
+        settings::{Frequencies, Settings},
+    };
+
+    struct Day {
+        world: World,
+        pets: [Pet; 2],
+        social: SocialCoordinator,
+        contacts: ContactCoordinator,
+        behavior: BehaviorCoordinator,
+    }
+
+    impl Day {
+        fn new() -> Self {
+            let mut day = Self {
+                world: World::default(),
+                pets: [(1, 300.0), (2, 440.0)].map(|(id, x)| {
+                    let mut p = Pet::new(id, Skin::Claude, Vec2::new(x, 1040.0));
+                    p.state = State::Idle;
+                    p
+                }),
+                social: SocialCoordinator::new(),
+                contacts: ContactCoordinator::new(),
+                behavior: BehaviorCoordinator::new(BehaviorSettings::default()),
+            };
+            day.apply(&Settings {
+                activity_intensity: 100,
+                frequencies: Frequencies {
+                    social: 100,
+                    ..Frequencies::uniform(0)
+                },
+                auto_activities: false,
+                auto_reactions: false,
+                ..Settings::default()
+            });
+            day
+        }
+
+        fn apply(&mut self, settings: &Settings) {
+            for p in &mut self.pets {
+                settings.apply_behavior(p);
+            }
+            self.social.frequency = settings.effective_frequencies().social;
+        }
+
+        fn request(&mut self, kind: SocialKind) {
+            self.social.request_for(1, Some(kind));
+            self.social.update(0.0, &mut self.pets, &self.world);
+        }
+
+        fn frame(&mut self) {
+            let dt = 1.0 / crate::timing::SIMULATION_HZ as f64;
+            for pet in &mut self.pets {
+                pet.update(dt, &self.world);
+            }
+            self.contacts.update(dt, &mut self.pets, &self.world);
+            self.behavior.update(dt, &mut self.pets, &self.world);
+            self.social.update(dt, &mut self.pets, &self.world);
+        }
+    }
+
+    #[test]
+    fn full_life_pair_can_sign_off_rest_and_meet_again_at_fastest_settings() {
+        let mut d = Day::new();
+        d.request(SocialKind::DanceTogether);
+        assert_eq!(d.social.stats.started, 1);
+        let end_limit = ((duration(SocialKind::DanceTogether) + 0.5)
+            * crate::timing::SIMULATION_HZ as f64) as usize;
+        for _ in 0..end_limit {
+            d.frame();
+            if d.social.stats.completed > 0 {
+                break;
+            }
+        }
+        assert_eq!(d.social.stats.completed, 1);
+        assert_eq!(d.social.stats.cancelled, 0);
+        assert!(d.pets.iter().all(|p| p.sign_off.is_some()));
+        for _ in 0..(crate::timing::SIMULATION_HZ * 7 / 4) {
+            d.frame();
+            assert_eq!(d.social.stats.started, 1, "new invitation during rest");
+            assert!(d.pets.iter().all(|p| p.social.is_none()));
+        }
+        assert!(d.pets.iter().all(|p| p.sign_off.is_none()));
+        for _ in 0..crate::timing::SIMULATION_HZ {
+            d.frame();
+            if d.social.stats.started > 1 {
+                break;
+            }
+        }
+        assert_eq!(d.social.stats.started, 2, "both friends are eligible again");
+    }
+
+    #[test]
+    fn full_life_quiet_keeps_commands_and_ends_an_interrupted_game_cleanly() {
+        let mut d = Day::new();
+        d.request(SocialKind::DanceTogether);
+        d.apply(&Settings {
+            quiet_mode: true,
+            activity_intensity: 100,
+            frequencies: Frequencies::uniform(100),
+            ..Settings::default()
+        });
+        d.frame();
+        assert!(d.pets.iter().all(|p| p.social.is_some()));
+        d.pets[0].command(Command::Sleep, &d.world);
+        d.frame();
+        assert_eq!(d.pets[0].state, State::Sleep);
+        assert_eq!(d.social.stats.cancelled, 1);
+        assert!(d
+            .pets
+            .iter()
+            .all(|p| p.social.is_none() && p.social_motion.is_none() && p.sign_off.is_none()));
+
+        d.pets[0].command(Command::Wander, &d.world);
+        let idle_positions = d.pets.each_ref().map(|p| p.pos);
+        for _ in 0..(crate::timing::SIMULATION_HZ * 30) {
+            d.frame();
+            assert_eq!(d.social.stats.started, 1);
+            assert!(d.pets.iter().all(|p| p.state == State::Idle
+                && p.social.is_none()
+                && p.social_motion.is_none()));
+        }
+        assert_eq!(d.pets.each_ref().map(|p| p.pos), idle_positions);
+
+        // Quiet is not pause: a requested game finishes, an immediate second
+        // request can override the automatic rest, and a manual Wave wins.
+        d.request(SocialKind::DanceTogether);
+        assert_eq!(d.social.stats.started, 2);
+        for _ in 0..(crate::timing::SIMULATION_HZ * 5) {
+            d.frame();
+            if d.social.stats.completed > 0 {
+                break;
+            }
+        }
+        assert_eq!(d.social.stats.completed, 1);
+        assert!(d.pets.iter().all(|p| p.sign_off.is_some()));
+        d.request(SocialKind::Greeting);
+        assert_eq!(d.social.stats.started, 3);
+        d.pets[1].command(Command::Wave, &d.world);
+        d.frame();
+        assert_eq!(d.pets[1].state, State::Wave);
+        assert_eq!(d.social.stats.cancelled, 2);
+        assert!(d
+            .pets
+            .iter()
+            .all(|p| p.sign_off.is_none() && p.social.is_none()));
     }
 }

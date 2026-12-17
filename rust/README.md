@@ -73,7 +73,7 @@ the pets running. Intensity changes optional behavior frequency, not FPS.
 | Behavior | Wander, sit, sleep, climb, chase the cursor |
 | Friends | Invite another Claude (up to eight), remove the selected pet |
 | Friends → Group activities | Greeting, high-five, dance together, share a laptop, comfort a friend, tag, group tower, leapfrog, friendly rough play |
-| Settings | Scale, speech, mood meter, fullscreen hiding, startup, frame rate |
+| Settings | Scale, speech, fullscreen hiding, startup, frame rate |
 
 Laptop opens for 1 second, types for 8 seconds and closes for 1 second.
 Stretch lasts 2.5 seconds; look around lasts 2 seconds. These activities can
@@ -141,6 +141,11 @@ English is the default. Open **Settings → System & FPS → Language / Язык
 to switch to **Русский** or back to **English**. The change takes effect
 immediately and is saved. Gallery search understands both languages.
 
+
+On first launch with no saved profile, the mascot starts unpaused. Installed
+copies and downloaded executables share the same per-user preferences; a
+saved pause is kept after an update or reinstall. While paused, right-click
+the mascot or its tray icon and choose **Resume** / **Продолжить**.
 
 Preferences: `%LOCALAPPDATA%\claude-mascot-rust\settings.json`,
 separate from Python. Legacy pet selections now load as Claude.
