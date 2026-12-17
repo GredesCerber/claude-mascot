@@ -1316,7 +1316,7 @@ mod coffee_tests {
         let when = 19. / 12.;
         draw_foreground(&mut a, 1, when, 1.0, 3.5);
         draw_foreground(&mut b, 1, when, -1.0, 3.5);
-        assert!(a.pixels.iter().any(|&p| p == 0xFFF2D4A2));
+        assert!(a.pixels.contains(&0xFFF2D4A2));
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
                 assert_eq!(a.pixels[y * WIDTH + x], b.pixels[y * WIDTH + WIDTH - 1 - x]);
