@@ -52,7 +52,7 @@ fn track(id: usize, n: usize) -> [i8; 8] {
             (42, [0, 0, -10, -9, 7, -9, 0, 0]),
             (44, [0, 0, -10, -10, 8, -10, 0, 0]),
             (46, [0, 0, -9, -9, 7, -9, 0, 0]),
-            (48, REST),
+            (47, REST),
         ],
         // Listen → alternate two toe-weight cycles → stop, then little salute.
         62 => &[
