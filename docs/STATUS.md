@@ -19,9 +19,9 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
 ## Next steps
 
 - After both merge: check the README renders on GitHub (GIF, badges, links).
-- Open question for the owner: `rust/assets/activity-scenes.bin` holds records derived
-  from the third-party Claude Mascot Pack (getillustrations.com) and is public. Check the
-  pack's license allows that, or remove it from the repository.
+- Decision (owner, 2026-12-20): outside works were only an inspiration; README, LICENSE
+  and ATTRIBUTION do not name them. `rust/docs/activity-pack.md` still describes an
+  imported pack and links to outside sources; clean it up if the owner wants.
 - Optional later: roadmap issues (public posts need the owner's yes), archive old
   `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md, pin a toolchain.
 
