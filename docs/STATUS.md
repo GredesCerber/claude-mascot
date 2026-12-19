@@ -20,8 +20,12 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
 
 - After both merge: check the README renders on GitHub (GIF, badges, links).
 - Decision (owner, 2026-12-20): outside works were only an inspiration; README, LICENSE
-  and ATTRIBUTION do not name them. `rust/docs/activity-pack.md` still describes an
-  imported pack and links to outside sources; clean it up if the owner wants.
+  and ATTRIBUTION do not name them.
+- PR #10 `chore/drop-imported-scenes`: removes the embedded scene data, its importer and
+  the dead fallback renderer; docs no longer name outside sources. All 3770 activity
+  frames byte-identical before/after. Merge together with PR #9 (its LICENSE no longer
+  lists those files). Git history and published release binaries still contain the
+  data; rewriting history was discussed, not approved.
 - Optional later: roadmap issues (public posts need the owner's yes), archive old
   `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md, pin a toolchain.
 
