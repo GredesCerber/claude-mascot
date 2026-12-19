@@ -10,8 +10,20 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
 
 ## In progress
 
-- PR A `docs/agent-handoff`: AGENTS.md, CLAUDE.md, this file, legacy Python notes moved.
-- Next: PR B `docs/portfolio-readme` (hero GIF, README EN/RU, LICENSE).
+- PR #8 `docs/agent-handoff`: AGENTS.md, CLAUDE.md, this file, legacy Python notes moved.
+  Waiting for the owner to merge.
+- PR #9 `docs/portfolio-readme`: hero GIF (`rust/examples/readme_hero.rs`), README.md,
+  README.ru.md, LICENSE (MIT with exclusions), ATTRIBUTION.md. Local fmt, clippy and
+  523 tests green. Waiting for CI and the owner's merge.
+
+## Next steps
+
+- After both merge: check the README renders on GitHub (GIF, badges, links).
+- Open question for the owner: `rust/assets/activity-scenes.bin` holds records derived
+  from the third-party Claude Mascot Pack (getillustrations.com) and is public. Check the
+  pack's license allows that, or remove it from the repository.
+- Optional later: roadmap issues (public posts need the owner's yes), archive old
+  `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md, pin a toolchain.
 
 ## Facts found (2026-12-19)
 
