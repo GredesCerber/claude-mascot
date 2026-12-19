@@ -1,0 +1,88 @@
+# Status
+
+Updated: 2026-12-19
+
+## Current goal
+
+Bring the repository to portfolio level: a bilingual README (English + Russian) with an
+animated hero GIF and an honest section on what was built on top of the original
+kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
+
+## In progress
+
+- PR A `docs/agent-handoff`: AGENTS.md, CLAUDE.md, this file, legacy Python notes moved.
+- Next: PR B `docs/portfolio-readme` (hero GIF, README EN/RU, LICENSE).
+
+## Facts found (2026-12-19)
+
+- GitHub reports the repo as **not a fork** (`fork: false`, no parent): there is no fork
+  network to leave. The link to the original exists only in README / ATTRIBUTION.md.
+- **No issues** exist (open or closed) in this repo or in the original. Nothing to triage.
+- Original: 10 commits by kerimovernes on 2026-10-19 (ending d89e93b), Python/PyQt6,
+  ~2.5k lines, two characters (Claude and Tagilla), no tests, CI or releases.
+- On top: 184 commits (2026-11-04 .. 2026-12-17), native Rust Windows rewrite, 28
+  `rust-v*` releases (0.7.1 .. 0.15.0), MSI + verified updater, 78 activities,
+  settings UI and Gallery, EN/RU UI, 524 `#[test]`, ~42k lines in `rust/src`.
+  CI on `main` and release 0.15.0: green.
+- Root `CLAUDE.md` described the legacy Python version and was stale for the Rust app.
+- No pinned Rust toolchain (CI uses `stable`).
+- Release assets: about 250 downloads in total, 0 stars (2026-12-19).
+
+## Plan (approved 2026-12-19)
+
+**Goal:** a visitor understands in 10 seconds what this is, sees it move, can install it,
+and sees clearly which work is mine versus the original.
+
+**In v1:**
+1. Agent hand-off files: `AGENTS.md` (rules for the Rust project, written from the
+   current code and CONTRIBUTING), `CLAUDE.md` → `@AGENTS.md`; the Python-era notes from
+   the old `CLAUDE.md` move unchanged to `docs/legacy-python-agent-notes.md` (git mv,
+   history kept) and `LEGACY-PYTHON.md` links to them, so nothing is lost.
+   `docs/STATUS.md` (this file).
+2. Hero GIF: a separate example `rust/examples/readme_hero.rs` (the existing gallery
+   command stays as is). It scripts a real headless simulation like `tower()` in
+   `readme_gallery.rs`: a small work area, explicit requests (walk, wave, tower), and an
+   error if the scene does not form. Renders with the app's renderer, bubbles off,
+   nearest-neighbor scaling, one exact global palette (fails above 256 colors instead of
+   quantizing), 20-25 fps, 8-12 s, about 800x300, target under 1.5 MB. Run twice locally
+   and compare bytes to confirm it is deterministic. Documented in `docs/images/README.md`
+   (that file is made English-only). No screen recording of the real desktop.
+3. `README.md` (English) restructured: hero GIF, badges (CI, latest release, downloads,
+   platform), short pitch, features, install, controls, a **"What I built on top of the
+   original"** section (original vs now table, timeline, key numbers, links to commits /
+   releases), technical highlights (simulation independent of the Win32 layer, FPS-
+   independent physics, headless CI on Ubuntu, verified updates, MSI), credits.
+   Fix the "75 scenes from the original pack" wording (they come from an imported pack,
+   not the Python original).
+4. `README.ru.md`: full Russian version, same structure; language switch links at the top
+   of both.
+5. Light hygiene: `ATTRIBUTION.md` in English (a Russian copy goes into README.ru.md).
+   Numbers in the README are stamped "as of v0.15.0".
+
+**Left out of v1 (proposed separately):** feature work or bug fixes in the app; translating `CONTRIBUTING.md`; GitHub
+issues for a roadmap (posting public content needs the owner's yes); moving the many
+`rust/docs/verification-*.md` / `handoffs/` into an archive; social preview image (web UI only);
+pinning a toolchain.
+
+**Architecture choice:** reuse the app's own renderer and simulation for every image, as
+the existing gallery already does, so the GIF shows real behavior and can be regenerated
+after any visual change. Adding a GIF encoder means a new dependency only for the example
+(`[dev-dependencies] gif`), the shipped exe is unchanged.
+
+**Steps / PRs:**
+1. PR A `docs/agent-handoff`: AGENTS.md, CLAUDE.md, docs/STATUS.md, legacy notes moved.
+2. PR B `docs/portfolio-readme`: hero GIF generator + GIF, README.md, README.ru.md,
+   CONTRIBUTING/ATTRIBUTION in English. Checks: `cargo fmt --check`, `cargo clippy
+   --all-targets -D warnings`, `cargo test --locked`, CI green, README rendered on GitHub
+   reviewed via the PR branch, all links checked.
+3. Update this file; owner merges.
+
+**Decisions (owner, 2026-12-19):**
+- LICENSE: MIT for the owner's own work (the Rust app and later files); the original
+  kerimovernes Python files are explicitly not covered. Added in PR B.
+- "What I built" mentions AI-assisted development in one line.
+
+**Risks:**
+- Trademark: README must keep saying it is a community project, not affiliated with
+  Anthropic (already does).
+- GIF size vs quality; GitHub renders large GIFs slowly.
