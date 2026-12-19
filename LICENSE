@@ -35,12 +35,7 @@ It does not cover:
   license: `mascot.py`, `platform_linux.py`, `platform_windows.py`,
   `kwin_windows.js`, `preview.py`, `preview.png`, `tools/make_sprite.py`, and the
   root `install.*` and `uninstall.*` scripts. Their rights stay with their author.
-- Material from the third-party Claude Mascot Pack
-  (https://getillustrations.com/illustration-pack/claude-mascot-pack): the source
-  records `rust/assets/activity-scenes.bin` and
-  `rust/assets/activity-pack-manifest.json`, and the visual designs of the 75 scenes
-  derived from it (in `rust/src/pack_actions/` and the images that show them). The
-  MIT license applies to the code that draws them, not to those designs. See
-  `rust/docs/activity-pack.md`.
+- The binary scene data in `rust/assets/activity-scenes.bin` and
+  `rust/assets/activity-pack-manifest.json`.
 - The Claude name and character likeness, which belong to Anthropic. This project
   is not affiliated with or endorsed by Anthropic.

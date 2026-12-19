@@ -137,10 +137,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 - **Social play and physics.** Contacts, impulses, bounces and dizzy recovery; pair
   scheduling for up to eight pets; towers and leapfrog that run through the same
   coordinator as everything else ([social play](rust/docs/social-play.md)).
-- **78 authored animations.** 75 scenes reinterpreted from the third-party
-  [Claude Mascot Pack](https://getillustrations.com/illustration-pack/claude-mascot-pack)
-  plus three new ones, all drawn in code with shared hand geometry and redrawn in 0.15.0
-  ([activity pack](rust/docs/activity-pack.md)).
+- **78 authored animations.** Every scene is drawn in code with shared hand geometry
+  and its own start, action and ending; all of them were redrawn in 0.15.0.
 - **Release pipeline.** Tag-driven GitHub Actions build the EXE, MSI and ZIP, publish
   SHA256SUMS and verify asset digests. The app installs updates itself: the portable EXE
   is replaced with rollback on failure, MSI upgrades go through Windows Installer and
@@ -183,8 +181,8 @@ root; see [LEGACY-PYTHON.md](LEGACY-PYTHON.md). Credits and asset provenance are
 [ATTRIBUTION.md](ATTRIBUTION.md).
 
 The code and documentation I added are released under the [MIT License](LICENSE). The
-original Python files, the Claude Mascot Pack material and the scene designs derived
-from it, and the Claude character are not covered; see the license file for details.
+original Python files and the Claude character are not covered; see the license file
+for details.
 
 This is an independent community project. It is not an official Anthropic product,
 and Claude is a trademark of Anthropic.
