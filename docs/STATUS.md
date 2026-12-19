@@ -8,25 +8,20 @@ Bring the repository to portfolio level: a bilingual README (English + Russian) 
 animated hero GIF and an honest section on what was built on top of the original
 kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
 
-## In progress
+## Done (2026-12-20)
 
-- PR #8 `docs/agent-handoff`: AGENTS.md, CLAUDE.md, this file, legacy Python notes moved.
-  Waiting for the owner to merge.
-- PR #9 `docs/portfolio-readme`: hero GIF (`rust/examples/readme_hero.rs`), README.md,
-  README.ru.md, LICENSE (MIT with exclusions), ATTRIBUTION.md. Local fmt, clippy and
-  523 tests green. Waiting for CI and the owner's merge.
+- PR #8 (agent hand-off files), PR #10 (imported scene data and dead fallback removed),
+  PR #9 (README EN/RU, hero GIF, LICENSE) merged into `main`. README, GIF, badges,
+  images and license verified on the GitHub repo page after the merge.
+- Decision (owner, 2026-12-20): outside works were only an inspiration; docs do not
+  name them. Git history is not rewritten: the removed data stays in old commits and
+  in published release binaries.
 
-## Next steps
+## Next steps (optional)
 
-- After both merge: check the README renders on GitHub (GIF, badges, links).
-- Decision (owner, 2026-12-20): outside works were only an inspiration; README, LICENSE
-  and ATTRIBUTION do not name them.
-- PR #10 `chore/drop-imported-scenes`: removes the embedded scene data, its importer and
-  the dead fallback renderer; docs no longer name outside sources. All 3770 activity
-  frames byte-identical before/after. Merge together with PR #9 (its LICENSE no longer
-  lists those files). Git history and published release binaries still contain the
-  data; rewriting history was discussed, not approved.
-- Optional later: roadmap issues (public posts need the owner's yes), archive old
+- Repo "About" text still says "Community fork of kerimovernes/claude-mascot"; changing
+  it is a repo setting (owner's yes).
+- Roadmap issues (public posts need the owner's yes), archive old
   `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md, pin a toolchain.
 
 ## Facts found (2026-12-19)
