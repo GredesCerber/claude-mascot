@@ -1,10 +1,11 @@
 # Pixel activities
 
-The catalog contains 78 activities: 75 stable source concepts plus three new
-procedural scenes (flag, confetti stomp, dumbbell workout). Original IDs 0–74
-are preserved. All 75 source concepts now have authored start/action/end
-sequences in `src/pack_actions/simple.rs` and `advanced.rs`; they are not a
-single per-category sparkle applied to static art.
+The catalog contains 78 activities with stable IDs 0–77. Scenes 0–74 have authored
+start/action/end sequences in `src/pack_actions/` (`simple.rs`, `advanced.rs` and the
+gallery modules); scenes 75–77 (flag, confetti stomp, dumbbell workout) live in
+`showcase.rs`. Everything is procedural pixel art drawn by the renderer: the app
+loads no image or SVG files, and no bodies, faces, other people or pets are painted
+by the activity layer.
 
 `pack_actions::Frame` shares physical palm geometry with the canonical renderer.
 Props have back and foreground passes; the latter holds cups, glasses and
@@ -12,29 +13,15 @@ costume edges without replacing the body or eyes. An activity's visual rig
 ignores residual impact squash/rotation, while physics values keep updating.
 Positions use whole logical pixels and the shared 12Hz pose clock. Mirroring
 moves held objects and hands together; readable sign lettering stays readable.
-User body colors apply to every pose, and no secondary humans/pets are painted.
+User body colors apply to every pose.
 
-The procedural scenes in `showcase.rs` use separate timed beats for the waving
-flag, two hand-launched confetti bursts and two dumbbell repetitions. They are
-original interpretations informed by
-[the Codrops motion study](https://tympanus.net/codrops/2026/05/05/reverse-engineering-claude-ais-mascot-animations-with-svg-and-gsap/),
-not imported SVG bodies or JavaScript animations. Grounded walking/jumping keeps
-the existing physics and now has a short palm settling pose on touchdown.
+The scenes in `showcase.rs` use separate timed beats for the waving flag, two
+hand-launched confetti bursts and two dumbbell repetitions. Grounded
+walking/jumping keeps the existing physics and has a short palm settling pose on
+touchdown.
 
-## Source records
-
-The user-supplied 75-image pack is recorded in `assets/activity-scenes.bin`.
-The importer and sanitized props remain as the legacy fallback/reference path.
-The authored activities replace these props at runtime; no source image/SVG
-is loaded from the user's filesystem. To rebuild source records with Python:
-
-```powershell
-python rust/tools/Import-ActivityPack.py
-```
-
-The default source is sibling `work/idea-pack/claude-mascot-pack-SVG`. The importer
-expects exactly 75 SVGs on the original source grid; changing their sorted order
-would change stable IDs and is a compatibility change.
+Changing the order of catalog entries would change stable IDs and is a
+compatibility change.
 
 ## Inspecting animations
 
@@ -48,10 +35,3 @@ actual renderer, not separate demonstration artwork. Coverage and review notes:
 [rollout](planning/activity-animation-rollout.md),
 [simple scenes](handoffs/sol-simple-actions.md),
 [advanced scenes](handoffs/sol-advanced-actions.md).
-
-## Provenance
-
-Source concepts: [Claude Mascot Pack](https://getillustrations.com/illustration-pack/claude-mascot-pack).
-The original archive was supplied by the user. The runtime props and timelines
-are procedural reinterpretations; raw source artwork is kept outside release
-packages. Names and character remain subject to their owners' rights.

@@ -2,7 +2,7 @@
 
 Owned implementation: `rust/src/pack_actions/advanced.rs` only. No commits or pushes.
 
-The original three contact sheets (`work/idea-pack/contact-{0,1,2}.png`) were inspected. The implementation authors new procedural props in whole logical cells and retains the recognizable object concept of each source. Bodies, faces, fingers, other people and other pets are never painted by this module. Scene 26 deliberately uses one Claude at one laptop; genuine pet-to-pet programming remains owned by the social system.
+The implementation authors procedural props in whole logical cells, one recognizable object concept per scene. Bodies, faces, fingers, other people and other pets are never painted by this module. Scene 26 deliberately uses one Claude at one laptop; genuine pet-to-pet programming remains owned by the social system.
 
 Each action has 12 discrete timeline stages derived from its own catalog duration. Stages 0 and 11 use neutral body and no props. Stage 1 prepares/reaches, stages 2-9 perform the individual action, stage 10 lowers hands and removes props. Completed towers, pins and marks remain complete during cleanup; their opacity steps from 170 to 85 to 0. Laptops close before removal. This is authored pose stepping, with no sine movement or random category effect.
 

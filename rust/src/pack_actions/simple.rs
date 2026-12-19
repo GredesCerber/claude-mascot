@@ -1,4 +1,4 @@
-//! Individually authored small-prop scenes from the original PNG illustrations.
+//! Individually authored small-prop scenes.
 use super::{alpha, cell, Frame};
 use crate::{render::Canvas, Vec2};
 
