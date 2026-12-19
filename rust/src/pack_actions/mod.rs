@@ -1,4 +1,4 @@
-//! Authored actions for the original 75 illustrations. IDs stay catalog-owned.
+//! Authored actions for the 75 catalog scenes. IDs stay catalog-owned.
 use crate::{
     render::{Canvas, FEET_X, FEET_Y, UNIT},
     showcase::Pose,
@@ -17,12 +17,8 @@ mod wave71;
 pub(crate) struct Frame {
     pub body: Pose,
     pub gaze: Vec2,
-    /// Logical-pixel translation applied only to imported primary props.
-    pub primary_shift: Vec2,
     /// Replacement scenes draw their own props; the common renderer owns Claude.
     pub replace_props: bool,
-    /// Suppress the legacy per-category generic sparkle/steam layer.
-    pub replace_effects: bool,
 }
 impl Frame {
     pub fn neutral() -> Self {
@@ -34,9 +30,7 @@ impl Frame {
                 lifted_pair: None,
             },
             gaze: Vec2::default(),
-            primary_shift: Vec2::default(),
             replace_props: true,
-            replace_effects: true,
         }
     }
 }
@@ -191,12 +185,7 @@ mod tests {
             }
             for sample in 0..=(spec.duration * 12.0) as usize {
                 let f = frame(spec.id.index(), sample as f64 / 12.0, spec.duration).unwrap();
-                for value in [
-                    f.body.body_x,
-                    f.body.bob,
-                    f.primary_shift.x,
-                    f.primary_shift.y,
-                ] {
+                for value in [f.body.body_x, f.body.bob] {
                     assert!(
                         value.is_finite() && value.abs() <= 16.0,
                         "unbounded rig {}",
