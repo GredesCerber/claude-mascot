@@ -1,22 +1,46 @@
-# Галерея README
+# README images
 
-PNG в этой папке экспортируются штатным рендером Claude Mascot.
-Это увеличенные пиксельные кадры приложения, а не снимки всего рабочего стола.
-Чужие окна, пользовательские настройки и содержимое экрана для экспорта не нужны.
+Every image here comes from the app's own pixel renderer. None of them is a screenshot
+of a real desktop, so no other windows, settings or screen content can leak into them.
+Scaling is nearest-neighbor, without smoothing.
 
-Из корня репозитория:
+## Hero animation (`claude-hero.gif`)
+
+From the repository root:
+
+```powershell
+cargo run --release --manifest-path rust/Cargo.toml --example readme_hero -- docs/images
+```
+
+Four Claudes get scripted commands (wave, stretch, dance, look around), then a tower
+request; everything after that is the app's own behavior. The run uses the
+real simulation at 240 Hz with the app's `SocialCoordinator` and `ContactCoordinator`
+and records 20 frames per second. The export fails instead of writing a file if:
+
+- the tower does not form;
+- any frame touches the image edge (a cropped pet);
+- the frames need more than 256 colors (the GIF uses one exact palette, no dithering).
+
+The output is deterministic: two runs on the same machine produce identical bytes.
+
+## Still images
 
 ```powershell
 cargo run --manifest-path rust/Cargo.toml --example readme_gallery -- docs/images
 ```
 
-На Windows GNU можно добавить `+stable-x86_64-pc-windows-gnu` после `cargo`.
-Восемь петов на общей картинке показывают реальные позы и палитру.
-Башня из четырёх петов фиксируется только после её успешной сборки в симуляции
-с `SocialCoordinator` и `ContactCoordinator`; при неудаче экспорт завершается ошибкой.
-Масштабирование целочисленное, без сглаживания пикселей.
+This writes `claude-company.png`, `claude-laptop.png`, `claude-moments.png` and
+`claude-tower.png`. The eight pets in the company picture show real poses and the
+palette. The tower picture is taken only after four pets actually build a tower in the
+simulation; otherwise the export fails.
 
+## Activity GIFs
 
-The three GIF demos use actual `activity_frames` output at 12 pose frames/second,
-cropped to the union of visible bounds and enlarged with nearest-neighbor scaling.
-Scenes: `pixel-flag-waver`, `pixel-confetti-stomp`, `pixel-dumbbell-workout`.
+`claude-flag.gif`, `claude-confetti.gif` and `claude-workout.gif` were assembled from
+frames that the `activity_frames` example exports (12 pose frames per second), cropped
+to the visible bounds and enlarged with nearest-neighbor scaling. Scenes:
+`pixel-flag-waver`, `pixel-confetti-stomp`, `pixel-dumbbell-workout`.
+
+```powershell
+cargo run --manifest-path rust/Cargo.toml --example activity_frames -- target/frames pixel-flag-waver
+```

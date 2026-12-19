@@ -1,56 +1,60 @@
 <div align="center">
 
-# Claude Mascot Rust
+# Claude Mascot
 
-**A little pixel company for your desktop.**
+**A little pixel company for your Windows desktop.**
 
 Your Claudes wander around, watch the cursor, pull out their laptops,
 play together, and sometimes build a tower.
 
-![Eight colorful Claudes waving, typing, dancing, stretching, and resting](docs/images/claude-company.png)
+![Four Claudes wave, stretch, dance and look around, then build a tower](docs/images/claude-hero.gif)
+
+[![CI](https://github.com/GredesCerber/claude-mascot/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/GredesCerber/claude-mascot/actions/workflows/rust.yml)
+[![Latest release](https://img.shields.io/github/v/release/GredesCerber/claude-mascot?label=release)](https://github.com/GredesCerber/claude-mascot/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/GredesCerber/claude-mascot/total)](https://github.com/GredesCerber/claude-mascot/releases)
+![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
+![Rust](https://img.shields.io/badge/Rust-native-B7410E)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [**Download for Windows**](https://github.com/GredesCerber/claude-mascot/releases/latest) ·
 [Report a bug](https://github.com/GredesCerber/claude-mascot/issues) ·
-[Documentation and build instructions](rust/README.md)
+[Build from source](rust/README.md) ·
+**English** | [Русский](README.ru.md)
 
-Windows 10/11 x64 · Native Rust · Up to 8 pets · No API keys required
+*The animation above runs scripted commands through the app's real simulation and renderer; no frame is assembled by hand.*
 
 </div>
 
 ## Meet the company
 
-Keep one Claude or a whole crew, each with its own name and color.
-Your lineup, palette, and settings survive restarts and updates.
-You can save several lineups in Settings and switch between them.
+Keep one Claude or a whole crew of up to eight, each with its own name and color.
+Your lineup, palette, and settings survive restarts and updates, and you can save
+several lineups and switch between them.
+
+![Eight colorful Claudes waving, typing, dancing, stretching, and resting](docs/images/claude-company.png)
 
 | Time to work | Time to stack up |
 | :---: | :---: |
 | ![Claude typing on a laptop](docs/images/claude-laptop.png) | ![Four Claudes of different colors forming a tower](docs/images/claude-tower.png) |
 | Claude opens a laptop, types for a bit, then puts it away. | The pets jump up one at a time, then climb back down. |
 
-*These are frames from the app itself. The tower was built by the physics simulation, not assembled from separate poses.*
-
 | Flag wave | Confetti | Two reps |
 | :---: | :---: | :---: |
 | ![Claude waving a flag](docs/images/claude-flag.gif) | ![Claude stomping and tossing confetti](docs/images/claude-confetti.gif) | ![Claude lifting and lowering a dumbbell](docs/images/claude-workout.gif) |
 
-*The GIFs above were exported from the app’s renderer.*
-
 ## What they do
 
-All 75 scenes from the original pack have their own actions and endings. Three
-extra scenes add flag waving, confetti stomps, and dumbbell workouts.
-
-- **Live on your desktop.** Wander, rest, nap, dance, stretch, or pick from 78 activities.
+- **Live on your desktop.** Wander, rest, nap, dance, stretch, or pick from
+  78 animated activities, each with its own start, action and ending.
 - **Notice you.** Watch the nearby cursor and wave back when you wiggle the mouse.
-  Sometimes they chase the cursor for one to three short runs, then rest.
-- **Explore windows.** Pick different landing spots, crouch before jumping,
-  climb along window edges or surfaces, and hop back down.
-- **Play together.** High-five, dance, play tag, leapfrog for 2–10 jumps, or build
-  towers with 2–8 available pets.
-- **Bounce around.** Bump into each other, pass along momentum, and bounce off
-  walls or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
-- **Tell you why they can’t play.** If the ceiling is too low, space is tight, or
+  Now and then they chase the cursor for one to three short runs, then rest.
+- **Explore windows.** Pick landing spots, crouch before jumping, climb along
+  window edges, and hop back down.
+- **Play together.** Nine kinds of social play: greetings, high-fives, dancing,
+  sharing a laptop, tag, leapfrog for 2–10 jumps, towers of 2–8 pets and more.
+- **Bounce around.** Bump into each other, pass on momentum, and bounce off walls
+  or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
+- **Tell you why they can't play.** If the ceiling is too low, space is tight, or
   friends are busy, the pet says so.
 
 ![Claudes waving, sleeping, dancing, and climbing a window edge](docs/images/claude-moments.png)
@@ -61,21 +65,16 @@ extra scenes add flag waving, confetti stomps, and dumbbell workouts.
 2. Download and install **`claude-mascot-<version>-x64.msi`**.
 3. Launch **Claude Mascot** from the Start menu.
 
-You don’t need Python, Rust, or a separate runtime. Uninstall from Windows
-Settings or use the Start menu uninstall shortcut. Launch at startup is off by default.
+No Python, Rust, or separate runtime is needed. Uninstall from Windows Settings or
+with the Start menu shortcut. Launch at startup is off by default.
 
-**Portable option:** Download `claude-mascot-windows-x64.zip`, extract it, and run
-`claude-mascot.exe`.
+**Portable option:** download `claude-mascot-windows-x64.zip`, extract it, and run
+`claude-mascot.exe`. Releases include **SHA256SUMS** for their files.
 
-### Updates
-
-The app checks this repository’s releases for new versions. On an MSI install,
-confirm **Update now** once and the app downloads and verifies the package,
-installs it, and restarts. You can opt in to fully automatic installation in
-Settings. Your pets’ colors, names, and lineup are preserved.
-
-The portable edition has its own confirmation flow for replacing the EXE.
-See [how updates work](rust/docs/updates.md).
+**Updates.** The app checks this repository's releases. With the MSI, confirm
+**Update now** once: the app downloads the package, verifies its digest, installs it,
+and restarts. Fully automatic installation is an opt-in setting. The portable edition
+has its own confirmation flow. See [how updates work](rust/docs/updates.md) (in Russian).
 
 ## Controls
 
@@ -86,72 +85,104 @@ See [how updates work](rust/docs/updates.md).
 | Release quickly while moving | Throw the pet |
 | Double-click | Jump |
 | Right-click a pet or the tray icon | Open commands and settings |
-| Wiggle the cursor from side to side near a pet | The pet may wave back |
-
-Manual commands start an activity on demand. Automatic cursor chases are rare;
-a separate command starts a continuous chase.
+| Wiggle the cursor near a pet | The pet may wave back |
 
 ## Make it yours
 
-Use the size slider to scale the whole crew from 75% to 300% in 5% steps.
-Right-click a pet or the tray icon and choose **Open settings…** to open the
-separate dark preferences window.
+Right-click a pet or the tray icon and choose **Open settings…**.
 
-- **Appearance:** Change individual colors, scale, and speech bubbles.
-  Assign different palette colors to the whole crew in one click.
-- **Pause:** While paused, **Resume** is the first item in the pet and tray menus.
-- **Actions:** Give the selected pet a command or start a group activity.
-  Group activities need at least two pets.
-- **Behavior:** Adjust overall activity and how often pets wander, play, explore,
-  chase, and talk. Pick from three presets, from calm to chaotic.
-  **Quiet mode** turns off new automatic walks, activities, cursor chases and
-  game invitations for all pets. Unlike Pause, it still lets you pet, drag or
-  give commands. Switch it off to use your saved rates again.
-- **Friends:** Add, remove, or rename pets, save lineups, adjust spacing, and
-  bring every pet back on screen.
-- **Windows & icons:** Let pets jump onto desktop shortcuts and try
-  experimental perches inside windows.
-- **System & FPS:** Launch at startup, hide in fullscreen, or set a frame limit
-  from 30 to 240 FPS. Physics runs independently of rendering. The interface
-  defaults to English. To switch to Russian, choose **Language → Русский** here.
-- **Gallery:** Browse 78 animations with live previews in the selected pet’s color.
-  Search by name or group and see each scene’s duration. Double-click, press Enter,
-  or use the play button to start the selected animation.
-- **Updates:** Check for a new version and choose how to install it.
+- **Appearance:** colors per pet or for the whole crew, size from 75% to 300%,
+  speech bubbles.
+- **Actions:** give a pet a command or start a group activity.
+- **Behavior:** how often pets wander, play, explore, chase and talk, with three
+  presets from calm to chaotic. **Quiet mode** stops new automatic actions but still
+  lets you pet, drag and give commands; **Pause** freezes everything.
+- **Friends:** add, remove, or rename pets, save lineups, adjust spacing, and bring
+  every pet back on screen.
+- **Windows & icons:** let pets jump onto desktop shortcuts and try experimental
+  perches on input fields inside windows (off by default; it reads geometry only,
+  never the text).
+- **System & FPS:** launch at startup, hide in fullscreen apps, frame limit from
+  30 to 240 FPS, interface language (English by default, Russian available).
+- **Gallery:** browse all 78 animations with live previews in the selected pet's
+  color, search them, and play any of them.
 
-Ctrl+Tab and Ctrl+Shift+Tab switch sections. Ctrl+F opens the gallery search;
-**Clear** restores the full list. Esc closes Settings without stopping the pets.
-Changes apply immediately. Spacing values accept either a decimal point or comma.
 Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
 
-### Experimental perches inside windows
+## What I built on top of the original
 
-The perch settings let pets land on supported input fields and separators in
-the active window. This is off by default and depends on the geometry the
-application exposes through Windows UI Automation. The app reads geometry,
-not field text.
+This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
+a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.15.0 (2026-12-17).
 
-Chat messages, virtualized lists, and arbitrary panels aren’t supported.
-Standard perches on windows and desktop shortcuts work independently.
+| | Original (Python) | This repository |
+| --- | --- | --- |
+| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32, ~42k lines plus ~6k lines of tests |
+| Platforms | Linux (KDE) and Windows | Windows 10/11 x64; the Python version is kept |
+| Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
+| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 78 activities, 9 kinds of social play |
+| Interface | Right-click menu | Settings window, animation gallery with search, English and Russian |
+| Delivery | Install script that sets up Python | MSI and portable ZIP, 27 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 524 tests, CI on Windows plus a headless Linux simulation |
+
+**Main pieces of work**
+
+- **Native rewrite.** A Windows app in Rust with no runtime to install: layered Win32
+  windows, DPI awareness, tray menu, a bounded message pump and frame pacing
+  ([architecture](rust/docs/architecture.md)).
+- **Deterministic simulation.** The engine works on a snapshot of the desktop and never
+  draws or touches other apps. Physics runs at 240 Hz independently of the 30–240 FPS
+  render rate, so behavior can be tested headless, including in CI on Linux
+  ([behavior model](rust/docs/behavior-model.md)).
+- **Social play and physics.** Contacts, impulses, bounces and dizzy recovery; pair
+  scheduling for up to eight pets; towers and leapfrog that run through the same
+  coordinator as everything else ([social play](rust/docs/social-play.md)).
+- **78 authored animations.** Every scene is drawn in code with shared hand geometry
+  and its own start, action and ending; all of them were redrawn in 0.15.0.
+- **Release pipeline.** Tag-driven GitHub Actions build the EXE, MSI and ZIP, publish
+  SHA256SUMS and verify asset digests. The app installs updates itself: the portable EXE
+  is replaced with rollback on failure, MSI upgrades go through Windows Installer and
+  keep settings ([updates, in Russian](rust/docs/updates.md), [MSI](rust/docs/msi.md)).
+- **Tests as the safety net.** Regression scenarios for motion, contacts and social
+  scenes, a security review of the updater ([security review](rust/docs/security-review.md)),
+  and images for this README exported by the renderer itself.
+
+**Timeline.** First Rust build 2026-11-04 · own release and update channel v0.7.1
+on 2026-11-09 · settings and gallery search v0.12.0 on 2026-11-11 · authored timelines
+for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 2026-12-17.
+See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
+
+**How it was built.** AI-assisted development: I set the goals, planned the features,
+tested the builds and published the releases, while AI coding agents (OpenAI Codex and
+Claude Code) wrote much of the code. Their commits are visible in the history.
 
 ## Development
 
-Windows source code lives in [`rust/`](rust/README.md). The Claudes are drawn
-in code: pixel poses and details share one visual style, while movement and
-physics stay smooth. The gallery here comes from the same renderer and
-[can be regenerated with one command](docs/images/README.md).
+The Windows source lives in [`rust/`](rust/README.md). The Claudes are drawn in code:
+pixel poses and props share one visual style, while movement and physics stay smooth.
+
+```powershell
+cd rust
+cargo test --locked
+cargo run --release -- --pets 4
+```
 
 [Build and verification](rust/README.md#build-and-verification) ·
 [Architecture](rust/docs/architecture.md) ·
 [Behavior and collisions](rust/docs/behavior-model.md) ·
 [Social play](rust/docs/social-play.md) ·
+[Regenerating README images](docs/images/README.md) ·
 [Contributing](CONTRIBUTING.md)
 
-## Project origins
+## Credits and license
 
-The Windows version grew out of [kerimovernes’s claude-mascot](https://github.com/kerimovernes/claude-mascot).
-This is an independent community project, not an official Anthropic product.
-The original Python/Linux implementation is preserved. Its instructions are in
-[LEGACY-PYTHON.md](LEGACY-PYTHON.md).
+The original Python/Linux implementation by kerimovernes is preserved at the repository
+root; see [LEGACY-PYTHON.md](LEGACY-PYTHON.md). Credits and asset provenance are in
+[ATTRIBUTION.md](ATTRIBUTION.md).
 
-See [ATTRIBUTION.md](ATTRIBUTION.md) for credits and asset provenance.
+The code and documentation I added are released under the [MIT License](LICENSE). The
+original Python files and the Claude character are not covered; see the license file
+for details.
+
+This is an independent community project. It is not an official Anthropic product,
+and Claude is a trademark of Anthropic.

@@ -1,15 +1,17 @@
-# Авторство и происхождение
+# Credits and provenance
 
-- Исходный проект и Python/Linux-реализация:
+- Original project and the Python/Linux implementation:
   [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot).
-  История git и авторы коммитов сохранены.
-- Независимую Windows-версию на Rust, сборки и канал обновлений ведёт
-  [GredesCerber](https://github.com/GredesCerber).
-- Claude и его фирменный образ связаны с Anthropic. Этот проект сообщества
-  не заявляет официальной связи, одобрения или прав на товарные знаки.
-- Источники визуальных материалов и способ преобразования пользовательского
-  набора описаны в [activity-pack.md](rust/docs/activity-pack.md).
-- Шрифт читается из системных Segoe UI/DejaVu Sans; файлы шрифтов в сборку не включены.
+  Its git history and commit authors are preserved in this repository.
+- The independent Windows version in Rust, its builds and its update channel are
+  maintained by [GredesCerber](https://github.com/GredesCerber).
+- Claude and its distinctive look are associated with Anthropic. This community project
+  claims no official affiliation, endorsement or trademark rights.
+- Text is rendered with the system Segoe UI or DejaVu Sans fonts; no font files are
+  bundled.
 
-Исходный репозиторий не содержит общей лицензии. Этот документ фиксирует
-происхождение и не назначает чужим исходникам или материалам новую лицензию.
+## Licensing
+
+The original repository has no license. The MIT license in [LICENSE](LICENSE) applies
+only to the work of GredesCerber; the files it excludes are listed there. This document
+records provenance and does not grant a new license to anyone else's code or material.
