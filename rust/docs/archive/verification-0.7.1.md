@@ -22,4 +22,4 @@ mixed-DPI прогона. MSI пока обновляется новым уст�
 Опубликованный portable цикл с заменой работающего процесса отдельно ещё
 не подтверждён; получение metadata/скачивание проверяются после публикации.
 
-Отличия поведения исходного Python: [behavior-parity.md](behavior-parity.md).
+Отличия поведения исходного Python: [behavior-parity.md](../behavior-parity.md).

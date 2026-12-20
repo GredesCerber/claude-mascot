@@ -31,7 +31,7 @@ cargo run --manifest-path rust/Cargo.toml --example activity_frames -- rust/work
 ```
 
 Without `--samples`, the exporter writes the full 12Hz sequence. It uses the
-actual renderer, not separate demonstration artwork. Coverage and review notes:
-[rollout](planning/activity-animation-rollout.md),
-[simple scenes](handoffs/sol-simple-actions.md),
-[advanced scenes](handoffs/sol-advanced-actions.md).
+actual renderer, not separate demonstration artwork. Older coverage and review notes are archived:
+[rollout](archive/planning/activity-animation-rollout.md),
+[simple scenes](archive/handoffs/sol-simple-actions.md),
+[advanced scenes](archive/handoffs/sol-advanced-actions.md).

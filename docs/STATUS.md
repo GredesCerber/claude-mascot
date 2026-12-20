@@ -4,9 +4,17 @@ Updated: 2026-12-20
 
 ## Current goal
 
-Bring the repository to portfolio level: a bilingual README (English + Russian) with an
-animated hero GIF and an honest section on what was built on top of the original
-kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
+Portfolio work is merged (README, GIF, license, CI, MSI gate, Rust pin). Now (owner,
+2026-12-20, "да сделай все"):
+1. Archive old docs, refresh README images, add a social preview image (PR
+   `docs/archive-old-docs`).
+2. Release 0.15.1: no behaviour change; the first release built without the imported
+   scene data and on the pinned Rust. Tag `rust-v0.15.1` only with the owner's "да".
+3. Animation polish for all animations, delegated to GPT-6.3 Astra (Codex CLI) in a
+   separate worktree, branch `feat/animation-polish`; target release 0.16.0.
+4. Roadmap issues: texts are shown to the owner before posting.
+5. Social preview: `docs/images/social-preview.png`; the owner uploads it in the
+   repository settings (GitHub has no API for it).
 
 ## Done (2026-12-20)
 
@@ -30,10 +38,24 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
 3. Release: bump `version` in `rust/Cargo.toml`, add `rust/docs/releases/<version>.md`,
    merge, run the MSI gate on `main`, then tag `rust-v<version>` (owner's "да" only).
 
-## Next steps (optional)
+## Animation polish (in progress)
 
-- Roadmap issues (public posts need the owner's yes), archive old
-  `rust/docs/verification-*.md` and `handoffs/`.
+Advice (Fable, 2026-12-20): ship 0.15.1 first; Astra works as an audit pass, then fix
+batches per module (`simple.rs`, `advanced.rs`, gallery modules, `showcase.rs`, base
+poses), never one run over everything. Allowed files: `render.rs`, `pack_actions/`,
+`showcase.rs` and new tests; no changes to activity IDs, durations, the engine or docs.
+Invariant tests come first (sprite inside the canvas, mirror equality except lettering,
+first/last frame equals neutral, bounded palm jump per 12 Hz tick). Review: hash every
+`activity_frames` frame before and after; scenes outside a batch must stay byte-identical.
+
+## Decisions (2026-12-20)
+
+- Old `rust/docs/verification*.md`, `changes-0.*.md`, `animation-review-*.md`,
+  `PR-DRAFT.md`, `handoffs/` and `planning/` moved to `rust/docs/archive/` with their
+  structure kept. `PLAN-RU.md` is archived; the roadmap moves to GitHub issues.
+  Published release notes are not edited.
+- README images were stale (rendered 2026-11-15, before the arm redraws) and were
+  regenerated from the current renderer; the export is deterministic.
 
 ## Facts found (2026-12-19)
 

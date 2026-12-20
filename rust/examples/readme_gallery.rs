@@ -154,6 +154,35 @@ fn tower(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
     Err("Four-pet tower did not form; refusing to publish a staged screenshot".into())
 }
 
+/// 1280x640 picture for the repository's social preview (uploaded by hand in the
+/// GitHub settings; GitHub shows the repository name next to it).
+fn social_preview(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
+    let mut canvas = background(1280, 640);
+    canvas.rect(0.0, 430.0, 1280.0, 210.0, PANEL);
+    canvas.rect(0.0, 430.0, 1280.0, 3.0, 0xFF5A4940);
+    for (index, state) in [
+        State::Wave,
+        State::Laptop,
+        State::Dance,
+        State::Happy,
+        State::Stretch,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = pet(index as u64 + 1, state, [0, 2, 3, 6, 4][index]);
+        stamp(
+            &mut canvas,
+            renderer,
+            &p,
+            170.0 + index as f64 * 225.0,
+            430.0,
+            3.0,
+        );
+    }
+    canvas.save_png(&dir.join("social-preview.png"))
+}
+
 fn main() -> Result<(), String> {
     let dir = std::env::args()
         .nth(1)
@@ -165,6 +194,7 @@ fn main() -> Result<(), String> {
     laptop(&mut renderer, dir)?;
     moments(&mut renderer, dir)?;
     tower(&mut renderer, dir)?;
+    social_preview(&mut renderer, dir)?;
     println!("README gallery exported to {}", dir.display());
     Ok(())
 }
