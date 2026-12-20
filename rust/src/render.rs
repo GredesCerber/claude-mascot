@@ -99,6 +99,11 @@ fn speech_visible(pet: &Pet) -> bool {
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    static CLIPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub struct Canvas {
     pub pixels: Vec<u32>,
     pub width: usize,
@@ -117,6 +122,8 @@ impl Canvas {
     }
     pub fn pixel(&mut self, x: i32, y: i32, color: u32) {
         if x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {
+            #[cfg(test)]
+            CLIPPED.set(CLIPPED.get() + 1);
             return;
         }
         let a = color >> 24;
@@ -140,12 +147,17 @@ impl Canvas {
         *d = (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
     }
     pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, color: u32) {
-        let x0 = (x.round() as i32).max(0);
-        let y0 = (y.round() as i32).max(0);
-        let x1 = ((x + w).round() as i32).min(self.width as i32);
-        let y1 = ((y + h).round() as i32).min(self.height as i32);
-        for py in y0..y1 {
-            for px in x0..x1 {
+        let x0 = x.round() as i32;
+        let y0 = y.round() as i32;
+        let x1 = (x + w).round() as i32;
+        let y1 = (y + h).round() as i32;
+        #[cfg(test)]
+        if x0 < 0 || y0 < 0 || x1 > self.width as i32 || y1 > self.height as i32 {
+            CLIPPED.set(CLIPPED.get() + 1);
+        }
+        let x1 = x1.min(self.width as i32);
+        for py in y0.max(0)..y1.min(self.height as i32) {
+            for px in x0.max(0)..x1 {
                 self.pixel(px, py, color);
             }
         }
@@ -2616,6 +2628,81 @@ fn draw_laptop(c: &mut Canvas, phase: f64, stow: f64, center: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn canvas_bounds_detect_clipping() {
+        let mut c = Canvas::new(2, 2);
+        CLIPPED.set(0);
+        c.rect(-1., 0., 2., 1., u32::MAX);
+        assert_eq!(CLIPPED.get(), 1);
+        c.pixel(2, 1, u32::MAX);
+        assert_eq!(CLIPPED.replace(0), 2);
+    }
+
+    #[test]
+    fn canvas_bounds_catalog_and_preview() {
+        use crate::Vec2;
+        let mut renderer = Renderer::new().unwrap();
+        let mut check = |p: &mut Pet, time: f64| {
+            p.time = time;
+            p.state_time = time;
+            for facing in [-1., 1.] {
+                p.facing = facing;
+                for scale in [0.5, 1., 3.] {
+                    p.display_scale = scale;
+                    CLIPPED.set(0);
+                    let c = renderer.frame(p, false);
+                    let clipped = CLIPPED.get();
+                    let clear = c.pixels.chunks_exact(c.width).enumerate().all(|(y, row)| {
+                        if y == 0 || y == c.height - 1 {
+                            row.iter().all(|v| v >> 24 == 0)
+                        } else {
+                            (row[0] | row[c.width - 1]) >> 24 == 0
+                        }
+                    });
+                    assert!(clipped == 0 && clear,
+                        "{:?} {:?} time {time} facing {facing} scale {scale} squash {}: {clipped} clips, clear border {clear}",
+                        p.state, p.activity, p.squash);
+                }
+            }
+        };
+        let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+        p.state = State::Activity;
+        for spec in &crate::activities::CATALOG {
+            p.activity = Some(spec.id);
+            for tick in 0..=(spec.duration * 12.).ceil() as usize {
+                check(&mut p, tick as f64 / 12.);
+            }
+        }
+
+        // Match preview_states_mirror_without_speech_bubbles in tests/animation_frames.rs.
+        use State::*;
+        for state in [
+            Idle, Walk, Run, Approach, Crouch, Chase, Sit, Sleep, Happy, Jump, Thrown, Hold, Dance,
+            Wave, Climb, Laptop, Stretch, LookAround,
+        ] {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+            p.state = state;
+            if state == Thrown {
+                p.vel = Vec2::new(650., -180.);
+            }
+            if state == Happy {
+                p.hearts = 1.;
+            }
+            let phases: &[f64] = match state {
+                Laptop => &[0., 0.5, 1.5, 3., 9.5],
+                Stretch => &[0.5, 0.2, 1.2, 2.3],
+                LookAround => &[0.5, 0.2, 0.8, 1.8],
+                _ => &[0.5],
+            };
+            for squash in [0., 0.5, 1.] {
+                p.squash = squash;
+                for &time in phases {
+                    check(&mut p, time);
+                }
+            }
+        }
+    }
+
     #[test]
     fn counterbalance_fast_compresses_once_and_then_settles() {
         for direction in [-1.0, 1.0] {
