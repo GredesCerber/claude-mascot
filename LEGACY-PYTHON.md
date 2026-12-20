@@ -7,7 +7,7 @@
 и JSON-настройками. Сборка даёт переносимый `.exe` без Python.
 Инструкции и ограничения: [`rust/README.md`](rust/README.md).
 Архитектура: [`rust/docs/architecture.md`](rust/docs/architecture.md).
-Проверки: [`rust/docs/verification.md`](rust/docs/verification.md).
+Проверки: [`rust/docs/archive/`](rust/docs/archive/README.md).
 
 ## Исходная Python-версия
 

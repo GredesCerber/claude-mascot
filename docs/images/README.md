@@ -29,8 +29,9 @@ The output is deterministic: two runs on the same machine produce identical byte
 cargo run --manifest-path rust/Cargo.toml --example readme_gallery -- docs/images
 ```
 
-This writes `claude-company.png`, `claude-laptop.png`, `claude-moments.png` and
-`claude-tower.png`. The eight pets in the company picture show real poses and the
+This writes `claude-company.png`, `claude-laptop.png`, `claude-moments.png`,
+`claude-tower.png` and `social-preview.png` (1280x640, for the repository's social
+preview; it is uploaded by hand in the GitHub settings). The eight pets in the company picture show real poses and the
 palette. The tower picture is taken only after four pets actually build a tower in the
 simulation; otherwise the export fails.
 
