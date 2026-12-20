@@ -27,6 +27,7 @@ on:
       - 'rust/Cargo.lock'
       - 'rust/src/update*.rs'
       - 'rust/tools/Set-ExecutableIcon.ps1'
+      - 'rust-toolchain.toml'
       - '.github/workflows/rust-msi-gate.yml'
 
 permissions:
@@ -48,7 +49,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: x86_64-pc-windows-msvc
       - name: Build release artifact and validate MSI format

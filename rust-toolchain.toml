@@ -1,0 +1,7 @@
+# One Rust version for local builds, CI, the MSI gate and releases.
+# Keep the dtolnay/rust-toolchain@<version> pins in .github/workflows/ equal to this;
+# the "Toolchain pins agree" step in rust.yml fails when they drift.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

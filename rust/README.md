@@ -155,15 +155,16 @@ The Rust port no longer includes character switching, combat or atlas loading.
 
 ## Build and verification
 
-MSVC needs Visual Studio C++ Build Tools and the Windows SDK.
+MSVC needs Visual Studio C++ Build Tools and the Windows SDK. The Rust version is
+pinned in the repository's `rust-toolchain.toml`; rustup installs it on first use.
 The verified Windows GNU alternative is:
 
 ```powershell
-rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-cargo +stable-x86_64-pc-windows-gnu fmt --check
-cargo +stable-x86_64-pc-windows-gnu test --all-targets --locked
-cargo +stable-x86_64-pc-windows-gnu clippy --all-targets --locked -- -D warnings
-cargo +stable-x86_64-pc-windows-gnu build --release --locked
+rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+cargo +1.100.1-x86_64-pc-windows-gnu fmt --check
+cargo +1.100.1-x86_64-pc-windows-gnu test --all-targets --locked
+cargo +1.100.1-x86_64-pc-windows-gnu clippy --all-targets --locked -- -D warnings
+cargo +1.100.1-x86_64-pc-windows-gnu build --release --locked
 .\tools\Set-ExecutableIcon.ps1 -InputExe target/release/claude-mascot.exe -IconPath assets/claude-icon.ico
 .\Build-Msi.ps1
 ```

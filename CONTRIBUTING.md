@@ -1,11 +1,13 @@
-# Разработка
+# Contributing
 
-Основная Windows-версия находится в `rust/`; рабочая ветка `main`.
-Изменения присылай отдельным pull request. Для ошибки укажи версию, Windows,
-масштаб экрана, количество петов, FPS и шаги воспроизведения. Личные пути,
-содержимое папок и чужие окна в отчёт добавлять не нужно.
+**English** | [Русский](CONTRIBUTING.ru.md)
 
-Перед PR выполни из `rust/`:
+The Windows app lives in `rust/`; the working branch is `main`.
+Send each change as a separate pull request. For a bug report, include the app
+version, Windows version, display scaling, number of pets, FPS and steps to
+reproduce. Do not include personal paths, folder contents or other people's windows.
+
+Before opening a PR, run from `rust/`:
 
 ```powershell
 cargo fmt --all -- --check
@@ -13,19 +15,21 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Инструкции для MSVC и GNU: [rust/README.md](rust/README.md).
-Сохраняй единый пиксельный стиль Claude, независимость физики от FPS,
-приоритет действий пользователя и ограниченную частоту фоновых реакций.
-Изменения поведения проверяй воспроизводимыми симуляциями.
+The Rust version is pinned in `rust-toolchain.toml`; MSVC and GNU instructions are in
+[rust/README.md](rust/README.md).
+Keep the single Claude pixel style, FPS-independent physics, user actions taking
+priority over background reactions, and a bounded rate of background chatter.
+Cover behavior changes with reproducible simulation tests.
 
-## Выпуск
+## Releasing
 
-1. Увеличить версию Cargo.toml/Cargo.lock и добавить `rust/docs/releases/<версия>.md`.
-2. Дождаться зелёного CI точного коммита в `main`.
-3. Создать и отправить тег `rust-v<версия>` на этот коммит.
-4. Release workflow проверит исходники, соберёт EXE, MSI, ZIP и SHA256SUMS,
-   загрузит черновик, проверит digest assets и опубликует релиз.
-5. Проверить скачивание и обнаружение версии старым portable EXE.
+1. Bump the version in `Cargo.toml`/`Cargo.lock` and add `rust/docs/releases/<version>.md`.
+2. Wait for green CI on that exact commit in `main`, then run
+   `Rust MSI install gate` on it (Actions → Run workflow).
+3. Create and push the tag `rust-v<version>` on that commit.
+4. The release workflow checks the sources, builds the EXE, MSI, ZIP and SHA256SUMS,
+   uploads a draft, verifies the asset digests and publishes the release.
+5. Check that an older portable EXE downloads and detects the new version.
 
-Не перезаписывать опубликованные теги и файлы. Исправления выпускаются новой
-версией. MSI-файлами управляет Windows Installer; portable helper их не заменяет.
+Never overwrite published tags or files; fixes ship as a new version. MSI installs are
+managed by Windows Installer; the portable helper does not replace them.

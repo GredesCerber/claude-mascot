@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-19
+Updated: 2026-12-20
 
 ## Current goal
 
@@ -17,12 +17,23 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
   name them. Git history is not rewritten: the removed data stays in old commits and
   in published release binaries.
 
+- Repo "About" changed (owner's yes, 2026-12-20). Merged branches deleted on GitHub,
+  including the unmerged one-off `codex/qa-mascot-msi-0144` / `-0150` branches, whose
+  workflow became the permanent `rust-msi-gate.yml` (PR #12, gate run green:
+  clean install, 0.14.4 -> 0.15.0 upgrade, uninstall).
+
+## How to continue
+
+1. Start from fresh `main`, one branch per change, PR to `main`; the owner merges.
+2. `rust.yml` runs on every PR touching `rust/**`; `rust-msi-gate.yml` runs on PRs
+   touching the installer, updater or version, and by hand before a release.
+3. Release: bump `version` in `rust/Cargo.toml`, add `rust/docs/releases/<version>.md`,
+   merge, run the MSI gate on `main`, then tag `rust-v<version>` (owner's "да" only).
+
 ## Next steps (optional)
 
-- Repo "About" text still says "Community fork of kerimovernes/claude-mascot"; changing
-  it is a repo setting (owner's yes).
 - Roadmap issues (public posts need the owner's yes), archive old
-  `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md, pin a toolchain.
+  `rust/docs/verification-*.md` and `handoffs/`.
 
 ## Facts found (2026-12-19)
 
@@ -36,7 +47,8 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
   settings UI and Gallery, EN/RU UI, 524 `#[test]`, ~42k lines in `rust/src`.
   CI on `main` and release 0.15.0: green.
 - Root `CLAUDE.md` described the legacy Python version and was stale for the Rust app.
-- No pinned Rust toolchain (CI uses `stable`).
+- No pinned Rust toolchain (CI used `stable`, releases 1.99.1); pinned to 1.100.1 in
+  `rust-toolchain.toml` on 2026-12-20.
 - Release assets: about 250 downloads in total, 0 stars (2026-12-19).
 
 ## Plan (approved 2026-12-19)

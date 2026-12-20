@@ -176,7 +176,7 @@ cargo run --release -- --pets 4
 [Поведение и столкновения](rust/docs/behavior-model.md) ·
 [Совместная игра](rust/docs/social-play.md) ·
 [Как пересобрать картинки README](docs/images/README.md) ·
-[Участие в разработке](CONTRIBUTING.md)
+[Участие в разработке](CONTRIBUTING.ru.md)
 
 ## Авторы и лицензия
 
