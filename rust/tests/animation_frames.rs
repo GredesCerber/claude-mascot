@@ -243,3 +243,85 @@ fn preview_states_mirror_without_speech_bubbles() {
         check_base(&mut r, &mut p);
     }
 }
+
+#[test]
+fn hold_keeps_four_slim_toes() {
+    let mut r = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+    p.state = State::Hold;
+    for facing in [-1., 1.] {
+        p.facing = facing;
+        for tick in 0..8 {
+            p.time = tick as f64 / 12.;
+            p.state_time = p.time;
+            let c = r.frame(&p, false);
+            let row = c.pixels.chunks_exact(c.width).nth(215).unwrap();
+            let runs: Vec<_> = row
+                .split(|&v| v == 0)
+                .filter(|run| !run.is_empty())
+                .map(|run| run.len())
+                .collect();
+            assert_eq!(runs, [5; 4], "{tick} facing {facing}");
+        }
+    }
+}
+
+#[test]
+fn walking_stride_reflects_every_pixel() {
+    let mut r = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(960., 1040.));
+    p.auto_activities = false;
+    p.auto_reactions = false;
+    let world = claude_mascot::World::default();
+    let start = p.pos.x;
+    for tick in 0..=12 {
+        for state in [State::Walk, State::Approach] {
+            p.state = state;
+            for scale in [1., 2., 3.] {
+                p.facing = 1.;
+                let right = r.frame_scaled(&p, false, scale).pixels.clone();
+                p.facing = -1.;
+                let left = r.frame_scaled(&p, false, scale);
+                let w = left.width;
+                for (i, &v) in right.iter().enumerate() {
+                    assert_eq!(
+                        v,
+                        left.pixels[i / w * w + w - 1 - i % w],
+                        "{state:?} tick {tick} scale {scale} at {},{}",
+                        i % w,
+                        i / w
+                    );
+                }
+            }
+        }
+        // Drive the shared stride exactly as in motion_frames.
+        p.state = State::Walk;
+        p.facing = 1.;
+        for _ in 0..20 {
+            p.update(1. / 240., &world);
+        }
+    }
+    assert!(p.pos.x - start >= 32.);
+}
+
+#[test]
+fn gift_lid_clears_lower_face() {
+    let mut r = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+    p.state = State::Activity;
+    let scene = &CATALOG[4];
+    p.activity = Some(scene.id);
+    for facing in [-1., 1.] {
+        p.facing = facing;
+        for tick in 0..=(scene.duration * 12.).ceil() as usize {
+            p.time = tick as f64 / 12.;
+            p.state_time = p.time;
+            let c = r.frame(&p, false);
+            // Between the eyes, six cells above the soles.
+            for y in 186..191 {
+                let strip = &c.pixels[y * c.width + 125..y * c.width + 155];
+                assert!(!strip.contains(&0xFFED_A8B8), "tick {tick} facing {facing}");
+            }
+        }
+    }
+}

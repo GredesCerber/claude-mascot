@@ -1340,15 +1340,23 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     let squash = (squash * 4.).round() / 4.;
     let sx = 1. + squash * 0.16;
     let sy = 1. - squash * 0.32;
+    // A half-cell walk lean can land on a pixel tie. Reflect the same
+    // rounded bounds as the face, including for the moving feet.
+    let horizontal = |x: f64, w: f64, sx: f64| {
+        let start = FEET_X + (x + upper_shift.get()) * UNIT * sx;
+        let width = w * UNIT * sx;
+        if p.facing >= 0.0 {
+            (start, width)
+        } else if walking {
+            let right = (start + width).round();
+            (2. * FEET_X - right, right - start.round())
+        } else {
+            (FEET_X + (-x - w - upper_shift.get()) * UNIT * sx, width)
+        }
+    };
     let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let xx = if p.facing >= 0.0 { x } else { -x - w };
-        c.rect(
-            FEET_X + (xx + upper_shift.get() * p.facing.signum()) * 5.0 * sx,
-            FEET_Y + y * 5.0 * sy,
-            w * 5.0 * sx,
-            h * 5.0 * sy,
-            col,
-        );
+        let (left, width) = horizontal(x, w, sx);
+        c.rect(left, FEET_Y + y * 5.0 * sy, width, h * 5.0 * sy, col);
     };
     for (i, lx) in GAIT_TOES.iter().enumerate() {
         if let Some(pose) = showcase_pose {
@@ -1511,7 +1519,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             draw_gait_leg(&mut px, hip_x, foot_x, hip_y, sole, palette.shadow);
         } else if p.state == State::Hold {
             px(
-                lx + if alt(animation_time, 3.0) == (i % 2 == 0) {
+                lx + if alt(animation_time, 3.0) == (i < 2) {
                     0.0
                 } else {
                     1.0
@@ -1675,14 +1683,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
                 .round()
                 / 4.0)
                 * 0.32;
-        let xx = if p.facing >= 0.0 { x } else { -x - w };
-        c.rect(
-            FEET_X + (xx + upper_shift.get() * p.facing.signum()) * 5.0 * sx,
-            FEET_Y + y * 5.0 * sy,
-            w * 5.0 * sx,
-            h * 5.0 * sy,
-            col,
-        );
+        let (left, width) = horizontal(x, w, sx);
+        c.rect(left, FEET_Y + y * 5.0 * sy, width, h * 5.0 * sy, col);
     };
     let up = climbing
         || waving
