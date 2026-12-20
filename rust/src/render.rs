@@ -1110,11 +1110,11 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         activity_slug,
         "angry-at-laptop" | "writing-software-code" | "developer-pair-programming-scene"
     ) && !replacement_props;
-    let activity_angry = matches!(
-        activity_slug,
-        "angry-at-laptop" | "angry-pixel-coffee" | "angry-powerful-lightning"
-    );
-    let activity_sad = matches!(activity_slug, "crying-sad-reaction" | "broken-heart-sad");
+    let expression = activity.and_then(|spec| {
+        crate::pack_actions::expression(spec.id.index(), state_time, spec.duration)
+    });
+    let activity_angry = matches!(expression, Some(crate::pack_actions::Expression::Angry));
+    let activity_sad = matches!(expression, Some(crate::pack_actions::Expression::Sad));
     let activity_lightning = activity_slug == "angry-powerful-lightning" && !replacement_props;
     let activity_wizard = activity_slug == "artboard-2cla3" && !replacement_props;
     let activity_document = activity_slug == "reading-data-document" && !replacement_props;
@@ -2232,9 +2232,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     };
     let look_around_x = if looking && free_look {
         if ((state_time * 2.0).floor() as usize).is_multiple_of(2) {
-            1.0
+            facing_sign
         } else {
-            -1.0
+            -facing_sign
         }
     } else {
         glance
@@ -2272,6 +2272,27 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     // The local pixel unit is 5 physical pixels.
     let eye_offset_x = gaze_x * facing_sign * 0.5 + profile_shape + drape(top + 3.6);
     let eye_offset_y = gaze_y * 0.3;
+    // Match the upper-body pixel scale, including a squashed held pose.
+    let face_squash = if activity.is_some() || grip.is_some() {
+        0.
+    } else {
+        (p.squash.clamp(0., 1.) * 4.).round() / 4.
+    };
+    let face_sx = 1. + face_squash * 0.16;
+    let sy = 1. - face_squash * 0.32;
+    // Reflect the rounded half-open interval. Rounding a mirrored half-pixel
+    // independently would shift it one physical pixel to the right.
+    let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
+        let start = FEET_X + (x + upper_shift.get()) * UNIT * face_sx;
+        let left = start.round();
+        let right = (start + w * UNIT * face_sx).round();
+        let x = if p.facing < 0. {
+            2. * FEET_X - right
+        } else {
+            left
+        };
+        c.rect(x, FEET_Y + y * UNIT * sy, right - left, h * UNIT * sy, col);
+    };
     for eye in [-4.0, 3.0] {
         if climbing && p.climb_front {
             continue;

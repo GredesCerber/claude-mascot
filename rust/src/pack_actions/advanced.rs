@@ -77,7 +77,7 @@ fn tiny_game_input(t: f64, q: usize) -> usize {
 }
 /// The moving cube is palm-owned until the contact beat. From there the
 /// stack owns it while the empty hand withdraws and the feet stay on the desk.
-fn stacking_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
+pub(super) fn stacking_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
     let mut f = Frame::neutral();
     let tick = stage(t, duration, 48);
     let mut placed = 0;
@@ -90,13 +90,13 @@ fn stacking_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
         let beat = tick - start;
         let poses = [
             (8., -7.),
-            (8., contact_y - 6.),
+            (8., [-8., -11., -13., -17.][level]),
             (9., contact_y - 7.),
             (10., contact_y - 5.),
             (11., contact_y - 2.),
             (11., contact_y),
             (11., contact_y),
-            (8., -8.),
+            (8., [-5., -9., -13., -11.][level]),
         ];
         // Later cubes start slightly sooner while the previous plant holds.
         if beat < poses.len() {
@@ -113,7 +113,7 @@ fn stacking_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
 }
 
 // Sorting is a reach, lift and low slide; the tray cells stay put.
-fn sorting_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
+pub(super) fn sorting_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
     let mut f = Frame::neutral();
     let tick = stage(t, duration, 48);
     let starts = [7, 17, 27];
@@ -127,11 +127,11 @@ fn sorting_pose(t: f64, duration: f64) -> (Frame, usize, Option<Vec2>) {
             (6., -8.),
             (8., -6.),
             (8., -9.),
-            (tx - 2., -8.),
+            ((tx - 2.).min(12.), -8.),
             (tx - 1., -6.),
             (tx - 1., -3.),
             (tx - 1., -3.),
-            (tx - 3., -5.),
+            ((tx - 3.).min(12.), -5.),
             (8., -7.),
             (7., -8.),
         ];
@@ -238,6 +238,9 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 both(&mut f, -6.);
             }
             _ => rh(&mut f, 7., -7.),
+        }
+        if id == 35 && stage(t, d, 48) == 7 {
+            both(&mut f, -9.);
         }
         return Some(f);
     }
@@ -362,6 +365,18 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             ][i];
             lh(&mut f, lx, ly);
             rh(&mut f, rx, ry);
+            // Anticipate each accent on the last held cel. The high toss
+            // needs two steps to clear nine rows including the body bounce.
+            match stage(t, d, 48) {
+                11 => rh(&mut f, 8., -12.),
+                15 => rh(&mut f, 8., -11.),
+                19 => rh(&mut f, 7., -8.),
+                22 => lh(&mut f, -9., -10.),
+                23 => lh(&mut f, -10., -13.),
+                27 => rh(&mut f, 8., -11.),
+                31 => both(&mut f, -10.),
+                _ => {}
+            }
             f.gaze = Vec2::new(
                 [0., 1., 1., 0., 0., 0., 0., 0.][i],
                 if q >= 8 { 1. } else { 0. },
@@ -622,6 +637,24 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
             f.gaze = Vec2::new(1., if q < 4 { 1. } else { -1. });
         }
         _ => unreachable!(),
+    }
+    // Borrow the last held tick before contact or release. The prop cues
+    // stay on their original phases, including the four-tick flight.
+    if phase(t + 1. / 12., d) > q {
+        match (id, q) {
+            (39, 3) => rh(&mut f, 11., -13.),
+            (39, 4) => rh(&mut f, 7., -16.),
+            (39, 6) => lh(&mut f, -10., -13.),
+            (52, 2) => lh(&mut f, -11., -11.),
+            (52, 5) => rh(&mut f, 11., -11.),
+            (65, 2) => rh(&mut f, 10., -10.),
+            (65, 4) => rh(&mut f, 10., -12.),
+            (66, 2) => rh(&mut f, 7., -10.),
+            (66, 4) => lh(&mut f, -9., -12.),
+            (66, 6) => lh(&mut f, -8., -14.),
+            (69, 8) => rh(&mut f, 14., -11.),
+            _ => {}
+        }
     }
     Some(f)
 }

@@ -38,7 +38,17 @@ Portfolio work is merged (README, GIF, license, CI, MSI gate, Rust pin). Now (ow
 3. Release: bump `version` in `rust/Cargo.toml`, add `rust/docs/releases/<version>.md`,
    merge, run the MSI gate on `main`, then tag `rust-v<version>` (owner's "да" only).
 
-## Animation polish (in progress)
+## Animation polish (PR open, 2026-12-20)
+
+Astra audit: 22 defects in 20 scenes plus a one-pixel face shift in mirrored frames;
+58 scenes clean. Fixed in three batches on `feat/animation-polish`, each checked by
+frame hashes (only the listed scenes changed), strips viewed by the orchestrator, and
+526 tests. Not audited: walk/run/climb cycle seams and the Gallery idle transition.
+Left for later: scene 4 lid still passes the mouth for one tick. On this machine 7
+`settings::` tests fail with os error 32 in `%TEMP%` (also on `main`); with `TMP`/`TEMP`
+pointed elsewhere all pass.
+
+### Plan as run
 
 Advice (Fable, 2026-12-20): ship 0.15.1 first; Astra works as an audit pass, then fix
 batches per module (`simple.rs`, `advanced.rs`, gallery modules, `showcase.rs`, base
