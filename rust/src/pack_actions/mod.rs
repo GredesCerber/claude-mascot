@@ -34,6 +34,23 @@ impl Frame {
         }
     }
 }
+pub(crate) enum Expression {
+    Angry,
+    Sad,
+}
+
+pub(crate) fn expression(id: usize, t: f64, duration: f64) -> Option<Expression> {
+    let t = crate::render::pose_time(t);
+    if t >= duration {
+        return None;
+    }
+    match id {
+        0..=2 if redraw_first::active(id, t) => Some(Expression::Angry),
+        20 | 23 if (1..=6).contains(&simple::cue(id, t, duration)) => Some(Expression::Sad),
+        _ => None,
+    }
+}
+
 pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     let t = crate::render::pose_time(t);
     if redraw_first::owns(id) {

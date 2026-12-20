@@ -120,6 +120,11 @@ fn tick(t: f64) -> usize {
     (t.max(0.) * 12. + 1e-8).floor() as usize
 }
 
+pub(super) fn active(id: usize, t: f64) -> bool {
+    let track = [LAPTOP, COFFEE, STORM][id];
+    (track[1].0..track[track.len() - 1].0).contains(&tick(t))
+}
+
 pub(super) fn frame(id: usize, t: f64, d: f64) -> Frame {
     let mut out = Frame::neutral();
     if t <= 0. || t >= d {
@@ -408,13 +413,17 @@ fn party(p: &mut Pen<'_>, f: &Frame, n: usize, front: bool) {
         p.r(-5, cy, 11, 4, 0xAE6391);
         p.r(-4, cy + 1, 9, 2, 0xD480A9);
         p.r(0, cy, 2, 4, 0xF1C079);
-        let (hx, hy) = if n < 11 {
-            (0, cy - 1)
-        } else {
-            let (x, y) = hand(f, 1);
-            (x - 4, y + 1)
-        };
-        p.r(hx - 5, hy, 11, 1, 0xEDA8B8);
+        // Lift below the eyes, then turn the lid edge-on beside the head.
+        let (x, y) = hand(f, 1);
+        match n {
+            0..=10 => p.r(-5, cy - 1, 11, 1, 0xEDA8B8),
+            11 => p.r(-4, -6, 11, 1, 0xEDA8B8),
+            12 => {
+                p.r(1, -7, 5, 1, 0xEDA8B8);
+                p.r(6, -9, 2, 3, 0xEDA8B8);
+            }
+            _ => p.r(x, y + 1, 2, 5, 0xEDA8B8),
+        }
     }
     p.a = fade(n, 13, 47);
     if p.a > 0 {

@@ -41,7 +41,7 @@ fn page_turn(fraction: f64) -> f64 {
     [7., 5., 3., 1., 0., -1., -3., -5., -7.][beat]
 }
 
-fn cue(id: usize, t: f64, d: f64) -> usize {
+pub(super) fn cue(id: usize, t: f64, d: f64) -> usize {
     boundaries(id).iter().filter(|&&cut| t >= cut * d).count()
 }
 
