@@ -819,6 +819,54 @@ fn ambient_breath(p: &Pet, tick: u64, state_time: f64, resting: bool) -> (u64, b
     (cycle, inhale)
 }
 
+fn seat_tuck(state_time: f64) -> f64 {
+    (2.0 - (state_time * 12.0).floor()).max(0.0)
+}
+
+/// Quiet gestures rise from rest. A laptop can keep an existing seat.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RestExit {
+    depth: f64,
+    closed: bool,
+}
+
+impl RestExit {
+    pub(crate) fn capture(p: &Pet, next: State) -> Option<Self> {
+        if p.dragging
+            || !matches!(
+                next,
+                State::Idle | State::Dance | State::Wave | State::LookAround | State::Laptop
+            )
+        {
+            return None;
+        }
+        // A short Idle can end before the first standing pose.
+        if p.state == State::Idle && p.state_time < 0.25 {
+            let last = p.rest_exit?;
+            let t = pose_time(p.state_time);
+            return Some(Self {
+                depth: last.depth * (1.0 - t * 4.0),
+                closed: last.closed && t < 1.0 / 12.0,
+            });
+        }
+        let (lift, closed) = match p.state {
+            State::Sleep => {
+                let pose = SleepToSit::capture(p);
+                (pose.rise, pose.closed)
+            }
+            State::Sit => {
+                let pose = SleepOrigin::capture(p);
+                (pose.lift, pose.carried.is_some_and(|last| last.closed))
+            }
+            _ => return None,
+        };
+        Some(Self {
+            depth: (3.0 - lift).max(0.0),
+            closed,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SleepOrigin {
     seated: bool,
@@ -858,7 +906,7 @@ impl SleepOrigin {
         let tick = (pose_time(p.time) * 12.0).round() as u64;
         let (_, inhale) = ambient_breath(p, tick, state_time, resting);
         let tuck = if p.state == State::Sit {
-            (2.0 - (state_time * 12.0).floor()).max(0.0)
+            seat_tuck(state_time)
         } else if seated {
             0.0
         } else {
@@ -1293,10 +1341,25 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         && sit_from_sleep.is_none()
         && sit_from_dance.is_none()
     {
-        (2.0 - (state_time * 12.0).floor()).max(0.0)
+        seat_tuck(state_time)
     } else {
         0.0
     };
+    let laptop_tuck = if typing && social.is_none() {
+        seat_tuck(state_time).min(p.rest_exit.map_or(3.0, |last| 3.0 - last.depth))
+    } else {
+        0.0
+    };
+    let rest_exit = p.rest_exit.filter(|_| {
+        !p.dragging
+            && social.is_none()
+            && matches!(
+                p.state,
+                State::Idle | State::Dance | State::Wave | State::LookAround
+            )
+            && state_time < 0.25
+    });
+    let seat_depth = rest_exit.map_or(0.0, |last| last.depth * (1.0 - state_time * 4.0));
     let top = if sharing_laptop {
         // Knees fold onto the planted feet, then both actors are upright
         // again before the coordinator ends the scene.
@@ -1311,6 +1374,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         -11.0
     } + bob
         - tuck
+        - laptop_tuck
+        + seat_depth
         + 3.0 * stretch_prep
         - sleep_rise;
     let (drag_grip, drag_lag, drag_weight) = p.pointer_drag_appearance().unwrap_or((
@@ -1655,7 +1720,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         draw_laptop(
             c,
             phase,
-            solo_finish.map_or(0.0, |finish| finish.stow),
+            solo_finish
+                .map_or(0.0, |finish| finish.stow)
+                .max(laptop_tuck / 2.0),
             FEET_X
                 + if shared_laptop_owner {
                     (peer_dx * 0.5).clamp(-105.0, 105.0)
@@ -2074,7 +2141,9 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else if typing_pose {
         // The same wrists come back from the closed lid as the knees unfold.
         let tapping = (1.0..9.0).contains(&laptop_phase) && alt(laptop_phase, 3.0);
-        let free = solo_finish.map_or(0.0, |finish| finish.withdraw);
+        let free = solo_finish
+            .map_or(0.0, |finish| finish.withdraw)
+            .max(laptop_tuck / 2.0);
         px(-7.0 - free, top + 2.0 + free, 2.0, 2.0, palette.body);
         px(5.0 + free, top + 2.0 + free, 2.0, 2.0, palette.body);
         px(-5.0 - 3.0 * free, top + 4.0 - free, 2.0, 2.0, palette.body);
@@ -2218,6 +2287,7 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
             |visible| visible.closed,
         ))
         || sit_from_sleep.is_some_and(|last| last.closed && state_time < 1.0 / 12.0)
+        || rest_exit.is_some_and(|last| last.closed && state_time < 1.0 / 12.0)
         || stretch_prep > 0.65;
     let eyes_closed =
         sleeping_eyes || p.state == State::Happy || nod || activity_closed_eyes || blink;
@@ -2314,6 +2384,8 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         }
         if sleeping_eyes || activity_closed_eyes || blink {
             px(eye - 0.3, top + 3.2, 1.6, 0.6, palette.eyes);
+        } else if rest_exit.is_some_and(|last| last.closed && state_time < 2.0 / 12.0) {
+            px(eye, top + 3.0, 1.0, 1.0, palette.eyes);
         } else if p.state == State::Happy || nod {
             px(eye - 0.3, top + 2.8, 0.6, 0.6, palette.eyes);
             px(eye + 0.3, top + 2.2, 0.6, 0.6, palette.eyes);

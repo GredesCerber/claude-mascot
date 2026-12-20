@@ -325,3 +325,60 @@ fn gift_lid_clears_lower_face() {
         }
     }
 }
+
+#[test]
+fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
+    use claude_mascot::{engine::Command, render::FEET_X, World};
+    let world = World::default();
+    let mut renderer = Renderer::new().unwrap();
+    let mut torso_top = |pet: &Pet| {
+        let frame = renderer.frame(pet, false);
+        frame
+            .pixels
+            .chunks_exact(frame.width)
+            .position(|row| row[FEET_X as usize] != 0)
+            .unwrap()
+    };
+    for facing in [-1., 1.] {
+        for (start, command, target) in [
+            (Command::Sit, Command::Wander, State::Idle),
+            (Command::Sleep, Command::Wander, State::Idle),
+            (Command::Wander, Command::Laptop, State::Laptop),
+        ] {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(960., 1040.));
+            pet.facing = facing;
+            pet.auto_activities = false;
+            pet.auto_reactions = false;
+            pet.command(start, &world);
+            if target != State::Laptop {
+                for _ in 0..480 {
+                    pet.update(1. / 240., &world);
+                }
+            }
+            let from = pet.state;
+            assert_eq!(
+                from,
+                match start {
+                    Command::Sit => State::Sit,
+                    Command::Sleep => State::Sleep,
+                    _ => State::Idle,
+                }
+            );
+            let mut tops = vec![torso_top(&pet)];
+            pet.command(command, &world);
+            for _ in 0..=4 {
+                assert_eq!(pet.state, target);
+                assert_eq!(pet.facing, facing);
+                tops.push(torso_top(&pet));
+                for _ in 0..20 {
+                    pet.update(1. / 240., &world);
+                }
+            }
+            assert!(
+                tops.windows(2).all(|w| w[0].abs_diff(w[1]) <= 10),
+                "{from:?} -> {target:?}, facing {facing}: {tops:?}"
+            );
+            assert_eq!(tops[5], if target == State::Laptop { 176 } else { 161 });
+        }
+    }
+}
