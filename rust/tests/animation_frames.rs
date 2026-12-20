@@ -243,3 +243,198 @@ fn preview_states_mirror_without_speech_bubbles() {
         check_base(&mut r, &mut p);
     }
 }
+
+#[test]
+fn hold_keeps_four_slim_toes() {
+    let mut r = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+    p.state = State::Hold;
+    for facing in [-1., 1.] {
+        p.facing = facing;
+        for tick in 0..8 {
+            p.time = tick as f64 / 12.;
+            p.state_time = p.time;
+            let c = r.frame(&p, false);
+            let row = c.pixels.chunks_exact(c.width).nth(215).unwrap();
+            let runs: Vec<_> = row
+                .split(|&v| v == 0)
+                .filter(|run| !run.is_empty())
+                .map(|run| run.len())
+                .collect();
+            assert_eq!(runs, [5; 4], "{tick} facing {facing}");
+        }
+    }
+}
+
+#[test]
+fn walking_stride_reflects_every_pixel() {
+    let mut r = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::new(960., 1040.));
+    p.auto_activities = false;
+    p.auto_reactions = false;
+    let world = claude_mascot::World::default();
+    let start = p.pos.x;
+    for tick in 0..=12 {
+        for state in [State::Walk, State::Approach] {
+            p.state = state;
+            for scale in [1., 2., 3.] {
+                p.facing = 1.;
+                let right = r.frame_scaled(&p, false, scale).pixels.clone();
+                p.facing = -1.;
+                let left = r.frame_scaled(&p, false, scale);
+                let w = left.width;
+                for (i, &v) in right.iter().enumerate() {
+                    assert_eq!(
+                        v,
+                        left.pixels[i / w * w + w - 1 - i % w],
+                        "{state:?} tick {tick} scale {scale} at {},{}",
+                        i % w,
+                        i / w
+                    );
+                }
+            }
+        }
+        // Drive the shared stride exactly as in motion_frames.
+        p.state = State::Walk;
+        p.facing = 1.;
+        for _ in 0..20 {
+            p.update(1. / 240., &world);
+        }
+    }
+    assert!(p.pos.x - start >= 32.);
+}
+
+#[test]
+fn gift_lid_clears_lower_face() {
+    let mut r = Renderer::new().unwrap();
+    let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+    p.state = State::Activity;
+    let scene = &CATALOG[4];
+    p.activity = Some(scene.id);
+    for facing in [-1., 1.] {
+        p.facing = facing;
+        let mut lid_seen = false;
+        for tick in 0..=(scene.duration * 12.).ceil() as usize {
+            p.time = tick as f64 / 12.;
+            p.state_time = p.time;
+            let c = r.frame(&p, false);
+            lid_seen |= c.pixels.contains(&0xFFED_A8B8);
+            // Between the eyes, six cells above the soles.
+            for y in 186..191 {
+                let strip = &c.pixels[y * c.width + 125..y * c.width + 155];
+                assert!(!strip.contains(&0xFFED_A8B8), "tick {tick} facing {facing}");
+            }
+        }
+        assert!(lid_seen, "lid colour changed; update this test");
+    }
+}
+
+#[test]
+fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
+    use claude_mascot::{engine::Command, render::FEET_X, World};
+    let world = World::default();
+    let mut renderer = Renderer::new().unwrap();
+    let mut torso_top = |pet: &Pet| {
+        let frame = renderer.frame(pet, false);
+        frame
+            .pixels
+            .chunks_exact(frame.width)
+            .position(|row| row[FEET_X as usize] != 0)
+            .unwrap()
+    };
+    for facing in [-1., 1.] {
+        for (start, command, target) in [
+            (Command::Sit, Command::Wander, State::Idle),
+            (Command::Sleep, Command::Wander, State::Idle),
+            (Command::Wander, Command::Laptop, State::Laptop),
+        ] {
+            let mut pet = Pet::new(1, Skin::Claude, Vec2::new(960., 1040.));
+            pet.facing = facing;
+            pet.auto_activities = false;
+            pet.auto_reactions = false;
+            pet.command(start, &world);
+            if target != State::Laptop {
+                for _ in 0..480 {
+                    pet.update(1. / 240., &world);
+                }
+            }
+            let from = pet.state;
+            assert_eq!(
+                from,
+                match start {
+                    Command::Sit => State::Sit,
+                    Command::Sleep => State::Sleep,
+                    _ => State::Idle,
+                }
+            );
+            let mut tops = vec![torso_top(&pet)];
+            pet.command(command, &world);
+            for _ in 0..=4 {
+                assert_eq!(pet.state, target);
+                assert_eq!(pet.facing, facing);
+                tops.push(torso_top(&pet));
+                for _ in 0..20 {
+                    pet.update(1. / 240., &world);
+                }
+            }
+            assert!(
+                tops.windows(2).all(|w| w[0].abs_diff(w[1]) <= 10),
+                "{from:?} -> {target:?}, facing {facing}: {tops:?}"
+            );
+            assert_eq!(tops[5], if target == State::Laptop { 176 } else { 161 });
+        }
+    }
+}
+
+#[test]
+fn social_end_does_not_replay_an_old_rest_exit() {
+    use claude_mascot::{
+        engine::Command,
+        render::FEET_X,
+        social::{SocialCoordinator, SocialKind},
+        Rect, World,
+    };
+    let world = World {
+        work_areas: vec![Rect::new(0., 0., 1000., 700.)],
+        ..World::default()
+    };
+    let mut renderer = Renderer::new().unwrap();
+    let mut pets = vec![
+        Pet::new(1, Skin::Claude, Vec2::new(300., 700.)),
+        Pet::new(2, Skin::Claude, Vec2::new(410., 700.)),
+    ];
+    for pet in &mut pets {
+        pet.auto_activities = false;
+        pet.auto_reactions = false;
+        pet.state = State::Idle;
+    }
+    // Get up from Sit, then stand long enough for the rise to finish.
+    pets[0].command(Command::Sit, &world);
+    for _ in 0..480 {
+        pets[0].update(1. / 240., &world);
+    }
+    pets[0].command(Command::Wander, &world);
+    for _ in 0..240 {
+        pets[0].update(1. / 240., &world);
+    }
+    assert_eq!(pets[0].state, State::Idle);
+    let mut coordinator = SocialCoordinator::new();
+    coordinator.request_for(1, Some(SocialKind::Greeting));
+    let mut started = false;
+    for _ in 0..(30 * 240) {
+        coordinator.update(1. / 240., pets.iter_mut(), &world);
+        started |= pets[0].social.is_some();
+        if started && pets[0].social.is_none() {
+            break;
+        }
+    }
+    assert!(started, "the greeting never started");
+    assert_eq!(pets[0].state, State::Idle);
+    let frame = renderer.frame(&pets[0], false);
+    let top = frame
+        .pixels
+        .chunks_exact(frame.width)
+        .position(|row| row[FEET_X as usize] != 0)
+        .unwrap();
+    assert_eq!(top, 161, "the pet sank back into its old seat");
+}

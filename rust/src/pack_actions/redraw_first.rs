@@ -417,7 +417,7 @@ fn party(p: &mut Pen<'_>, f: &Frame, n: usize, front: bool) {
         let (x, y) = hand(f, 1);
         match n {
             0..=10 => p.r(-5, cy - 1, 11, 1, 0xEDA8B8),
-            11 => p.r(-4, -6, 11, 1, 0xEDA8B8),
+            11 => p.r(3, -6, 4, 1, 0xEDA8B8),
             12 => {
                 p.r(1, -7, 5, 1, 0xEDA8B8);
                 p.r(6, -9, 2, 3, 0xEDA8B8);

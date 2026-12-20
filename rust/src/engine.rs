@@ -220,6 +220,8 @@ pub struct Pet {
     pub(crate) chase_plant: Option<crate::render::ChasePlant>,
     /// Render-only entry shape; no change to the Sleep clock or its cancellation.
     pub(crate) sleep_origin: Option<crate::render::SleepOrigin>,
+    /// Outgoing seat height and eyelids for drawing only.
+    pub(crate) rest_exit: Option<crate::render::RestExit>,
     /// Rendering handoff only; an explicit Sit command still acts immediately.
     pub(crate) sleep_to_sit: Option<crate::render::SleepToSit>,
     settling_to_sleep: bool,
@@ -397,6 +399,7 @@ impl Pet {
             wake_stretch: false,
             chase_plant: None,
             sleep_origin: None,
+            rest_exit: None,
             sleep_to_sit: None,
             settling_to_sleep: false,
             reaction_scan: 0.0,
@@ -3450,6 +3453,7 @@ impl Pet {
     }
     fn set_state(&mut self, state: State, duration: f64) {
         if self.state != state {
+            self.rest_exit = crate::render::RestExit::capture(self, state);
             // Both poses must be sampled before either old handoff is lost.
             let sleep_origin =
                 (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));

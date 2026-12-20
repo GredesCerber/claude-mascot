@@ -4,18 +4,23 @@ Updated: 2026-12-20
 
 ## Current goal
 
-No release in progress. 0.15.1 and 0.16.0 are published (2026-12-20). Next work is the
-open roadmap issues:
-- #16 invariant tests for animation frames (partly covered by `tests/animation_frames.rs`
-  and `pack_actions/travel.rs`);
-- #17 further animation polish: walk/run/climb cycle seams, the Gallery idle
-  transition, and the scene 4 lid that still passes the mouth for one tick;
-- #18 sign the EXE and MSI;
-- #19 publish to winget;
-- #20 check mixed-DPI and multi-monitor setups on real hardware.
+Release 0.16.1 (PR `feat/animation-seams`): animation hand-offs between states. After the
+merge: run `rust-msi-gate.yml` on `main`, then tag `rust-v0.16.1` only with the owner's "да".
 
-The owner uploads `docs/images/social-preview.png` in the repository settings
-(GitHub has no API for it).
+Motion audit (Astra, 2026-12-20, `examples/motion_frames.rs`): 19 base-state loops, 649
+simulated state changes, 78 Gallery exits. Loops and Gallery exits are clean. 7 findings:
+- fixed in 0.16.1: Hold toes merge into two bars; walk/approach lean mirrored one pixel
+  off; scene 4 lid crosses the mouth for one tick; Sit/Sleep -> Idle rises 15 px in one
+  tick; Idle -> Laptop drops 15 px in one tick. Gate for every batch: the `state,x,y`
+  columns of the motion export stay byte-identical, so engine behaviour is unchanged;
+- left for a separate engine PR (advice: Fable, 2026-12-20): the Climb command teleports
+  the pet to the window edge (up to 216 px in one tick), and during exploration the pet
+  lets go of the edge before it is inside the rim. Tests assert that Climb starts at once
+  after the command, so the fix changes that contract and needs its own review.
+
+Other open issues: #16 (frame tests, partly done), #17 (animation polish), #18 (signing),
+#19 (winget), #20 (mixed DPI). The owner uploads `docs/images/social-preview.png` in the
+repository settings (GitHub has no API for it).
 
 ## Releases (2026-12-20)
 
