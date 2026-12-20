@@ -4,14 +4,24 @@ Updated: 2026-12-20
 
 ## Current goal
 
-Release 0.16.0 (animation polish, PR #21 merged 2026-12-20): PR `release/0.16.0`
-bumps the version and adds release notes. After the merge: run `rust-msi-gate.yml` on
-`main`, then tag `rust-v0.16.0` only with the owner's "да".
+No release in progress. 0.15.1 and 0.16.0 are published (2026-12-20). Next work is the
+open roadmap issues:
+- #16 invariant tests for animation frames (partly covered by `tests/animation_frames.rs`
+  and `pack_actions/travel.rs`);
+- #17 further animation polish: walk/run/climb cycle seams, the Gallery idle
+  transition, and the scene 4 lid that still passes the mouth for one tick;
+- #18 sign the EXE and MSI;
+- #19 publish to winget;
+- #20 check mixed-DPI and multi-monitor setups on real hardware.
 
-Earlier steps of the 2026-12-20 plan are done: old docs archived and README images
-refreshed (PR #14), release 0.15.1 tagged and published (PR #15), roadmap issues
-#16-#20 posted, animation polish merged (PR #21). The owner uploads
-`docs/images/social-preview.png` in the repository settings (GitHub has no API for it).
+The owner uploads `docs/images/social-preview.png` in the repository settings
+(GitHub has no API for it).
+
+## Releases (2026-12-20)
+
+- 0.15.1 (tag on 63b4e7e): maintenance, no imported scene data, pinned Rust 1.100.1.
+- 0.16.0 (tag on 61d6e37): animation polish from PR #21. MSI gate on `main` before the
+  tag: clean install, upgrade 0.15.1 -> 0.16.0, uninstall all passed.
 
 ## Done (2026-12-20)
 
