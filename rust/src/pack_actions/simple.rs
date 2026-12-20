@@ -436,6 +436,11 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 // Rub one eye, sink onto all paws, breathe once and stretch.
                 f.body.bob = [0., 1., 2., 3., 2., 1., -1., 0.][s];
                 f.gaze.y = if s <= 4 { 1. } else { 0. };
+                if s == 5 && cue(id, t + 1. / 12., duration) > s {
+                    for palm in &mut f.body.hands {
+                        palm.y = -8. - f.body.bob;
+                    }
+                }
             }
             6 => {
                 // Lead with the loaded wrist; recoil is carried by the body,
@@ -459,12 +464,20 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 // Flinch before raising the halves, then tuck them in.
                 f.body.bob = [0., 1., -1., 0., 0., 1., 0., 0.][s];
                 f.gaze = Vec2::new([0., 0., -1., 1., 0., 0., 1., 0.][s], 1.);
+                if matches!(s, 1 | 2) && cue(id, t + 1. / 12., duration) > s {
+                    for palm in &mut f.body.hands {
+                        palm.y = -10. - f.body.bob;
+                    }
+                }
             }
             23 => {
                 // A little shudder precedes one deliberate wipe.
                 f.body.bob = [0., 1., 2., 1., 0., 1., 0., 0.][s];
                 f.body.body_x = [0., 0., -1., 0., 1., 0., 0., 0.][s];
                 f.gaze = Vec2::new(1., 1.);
+                if s == 4 && cue(id, t + 1. / 12., duration) > s {
+                    f.body.hands[1] = Vec2::new(3. - f.body.body_x, -9.);
+                }
             }
             30 => {
                 f.gaze = Vec2::new(-1., -1.);
