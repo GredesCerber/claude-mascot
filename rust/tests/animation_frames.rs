@@ -154,6 +154,8 @@ fn endpoints_match_neutral_rig() {
 
 // Fingerprint only mismatches (position and both colors). These preview
 // effects and body edges are outside the face. No region is skipped.
+// After an intended change to one of these effects, print (count, hash) from
+// this function for the failing state and replace its expected pair.
 fn check_base(r: &mut Renderer, p: &mut Pet) {
     p.facing = 1.;
     let right = r.frame(p, false).pixels.clone();
@@ -225,6 +227,12 @@ fn preview_states_mirror_without_speech_bubbles() {
             p.state_time = t;
             check_base(&mut r, &mut p);
         }
+    }
+    // Landing squash scales the face; it must still mirror exactly.
+    for squash in [0.5, 1.0] {
+        let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+        p.squash = squash;
+        check_base(&mut r, &mut p);
     }
     for satisfaction in [10., 50., 95.] {
         let mut p = Pet::new(1, Skin::Claude, Vec2::default());

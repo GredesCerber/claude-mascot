@@ -2278,14 +2278,14 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
     } else {
         (p.squash.clamp(0., 1.) * 4.).round() / 4.
     };
-    let sx = 1. + face_squash * 0.16;
+    let face_sx = 1. + face_squash * 0.16;
     let sy = 1. - face_squash * 0.32;
     // Reflect the rounded half-open interval. Rounding a mirrored half-pixel
     // independently would shift it one physical pixel to the right.
     let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let start = FEET_X + (x + upper_shift.get()) * UNIT * sx;
+        let start = FEET_X + (x + upper_shift.get()) * UNIT * face_sx;
         let left = start.round();
-        let right = (start + w * UNIT * sx).round();
+        let right = (start + w * UNIT * face_sx).round();
         let x = if p.facing < 0. {
             2. * FEET_X - right
         } else {

@@ -23,6 +23,12 @@ touchdown.
 Changing the order of catalog entries would change stable IDs and is a
 compatibility change.
 
+Three tests guard the frames: `pack_actions/travel.rs` fails when a paw moves more
+than 4 cells in one 12 Hz tick (known exceptions are listed with a reason and the list
+can only shrink); `tests/animation_frames.rs` checks that every left-facing frame is
+the exact reflection of the right-facing one (lettering is checked for readability
+instead) and that every scene starts and ends on the neutral pose.
+
 ## Inspecting animations
 
 ```powershell
