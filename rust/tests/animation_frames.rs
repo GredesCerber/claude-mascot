@@ -152,35 +152,38 @@ fn endpoints_match_neutral_rig() {
     }
 }
 
-// Fingerprint only mismatches (position and both colors). These preview
-// effects and body edges are outside the face. No region is skipped.
-// After an intended change to one of these effects, print (count, hash) from
-// this function for the failing state and replace its expected pair.
+// States without preview effects must mirror exactly. States with effects
+// that are not mirrored on purpose (stride edges, the readable sleep "z",
+// floating hearts, velocity trails, the upper highlight) must still mirror
+// every eye-coloured pixel (eyes and brows). Checking colours instead of a
+// fingerprint of the differences keeps the test independent of
+// floating-point differences between platforms.
 fn check_base(r: &mut Renderer, p: &mut Pet) {
+    const EYES: u32 = 0xFF1B_1B1B;
     p.facing = 1.;
-    let right = r.frame(p, false).pixels.clone();
+    let right = r.frame(p, false);
+    let w = right.width;
+    let right = right.pixels.clone();
     p.facing = -1.;
     let l = r.frame(p, false);
-    let mut hash = 0u64;
-    let mut count = 0;
+    let effects = matches!(
+        p.state,
+        State::Walk | State::Approach | State::Sleep | State::Happy | State::Thrown | State::Hold
+    );
+    assert!(right.contains(&EYES), "{:?}: no eyes drawn", p.state);
     for (i, &v) in right.iter().enumerate() {
-        let other = l.pixels[i / l.width * l.width + l.width - 1 - i % l.width];
-        if v != other {
-            count += 1;
-            for a in [i as u64, v as u64, other as u64] {
-                hash = hash.wrapping_mul(1_000_003) ^ a;
-            }
+        let other = l.pixels[i / w * w + w - 1 - i % w];
+        if v == other || (effects && v != EYES && other != EYES) {
+            continue;
         }
+        panic!(
+            "{:?} at {}: mirror differs at {},{}",
+            p.state,
+            p.time,
+            i % w,
+            i / w
+        );
     }
-    let expected = match p.state {
-        State::Walk | State::Approach => (90, 0x4443_d791_5c2b_d289), // stride edges
-        State::Sleep => (80, 0xb2c2_ab74_5e1a_4100),                  // readable z
-        State::Happy => (1650, 0xa943_ec28_5ab8_402b),                // floating hearts
-        State::Thrown => (144, 0x5cb4_cdba_d5ee_925e),                // velocity trails
-        State::Hold => (16, 0x19b8_4132_fada_11c0),                   // upper highlight
-        _ => (0, 0),
-    };
-    assert_eq!((count, hash), expected, "{:?} at {}", p.state, p.time);
 }
 
 #[test]
