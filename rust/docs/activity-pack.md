@@ -27,7 +27,14 @@ Three tests guard the frames: `pack_actions/travel.rs` fails when a paw moves mo
 than 4 cells in one 12 Hz tick (known exceptions are listed with a reason and the list
 can only shrink); `tests/animation_frames.rs` checks that every left-facing frame is
 the exact reflection of the right-facing one (lettering is checked for readability
-instead) and that every scene starts and ends on the neutral pose.
+instead) and that every scene starts and ends on the neutral pose. The same file also
+checks base states: the held pet keeps four separate toes, the walking stride mirrors
+pixel for pixel, and the body moves at most two cells per pose tick when the pet gets up
+from Sit or Sleep or sits down at the laptop.
+
+`cargo run --release --example motion_frames -- <dir>` exports base-state loops, state
+changes from the headless simulation and Gallery exits as 12 Hz PNG sequences with an
+`index.csv` of states and positions, for reviewing hand-offs between states.
 
 ## Inspecting animations
 
