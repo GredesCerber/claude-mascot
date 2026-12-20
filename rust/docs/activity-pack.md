@@ -23,9 +23,11 @@ touchdown.
 Changing the order of catalog entries would change stable IDs and is a
 compatibility change.
 
-Three tests guard the frames: `pack_actions/travel.rs` fails when a paw moves more
-than 4 cells in one 12 Hz tick (known exceptions are listed with a reason and the list
-can only shrink); `tests/animation_frames.rs` checks that every left-facing frame is
+Several tests guard the frames: `pack_actions/travel.rs` fails when a paw moves more
+than 4 cells in one 12 Hz tick (10 deliberate accents, such as the lightning strike and
+the confetti stomp, are listed with a reason, and the list can only shrink), and when one
+of those accents falls inside a window where the paw holds a prop (only the bulb flash
+may); unit tests in `render.rs` check that nothing is drawn past the canvas edge; `tests/animation_frames.rs` checks that every left-facing frame is
 the exact reflection of the right-facing one (lettering is checked for readability
 instead) and that every scene starts and ends on the neutral pose. The same file also
 checks base states: the held pet keeps four separate toes, the walking stride mirrors

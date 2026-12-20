@@ -1,6 +1,13 @@
 # Status
 
-Updated: 2026-12-20
+Updated: 2026-12-21
+
+## Palm travel (2026-12-21)
+
+Issue 16, branch `feat/palm-exceptions`. Passes A and B are committed. Pass C
+is local pending review. Scenes 36, 38 and 54 bring the exception count to ten.
+Canvas bounds and held-prop tests cover clipping and grip travel. The bulb flash
+is the only allowed over-limit hold. See `rust/work/exceptions/PASS-C.md` locally.
 
 ## Manual climb follow-up (2026-12-20)
 
@@ -15,10 +22,11 @@ Next release is a large one, 0.17.0 (owner, 2026-12-20: no release after each sm
 `main` already carries unreleased work with version 0.16.1 and notes
 `rust/docs/releases/0.16.1.md`; before the tag, bump to 0.17.0 and merge those notes into
 `0.17.0.md`. Planned for 0.17.0:
-1. #25 Climb walks to the window edge instead of teleporting (PR `fix/climb-walk-to-edge`).
-2. #16 the 46 palm-travel exceptions in `pack_actions/travel.rs`: smooth each one or mark
-   it intentional; then the remaining frame tests (sprite inside the canvas, held props
-   stay attached).
+1. #25 Climb walks to the window edge instead of teleporting (PR #26, merged).
+2. #16 palm-travel exceptions 46 -> 10 (36 smoothed in scenes 0, 5, 7, 20, 22, 23, 25,
+   26, 29, 36, 38, 54; 10 deliberate accents kept with reasons), canvas-edge and
+   held-prop tests (PR `feat/palm-exceptions`). Triage and per-pass notes were kept in the
+   implementer's work folder, not in the repo.
 Then: MSI gate on `main`, tag `rust-v0.17.0` only with the owner's "да".
 
 Unreleased on `main` (PR #24, merged 2026-12-20): smooth rise from Sit/Sleep and into
