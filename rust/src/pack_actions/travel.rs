@@ -43,33 +43,12 @@ const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
     (36, (29, 30), "Scroll grip changes abruptly"),
     (36, (36, 37), "Scroll grip changes abruptly"),
     (36, (43, 44), "Scroll grip changes abruptly"),
-    (37, (19, 20), "Leaf tilt and release"),
-    (37, (25, 26), "Leaf tilt and release"),
-    (37, (33, 34), "Leaf tilt and release"),
     (38, (16, 17), "Bulb presentation and return"),
     (38, (22, 23), "Bulb presentation and return"),
     (38, (37, 38), "Bulb presentation and return"),
-    (39, (15, 16), "Loop pixel throw and handoff"),
-    (39, (18, 19), "Loop pixel throw and handoff"),
-    (39, (26, 27), "Loop pixel throw and handoff"),
     (54, (15, 16), "Document reach and withdrawal"),
     (54, (30, 31), "Document reach and withdrawal"),
     (54, (37, 38), "Document reach and withdrawal"),
-    (
-        65,
-        (11, 12),
-        "Dashboard pointer enters or leaves the selected row",
-    ),
-    (
-        65,
-        (19, 20),
-        "Dashboard pointer enters or leaves the selected row",
-    ),
-    (66, (11, 12), "Code bracket arms swap heights"),
-    (66, (19, 20), "Code bracket arms swap heights"),
-    (66, (27, 28), "Code bracket arms swap heights"),
-    (67, (28, 29), "Thought bubble pointing hand drops"),
-    (69, (35, 36), "Trend pointer retracts from arrow"),
     (76, (17, 18), "Confetti stomp arm accent"),
 ];
 
@@ -105,7 +84,7 @@ fn contacts(id: usize, t: f64, d: f64, hands: [Vec2; 2]) -> [Option<Vec2>; 2] {
                 (!(0.56..0.75).contains(&p)).then(|| Vec2::new(hands[1].x, y)),
             ]
         }
-        73 if (0.35..0.61).contains(&p) => {
+        73 if p + 1. / (12. * d) >= 0.36 && p < 0.61 => {
             let tip = wave71::check_tip(&frame(id, t, d).unwrap(), p);
             right(Vec2::new(tip.x + 2., tip.y))
         }

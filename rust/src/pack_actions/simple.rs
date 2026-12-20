@@ -476,6 +476,15 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.gaze = Vec2::new(if s == 4 { -1. } else { 1. }, 1.);
             }
             37 => {
+                if cue(id, t + 1. / 12., duration) > s {
+                    let wrist = &mut f.body.hands[0];
+                    match s {
+                        3 => *wrist = Vec2::new(-10., -12.),
+                        4 => *wrist = Vec2::new(-11., -12.),
+                        5 => *wrist = Vec2::new(-10., -9.),
+                        _ => {}
+                    }
+                }
                 f.body.body_x = if s == 3 || s == 5 { -1. } else { 0. };
                 f.body.bob = if s == 1 || s == 6 { 1. } else { 0. };
                 f.gaze = Vec2::new(-1., if s < 3 { 1. } else { -1. });
@@ -513,6 +522,9 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.gaze = Vec2::new(-1., -1.);
             }
             67 => {
+                if s == 5 && cue(id, t - 1. / 12., duration) == 4 {
+                    f.body.hands[1].y = -13.;
+                }
                 // Gather a thought at the chin, then point upward and watch
                 // it dissolve before lowering both paws.
                 f.body.bob = [0., 1., 2., 0., -1., 0., 1., 0.][s];
@@ -840,7 +852,12 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
         37 => {
             // Keep the stem in the pinching palm as the leaf turns toward
             // and away from the nose. One short shake lets a dew drop go.
-            let dy = [0., -1., -2., -3., -5., -2., -1., 0.][s];
+            let dy = match (s, cue(id, t + 1. / 12., duration)) {
+                (3, 4) => -4.,
+                (4, 5) => -3.,
+                (5, 6) => -1.,
+                _ => [0., -1., -2., -3., -5., -2., -1., 0.][s],
+            };
             let x = l.x - 8.;
             let y = l.y + dy;
             let h = if s == 4 { 4. } else { 3. };
@@ -854,7 +871,9 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
             p.r(l.x - 3., y + 2., 1., (l.y - y - 2.).max(1.), 0x78A34C);
             if s == 4 || s == 5 {
                 let fallen = ((t / duration - 0.44) * 24.).floor().clamp(0., 5.);
-                p.dot(x + 2., (y + h + 1. + fallen).min(-2.), 0x93DADC);
+                // Once loose, the drop follows its own path through the shake.
+                let (drop_x, drop_y) = if s == 4 { (-14., -13.) } else { (-19., -9.) };
+                p.dot(drop_x, (drop_y + fallen).min(-2.), 0x93DADC);
             }
         }
         38 => {

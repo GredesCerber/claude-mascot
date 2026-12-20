@@ -638,6 +638,24 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
         }
         _ => unreachable!(),
     }
+    // Borrow the last held tick before contact or release. The prop cues
+    // stay on their original phases, including the four-tick flight.
+    if phase(t + 1. / 12., d) > q {
+        match (id, q) {
+            (39, 3) => rh(&mut f, 11., -13.),
+            (39, 4) => rh(&mut f, 7., -16.),
+            (39, 6) => lh(&mut f, -10., -13.),
+            (52, 2) => lh(&mut f, -11., -11.),
+            (52, 5) => rh(&mut f, 11., -11.),
+            (65, 2) => rh(&mut f, 10., -10.),
+            (65, 4) => rh(&mut f, 10., -12.),
+            (66, 2) => rh(&mut f, 7., -10.),
+            (66, 4) => lh(&mut f, -9., -12.),
+            (66, 6) => lh(&mut f, -8., -14.),
+            (69, 8) => rh(&mut f, 14., -11.),
+            _ => {}
+        }
+    }
     Some(f)
 }
 
