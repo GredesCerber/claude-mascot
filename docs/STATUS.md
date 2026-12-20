@@ -4,17 +4,14 @@ Updated: 2026-12-20
 
 ## Current goal
 
-Portfolio work is merged (README, GIF, license, CI, MSI gate, Rust pin). Now (owner,
-2026-12-20, "да сделай все"):
-1. Archive old docs, refresh README images, add a social preview image (PR
-   `docs/archive-old-docs`).
-2. Release 0.15.1: no behaviour change; the first release built without the imported
-   scene data and on the pinned Rust. Tag `rust-v0.15.1` only with the owner's "да".
-3. Animation polish for all animations, delegated to GPT-6.3 Astra (Codex CLI) in a
-   separate worktree, branch `feat/animation-polish`; target release 0.16.0.
-4. Roadmap issues: texts are shown to the owner before posting.
-5. Social preview: `docs/images/social-preview.png`; the owner uploads it in the
-   repository settings (GitHub has no API for it).
+Release 0.16.0 (animation polish, PR #21 merged 2026-12-20): PR `release/0.16.0`
+bumps the version and adds release notes. After the merge: run `rust-msi-gate.yml` on
+`main`, then tag `rust-v0.16.0` only with the owner's "да".
+
+Earlier steps of the 2026-12-20 plan are done: old docs archived and README images
+refreshed (PR #14), release 0.15.1 tagged and published (PR #15), roadmap issues
+#16-#20 posted, animation polish merged (PR #21). The owner uploads
+`docs/images/social-preview.png` in the repository settings (GitHub has no API for it).
 
 ## Done (2026-12-20)
 
@@ -38,7 +35,7 @@ Portfolio work is merged (README, GIF, license, CI, MSI gate, Rust pin). Now (ow
 3. Release: bump `version` in `rust/Cargo.toml`, add `rust/docs/releases/<version>.md`,
    merge, run the MSI gate on `main`, then tag `rust-v<version>` (owner's "да" only).
 
-## Animation polish (PR open, 2026-12-20)
+## Animation polish (merged in PR #21, 2026-12-20)
 
 Astra audit: 22 defects in 20 scenes plus a one-pixel face shift in mirrored frames;
 58 scenes clean. Fixed in three batches on `feat/animation-polish`, each checked by
