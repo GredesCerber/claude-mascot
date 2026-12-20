@@ -32,10 +32,8 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
 
 ## Next steps (optional)
 
-- Pin the toolchain: `rust-release.yml` and `rust-msi-gate.yml` use Rust 1.99.1, while
-  `rust.yml` and local builds use `stable`; a `rust/rust-toolchain.toml` would align them.
 - Roadmap issues (public posts need the owner's yes), archive old
-  `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md.
+  `rust/docs/verification-*.md` and `handoffs/`.
 
 ## Facts found (2026-12-19)
 
@@ -49,7 +47,8 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
   settings UI and Gallery, EN/RU UI, 524 `#[test]`, ~42k lines in `rust/src`.
   CI on `main` and release 0.15.0: green.
 - Root `CLAUDE.md` described the legacy Python version and was stale for the Rust app.
-- No pinned Rust toolchain (CI uses `stable`).
+- No pinned Rust toolchain (CI used `stable`, releases 1.99.1); pinned to 1.100.1 in
+  `rust-toolchain.toml` on 2026-12-20.
 - Release assets: about 250 downloads in total, 0 stars (2026-12-19).
 
 ## Plan (approved 2026-12-19)

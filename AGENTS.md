@@ -36,8 +36,9 @@ cargo test --locked
 cargo build --locked --release
 ```
 
-No pinned toolchain: CI uses current `stable` (MSVC on Windows, plus a Linux job that
-runs tests and `cargo run -- --headless`). The GNU alternative is in `rust/README.md`.
+Rust is pinned in `rust-toolchain.toml` (repo root); every workflow pins the same
+version and `rust.yml` fails if they drift. To move to a new Rust, change all of them in
+one PR. CI: MSVC on Windows, plus a Linux job that runs tests and `cargo run -- --headless`. The GNU alternative is in `rust/README.md`.
 QA flags: `--preview <dir>`, `--headless`, `--pets N`, `--activity <id>`,
 `--smoke-test <sec> --trace <file>`.
 
