@@ -61,8 +61,8 @@ const CODE: &[(f64, [f64; 8])] = &[
     (0.23, [1., 2., 6., -6., 10., -5., 2., 1.]),
     (0.37, [0., 2., 7., -6., 11., -6., 2., 0.]),
     (0.65, [0., 2., 7., -6., 11., -6., 2., 0.]),
-    (0.72, [0., 0., -6., -10., 12., -5., 2., -2.]),
-    (0.84, [1., 1., 6., -6., 12., -5., 2., 1.]),
+    (0.72, [0., 0., -2., -10., 12., -5., 2., -2.]),
+    (0.84, [1., 1., 4., -6., 12., -5., 2., 1.]),
     (0.93, [0., 1., -6., -6., 8., -6., 1., 1.]),
     (0.99, REST),
 ];
@@ -91,10 +91,10 @@ fn curve<const N: usize>(keys: &[(f64, [f64; N])], p: f64) -> [f64; N] {
     }
     keys[keys.len() - 1].1
 }
-fn slider_y(p: f64) -> f64 {
+pub(super) fn slider_y(p: f64) -> f64 {
     curve(&[(0.22, [-15.]), (0.55, [-9.])], p)[0]
 }
-fn banner_bottom(p: f64) -> f64 {
+pub(super) fn banner_bottom(p: f64) -> f64 {
     curve(
         &[
             (0.13, [-4.]),
@@ -106,7 +106,7 @@ fn banner_bottom(p: f64) -> f64 {
         p,
     )[0]
 }
-fn lid(p: f64) -> f64 {
+pub(super) fn lid(p: f64) -> f64 {
     curve(&[(0.14, [1.]), (0.29, [8.]), (0.72, [8.]), (0.87, [1.])], p)[0]
 }
 fn palm(f: &Frame, i: usize) -> Vec2 {
@@ -127,7 +127,7 @@ fn written(p: f64) -> usize {
     }
     (1 + ((p - 0.36) / 0.043).floor().max(0.) as usize).min(CHECK.len())
 }
-fn check_tip(f: &Frame, p: f64) -> Vec2 {
+pub(super) fn check_tip(f: &Frame, p: f64) -> Vec2 {
     let origin = badge_origin(f);
     let (x, y) = CHECK[written(p).max(1) - 1];
     Vec2::new(origin.x + x, origin.y + y)
@@ -162,8 +162,10 @@ pub(super) fn frame(id: usize, t: f64, d: f64) -> Frame {
         f.body.hands[1] = Vec2::new(mark.x + 2. - dx, mark.y - bob);
     }
     if id == 74 {
-        if (0.16..0.32).contains(&p) || (0.76..0.88).contains(&p) {
+        if (0.16..0.29).contains(&p) || (0.76..0.88).contains(&p) {
             f.body.hands[1] = Vec2::new(11. - dx, -3. - lid(p) - bob);
+        } else if (0.29..0.32).contains(&p) || (0.74..0.76).contains(&p) {
+            f.body.hands[1] = Vec2::new(11. - dx, -8. - bob);
         } else if (0.32..0.67).contains(&p) {
             let left = ((t * 8.).floor() as u32).is_multiple_of(2);
             let (left_y, right_y) = if left { (-4., -6.) } else { (-6., -4.) };

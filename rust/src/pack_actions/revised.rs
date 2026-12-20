@@ -40,14 +40,16 @@ const SIGN: &[(f64, [f64; 8])] = &[
 ];
 const SUIT: &[(f64, [f64; 8])] = &[
     (0.00, REST),
-    (0.10, [1., 1., -5., -5., 8., -5., 2., 2.]),
+    (0.06, [1., 1., -6., -6., 8., -5., 2., 2.]),
+    (0.15, [1., 1., 6., -7., 16., -7., 2., 2.]),
     (0.25, [1., 0., -6., -9., 8., -11., 2., -1.]),
     (0.39, [0., 1., -8., -14., 7., -14., 0., -2.]),
     (0.49, [0., 0., -8., -11., 7., -12., 0., 0.]),
     (0.60, [-1., 0., -8., -6., 8., -10., 1., 0.]),
     (0.69, [1., -1., -9., -8., 9., -13., 1., 0.]),
-    (0.75, [1., 0., -7., -9., 8., -8., 2., -1.]),
-    (0.90, [0., 1., -7., -7., 7., -7., 1., 1.]),
+    (0.75, [1., 0., -6., -13., 6., -13., 2., -1.]),
+    (0.88, [0., 1., 4., -12., 14., -12., 1., 1.]),
+    (0.92, [0., 1., -2., -8., 10., -8., 1., 1.]),
     (0.96, REST),
 ];
 // Left pickup, lift high enough to clear the head, slide to center, seat,
@@ -107,7 +109,7 @@ fn sample<const N: usize>(keys: &[(f64, [f64; N])], p: f64) -> [f64; N] {
     }
     keys[keys.len() - 1].1
 }
-fn hat(f: &Frame, p: f64) -> Vec2 {
+pub(super) fn hat(f: &Frame, p: f64) -> Vec2 {
     let [x, y] = sample(HAT, p);
     Vec2::new(x + f.body.body_x, y + f.body.bob)
 }
@@ -134,7 +136,7 @@ pub(super) fn frame(id: usize, t: f64, duration: f64) -> Frame {
     f.body.bob = bob;
     f.body.hands = [Vec2::new(lx, ly), Vec2::new(rx, ry)];
     f.gaze = Vec2::new(gx, gy);
-    if id == 12 && ((0.12..0.48).contains(&p) || (0.76..0.89).contains(&p)) {
+    if id == 12 && ((0.15..0.48).contains(&p) || (0.76..0.89).contains(&p)) {
         let b = hat(&f, p);
         let x = b.x - f.body.body_x;
         let y = b.y - f.body.bob + 1.;
@@ -288,7 +290,7 @@ pub(super) fn draw(c: &mut Canvas, id: usize, time: f64, facing: f64, duration: 
     let alpha = match id {
         10 => fade(p, 0.09, 0.91),
         11 => fade(p, 0.12, 0.87),
-        12 => fade(p, 0.15, 0.94),
+        12 => fade(p, 0.15, 0.89),
         13 | 14 => 255,
         _ => 0,
     };
