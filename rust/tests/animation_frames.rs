@@ -313,16 +313,19 @@ fn gift_lid_clears_lower_face() {
     p.activity = Some(scene.id);
     for facing in [-1., 1.] {
         p.facing = facing;
+        let mut lid_seen = false;
         for tick in 0..=(scene.duration * 12.).ceil() as usize {
             p.time = tick as f64 / 12.;
             p.state_time = p.time;
             let c = r.frame(&p, false);
+            lid_seen |= c.pixels.contains(&0xFFED_A8B8);
             // Between the eyes, six cells above the soles.
             for y in 186..191 {
                 let strip = &c.pixels[y * c.width + 125..y * c.width + 155];
                 assert!(!strip.contains(&0xFFED_A8B8), "tick {tick} facing {facing}");
             }
         }
+        assert!(lid_seen, "lid colour changed; update this test");
     }
 }
 
@@ -381,4 +384,57 @@ fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
             assert_eq!(tops[5], if target == State::Laptop { 176 } else { 161 });
         }
     }
+}
+
+#[test]
+fn social_end_does_not_replay_an_old_rest_exit() {
+    use claude_mascot::{
+        engine::Command,
+        render::FEET_X,
+        social::{SocialCoordinator, SocialKind},
+        Rect, World,
+    };
+    let world = World {
+        work_areas: vec![Rect::new(0., 0., 1000., 700.)],
+        ..World::default()
+    };
+    let mut renderer = Renderer::new().unwrap();
+    let mut pets = vec![
+        Pet::new(1, Skin::Claude, Vec2::new(300., 700.)),
+        Pet::new(2, Skin::Claude, Vec2::new(410., 700.)),
+    ];
+    for pet in &mut pets {
+        pet.auto_activities = false;
+        pet.auto_reactions = false;
+        pet.state = State::Idle;
+    }
+    // Get up from Sit, then stand long enough for the rise to finish.
+    pets[0].command(Command::Sit, &world);
+    for _ in 0..480 {
+        pets[0].update(1. / 240., &world);
+    }
+    pets[0].command(Command::Wander, &world);
+    for _ in 0..240 {
+        pets[0].update(1. / 240., &world);
+    }
+    assert_eq!(pets[0].state, State::Idle);
+    let mut coordinator = SocialCoordinator::new();
+    coordinator.request_for(1, Some(SocialKind::Greeting));
+    let mut started = false;
+    for _ in 0..(30 * 240) {
+        coordinator.update(1. / 240., pets.iter_mut(), &world);
+        started |= pets[0].social.is_some();
+        if started && pets[0].social.is_none() {
+            break;
+        }
+    }
+    assert!(started, "the greeting never started");
+    assert_eq!(pets[0].state, State::Idle);
+    let frame = renderer.frame(&pets[0], false);
+    let top = frame
+        .pixels
+        .chunks_exact(frame.width)
+        .position(|row| row[FEET_X as usize] != 0)
+        .unwrap();
+    assert_eq!(top, 161, "the pet sank back into its old seat");
 }
