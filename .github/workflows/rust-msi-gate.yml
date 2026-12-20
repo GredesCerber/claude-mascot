@@ -1,0 +1,254 @@
+name: Rust MSI install gate
+
+# Builds the per-user MSI exactly like rust-release.yml, then installs, launches,
+# upgrades from the newest published release and silently uninstalls it on a
+# disposable GitHub-hosted Windows runner. Run it before tagging a release
+# (Actions > Rust MSI install gate > Run workflow); it also runs on pull requests
+# that touch the installer, the updater or the package version.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to verify
+        required: false
+        default: main
+        type: string
+      baseline_tag:
+        description: Published rust-vX.Y.Z release to upgrade from (empty = newest release older than the candidate)
+        required: false
+        default: ''
+        type: string
+  pull_request:
+    paths:
+      - 'rust/installer/**'
+      - 'rust/Build-Msi.ps1'
+      - 'rust/Cargo.toml'
+      - 'rust/Cargo.lock'
+      - 'rust/src/update*.rs'
+      - 'rust/tools/Set-ExecutableIcon.ps1'
+      - '.github/workflows/rust-msi-gate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-msi-gate-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-msi:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      MASCOT_UPDATE_REPO: ${{ github.repository }}
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build release artifact and validate MSI format
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'mascot-msi-proof'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $metadata = cargo metadata --manifest-path rust/Cargo.toml --format-version 1 --no-deps | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object name -eq 'claude-mascot' | Select-Object -First 1).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected package version '$version'" }
+          cargo build --manifest-path rust/Cargo.toml --locked --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'MSVC release build failed' }
+          $exe = Join-Path $PWD.Path 'rust/target/x86_64-pc-windows-msvc/release/claude-mascot.exe'
+          ./rust/tools/Set-ExecutableIcon.ps1 -InputExe $exe -IconPath rust/assets/claude-icon.ico
+          dotnet tool install --global wix --version 6.0.2
+          if ($LASTEXITCODE) { throw 'WiX installation failed on the hosted runner' }
+          ./rust/Build-Msi.ps1 -ExecutablePath $exe -OutputDirectory $out
+          $msi = Join-Path $out "claude-mascot-$version-x64.msi"
+          if (!(Test-Path -LiteralPath $msi)) { throw "Expected $msi" }
+          $wix = Join-Path $HOME '.dotnet/tools/wix.exe'
+          & $wix msi validate $msi
+          if ($LASTEXITCODE) { throw 'WiX validation failed' }
+          [ordered]@{
+            commit = (git rev-parse HEAD)
+            version = $version
+            toolchain = (rustc --version)
+            target = 'x86_64-pc-windows-msvc'
+            executable_sha256 = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+            candidate_msi = $msi
+            candidate_msi_sha256 = (Get-FileHash -LiteralPath $msi).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'artifact.json')
+      - name: Check updater acceptance and hosted-build privacy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'mascot-msi-proof'
+          $artifact = Get-Content (Join-Path $out 'artifact.json') -Raw | ConvertFrom-Json
+          $exe = Join-Path $PWD.Path 'rust/target/x86_64-pc-windows-msvc/release/claude-mascot.exe'
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $checks = @([Text.Encoding]::Latin1.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes))
+          # Any user profile other than the hosted runner's own, plus token and key patterns.
+          $forbidden = '(?i)[A-Z]:[\\/]Users[\\/](?!runneradmin[\\/])[A-Za-z0-9._-]+[\\/]|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{45,}|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----'
+          if ($checks | Where-Object { $_ -match $forbidden }) { throw 'Unexpected local path or credential pattern in hosted executable' }
+          $env:MASCOT_TEST_MSI_PATH = $artifact.candidate_msi
+          cargo test --manifest-path rust/Cargo.toml --locked --lib validates_real_release_package -- --ignored
+          if ($LASTEXITCODE) { throw 'Updater rejected the candidate MSI' }
+          Set-Content -LiteralPath (Join-Path $out 'candidate-gates.txt') -Value 'Hosted MSVC payload passed the local path scan and MSI updater acceptance.'
+      - name: Download and verify the baseline release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_TAG: ${{ inputs.baseline_tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'mascot-msi-proof'
+          $artifact = Get-Content (Join-Path $out 'artifact.json') -Raw | ConvertFrom-Json
+          $candidate = [version]$artifact.version
+          $tag = $env:BASELINE_TAG
+          if (!$tag) {
+            $releases = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --limit 100 --json tagName | ConvertFrom-Json
+            if ($LASTEXITCODE) { throw 'Cannot list releases' }
+            $tag = $releases.tagName |
+              Where-Object { $_ -match '^rust-v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -lt $candidate } |
+              Sort-Object { [version]($_ -replace '^rust-v', '') } -Descending |
+              Select-Object -First 1
+          }
+          if (!$tag) { throw "No published rust-v release older than $candidate to upgrade from" }
+          if ($tag -notmatch '^rust-v(\d+\.\d+\.\d+)$') { throw "Baseline '$tag' is not a rust-vX.Y.Z tag" }
+          $baseVersion = $Matches[1]
+          if ([version]$baseVersion -ge $candidate) { throw "Baseline $baseVersion is not older than candidate $candidate" }
+          $dir = Join-Path $out 'baseline'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $dir --pattern '*.msi' --pattern 'SHA256SUMS'
+          if ($LASTEXITCODE) { throw "Cannot download $tag assets" }
+          $name = "claude-mascot-$baseVersion-x64.msi"
+          $msi = Join-Path $dir $name
+          $line = Get-Content (Join-Path $dir 'SHA256SUMS') | Where-Object { $_ -match "^([0-9a-f]{64})  $([regex]::Escape($name))$" }
+          if (!$line) { throw "$name is not listed in the $tag SHA256SUMS" }
+          $expected = ([regex]::Match($line, '^[0-9a-f]{64}')).Value
+          $actual = (Get-FileHash -LiteralPath $msi).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "$name digest does not match the release SHA256SUMS" }
+          [ordered]@{ tag = $tag; version = $baseVersion; msi = $msi; sha256 = $actual } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'baseline.json')
+          Write-Output "Baseline $tag $name sha256=$actual"
+      - name: Clean install, launch, upgrade and silent uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only a GitHub-hosted disposable runner may execute this check' }
+          $out = Join-Path $env:RUNNER_TEMP 'mascot-msi-proof'
+          $artifact = Get-Content (Join-Path $out 'artifact.json') -Raw | ConvertFrom-Json
+          $baseline = Get-Content (Join-Path $out 'baseline.json') -Raw | ConvertFrom-Json
+          $current = $artifact.candidate_msi
+          $old = $baseline.msi
+          $appDir = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust'
+          $exe = Join-Path $appDir 'claude-mascot.exe'
+          $marker = Join-Path $appDir 'install-mode-msi.marker'
+          $settings = Join-Path $appDir 'settings.json'
+          if (Test-Path -LiteralPath $appDir) { throw 'Expected a clean, disposable profile' }
+          Add-Type @"
+          using System.Runtime.InteropServices;
+          public static class MsiQaState
+          {
+              [DllImport("msi.dll", CharSet=CharSet.Unicode, EntryPoint="MsiQueryProductStateW")]
+              public static extern int Query(string productCode);
+          }
+          "@
+          function ProductCode([string]$msi) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $installer.OpenDatabase($msi, 0)
+            $view = $db.OpenView('SELECT Value FROM Property WHERE Property = ''ProductCode''')
+            $null = $view.Execute()
+            $row = $view.Fetch()
+            $code = ([string]$row.StringData(1)).Trim()
+            $null = $view.Close()
+            if ($code -notmatch '^\{[A-Fa-f0-9-]{36}\}$') { throw 'Cannot identify MSI product code' }
+            return $code
+          }
+          $active = ProductCode $current
+          $prior = ProductCode $old
+          if ($active -isnot [string] -or $prior -isnot [string]) { throw 'Expected one product code per package' }
+          if ($active -eq $prior) { throw 'Major upgrade must use distinct product codes' }
+          function Note([string]$line) {
+            Write-Output $line
+            Add-Content -Encoding utf8 (Join-Path $out 'outcome.txt') $line
+          }
+          function Msi([string]$verb, [string]$file, [string]$step) {
+            $log = Join-Path $env:RUNNER_TEMP "mascot-$step-msi.log"
+            $args = "$verb `"$file`" /qn /norestart /L*v `"$log`""
+            $p = Start-Process "$env:WINDIR/System32/msiexec.exe" -ArgumentList $args -WindowStyle Hidden -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Windows Installer returned $($p.ExitCode) for $step" }
+            Note "$step exit=0"
+            if (Test-Path -LiteralPath $log) {
+              Select-String -LiteralPath $log -Pattern 'Property\(S\): (ALLUSERS|MSIINSTALLPERUSER|INSTALLFOLDER|ProductCode) =|Installation success or error status|Installation completed successfully|ProductCode from property table' |
+                Select-Object -Last 14 | ForEach-Object { Note $_.Line }
+            }
+          }
+          function OnDisk([string]$product, [bool]$matchesCandidate) {
+            $state = [MsiQaState]::Query($product)
+            $registered = Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product"
+            Note "ProductCode=$product state=$state runner_arp=$registered exe=$(Test-Path -LiteralPath $exe) marker=$(Test-Path -LiteralPath $marker)"
+            if ($state -ne 5) { throw 'Product is not installed for this runner user' }
+            if (!(Test-Path -LiteralPath $marker) -or !(Test-Path -LiteralPath $exe)) { throw 'Executable/ownership marker missing' }
+            if ($matchesCandidate -and (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $artifact.executable_sha256) { throw 'Installed payload is not the built MSVC artifact' }
+          }
+          function Removed([string]$product) {
+            if (([MsiQaState]::Query($product) -in @(3,4,5)) -or (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $marker)) { throw 'Uninstall left ownership or application files' }
+          }
+          function Smoke([string]$step, [bool]$paused) {
+            $trace = Join-Path $out "$step.json"
+            $args = "--smoke-test 4 --skip-update-check --config `"$settings`" --trace `"$trace`""
+            $p = Start-Process $exe -ArgumentList $args -WindowStyle Hidden -PassThru
+            if (!$p.WaitForExit(30000)) { $p.Kill(); throw "$step launch timed out on runner" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $trace)) { throw "$step launch failed" }
+            $r = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
+            if ($r.version -ne $artifact.version -or $r.exit -ne 'clean' -or $r.presented_frames -lt 1) { throw "$step did not render and exit cleanly at version $($artifact.version)" }
+            if ($paused) {
+              if ($r.physics_steps -ne 0 -or $r.target_fps -ne 120) { throw 'Explicit pause or profile FPS changed during upgrade/launch' }
+            } elseif ($r.physics_steps -lt 1 -or $r.behavior_decisions -lt 1) {
+              throw 'Fresh install did not start in Play'
+            }
+            Note "$step version=$($r.version) physics=$($r.physics_steps) frames=$($r.presented_frames) fps=$($r.target_fps)"
+          }
+          Note "candidate $($artifact.version) commit=$($artifact.commit) msi_sha256=$($artifact.candidate_msi_sha256)"
+          Note "baseline $($baseline.tag) msi_sha256=$($baseline.sha256)"
+          Msi /i $current install-clean
+          OnDisk $active $true
+          if (Test-Path -LiteralPath $settings) { throw 'A clean installer must not ship settings' }
+          Smoke clean-play $false
+          Msi /x $current uninstall-clean
+          Removed $active
+
+          Msi /i $old "install-baseline-$($baseline.version)"
+          OnDisk $prior $false
+          [ordered]@{version = 1; paused = $true; target_fps = 120; hide_fullscreen = $false; auto_updates = $false} |
+            ConvertTo-Json | Set-Content -LiteralPath $settings -Encoding utf8
+          $fixtureHash = (Get-FileHash -LiteralPath $settings).Hash
+          Msi /i $current "upgrade-$($baseline.version)-to-$($artifact.version)"
+          OnDisk $active $true
+          if ([MsiQaState]::Query($prior) -in @(3,4,5)) { throw 'Previous product registration survived the major upgrade' }
+          if ((Get-FileHash -LiteralPath $settings).Hash -ne $fixtureHash) { throw 'Upgrade changed the test settings file' }
+          Smoke upgraded-paused $true
+          if ((Get-FileHash -LiteralPath $settings).Hash -ne $fixtureHash) { throw 'Upgraded smoke test modified the fixture settings' }
+
+          Msi /x $current uninstall-upgraded
+          Removed $active
+          if ((Get-FileHash -LiteralPath $settings).Hash -ne $fixtureHash) { throw 'Uninstall did not preserve test preferences' }
+          Note 'Verified per-user ownership and preference preservation; no physical display, real user desktop or visual tray behavior tested.'
+      - name: Upload installer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mascot-msi-gate-evidence
+          path: |
+            ${{ runner.temp }}/mascot-msi-proof/artifact.json
+            ${{ runner.temp }}/mascot-msi-proof/baseline.json
+            ${{ runner.temp }}/mascot-msi-proof/candidate-gates.txt
+            ${{ runner.temp }}/mascot-msi-proof/outcome.txt
+            ${{ runner.temp }}/mascot-msi-proof/clean-play.json
+            ${{ runner.temp }}/mascot-msi-proof/upgraded-paused.json
+          if-no-files-found: warn
+          retention-days: 14
