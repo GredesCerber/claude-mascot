@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-19
+Updated: 2026-12-20
 
 ## Current goal
 
@@ -17,12 +17,25 @@ kerimovernes/claude-mascot. All changes go through PRs; the owner merges.
   name them. Git history is not rewritten: the removed data stays in old commits and
   in published release binaries.
 
+- Repo "About" changed (owner's yes, 2026-12-20). Merged branches deleted on GitHub,
+  including the unmerged one-off `codex/qa-mascot-msi-0144` / `-0150` branches, whose
+  workflow became the permanent `rust-msi-gate.yml` (PR #12, gate run green:
+  clean install, 0.14.4 -> 0.15.0 upgrade, uninstall).
+
+## How to continue
+
+1. Start from fresh `main`, one branch per change, PR to `main`; the owner merges.
+2. `rust.yml` runs on every PR touching `rust/**`; `rust-msi-gate.yml` runs on PRs
+   touching the installer, updater or version, and by hand before a release.
+3. Release: bump `version` in `rust/Cargo.toml`, add `rust/docs/releases/<version>.md`,
+   merge, run the MSI gate on `main`, then tag `rust-v<version>` (owner's "да" only).
+
 ## Next steps (optional)
 
-- Repo "About" text still says "Community fork of kerimovernes/claude-mascot"; changing
-  it is a repo setting (owner's yes).
+- Pin the toolchain: `rust-release.yml` and `rust-msi-gate.yml` use Rust 1.99.1, while
+  `rust.yml` and local builds use `stable`; a `rust/rust-toolchain.toml` would align them.
 - Roadmap issues (public posts need the owner's yes), archive old
-  `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md, pin a toolchain.
+  `rust/docs/verification-*.md` and `handoffs/`, translate CONTRIBUTING.md.
 
 ## Facts found (2026-12-19)
 
