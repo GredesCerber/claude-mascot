@@ -59,5 +59,8 @@ QA flags: `--preview <dir>`, `--headless`, `--pets N`, `--activity <id>`,
 - Changes go through pull requests; the owner merges. Do not push to `main`.
 - Creating or pushing a `rust-v*` tag publishes a release that installed copies offer as
   an update: only with the owner's explicit "да". Never rewrite published tags or assets.
+- Release in large batches (owner, 2026-12-20): merged PRs accumulate on `main`; do not
+  propose a tag after each small change. Propose a release when a substantial batch is
+  ready or the owner asks.
 - Do not detach the repository from any fork network or change repo settings without
   the owner's "да".

@@ -1935,7 +1935,12 @@ fn draw_claude(c: &mut Canvas, p: &Pet) {
         let side_reach = [-2., -1., 0., 1., 0., -1.][climb_phase];
         // Stay locked in world coordinates until the corner passes the
         // shoulder. Then open the paw and draw it back toward neutral.
-        let release = corner_ease((rim_x + 3.8) / 4.);
+        let release = if p.has_exploration_route() {
+            // Keep the palm planted until the root has crossed the rim.
+            corner_ease(rim_x * UNIT / 10.)
+        } else {
+            corner_ease((rim_x + 3.8) / 4.)
+        };
         let engage = reach * (1. - release);
         let lerp = |a, b, t| a + (b - a) * t;
         let rest_x = lerp(-5., -6.4, open);

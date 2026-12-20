@@ -689,8 +689,15 @@ impl Pet {
                 } else {
                     rect.right() - BODY_HALF_WIDTH * scale - 1.0
                 };
-                self.set_state(State::Approach, 0.0);
-                self.walk_route_toward(x, dt);
+                // Keep the outward-facing hand braced until the root crosses the rim.
+                let edge = if plan.side < 0. { rect.x } else { rect.right() };
+                if self.corner_rollover && (self.pos.x - edge) * plan.side >= -10. * scale {
+                    self.pos.x -= plan.side * WALK_SPEED * dt;
+                    self.vel = Vec2::default();
+                } else {
+                    self.set_state(State::Approach, 0.0);
+                    self.walk_route_toward(x, dt);
+                }
                 if (self.pos.x - x).abs() < 0.1 {
                     self.vel = Vec2::default();
                     self.target = None;
@@ -1400,6 +1407,88 @@ mod tests {
             assert_eq!(p.state, State::Idle);
             assert_eq!(p.pos.y, 1000.0);
             assert_eq!(p.vel, Vec2::default());
+        }
+    }
+    #[test]
+    fn clearing_route_mid_ledge_preserves_walking_speed() {
+        for (seed, start, edge, side) in [
+            (7, 1350., 1250., 1.),
+            (11, 1350., 1250., 1.),
+            (11, 400., 600., -1.),
+        ] {
+            let mut w = world();
+            w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+            let mut p = Pet::new(seed, Skin::Claude, Vec2::new(start, 1000.));
+            p.state = State::Idle;
+            let plan = ClimbPlan {
+                window_id: 77,
+                side,
+                approach_x: edge + side * BODY_HALF_WIDTH,
+                hop: 0.,
+                face_fraction: None,
+            };
+            assert!(p.begin_climb_route(plan, &w));
+            for _ in 0..4000 {
+                p.update(DT, &w);
+                if p.state == State::Ledge && p.state_time > 0.35 {
+                    break;
+                }
+            }
+            assert_eq!(p.state, State::Ledge);
+            assert!((p.pos.x - edge) * side > 0.);
+            p.clear_exploration();
+            for _ in 0..300 {
+                let x = p.pos.x;
+                p.update(DT, &w);
+                assert!((p.pos.x - x).abs() <= WALK_SPEED * DT + 1e-6);
+                if p.state != State::Ledge {
+                    break;
+                }
+            }
+            assert_eq!(p.state, State::Idle);
+            assert!((p.pos.x - edge) * side < 0.);
+        }
+    }
+
+    #[test]
+    fn exploration_grips_until_inside_either_rim() {
+        for (seed, start, edge, side) in [
+            (7, 1350., 1250., 1.),
+            (11, 1350., 1250., 1.),
+            (11, 400., 600., -1.),
+        ] {
+            let mut w = world();
+            w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+            let mut p = Pet::new(seed, Skin::Claude, Vec2::new(start, 1000.));
+            p.state = State::Idle;
+            let plan = ClimbPlan {
+                window_id: 77,
+                side,
+                approach_x: edge + side * BODY_HALF_WIDTH,
+                hop: 0.,
+                face_fraction: None,
+            };
+            assert!(p.begin_climb_route(plan, &w));
+            let mut pose_x = p.pos.x;
+            let mut held = false;
+            for tick in 1..=4000 {
+                p.update(DT, &w);
+                assert!((p.pos.x - pose_x).abs() < 35.);
+                if tick % 20 == 0 {
+                    pose_x = p.pos.x;
+                }
+                if p.pos.y == 690. && (p.pos.x - edge) * side >= 0. {
+                    assert_eq!(p.state, State::Ledge);
+                    assert_eq!(p.facing, side);
+                    assert!(p.corner_grip().is_some());
+                    held = true;
+                }
+                if held && p.state == State::Approach {
+                    break;
+                }
+            }
+            assert!(held && p.state == State::Approach);
+            assert!((p.pos.x - edge) * side < 0.);
         }
     }
     #[test]

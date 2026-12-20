@@ -74,10 +74,23 @@ calculated from its approach distance and vertical travel. Physics runs during a
 missing destinations do not teleport or stop the pet in midair.
 
 Climbing starts only after walking to the actual edge position, preserves feet
-height on attachment and uses ordinary vertical climb motion. Rollover walks
-onto the top. Jump preparation holds a fixed pixel pose for 0.22 seconds.
+height on attachment and uses ordinary vertical climb motion. During a side rollover the pet
+keeps its outward-facing grip while moving inward at walking speed. The paw
+releases inside the rim before Approach carries the pet to its final inset. Jump preparation holds a fixed pixel pose for 0.22 seconds.
 Descent can first stage at a safe ledge and must clear its old platform on the
 returning arc. See [upstream comparison](behavior-parity.md).
+
+Manual Climb works even with exploration disabled. Within two physical pixels
+of the scaled grip it attaches immediately. Otherwise the pet moves on the
+first update, walking up to one second of walking distance (55 px) and running
+longer distances at 150 px/s. It keeps its current support until attachment.
+An airborne command beyond grip range is ignored through landing. Manual
+attachment preserves foot height even below a floating window. The pet climbs
+along the extended side until its hands reach the window. A new command,
+social scene, tumble, drag, lost support or a changed or missing target cancels travel.
+Clearing exploration during a side rollover keeps walking speed until safely inside.
+Climb on the selected window top leaves the pet doing what it was doing.
+Desktop icons retain their own jump and short-range grip.
 
 A floating window can require a standing hop before its side enters hand reach.
 The hop uses ordinary gravity and only attaches at the real edge height. Direct
