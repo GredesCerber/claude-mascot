@@ -72,13 +72,12 @@ expire after three seconds, and expose no names or paths. Icon surfaces are
 below real windows in the world snapshot. Leap strength adapts to the requested
 height while reserving headroom for the scaled body.
 
-Pack prop data is compiled from SVG rectangles by an offline importer.
-Imported character bodies/faces are removed. The renderer always draws the
+Activity props are drawn by code in `pack_actions` and `showcase.rs`; the app
+loads no image files for them. The renderer always draws the
 canonical Claude for every activity, sharing body proportions, palette, eye
 geometry and scale; only gestures, expression and accessories vary. This keeps
 artwork variations from changing the pet's style.
-The executable reads integer cell records directly, without parsing SVG or PNG
-on animation frames. Catalog activities use one Activity state plus an ID,
+Catalog activities use one Activity state plus an ID,
 so the state machine does not need 75 duplicate branches. Preset start scenes
 can be selected with --activity SLUG; --pets 1..8 starts additional Claudes.
 
@@ -93,7 +92,7 @@ Renderer tests compare action phases, speech scaling and premultiplied alpha.
 Native tests cover menu commands, message budgeting, coalescing and handle cleanup.
 PNG previews and bounded smoke traces complement these checks.
 
-Physical mixed-DPI testing, installed MSI lifecycle and a published updater
-cycle require separate acceptance. See [0.7.0 verification](verification-0.7.0.md)
-and [remaining work](planning/PLAN-RU.md). Historical reports describe their
-named versions; removed features in those reports are not current capabilities.
+The installed MSI lifecycle (install, upgrade, uninstall) is checked by the
+`rust-msi-gate.yml` workflow. Physical mixed-DPI testing and a published updater
+cycle still need separate acceptance. Older reports are in the
+[archive](archive/README.md); they describe their named versions only.

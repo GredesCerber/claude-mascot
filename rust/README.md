@@ -123,12 +123,10 @@ to avoid immediate repeats; repeated clicks and ambient chatter have cooldowns.
 Speech randomness is separate from physics and is reseeded for each native session.
 Nearby friends take speaking turns so their bubbles do not overlap.
 
-The pack contained 75 static illustrations, not ready-made animation frames.
-Each is a timed cosmetic activity with an entry/exit and animated accents;
-selected props have additional motion. The SVGs were converted offline into
-compiled pixel props. The imported bodies and faces are discarded: every scene
-uses the same canonical Claude renderer, dimensions, palette and eyes. Gestures
-and expressions are drawn in that shared style. See [the complete pack integration](docs/activity-pack.md).
+Each activity is a timed cosmetic scene with an entry, an action and an exit,
+written as code in `src/pack_actions/` and `src/showcase.rs`. Every scene uses
+the same canonical Claude renderer, dimensions, palette and eyes; gestures,
+expressions and props are drawn in that shared style. See [activities](docs/activity-pack.md).
 The [visual style contract](docs/visual-style.md) defines the shared character.
 
 Frame presets are 30, 60, 120, 144 and 240 FPS (default 60).
@@ -180,8 +178,8 @@ embed the icon and package a portable ZIP. Executable QA arguments:
 .\target\release\claude-mascot.exe --smoke-test 5 --trace .\smoke.json
 ```
 
-See [architecture](docs/architecture.md), [0.10.0 checks](docs/verification-0.10.0.md)
-and the [remaining roadmap](docs/planning/PLAN-RU.md).
+See [architecture](docs/architecture.md). Older plans and verification records
+are kept in [docs/archive](docs/archive/README.md).
 Runtime speech banks and their cooldowns are implemented in `dialogue.rs`.
 
 This port does not provide complete Python parity. Linux/KDE/Wayland integration
