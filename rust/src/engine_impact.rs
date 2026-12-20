@@ -99,6 +99,7 @@ impl Pet {
         self.dizzy_time = if play { 0.7 } else { 1.0 + 0.8 * k };
         self.play_tumble = play;
         self.impact_cooldown = IMPACT_COOLDOWN;
+        self.cancel_manual_climb();
         self.release_ownership_for_impact();
         if lift {
             let pop = (180.0 + knock.strength * 0.3).min(MAX_LIFT);

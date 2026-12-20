@@ -890,13 +890,90 @@ fn unsupported_sleep_command_falls_to_floor_before_sleeping() {
     assert!((p.pos.y - 700.0).abs() < 0.1);
 }
 
+// Give the original midair grip fixtures a floor for the approach. Restore
+// the deeper work area after attachment so loss-of-grip tests still have a fall.
+fn approach_manual_climb(p: &mut Pet, w: &mut World) {
+    let area = w.work_areas[0];
+    w.work_areas[0].h = p.pos.y - area.y;
+    p.state = State::Idle;
+    let rect = w.windows[0].rect;
+    let start = p.pos;
+    let direction = if start.x < rect.x + rect.w / 2. {
+        -1.
+    } else {
+        1.
+    };
+    let edge = if direction < 0. { rect.x } else { rect.right() };
+    let grip = edge + direction * 24. * p.display_scale;
+    p.command(Command::Climb, w);
+    assert_eq!(p.pos, start);
+    let mut pose_x = start.x;
+    for tick in 1..=4 * 240 {
+        p.update(1. / 240., w);
+        if tick == 1 {
+            assert!((p.pos.x - grip).abs() < (start.x - grip).abs());
+        }
+        assert!((p.pos.x - pose_x).abs() < 35.);
+        if tick % 20 == 0 {
+            pose_x = p.pos.x;
+        }
+        if p.state == State::Climb {
+            break;
+        }
+    }
+    assert_eq!(p.state, State::Climb);
+    assert!((p.pos.x - grip).abs() < 0.1);
+    w.work_areas[0] = area;
+}
+
+#[test]
+fn manual_climb_crosses_the_floor_in_both_directions_and_grips_immediately_at_the_edge() {
+    let mut w = world();
+    w.windows
+        .push(window(41, Rect::new(350., 300., 300., 410.)));
+    for (start, grip) in [(90., 326.), (910., 674.)] {
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 700.));
+        approach_manual_climb(&mut p, &mut w);
+        assert_eq!(p.pos.x, grip);
+        let mut ready = Pet::new(1, Skin::Claude, Vec2::new(grip, 700.));
+        ready.state = State::Idle;
+        ready.command(Command::Climb, &w);
+        assert_eq!(ready.state, State::Climb);
+        assert_eq!(ready.pos.x, grip);
+    }
+}
+
+#[test]
+fn manual_climb_on_the_window_preserves_support_without_a_jump() {
+    let mut w = world();
+    w.windows
+        .push(window(41, Rect::new(600., 300., 340., 410.)));
+    let mut p = Pet::new(3, Skin::Claude, Vec2::new(688.7, 300.));
+    p.state = State::Walk;
+    p.surface = Some(0);
+    let mut pose_x = p.pos.x;
+    p.command(Command::Climb, &w);
+    assert_eq!(p.pos.x, pose_x);
+    for tick in 1..=240 {
+        p.update(1. / 240., &w);
+        assert!((p.pos.x - pose_x).abs() < 35.);
+        assert_eq!(p.surface, Some(0));
+        assert_eq!(p.pos.y, 300.);
+        assert!((600.0..=940.0).contains(&p.pos.x));
+        assert_ne!(p.state, State::Climb);
+        if tick % 20 == 0 {
+            pose_x = p.pos.x;
+        }
+    }
+}
+
 #[test]
 fn climb_uses_selected_edge_and_ledge_pose_finishes() {
     let mut w = world();
     w.windows
         .push(window(121, Rect::new(100.0, 300.0, 500.0, 200.0)));
     let mut p = Pet::new(121, Skin::Claude, Vec2::new(200.0, 450.0));
-    p.command(Command::Climb, &w);
+    approach_manual_climb(&mut p, &mut w);
     assert_eq!(p.state, State::Climb);
     assert!(
         p.facing < 0.0,
@@ -1034,7 +1111,7 @@ fn scaled_climb_keeps_first_grip_and_drops_deleted_window() {
                 .push(window(41, Rect::new(200., 300., 600., 320.)));
             let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 500.));
             p.display_scale = scale;
-            p.command(Command::Climb, &w);
+            approach_manual_climb(&mut p, &mut w);
             assert_eq!(p.state, State::Climb);
             let grip = p.pos.x;
             p.update(1. / 60., &w);
@@ -1061,7 +1138,7 @@ fn corner_grip_releases_before_teleport_or_occlusion() {
         w.windows
             .push(window(41, Rect::new(200., 300., 550., 320.)));
         let mut p = Pet::new(1, Skin::Claude, Vec2::new(700., 340.));
-        p.command(Command::Climb, &w);
+        approach_manual_climb(&mut p, &mut w);
         step(&mut p, &w, 1);
         assert_eq!(p.state, State::Climb);
         let x = p.pos.x;
@@ -1104,7 +1181,7 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
             settings.apply_behavior(&mut p);
             p.display_scale = scale;
             p.squash = 1.;
-            p.command(Command::Climb, &w);
+            approach_manual_climb(&mut p, &mut w);
             for gap in [55., 37., 18., 4.] {
                 // Both a moving window and a moving right edge on resize.
                 w.windows[0].rect.x += 3.;
@@ -1144,7 +1221,7 @@ fn corner_grip_manual_climb_shifts_weight_onto_the_window() {
         .push(window(41, Rect::new(200., 300., 550., 320.)));
     for (start, edge, sign) in [(300., 200., 1.), (700., 750., -1.)] {
         let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 305.));
-        p.command(Command::Climb, &w);
+        approach_manual_climb(&mut p, &mut w);
         step(&mut p, &w, 6);
         assert_eq!(p.state, State::Ledge);
         let first = p.pos.x;
@@ -1165,7 +1242,7 @@ fn corner_load_and_transfer_use_a_weighted_arc_on_both_sides() {
         w.windows
             .push(window(41, Rect::new(200., 300., 550., 320.)));
         let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 385.));
-        p.command(Command::Climb, &w);
+        approach_manual_climb(&mut p, &mut w);
         let mut observed = [0_f64; 3];
         let mut travel = Vec::new();
         for _ in 0..420 {
@@ -1219,7 +1296,7 @@ fn corner_loss_during_the_weight_transfer_becomes_a_fall_immediately() {
     w.windows
         .push(window(41, Rect::new(200., 300., 550., 320.)));
     let mut p = Pet::new(1, Skin::Claude, Vec2::new(700., 310.));
-    p.command(Command::Climb, &w);
+    approach_manual_climb(&mut p, &mut w);
     for _ in 0..150 {
         p.update(1. / 120., &w);
         if p.state == State::Ledge && p.state_time > 0.125 {

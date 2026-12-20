@@ -20,6 +20,24 @@ use crate::dialogue::{Dialogue, SpeechEvent};
 use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
 
+#[derive(Clone, Copy, Debug)]
+struct ManualClimb {
+    id: usize,
+    rect: Rect,
+    side: f64,
+}
+
+impl ManualClimb {
+    fn grip(self, scale: f64) -> f64 {
+        let edge = if self.side < 0. {
+            self.rect.x
+        } else {
+            self.rect.right()
+        };
+        edge + self.side * BODY_HALF_WIDTH * scale.clamp(0.5, 3.)
+    }
+}
+
 const BODY_HALF_WIDTH: f64 = 24.0;
 // Distance to the top at which a side-climber can hook a raised paw.
 const CORNER_REACH: f64 = 79.0;
@@ -195,6 +213,9 @@ pub struct Pet {
     /// Front-surface climbing uses a back view; edge climbing hugs the rim.
     pub climb_front: bool,
     pub(crate) climb_face_fraction: f64,
+    manual_climb: Option<ManualClimb>,
+    climbing_from_below: bool,
+    walking_rollover: bool,
     corner_rollover: bool,
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
@@ -381,6 +402,9 @@ impl Pet {
             gaze: Vec2::default(),
             climb_front: false,
             climb_face_fraction: 0.5,
+            manual_climb: None,
+            climbing_from_below: false,
+            walking_rollover: false,
             corner_rollover: false,
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
@@ -708,6 +732,18 @@ impl Pet {
 
         self.update_ui_surface(world);
         self.update_window_motion(world);
+        if self.social.is_some()
+            || self.social_motion.is_some()
+            || self.dragging
+            || !matches!(self.state, State::Walk | State::Run)
+        {
+            self.manual_climb = None;
+        } else if let Some(goal) = self.manual_climb {
+            self.advance_manual_climb(goal, dt, world);
+            self.snapshot_windows(world);
+            self.last_cursor = world.cursor;
+            return;
+        }
         self.update_idle_sleep(world);
         self.update_idle_animation(dt, world);
 
@@ -877,6 +913,17 @@ impl Pet {
     }
 
     pub fn command(&mut self, command: Command, world: &World) {
+        // Already on the requested top. Preserve the current pose and route.
+        if command == Command::Climb
+            && self.nearest_edge(world).is_some_and(|(_, w, _)| {
+                !w.is_desktop_icon && self.pos.y == w.rect.y && self.overlaps_x(w.rect)
+            })
+        {
+            return;
+        }
+        if self.manual_climb.take().is_some() {
+            self.set_state(State::Idle, 0.);
+        }
         self.wake_stretch = false;
         self.counterbalance = None;
         self.window_motion_sample = None;
@@ -979,19 +1026,33 @@ impl Pet {
                             return;
                         }
                     }
-                    let window_id = w.id;
-                    let rect = w.rect;
-                    self.ui_surface = None;
-                    self.surface = Some(i);
-                    self.surface_id = Some(window_id);
-                    self.surface_prev = Some(rect);
-                    self.facing = dir;
-                    // The first grip must match the scaled offset used on
-                    // every subsequent frame, on either edge.
-                    let edge = if dir < 0.0 { rect.x } else { rect.right() };
-                    self.pos.x = edge + dir * BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0);
-                    self.pos.y = self.pos.y.min(rect.bottom() - 10.0);
-                    self.set_state(State::Climb, 0.0);
+                    let goal = ManualClimb {
+                        id: w.id,
+                        rect: w.rect,
+                        side: dir,
+                    };
+                    let dx = goal.grip(self.display_scale) - self.pos.x;
+                    if !w.is_desktop_icon && (self.pos.y <= w.rect.y || w.fullscreen) {
+                        return;
+                    }
+                    self.peek_goal = None;
+                    self.chase = false;
+                    if w.is_desktop_icon || dx.abs() <= 2. {
+                        if w.is_desktop_icon {
+                            self.pos.y = self.pos.y.min(w.rect.bottom() - 10.);
+                        }
+                        self.attach_manual_climb(goal, i);
+                    } else if self.has_support(world) && !self.dragging {
+                        self.vel = Vec2::default();
+                        self.facing = dx.signum();
+                        let gait = if dx.abs() > WALK_SPEED {
+                            State::Run
+                        } else {
+                            State::Walk
+                        };
+                        self.set_state(gait, 0.);
+                        self.manual_climb = Some(goal);
+                    }
                 }
             }
             Command::Chase => {
@@ -1325,7 +1386,13 @@ impl Pet {
                     // Hold at the rim; accelerate onto the window, then settle
                     // instead of sliding sideways and snapping to a new pose.
                     let transfer = corner_ease((time - 0.07) / 0.45);
-                    let next = edge + self.facing * (half - (half + inset) * transfer);
+                    let next = if self.walking_rollover {
+                        // A cancelled route cannot resume the timed arc at its elapsed time.
+                        let target = edge - self.facing * inset;
+                        self.pos.x + (target - self.pos.x).clamp(-WALK_SPEED * dt, WALK_SPEED * dt)
+                    } else {
+                        edge + self.facing * (half - (half + inset) * transfer)
+                    };
                     if world.windows[i].fullscreen
                         || covered(
                             world,
@@ -1337,6 +1404,9 @@ impl Pet {
                         return;
                     }
                     self.pos.x = next;
+                    if self.walking_rollover && (next - edge) * self.facing > -inset {
+                        return;
+                    }
                 }
                 self.follow_surface(i, world);
             }
@@ -2104,8 +2174,13 @@ impl Pet {
                 let grip_y = (self.pos.y + dy - height).max(current.y + 1.);
                 if world.windows[i].fullscreen
                     || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
-                    || grip_y > current.bottom()
-                    || covered(world, Vec2::new(inside, grip_y), i)
+                    || (grip_y > current.bottom()
+                        && (!self.climbing_from_below || current.h < old.h))
+                    || covered(
+                        world,
+                        Vec2::new(inside, grip_y.min(current.bottom() - 1.)),
+                        i,
+                    )
                     || (self.pos.y + dy - current.y <= CORNER_REACH * scale
                         && covered(world, Vec2::new(inside, current.y + 1.), i))
                 {
@@ -2216,13 +2291,64 @@ impl Pet {
         let gap = (self.pos.y - rect.y) / scale;
         let distance = (self.pos.x - edge) * self.facing / scale;
         if self.state == State::Ledge && self.corner_rollover {
-            let open = corner_ease((self.state_time - 0.15) / 0.27);
+            let open = if self.walking_rollover {
+                corner_ease((BODY_HALF_WIDTH - distance) / (BODY_HALF_WIDTH + 10.))
+            } else {
+                corner_ease((self.state_time - 0.15) / 0.27)
+            };
             Some((0., -distance, open))
         } else {
             (self.state == State::Climb
                 && (0.0..=CORNER_REACH).contains(&gap)
                 && (distance - BODY_HALF_WIDTH).abs() <= 1.)
                 .then_some((gap, -distance, 0.))
+        }
+    }
+
+    pub(crate) fn cancel_manual_climb(&mut self) {
+        self.manual_climb = None;
+    }
+
+    fn attach_manual_climb(&mut self, goal: ManualClimb, index: usize) {
+        self.ui_surface = None;
+        self.surface = Some(index);
+        self.surface_id = Some(goal.id);
+        self.surface_prev = Some(goal.rect);
+        self.facing = goal.side;
+        self.pos.x = goal.grip(self.display_scale);
+        self.set_state(State::Climb, 0.);
+        // Extend the side down to the starting height only until the hands reach it.
+        self.climbing_from_below = self.pos.y
+            > goal.rect.bottom()
+                + crate::exploration_climb::GRIP_REACH * self.display_scale.clamp(0.5, 3.);
+    }
+
+    fn advance_manual_climb(&mut self, goal: ManualClimb, dt: f64, world: &World) {
+        if !self.has_support(world) {
+            self.detach_lost_support();
+            return;
+        }
+        let Some(index) = world.windows.iter().position(|w| {
+            w.id == goal.id && w.rect == goal.rect && !w.fullscreen && !w.is_desktop_icon
+        }) else {
+            self.set_state(State::Idle, 0.);
+            return;
+        };
+        self.behavior_manual_lock = self.behavior_manual_lock.max(0.2);
+        let dx = goal.grip(self.display_scale) - self.pos.x;
+        let speed = if self.state == State::Run {
+            RUN_SPEED
+        } else {
+            WALK_SPEED
+        };
+        let next = self.pos.x + dx.clamp(-speed * dt, speed * dt);
+        if !self.platform_under(next, world) {
+            self.set_state(State::Idle, 0.);
+            return;
+        }
+        self.pos.x = next;
+        if dx.abs() <= speed * dt {
+            self.attach_manual_climb(goal, index);
         }
     }
 
@@ -2267,11 +2393,14 @@ impl Pet {
                 State::Ledge,
                 if corner { CORNER_ROLLOVER_TIME } else { 0.45 },
             );
-            self.corner_rollover = corner;
+            self.corner_rollover = !self.climb_front && !w.is_desktop_icon;
+            self.walking_rollover = self.corner_rollover && !corner;
         }
         // Hands can grip a window whose bottom is slightly above the floor.
         // Keep the feet at their physical height instead of snapping them up.
-        if self.pos.y > w.rect.bottom() + 40.0 * self.display_scale.clamp(0.5, 3.0) {
+        if self.pos.y <= w.rect.bottom() + crate::exploration_climb::GRIP_REACH * scale {
+            self.climbing_from_below = false;
+        } else if !self.climbing_from_below {
             self.surface = None;
             self.surface_id = None;
             self.surface_prev = None;
@@ -3453,6 +3582,7 @@ impl Pet {
     }
     fn set_state(&mut self, state: State, duration: f64) {
         if self.state != state {
+            self.manual_climb = None;
             self.rest_exit = crate::render::RestExit::capture(self, state);
             // Both poses must be sampled before either old handoff is lost.
             let sleep_origin =
@@ -3483,6 +3613,8 @@ impl Pet {
                 && !self.dragging
                 && self.social.is_none())
             .then_some((self.state_time, self.state_duration));
+            self.climbing_from_below = false;
+            self.walking_rollover = false;
             self.corner_rollover = false;
             self.state = state;
             self.state_time = 0.0;
@@ -4189,17 +4321,143 @@ mod responsive_engine_tests {
         assert_eq!(pet.pos, Vec2::new(160., 400.));
     }
     #[test]
+    fn manual_climb_in_midair_away_from_grip_is_ignored_through_landing() {
+        let w = support_world(Rect::new(0., 0., 1000., 300.), 200.);
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(100., 230.));
+        p.state = State::Fall;
+        p.vel.y = 50.;
+        p.command(Command::Climb, &w);
+        assert_eq!(p.state, State::Fall);
+        assert_eq!(p.vel.y, 50.);
+        for _ in 0..120 {
+            p.update(1. / 240., &w);
+            assert!(p.manual_climb.is_none() && p.surface.is_none());
+            assert_ne!(p.state, State::Climb);
+        }
+        assert_eq!(p.pos.y, 300.);
+        assert_eq!(p.pos.x, 100.);
+    }
+
+    #[test]
+    fn manual_climb_below_floating_window_keeps_height_until_ascent() {
+        let w = support_world(Rect::new(0., 0., 1000., 600.), 200.);
+        let mut p = Pet::new(1, Skin::Claude, Vec2::new(100., 600.));
+        p.state = State::Idle;
+        p.command(Command::Climb, &w);
+        for _ in 0..2200 {
+            let y = p.pos.y;
+            let climbing = p.state == State::Climb;
+            p.update(1. / 240., &w);
+            if climbing {
+                assert!((y - p.pos.y - 65. / 240.).abs() < 1e-6);
+            } else {
+                assert_eq!(p.pos.y, 600.);
+            }
+            if p.pos.y < 300. {
+                break;
+            }
+        }
+        assert!(p.pos.y < 300. && p.state == State::Climb);
+    }
+
+    #[test]
+    fn manual_climb_cancels_without_claiming_target_support() {
+        for reason in [
+            "sit", "sleep", "wander", "drag", "close", "move", "minimize", "support", "tower",
+            "tumble", "greeting",
+        ] {
+            let mut world = support_world(Rect::new(0., 0., 1000., 300.), 200.);
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(100., 300.));
+            p.state = State::Idle;
+            p.frequencies.exploration = 0;
+            p.command(Command::Climb, &world);
+            p.update(1. / 240., &world);
+            assert!(p.manual_climb.is_some() && p.pos.x > 100.);
+            assert_eq!(p.facing, 1.);
+            let before = p.pos;
+            match reason {
+                "tower" | "greeting" => {
+                    use crate::social::{SocialCoordinator, SocialKind};
+                    assert_eq!(p.state, State::Run);
+                    let mut social = SocialCoordinator::new();
+                    let mut friend = Pet::new(2, Skin::Claude, Vec2::new(200., 300.));
+                    friend.state = State::Idle;
+                    if reason == "tower" {
+                        social.request_tower(Some(1));
+                    } else {
+                        // Pair invitations admit Walk. Approach the left grip from its right.
+                        p.pos.x = 360.;
+                        p.command(Command::Climb, &world);
+                        assert_eq!(p.state, State::Walk);
+                        friend.pos.x = 900.;
+                        social.request_for(1, Some(SocialKind::Greeting));
+                    }
+                    let mut pets = [p, friend];
+                    social.update(0., &mut pets, &world);
+                    [p, _] = pets;
+                    assert!(p.social.is_some(), "{reason}");
+                    assert!(p.manual_climb.is_none());
+                }
+                "tumble" => {
+                    assert!(p.start_tumble(
+                        Knock {
+                            direction: -1.,
+                            strength: 600.
+                        },
+                        true,
+                        false
+                    ));
+                    assert!(p.manual_climb.is_none());
+                }
+                "sit" => p.command(Command::Sit, &world),
+                "sleep" => p.command(Command::Sleep, &world),
+                "wander" => p.command(Command::Wander, &world),
+                "drag" => p.drag_to(p.pos),
+                "close" => world.windows.clear(),
+                "move" => world.windows[0].rect.x += 1.,
+                "minimize" => world.windows[0].rect.w = 0.,
+                _ => world.work_areas[0].h += 200.,
+            }
+            p.update(1. / 240., &world);
+            assert!(p.manual_climb.is_none(), "{reason}");
+            assert!(p.surface.is_none() && p.surface_id.is_none() && p.surface_prev.is_none());
+            assert!(p.ui_surface.is_none() && !p.climb_front && !p.corner_rollover);
+            assert_ne!(p.state, State::Climb);
+            match reason {
+                "sit" => assert_eq!(p.state, State::Sit),
+                "sleep" => assert_eq!(p.state, State::Sleep),
+                "drag" => assert!(p.dragging),
+                "support" => assert_eq!(p.state, State::Fall),
+                "tower" => assert!(p.social.is_some() && p.pos.x == before.x),
+                "greeting" => assert!(p.state == State::Run && p.pos.x > 360.),
+                "tumble" => {
+                    assert_eq!(p.state, State::Thrown);
+                    assert!(p.pos.y < before.y && p.vel.y > -360. && p.vel.y < 0.);
+                }
+                _ => (),
+            }
+        }
+    }
+    #[test]
     fn manual_climb_transfers_ui_support_to_window() {
         let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
         world.ui_surfaces.push(crate::UiSurface {
             owner: 9,
             id: 3,
-            rect: Rect::new(400., 250., 200., 30.),
+            rect: Rect::new(280., 250., 440., 30.),
         });
         let mut pet = Pet::new(1, Skin::Claude, Vec2::new(500., 250.));
         pet.state = State::Idle;
         pet.ui_surface = Some(world.ui_surfaces[0].clone());
         pet.command(Command::Climb, &world);
+        pet.update(1. / 240., &world);
+        assert!(pet.pos.x > 500. && pet.ui_surface.is_some());
+        for _ in 0..480 {
+            if pet.state == State::Climb {
+                break;
+            }
+            pet.update(1. / 240., &world);
+        }
         assert_eq!(pet.state, State::Climb);
         assert!(pet.ui_surface.is_none());
         assert_eq!(pet.surface_id, Some(9));

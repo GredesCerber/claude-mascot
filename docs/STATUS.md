@@ -2,25 +2,32 @@
 
 Updated: 2026-12-20
 
+## Manual climb follow-up (2026-12-20)
+
+Local branch `fix/climb-walk-to-edge` addresses issue 25. Social play and impacts
+cancel travel. Mid-air commands beyond grip range are ignored. Floating-window
+climbs preserve height and interrupted exploration rollovers keep walking speed.
+Pending owner review. Local verification notes are in `rust/work/seams-audit/CLIMB.md`.
+
 ## Current goal
 
-Release 0.16.1 (PR `feat/animation-seams`): animation hand-offs between states. After the
-merge: run `rust-msi-gate.yml` on `main`, then tag `rust-v0.16.1` only with the owner's "да".
+Next release is a large one, 0.17.0 (owner, 2026-12-20: no release after each small fix).
+`main` already carries unreleased work with version 0.16.1 and notes
+`rust/docs/releases/0.16.1.md`; before the tag, bump to 0.17.0 and merge those notes into
+`0.17.0.md`. Planned for 0.17.0:
+1. #25 Climb walks to the window edge instead of teleporting (PR `fix/climb-walk-to-edge`).
+2. #16 the 46 palm-travel exceptions in `pack_actions/travel.rs`: smooth each one or mark
+   it intentional; then the remaining frame tests (sprite inside the canvas, held props
+   stay attached).
+Then: MSI gate on `main`, tag `rust-v0.17.0` only with the owner's "да".
 
-Motion audit (Astra, 2026-12-20, `examples/motion_frames.rs`): 19 base-state loops, 649
-simulated state changes, 78 Gallery exits. Loops and Gallery exits are clean. 7 findings:
-- fixed in 0.16.1: Hold toes merge into two bars; walk/approach lean mirrored one pixel
-  off; scene 4 lid crosses the mouth for one tick; Sit/Sleep -> Idle rises 15 px in one
-  tick; Idle -> Laptop drops 15 px in one tick. Gate for every batch: the `state,x,y`
-  columns of the motion export stay byte-identical, so engine behaviour is unchanged;
-- left for a separate engine PR (advice: Fable, 2026-12-20): the Climb command teleports
-  the pet to the window edge (up to 216 px in one tick), and during exploration the pet
-  lets go of the edge before it is inside the rim. Tests assert that Climb starts at once
-  after the command, so the fix changes that contract and needs its own review.
+Unreleased on `main` (PR #24, merged 2026-12-20): smooth rise from Sit/Sleep and into
+Laptop, Hold keeps four toes, exact left/right walk mirror, scene 4 lid, rest rise cleared
+after social play; `examples/motion_frames.rs` exports loops and state changes for review.
 
-Other open issues: #16 (frame tests, partly done), #17 (animation polish), #18 (signing),
-#19 (winget), #20 (mixed DPI). The owner uploads `docs/images/social-preview.png` in the
-repository settings (GitHub has no API for it).
+Not in 0.17.0: #18 signing (needs a paid certificate, owner's call), #19 winget (after
+the large release), #20 mixed-DPI check on the owner's hardware. The owner uploads
+`docs/images/social-preview.png` in the repository settings (GitHub has no API for it).
 
 ## Releases (2026-12-20)
 

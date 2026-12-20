@@ -912,6 +912,7 @@ impl SocialCoordinator {
             let id = chosen[pos];
             let Some(i) = find(refs, n, id) else { continue };
             let p = refs[i].as_deref_mut().unwrap();
+            p.cancel_manual_climb();
             p.social = Some(SocialActivity {
                 kind: SocialKind::Tower,
                 role: if pos == 0 {
@@ -1613,6 +1614,7 @@ impl SocialCoordinator {
             (j, SocialRole::Partner, approach.a, -direction),
         ] {
             let pet = refs[index].as_deref_mut().unwrap();
+            pet.cancel_manual_climb();
             pet.social = Some(SocialActivity {
                 kind: SocialKind::Greeting,
                 role,
@@ -1845,6 +1847,7 @@ impl SocialCoordinator {
             (j, SocialRole::Partner, a_id, ax),
         ] {
             let p = refs[idx].as_deref_mut().unwrap();
+            p.cancel_manual_climb();
             p.social = Some(SocialActivity {
                 kind,
                 role,
