@@ -4,27 +4,21 @@ Updated: 2026-12-21
 
 ## Current goal
 
-Release 0.17.0, a large batch (owner, 2026-12-20: no release after each small fix).
-Release PR `release/0.17.0`: version 0.17.0, notes `rust/docs/releases/0.17.0.md`
-(the never-tagged 0.16.1 notes were folded in). Contents, all merged into `main`:
-1. PR #24: smooth rise from Sit/Sleep and into Laptop, Hold keeps four toes, exact
-   left/right walk mirror, scene 4 lid, rest rise cleared after social play;
-   `examples/motion_frames.rs` exports loops and state changes for review.
-2. PR #26 (#25): Climb walks or runs to the window edge instead of teleporting.
-3. PR #27 (#16): palm-travel exceptions 46 -> 10 (36 smoothed in 12 scenes; 10
-   deliberate accents kept with reasons), canvas-bounds and held-prop tests.
-After the release PR is merged: MSI gate on `main` (upgrade 0.16.0 -> 0.17.0), then tag
-`rust-v0.17.0` only with the owner's "да".
+0.17.0 is released. Next: pick from the follow-ups below or the open issues; release
+again only when a large batch is ready (owner, 2026-12-20).
 
 Optional follow-ups (Fable review of PR #27): derive held-prop windows from `contacts()`
 instead of the hand-written table; count clipping in `over_premultiplied` blits too.
 
-Not in 0.17.0: #18 signing (needs a paid certificate, owner's call), #19 winget (after
+Open: #18 signing (needs a paid certificate, owner's call), #19 winget (after
 the large release), #20 mixed-DPI check on the owner's hardware. The owner uploads
 `docs/images/social-preview.png` in the repository settings (GitHub has no API for it).
 
-## Releases (2026-12-20)
+## Releases
 
+- 0.17.0 (2026-12-21, tag on 4ef05c1): PR #24 animation seams, PR #26 Climb walks to
+  the window edge (#25), PR #27 palm-travel smoothing (#16). MSI gate on `main` before
+  the tag: clean install, upgrade 0.16.0 -> 0.17.0, uninstall all passed.
 - 0.15.1 (tag on 63b4e7e): maintenance, no imported scene data, pinned Rust 1.100.1.
 - 0.16.0 (tag on 61d6e37): animation polish from PR #21. MSI gate on `main` before the
   tag: clean install, upgrade 0.15.1 -> 0.16.0, uninstall all passed.
