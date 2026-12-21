@@ -208,6 +208,7 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 rh(&mut f, 7., -6.);
             }
             7..=9 => {}
+            22 if q == 1 && phase(t + 1. / 12., d) == 2 => rh(&mut f, 5., -9.),
             35 if q == 1 => {
                 f.body.bob = 2.;
                 f.body.body_x = -1.;
@@ -277,8 +278,14 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 let pair = tick / if (4..=6).contains(&q) { 3 } else { 4 } % 2;
                 f.body.lifted_pair = Some(pair);
                 f.body.bob = if pair == 0 { 0. } else { -1. };
-                lh(&mut f, -8., if pair == 0 { -7. } else { -11. });
-                rh(&mut f, 6., if pair == 0 { -11. } else { -7. });
+                if phase(t + 1. / 12., d) == 9 {
+                    // Settle both wrists before the brake.
+                    lh(&mut f, -8., -9.);
+                    rh(&mut f, 6., -9.);
+                } else {
+                    lh(&mut f, -8., if pair == 0 { -7. } else { -11. });
+                    rh(&mut f, 6., if pair == 0 { -11. } else { -7. });
+                }
             } else {
                 f.body.bob = 1.;
                 lh(&mut f, -7., -7.);
@@ -322,7 +329,11 @@ pub(crate) fn frame(id: usize, t: f64, d: f64) -> Option<Frame> {
                 (6., -8.),
                 (6., -8.),
             ][q];
-            rh(&mut f, x, y);
+            if q == 8 && phase(t + 1. / 12., d) == 9 {
+                rh(&mut f, 4., -10.);
+            } else {
+                rh(&mut f, x, y);
+            }
             f.body.body_x = [0., 0., -1., -1., 0., 1., 1., 0., 0., 0., 0., 0.][q];
             f.body.bob = f64::from(q == 2 || q == 9);
             f.gaze = Vec2::new(if q < 6 { 1. } else { -1. }, -1.);

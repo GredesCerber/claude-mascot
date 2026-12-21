@@ -411,6 +411,8 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
     let (l, r) = tracks(id);
     f.body.hands = [Vec2::new(l[s].0, l[s].1), Vec2::new(r[s].0, r[s].1)];
     if s > 0 && s < 7 {
+        // Pose ticks until the next stage, including this sample.
+        let remaining = || ((boundaries(id)[s] * duration - t) * 12.).ceil() as usize;
         // Hearts must clear the forehead in preparation and recovery too,
         // rather than becoming a pair of partially hidden pink protrusions.
         let hand_raise = match id {
@@ -436,6 +438,11 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 // Rub one eye, sink onto all paws, breathe once and stretch.
                 f.body.bob = [0., 1., 2., 3., 2., 1., -1., 0.][s];
                 f.gaze.y = if s <= 4 { 1. } else { 0. };
+                if s == 5 && cue(id, t + 1. / 12., duration) > s {
+                    for palm in &mut f.body.hands {
+                        palm.y = -8. - f.body.bob;
+                    }
+                }
             }
             6 => {
                 // Lead with the loaded wrist; recoil is carried by the body,
@@ -459,12 +466,20 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 // Flinch before raising the halves, then tuck them in.
                 f.body.bob = [0., 1., -1., 0., 0., 1., 0., 0.][s];
                 f.gaze = Vec2::new([0., 0., -1., 1., 0., 0., 1., 0.][s], 1.);
+                if matches!(s, 1 | 2) && cue(id, t + 1. / 12., duration) > s {
+                    for palm in &mut f.body.hands {
+                        palm.y = -10. - f.body.bob;
+                    }
+                }
             }
             23 => {
                 // A little shudder precedes one deliberate wipe.
                 f.body.bob = [0., 1., 2., 1., 0., 1., 0., 0.][s];
                 f.body.body_x = [0., 0., -1., 0., 1., 0., 0., 0.][s];
                 f.gaze = Vec2::new(1., 1.);
+                if s == 4 && cue(id, t + 1. / 12., duration) > s {
+                    f.body.hands[1] = Vec2::new(3. - f.body.body_x, -9.);
+                }
             }
             30 => {
                 f.gaze = Vec2::new(-1., -1.);
@@ -474,6 +489,17 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 // holding a permanent upright placard.
                 f.body.bob = [0., 1., 0., 1., 1., 0., 1., 0.][s];
                 f.gaze = Vec2::new(if s == 4 { -1. } else { 1. }, 1.);
+                // Reach the roller, guide the sheet, then let go before rest.
+                match (s, remaining()) {
+                    (1, 2) => f.body.hands[0].x = -3.,
+                    (1, 1) => f.body.hands[0].x = 1.,
+                    (2, 1) => f.body.hands[0].x = 0.,
+                    (4, 1) => f.body.hands[0].x = -3.,
+                    (5, 1) => f.body.hands[0].x = 2.,
+                    (6, 2) => f.body.hands[0].x = 0.,
+                    (6, 1) => f.body.hands[0].x = -4.,
+                    _ => {}
+                }
             }
             37 => {
                 if cue(id, t + 1. / 12., duration) > s {
@@ -493,12 +519,27 @@ pub(crate) fn frame(id: usize, t: f64, duration: f64) -> Option<Frame> {
                 f.body.bob = [0., 1., 0., 0., -1., 0., 1., 0.][s];
                 f.body.body_x = if s == 5 { -1. } else { 0. };
                 f.gaze = Vec2::new(1., if s == 3 || s == 4 { -1. } else { 1. });
+                // Only the tapping hand crosses the torso.
+                match (s, remaining()) {
+                    (2, 3) => f.body.hands[0].x = -2.,
+                    (2, 2) => f.body.hands[0].x = 2.,
+                    (2, 1) => f.body.hands[0].x = 5.,
+                    (5, 1) => f.body.hands[0].x = -3. - f.body.body_x,
+                    _ => {}
+                }
             }
             54 => {
                 // Follow the lines down the sheet; glancing up is the result,
                 // not a head snap in the middle of the page movement.
                 f.body.bob = [0., 1., 1., 0., 0., 1., 1., 0.][s];
                 f.gaze = Vec2::new(2., [0., 1., 2., 1., 0., 1., 0., 0.][s]);
+                // Move the page finger independently of the spine.
+                match (s, remaining()) {
+                    (2, 2) | (5, 1) => f.body.hands[0].x = 0.,
+                    (2, 1) => f.body.hands[0].x = 3.,
+                    (4, 1) => f.body.hands[0].x = 6.,
+                    _ => {}
+                }
             }
             45 => {
                 f.gaze = Vec2::new(0., -1.);
@@ -824,7 +865,11 @@ fn draw_layer(c: &mut Canvas, id: usize, t: f64, facing: f64, duration: f64, fro
         36 => {
             // Open the parchment toward the opposite hand while keeping
             // the roller in the right grip. The writing stays below the face.
-            let w = [0., 3., 5., 10., 13., 10., 4., 0.][s];
+            let w = match s {
+                1 => 3.,
+                6 => 4.,
+                _ => r.x + 1. - l.x,
+            };
             let x = r.x + 2. - w;
             let y = (r.y - 1.).min(-5.);
             let roll = s == 1 || s == 6;

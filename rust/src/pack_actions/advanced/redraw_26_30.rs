@@ -92,7 +92,35 @@ fn beat(id: usize, t: f64, duration: f64) -> f64 {
         ticks * t / duration
     }
 }
-fn pose(keys: &[Key], t: f64) -> Frame {
+// Independent left-palm segments in world cells. Keep the setup, typing
+// and exit silhouettes at preview ticks 4, 24 and 45 respectively.
+fn left_palm(id: usize, t: f64) -> Option<Vec2> {
+    let segments: &[(f64, f64, [f64; 2], [f64; 2])] = match id {
+        25 => &[
+            (4., 5., [-8., -8.], [-7., -7.]),
+            (5., 9., [-7., -7.], [7., -7.]),
+        ],
+        26 => &[
+            (24., 28., [10., -5.], [-6., -13.]),
+            (29., 33., [-6., -13.], [10., -5.]),
+            // The last live tick is beat 46.81; the next sample is neutral.
+            (44., 47.5, [7., -5.], [-8., -8.]),
+        ],
+        29 => &[
+            (4., 9., [-10., -10.], [9., -9.]),
+            (9., 12., [9., -9.], [10., -9.]),
+            (20., 24., [10., -9.], [-6., -12.]),
+        ],
+        _ => return None,
+    };
+    let &(start, end, a, b) = segments
+        .iter()
+        .find(|&&(start, end, _, _)| (start..=end).contains(&t))?;
+    let v = progress(t, start, end);
+    Some(Vec2::new(tween(a[0], b[0], v), tween(a[1], b[1], v)))
+}
+
+fn pose(id: usize, keys: &[Key], t: f64) -> Frame {
     let mut f = Frame::neutral();
     let Some(pair) = keys
         .windows(2)
@@ -102,13 +130,14 @@ fn pose(keys: &[Key], t: f64) -> Frame {
     };
     let v = progress(t, f64::from(pair[0].0), f64::from(pair[1].0));
     let k = |i: usize| tween(f64::from(pair[0].1[i]), f64::from(pair[1].1[i]), v);
+    let left = left_palm(id, t).unwrap_or_else(|| Vec2::new(k(2), k(3)));
     // The common feet stay anchored. A two-cell torso shift can uncover
     // the outer toe as a separate island; let the reach carry the extra weight.
     let body_x = k(0).clamp(-1.0, 1.0);
     f.body.body_x = body_x;
     f.body.bob = k(1);
     f.body.hands = [
-        Vec2::new(k(2) - body_x, k(3) - k(1)),
+        Vec2::new(left.x - body_x, left.y - k(1)),
         Vec2::new(k(4) - body_x, k(5) - k(1)),
     ];
     f
@@ -117,6 +146,7 @@ fn pose(keys: &[Key], t: f64) -> Frame {
 pub(super) fn frame(id: usize, t: f64, duration: f64) -> Frame {
     let u = beat(id, t, duration);
     let mut f = pose(
+        id,
         match id {
             25 => DEBUG,
             26 => LAPTOP,
