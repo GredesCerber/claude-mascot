@@ -513,10 +513,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // with-success-checkmark
     &[
-        "Готово, ставлю галочку!",
-        "Галочка на своём месте",
-        "Вот теперь готово!",
-        "Маленькое дело сделано",
+        "Готово! А теперь с горки.",
+        "Одним махом.",
+        "Лучшая часть готовой задачи.",
+        "Ещё раз? Нужна новая задача.",
     ],
     // writing-software-code
     &[
@@ -1058,10 +1058,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // with-success-checkmark
     &[
-        "Done! Check mark time!",
-        "The check mark's in place",
-        "Now it's ready!",
-        "One little job done",
+        "Done! And now the slide.",
+        "Painted at one go.",
+        "The best part of a finished task.",
+        "Once more? Then a new task.",
     ],
     // writing-software-code
     &[

@@ -35,6 +35,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Tangle of thoughts | 22 | The heap of thread is reeled off upwards at the end instead of shrinking. |
 | Pirouette | 28 | While it lies on its side the pet is the drawn double; the last star lands on its hand. |
 | Error window | 64 | The button has eyes instead of a check mark: a mark would be mirrored with the pet, and so it is alive. |
+| Green check mark | 73 | The somersault is done by the drawn double. |
 
 ## Replaced tests
 

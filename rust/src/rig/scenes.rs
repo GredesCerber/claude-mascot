@@ -12,6 +12,7 @@ mod book;
 mod bulb;
 #[allow(dead_code)]
 mod cast;
+mod check;
 mod code;
 mod confetti;
 mod detective;
@@ -133,6 +134,7 @@ pub(super) const SCENES: &[Scene] = &[
     tangle::SCENE,
     dizzy::SCENE,
     error::SCENE,
+    check::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

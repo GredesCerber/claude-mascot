@@ -861,9 +861,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Green check mark",
         "Зелёная галочка",
         Celebration,
-        "Done, check it off!",
-        "Готово, ставлю галочку!",
-        3.9
+        "Done! And now the slide.",
+        "Готово! А теперь с горки.",
+        6.9
     ),
     entry!(
         74,
