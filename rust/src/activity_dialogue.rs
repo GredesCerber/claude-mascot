@@ -268,10 +268,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // idea-lightbulb-pixel
     &[
-        "Кажется, придумал!",
-        "О, лампочка загорелась!",
-        "Есть идея!",
-        "А если попробовать вот так?",
+        "Стукнул разок — и горит!",
+        "Ой, идея погасла…",
+        "Ну-ка, потрясу лампочку.",
+        "Вот и идея вернулась!",
     ],
     // in-constant-loop
     &[
@@ -813,10 +813,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // idea-lightbulb-pixel
     &[
-        "I think I've got it!",
-        "Oh, the light bulb lit up!",
-        "I've got an idea!",
-        "What if I try it this way?",
+        "One tap and it lights up!",
+        "Oops, my idea went out…",
+        "I'll give the bulb a shake.",
+        "My idea's back!",
     ],
     // in-constant-loop
     &[

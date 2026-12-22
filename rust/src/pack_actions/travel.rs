@@ -1,10 +1,13 @@
 //! Each exception names one transition (inclusive endpoints). A repaired
 //! transition must be removed even when its neighbours still exceed the limit.
 use super::{advanced, frame, revised, wave41, wave71};
-use crate::{activities::CATALOG, Vec2};
+use crate::{
+    activities::{ActivityId, CATALOG},
+    engine::{Pet, Skin, State},
+    Vec2,
+};
 
 const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
-    (2, (17, 18), "Both raised arms drop on the lightning flash"),
     (6, (21, 22), "Free arm swings outward on shield recoil"),
     (
         7,
@@ -23,11 +26,6 @@ const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
         27,
         (24, 25),
         "Free hand flicks back while plug stays seated",
-    ),
-    (
-        38,
-        (22, 23),
-        "Bulb punches upward as the glass lights and rays appear",
     ),
     (76, (17, 18), "Right arm drops on the first confetti stomp"),
 ];
@@ -75,6 +73,14 @@ fn contacts(id: usize, t: f64, d: f64, hands: [Vec2; 2]) -> [Option<Vec2>; 2] {
     }
 }
 
+/// The rig draws this scene, not the palms measured here.
+fn redrawn(id: ActivityId) -> bool {
+    let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
+    pet.state = State::Activity;
+    pet.activity = Some(id);
+    crate::rig::owns(&pet)
+}
+
 fn palms(id: usize, t: f64, duration: f64) -> [Vec2; 2] {
     let pose = crate::showcase::pose(id, t)
         .or_else(|| frame(id, t, duration).map(|f| f.body))
@@ -108,7 +114,6 @@ fn held_prop_travel() {
         (27, 1, 9..=25),  // plug caught through seating and first withdrawal
         (36, 1, 4..=43),
         (36, 0, 10..=41), // roller and left grip until it pulls away
-        (38, 1, 5..=45),  // bulb
         (44, 0, 7..=43),
         (44, 1, 7..=43),  // barbell
         (54, 1, 4..=42),  // document spine
@@ -120,29 +125,14 @@ fn held_prop_travel() {
         (74, 1, 8..=13),
         (74, 1, 36..=41), // laptop lid
     ];
-    let mut flash = false;
     for (id, slot, ticks) in holds {
         let hand = |tick| palms(id, tick as f64 / 12., CATALOG[id].duration)[slot];
         for tick in ticks.skip(1) {
             let (a, b) = (hand(tick - 1), hand(tick));
             let travel = (b.x - a.x).abs().max((b.y - a.y).abs());
-            if travel > 4. {
-                assert_eq!(
-                    (id, slot, tick, travel),
-                    (38, 1, 23, 6.),
-                    "held palm {a:?} -> {b:?}"
-                );
-                flash = true;
-            }
+            assert!(travel <= 4., "scene {id}: held palm {a:?} -> {b:?}");
         }
     }
-    assert!(
-        flash
-            && EXCEPTIONS
-                .iter()
-                .any(|&(id, pair, _)| (id, pair) == (38, (22, 23))),
-        "remove the stale bulb flash allowance"
-    );
 }
 
 #[test]
@@ -159,6 +149,9 @@ fn palm_travel() {
         };
         for spec in &CATALOG {
             let id = spec.id.index();
+            if redrawn(spec.id) {
+                continue; // Nobody sees these palms; see rig::scenes::tests.
+            }
             let mut previous = None::<[Vec2; 2]>;
             for tick in 0..=(spec.duration * 12.).ceil() as usize {
                 let t = crate::render::pose_time(tick as f64 / 12.);

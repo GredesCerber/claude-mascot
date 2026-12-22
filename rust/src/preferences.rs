@@ -3145,7 +3145,7 @@ mod tests {
                 ("on-screen note", "On-screen note"),
                 ("onscreen note", "On-screen note"),
                 ("checkmark", "Green check mark"),
-                ("lightbulb", "Light bulb moment"),
+                ("lightbulb", "Light bulb idea"),
             ] {
                 set_text(search, query);
                 let expected = CATALOG
