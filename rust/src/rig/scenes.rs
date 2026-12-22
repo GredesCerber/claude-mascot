@@ -17,6 +17,7 @@ mod fire;
 mod game;
 mod headphones;
 mod heart;
+mod lab;
 mod laptop;
 mod ninja;
 #[allow(dead_code)]
@@ -94,6 +95,7 @@ pub(super) const SCENES: &[Scene] = &[
     duck::SCENE,
     game::SCENE,
     code::SCENE,
+    lab::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

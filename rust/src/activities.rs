@@ -558,12 +558,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         43,
         "lab-science-testing",
-        "Pixel lab",
-        "Пиксельная лаборатория",
+        "Laboratory",
+        "Лаборатория",
         Building,
-        "Setting up an experiment!",
-        "Ставлю опыт на стол!",
-        3.9
+        "Hm. It is copying me.",
+        "Хм. Оно меня передразнивает.",
+        6.9
     ),
     entry!(
         44,

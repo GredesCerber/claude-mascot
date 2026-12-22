@@ -163,6 +163,16 @@ impl Act {
         }
     }
 
+    /// A few small steps wherever `x` moves between two moments.
+    pub fn steps(&mut self, walks: &[(f64, f64)]) {
+        for &(from, to) in walks {
+            if self.t > from && self.t < to && self.lift < 2.0 {
+                self.gait = ((self.t - from).min(to - self.t) / 0.07).min(1.0);
+                self.step = 7.0;
+            }
+        }
+    }
+
     /// Close a hand on something at the height `y` of the canvas.
     pub fn grip(&mut self, side: usize, y: f64, reach: f64) {
         let pose = self.pose();

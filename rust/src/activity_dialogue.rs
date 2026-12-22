@@ -303,10 +303,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // lab-science-testing
     &[
-        "Ставлю опыт на стол!",
-        "Что получится в колбочке?",
-        "Маленький опыт для крабика",
-        "Лабораторные лапки готовы",
+        "Хм. Оно меня передразнивает.",
+        "Не повторяй. Не повторяй.",
+        "Быстро учится. Даже подозрительно.",
+        "А теперь обратно в колбу.",
     ],
     // lifting-heavy-barbell
     &[
@@ -848,10 +848,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // lab-science-testing
     &[
-        "Setting up my experiment!",
-        "What's brewing in the flask?",
-        "A little crab experiment",
-        "My lab claws are ready",
+        "Hm. It is copying me.",
+        "Do not do that. Do not do that.",
+        "It learns fast. Suspiciously fast.",
+        "Back into the flask, please.",
     ],
     // lifting-heavy-barbell
     &[
