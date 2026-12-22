@@ -888,12 +888,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         76,
         "pixel-confetti-stomp",
-        "Confetti stomp",
-        "Топать с конфетти",
+        "Confetti party",
+        "Праздник с конфетти",
         Celebration,
-        "A party on both feet!",
-        "Праздник на обе лапки!",
-        5.0
+        "The party buried me!",
+        "Праздник накрыл с головой!",
+        7.0
     ),
     entry!(
         77,

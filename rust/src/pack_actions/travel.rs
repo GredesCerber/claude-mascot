@@ -27,7 +27,6 @@ const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
         (24, 25),
         "Free hand flicks back while plug stays seated",
     ),
-    (76, (17, 18), "Right arm drops on the first confetti stomp"),
 ];
 
 // Record independent prop anchors in the same feet-relative grid. Props drawn

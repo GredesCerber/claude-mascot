@@ -532,10 +532,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
         "Всем видно?",
     ],
     &[
-        "Праздник на обе лапки!",
-        "Конфетти направо! Теперь налево!",
-        "Топ-топ, ура!",
-        "Ещё горсточку радости",
+        "Праздник накрыл с головой!",
+        "Раз, два… дёргаю верёвочку!",
+        "Бумаги больше, чем меня?",
+        "Откопайте, я тут!",
     ],
     &[
         "Ещё два повторения!",
@@ -1077,10 +1077,10 @@ const ENGLISH: [&[&str]; 78] = [
         "Can everyone see?",
     ],
     &[
-        "A party for both claws!",
-        "Confetti to the right! Now the left!",
-        "Tap, tap, hooray!",
-        "Another handful of joy",
+        "The party buried me!",
+        "One, two… pull the string!",
+        "Is there more paper than me?",
+        "Dig me out, I'm in here!",
     ],
     &[
         "Two more reps!",
