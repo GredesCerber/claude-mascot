@@ -1002,6 +1002,7 @@ mod native {
         let mut max_drag_frame_interval = 0.0f64;
         let mut physics_steps = 0u64;
         let mut snapshots = 0u64;
+        let mut cursor_samples = 0u64;
         let mut running = true;
         while running && NativeHost::pump() {
             let now = Instant::now();
@@ -1027,6 +1028,13 @@ mod native {
                 media.apply(&mut world);
                 world_at = now;
                 snapshots += 1;
+            }
+            // Windows are enumerated at 30 Hz, but the pointer is read on every
+            // pass: Hold and Chase track it, and a 30 Hz cursor made a pet
+            // hanging from the pointer move at 30 fps whatever the frame rate.
+            if let Some(cursor) = platform::cursor_position() {
+                world.cursor = cursor;
+                cursor_samples += 1;
             }
             for event in updates.poll() {
                 match event {
@@ -1885,6 +1893,7 @@ mod native {
                 "physics_steps": physics_steps,
                 "target_fps": settings.target_fps,
                 "world_snapshots": snapshots,
+                "cursor_samples": cursor_samples,
                 "desktop_icon_count": world.windows.iter().filter(|w| w.is_desktop_icon).count(),
                 "desktop_perches": settings.desktop_perches,
                 "auto_reactions": settings.auto_reactions,

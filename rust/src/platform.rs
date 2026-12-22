@@ -1140,9 +1140,8 @@ pub fn snapshot() -> World {
         if world.work_areas.is_empty() {
             world.work_areas.push(Rect::new(0.0, 0.0, 1920.0, 1040.0));
         }
-        let mut cursor = POINT { x: 0, y: 0 };
-        if GetCursorPos(&mut cursor) != 0 {
-            world.cursor = Vec2::new(cursor.x as f64, cursor.y as f64);
+        if let Some(cursor) = cursor_position() {
+            world.cursor = cursor;
         }
         let mut last: LASTINPUTINFO = zeroed();
         last.cbSize = size_of::<LASTINPUTINFO>() as u32;
@@ -1352,15 +1351,18 @@ fn ensure_class() -> Result<(), String> {
         })
         .clone()
 }
-fn cursor_point() -> Vec2 {
+/// Current pointer position in physical desktop pixels. This is one cheap
+/// call, unlike `snapshot`, so the frame loop reads it on every pass: a pet
+/// hanging from the cursor must follow it at the render rate, not at the
+/// window-enumeration rate.
+pub fn cursor_position() -> Option<Vec2> {
     unsafe {
         let mut p = POINT { x: 0, y: 0 };
-        if GetCursorPos(&mut p) != 0 {
-            Vec2::new(p.x as f64, p.y as f64)
-        } else {
-            Vec2::default()
-        }
+        (GetCursorPos(&mut p) != 0).then(|| Vec2::new(p.x as f64, p.y as f64))
     }
+}
+fn cursor_point() -> Vec2 {
+    cursor_position().unwrap_or_default()
 }
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
