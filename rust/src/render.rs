@@ -306,6 +306,21 @@ impl Renderer {
                 );
             }
         }
+        if !self.old_drawing {
+            // An interrupted scene does not lose its prop in one frame.
+            if let Some((activity, time, facing, gaze, size)) = crate::rig::tucked(pet) {
+                self.body.clear();
+                crate::activities::draw_activity(&mut self.body, activity, time, facing, gaze);
+                crate::pack_actions::draw_foreground(
+                    &mut self.body,
+                    activity.index(),
+                    time,
+                    facing,
+                    activity.duration(),
+                );
+                blit_shrunk(&self.body, &mut self.canvas, size);
+            }
+        }
         // Activities contribute only their props. Claude's recognizable body,
         // palette, eyes, and proportions always come from this renderer.
         let (angle, press) = if old {
@@ -332,6 +347,9 @@ impl Renderer {
                     activity.duration(),
                 );
             }
+        }
+        if !self.old_drawing {
+            crate::rig::fallen(&mut self.canvas, pet);
         }
         if old && pet.state == State::Dizzy && !pet.dragging {
             dizzy_stars(&mut self.canvas, pose_time(pet.state_time));
@@ -596,6 +614,30 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64, press: f64) {
             let pixel = src.pixels[sy as usize * w + sx as usize];
             if pixel >> 24 != 0 {
                 dst.over_premultiplied(dx, dy, pixel);
+            }
+        }
+    }
+}
+
+/// The picture drawn smaller, towards the chest of the pet.
+fn blit_shrunk(src: &Canvas, dst: &mut Canvas, size: f64) {
+    let size = size.clamp(0.05, 1.0);
+    let (cx, cy) = (FEET_X, FEET_Y - 30.0);
+    let from = |v: f64, c: f64| (c + (v + 0.5 - c) / size).floor();
+    for y in 0..dst.height {
+        let sy = from(y as f64, cy);
+        if sy < 0.0 || sy >= src.height as f64 {
+            continue;
+        }
+        let row = sy as usize * src.width;
+        for x in 0..dst.width {
+            let sx = from(x as f64, cx);
+            if sx < 0.0 || sx >= src.width as f64 {
+                continue;
+            }
+            let pixel = src.pixels[row + sx as usize];
+            if pixel >> 24 != 0 {
+                dst.over_premultiplied(x, y, pixel);
             }
         }
     }

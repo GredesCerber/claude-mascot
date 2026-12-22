@@ -1454,3 +1454,135 @@ fn a_pulled_window_tips_the_body_over_its_planted_pair() {
         }
     }
 }
+
+#[test]
+fn an_interrupted_scene_drops_its_mug_where_it_was() {
+    const GLAZE: u32 = 0xFF35506B;
+    let mug = |c: &Canvas| {
+        let spots = c.pixels.iter().enumerate().filter(|(_, &v)| v == GLAZE);
+        let (mut left, mut right, mut low, mut n) = (WIDTH, 0, 0, 0);
+        for (i, _) in spots {
+            (left, right) = (left.min(i % WIDTH), right.max(i % WIDTH));
+            (low, n) = (low.max(i / WIDTH), n + 1);
+        }
+        (n > 0).then_some(((left + right) as f64 / 2.0, low as f64))
+    };
+    let w = world();
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for facing in [-1.0, 1.0] {
+            for leave in 0..2 {
+                let mut p = pet(State::Idle);
+                (p.display_scale, p.facing) = (scale, facing);
+                let mut renderer = Renderer::new().unwrap();
+                p.command(Command::Activity(CATALOG[coffee::SCENE.id].id), &w);
+                for _ in 0..(0.8 / STEP) as usize {
+                    p.update(STEP, &w);
+                }
+                let held = mug(renderer.frame(&p, false)).expect("a mug in the hand");
+                match leave {
+                    0 => p.command(Command::Wander, &w),
+                    // Drawn the old way: the mug falls all the same.
+                    _ => p.command(Command::Sit, &w),
+                }
+                // Screen place in sprite pixels, so that a leaving pet does not count.
+                let place = |p: &Pet, at: (f64, f64)| {
+                    Vec2::new(at.0 + p.pos.x / scale, at.1 + p.pos.y / scale)
+                };
+                let start = place(&p, held);
+                let mut last = start;
+                let mut seen = 0;
+                for tick in 0..300 {
+                    p.update(STEP, &w);
+                    let Some(at) = mug(renderer.frame(&p, false)) else {
+                        break;
+                    };
+                    let at = place(&p, at);
+                    assert!(
+                        (at.x - last.x).abs() < 6.0 && (at.y - last.y).abs() < 9.0,
+                        "{leave} {tick}: {last:?} {at:?}"
+                    );
+                    (last, seen) = (at, tick);
+                }
+                assert!((140..260).contains(&seen), "{leave}: {seen}");
+                // On the floor under the hand that held it.
+                let floor = (FEET_Y - 1.0) + FLOOR / scale;
+                assert!((last.y - floor).abs() <= 1.5, "{leave}: {last:?} {floor}");
+                assert!((last.x - start.x).abs() < 24.0);
+                for _ in 0..200 {
+                    p.update(STEP, &w);
+                }
+                assert!(p.rig.lost.is_none() && mug(renderer.frame(&p, false)).is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn old_props_are_tucked_away_and_a_finished_scene_leaves_nothing() {
+    let w = world();
+    let old = CATALOG[25];
+    let ink = |p: &Pet| {
+        let mut renderer = Renderer::new().unwrap();
+        let count = |c: &Canvas| c.pixels.iter().filter(|&&v| v != 0).count();
+        count(renderer.frame(p, false))
+    };
+    let mut p = pet(State::Idle);
+    p.command(Command::Activity(old.id), &w);
+    for _ in 0..240 {
+        p.update(STEP, &w);
+    }
+    let before = ink(&p);
+    p.command(Command::Wander, &w);
+    p.update(STEP, &w);
+    let (activity, time, ..) = tucked(&p).expect("a prop on its way");
+    assert_eq!(activity, old.id);
+    assert!((time - 1.0).abs() < 0.02);
+    assert!(ink(&p) as f64 > before as f64 * 0.75, "gone in one frame");
+    for _ in 0..60 {
+        p.update(STEP, &w);
+    }
+    assert!(tucked(&p).is_none() && p.rig.lost.is_none());
+
+    for id in [old.id, CATALOG[coffee::SCENE.id].id] {
+        let mut p = pet(State::Idle);
+        p.command(Command::Activity(id), &w);
+        for _ in 0..2000 {
+            p.update(STEP, &w);
+            assert!(p.rig.lost.is_none(), "{id:?}");
+        }
+        assert_eq!(p.state, State::Idle);
+    }
+}
+
+#[test]
+fn a_pet_that_leaves_the_ground_takes_its_mug_along() {
+    let w = world();
+    for lift in 0..2 {
+        let mut p = pet(State::Idle);
+        p.command(Command::Activity(CATALOG[coffee::SCENE.id].id), &w);
+        for _ in 0..(0.8 / STEP) as usize {
+            p.update(STEP, &w);
+        }
+        if lift == 0 {
+            p.jump();
+        } else {
+            let hand = Vec2::new(p.pos.x, p.pos.y - 45.0);
+            p.drag_from_pointer(p.pos, hand, Vec2::default());
+        }
+        let blue = |p: &Pet| {
+            let mut c = Canvas::new(WIDTH, HEIGHT);
+            fallen(&mut c, p);
+            c.pixels.iter().filter(|&&v| v != 0).count()
+        };
+        p.update(STEP, &w);
+        assert!(blue(&p) > 100);
+        for _ in 0..24 {
+            p.update(STEP, &w);
+        }
+        assert!(blue(&p) > 0, "still on its way");
+        for _ in 0..24 {
+            p.update(STEP, &w);
+        }
+        assert!(p.rig.lost.is_none());
+    }
+}

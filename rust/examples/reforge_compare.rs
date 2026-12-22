@@ -524,6 +524,27 @@ fn clips() -> Vec<Clip> {
                 }
             },
         },
+        Clip {
+            name: "drop",
+            seconds: 5.0,
+            size: (180, 150),
+            area: wide,
+            start: Vec2::new(940.0, FLOOR),
+            follow: false,
+            window: None,
+            script: |tick, p, w| {
+                // Coffee and an old scene, both interrupted.
+                if at(tick, 0.2) {
+                    p.command(Command::Activity(CATALOG[1].id), w);
+                } else if at(tick, 1.6) {
+                    p.command(Command::Wander, w);
+                } else if at(tick, 3.2) {
+                    p.command(Command::Activity(CATALOG[25].id), w);
+                } else if at(tick, 4.2) {
+                    p.command(Command::Wander, w);
+                }
+            },
+        },
     ]
 }
 
@@ -680,10 +701,16 @@ fn cost(renderers: &mut [Renderer; 2]) {
         ("walk", State::Walk),
         ("run", State::Run),
         ("coffee", State::Activity),
+        ("climb", State::Climb),
+        ("dizzy", State::Dizzy),
+        ("carried", State::Thrown),
     ] {
         let mut p = quiet_pet(1, Vec2::new(960.0, FLOOR));
         p.state = state;
         p.activity = (state == State::Activity).then_some(CATALOG[1].id);
+        if state == State::Thrown {
+            p.drag_to(p.pos);
+        }
         let mut best = [f64::MAX; 2];
         let world = World {
             cursor: Vec2::new(-5000.0, -5000.0),

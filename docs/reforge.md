@@ -85,7 +85,7 @@ their slugs keep working as aliases for `--activity`.
   menu, the Gallery and automatic choice. The last PR renumbers, replaces the literal `78`
   and adds slug aliases.
 
-## Code map (batch 1)
+## Code map (batches 1 and 2)
 
 - `rust/src/rig/mod.rs`: `Pose`, `Pins`, `Memory` in `Pet` (the last picture, the pose being
   left, two springs), `owns()` (which states and scenes the rig draws), `pins()`. Move a
@@ -97,11 +97,27 @@ their slugs keep working as aliases for `--activity`.
 - Planted feet stay with their support. Engine code that moves a pet together with its
   support calls `rig_carry`; what is left is clamped to `STRIDE`. `rig_pause` (paused or
   hidden) makes the next step ignore how far the pet was moved meanwhile.
-- `rig/acts.rs`: targets of the base states. `rig/draw.rs`: the drawer. `rig/keys.rs`:
+- `rig/acts.rs`: targets of the calm base states, the jump and the balance reaction.
+  `rig/run.rs`: run, chase and the braking step. `rig/air.rs`: carried, thrown, tumbling,
+  dizzy. `rig/climb.rs`: climbing, the rim and their pins. `rig/drop.rs`: props of
+  interrupted scenes. `rig/draw.rs`: the drawer. `rig/keys.rs`:
   keyframe tracks (`Key`, `Ease`, `sample`), the only curve helper.
 - `rig/scenes.rs`: the scene table. An entry has `id`, `pose(t)`, `pins(t)`, `hides(t)`
   (arms the scene paints itself) and prop drawers `behind` and `front` the body. A new scene
   is one file plus one line in `SCENES`; `rig/coffee.rs` is the pattern.
+- `Pose::lean` and `Pose::skew` together turn the body by up to about 25 degrees without
+  resampling. A full turn (tumble) is `rig::turn`: the engine's own `tilt`, in steps of 7.5
+  degrees, blitted by `render.rs`, with the height that an impact leaves.
+- Approach is drawn as Walk and Chase as Run (`drawn_as`), so changes between them are no
+  hand-off. After a pointer slower than a run the engine alternates between Chase and Idle
+  every few steps; `Memory::creep` turns that into one walk on the distance really covered.
+- A carried pet is a pendulum (`Spring::tow`): the grabbed point of the trunk is pinned to
+  the pointer in `air::hang`, after hand-off and springs. Its legs are a second, longer one.
+- Climbing limbs run on the climbed distance (`climb::grab`), so holds stay on the window
+  whatever the engine's speed. `Pins::far` is the second hand at a wall, behind the body.
+- `Memory::lost` is the prop of an interrupted scene. A rig scene gives `loose` (where its
+  prop is) and `fallen` (the prop alone); it falls, bounces, lies and fades in the world.
+  Props of the old scenes shrink behind the pet within 0.16 s.
 - Units are sprite pixels at 100%, x forward, y up; only the drawer rounds and mirrors.
 - `Renderer::old_drawing` draws everything the old way (comparisons only).
   `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
@@ -134,8 +150,9 @@ Not there yet, to be added with the first scene that needs it:
 
 ## Batches
 
-1. Rig, Idle, Walk, Jump/Fall/Land, Hold (cursor pin), Coffee. Proves every part once.
-2. Run, Chase, Approach, Crouch, Climb, Ledge, drag, Thrown, Dizzy.
+1. Rig, Idle, Walk, Jump/Fall/Land, Hold (cursor pin), Coffee. Proves every part once. Done.
+2. Run, Chase, Approach, Crouch, Climb, Ledge, drag, Thrown, Dizzy, the balance reaction,
+   props of interrupted scenes. Done; Peek is left to batch 3, where it is listed.
 3. Sit, Sleep, Wave, Dance, Stretch, LookAround, Peek, Laptop, Happy.
 4. Social play and the tower.
 5. Scenes 1-12 (without Coffee).

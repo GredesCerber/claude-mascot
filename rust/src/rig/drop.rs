@@ -1,0 +1,141 @@
+//! What an interrupted scene leaves behind: a prop of a rig scene falls to the
+//! ground, the props of an old scene are tucked away behind the pet.
+use super::draw::{px, Body, Brush, GROUND};
+use super::scenes::SCENES;
+use super::{facing, scale, Shown};
+use crate::activities::ActivityId;
+use crate::engine::{corner_ease as ease, Pet, State};
+use crate::render::{Canvas, FEET_X, FEET_Y};
+use crate::Vec2;
+
+/// Seconds a tucked prop takes to disappear.
+const TUCK: f64 = 0.16;
+/// A dropped one: lies for a while and fades.
+const LIE: f64 = 0.95;
+const FADE: f64 = 0.25;
+/// Sprite pixels per second squared.
+const FALL: f64 = 1100.0;
+/// Speed left by the first touch of the ground.
+const BOUNCE: f64 = 0.34;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lost {
+    activity: ActivityId,
+    /// Clock of the scene, side and gaze when it was interrupted.
+    clock: f64,
+    facing: f64,
+    gaze: Vec2,
+    at: f64,
+    /// Canvas place of a prop that falls, and the pet's place in the world.
+    from: Option<(i32, i32)>,
+    pos: Vec2,
+    /// The pet leaves the ground: it keeps the prop and puts it away.
+    kept: bool,
+}
+
+impl Lost {
+    pub fn over(&self, now: f64) -> bool {
+        let falls = self.from.is_some() && !self.kept;
+        let length = if falls { LIE } else { TUCK };
+        !(0.0..length).contains(&(now - self.at))
+    }
+}
+
+/// The prop of the scene that this picture showed.
+pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
+    let activity = last
+        .drawn
+        .activity
+        .filter(|_| last.drawn.state == State::Activity)?;
+    // A scene that ran to its end has put everything away by itself.
+    if last.clock > activity.duration() - 0.1 || last.clock < 0.05 {
+        return None;
+    }
+    let scene = SCENES.iter().find(|scene| scene.id == activity.index());
+    let from = match scene {
+        Some(scene) => {
+            // An own scene that shows nothing has nothing to lose.
+            Some((scene.loose)(
+                &Body::of(&last.pose),
+                &last.pose,
+                last.clock,
+            )?)
+        }
+        None => None,
+    };
+    Some(Lost {
+        activity,
+        clock: last.clock,
+        facing: last.facing,
+        gaze: last.gaze,
+        at,
+        from,
+        pos: Vec2::new(last.x, last.y),
+        kept,
+    })
+}
+
+/// Whether the pet has left the place where it dropped something: its picture
+/// ends just under its feet and could not show the prop.
+pub(super) fn gone(lost: &Lost, p: &Pet) -> bool {
+    let k = scale(p);
+    let away = (lost.pos.x - p.pos.x).hypot((lost.pos.y - p.pos.y) * 5.0) / k;
+    !lost.kept && lost.from.is_some() && away > 110.0
+}
+
+/// Props of an old scene on their way behind the pet: what to draw and how
+/// large.
+pub(crate) fn tucked(p: &Pet) -> Option<(ActivityId, f64, f64, Vec2, f64)> {
+    let lost = p.rig.lost.filter(|lost| lost.from.is_none())?;
+    let u = (p.time - lost.at) / TUCK;
+    (0.0..1.0).contains(&u).then(|| {
+        let size = 1.0 - 0.9 * ease(u);
+        (lost.activity, lost.clock, lost.facing, lost.gaze, size)
+    })
+}
+
+/// Height over the ground and whether it already lies, after a free fall from
+/// `height` and one bounce.
+fn drop(height: f64, t: f64) -> (f64, bool) {
+    let hit = (2.0 * height / FALL).sqrt();
+    if t < hit {
+        return (height - FALL * t * t / 2.0, false);
+    }
+    let (t, speed) = (t - hit, FALL * hit * BOUNCE);
+    ((speed * t - FALL * t * t / 2.0).max(0.0), true)
+}
+
+/// The dropped prop stays in the world, whatever its owner does next.
+pub(crate) fn fallen(canvas: &mut Canvas, p: &Pet) {
+    let Some((lost, (x, y))) = p.rig.lost.and_then(|lost| Some((lost, lost.from?))) else {
+        return;
+    };
+    let t = p.time - lost.at;
+    if lost.over(p.time) {
+        return;
+    }
+    let Some(scene) = SCENES.iter().find(|s| s.id == lost.activity.index()) else {
+        return;
+    };
+    if lost.kept {
+        // Hugged on the way up, gone before anybody counts its hands.
+        let u = ease(t / TUCK);
+        let mut brush = Brush::new(canvas, facing(p) < 0.0);
+        let to = |from: i32, to: f64| px(f64::from(from) + (to - f64::from(from)) * u);
+        let at = (to(x, FEET_X - 9.0), to(y, FEET_Y - 38.0));
+        (scene.fallen)(&mut brush, at, false, 1.0 - u * u);
+        return;
+    }
+    let k = scale(p);
+    let away = Vec2::new((lost.pos.x - p.pos.x) / k, (lost.pos.y - p.pos.y) / k);
+    // The picture is 16 px high; it slides a little the way it was held.
+    let (height, tipped) = drop(f64::from((GROUND - 16 - y).max(0)), t);
+    let slide = 16.0 * ease(t / 0.5);
+    let mut brush = Brush::new(canvas, lost.facing < 0.0);
+    let at = (
+        x + px(away.x * lost.facing + slide),
+        GROUND - 16 - px(height) + px(away.y),
+    );
+    let alpha = 1.0 - ease((t - LIE + FADE) / FADE);
+    (scene.fallen)(&mut brush, at, tipped, alpha);
+}

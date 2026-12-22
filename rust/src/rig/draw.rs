@@ -22,7 +22,11 @@ pub(super) struct Brush<'a> {
     flip: bool,
 }
 
-impl Brush<'_> {
+impl<'a> Brush<'a> {
+    pub fn new(canvas: &'a mut Canvas, flip: bool) -> Self {
+        Self { canvas, flip }
+    }
+
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         if w <= 0 || h <= 0 {
             return;
@@ -59,7 +63,7 @@ pub(super) struct Body {
 }
 
 impl Body {
-    fn of(pose: &Pose) -> Self {
+    pub fn of(pose: &Pose) -> Self {
         let sq = pose.sq.clamp(0.6, 1.4);
         let slim = 1.0 - 0.24 * pose.slim.clamp(0.0, 1.0);
         let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55) * slim);

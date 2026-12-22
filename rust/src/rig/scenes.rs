@@ -25,6 +25,11 @@ pub(super) struct Scene {
     pub hides: fn(f64) -> [bool; 2],
     pub behind: fn(&mut Stage<'_, '_>),
     pub front: fn(&mut Stage<'_, '_>),
+    /// The loose prop at this moment, drawn or not: where its picture is on
+    /// the canvas. None if an interruption leaves nothing to drop.
+    pub loose: fn(&Body, &Pose, f64) -> Option<(i32, i32)>,
+    /// That prop on its own: top left corner, tipped over, opacity.
+    pub fallen: fn(&mut Brush<'_>, (i32, i32), bool, f64),
 }
 
 impl Scene {
@@ -36,6 +41,8 @@ impl Scene {
         hides: |_| [false; 2],
         behind: |_| {},
         front: |_| {},
+        loose: |_, _, _| None,
+        fallen: |_, _, _, _| {},
     };
 }
 

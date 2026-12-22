@@ -17,6 +17,7 @@ mod air;
 mod climb;
 mod coffee;
 mod draw;
+mod drop;
 mod keys;
 mod run;
 mod scenes;
@@ -27,6 +28,7 @@ mod tests;
 pub(crate) use acts::cycle;
 pub(crate) use air::turn;
 pub(crate) use draw::draw;
+pub(crate) use drop::{fallen, tucked};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
 
@@ -346,6 +348,8 @@ struct Shown {
     /// The state's own clock: it runs backwards when a scene restarts.
     clock: f64,
     x: f64,
+    y: f64,
+    gaze: Vec2,
     /// How far the gait has gone.
     distance: f64,
     /// On the way over a rim.
@@ -391,6 +395,8 @@ impl Shown {
             time: p.time,
             clock: p.state_time,
             x: p.pos.x,
+            y: p.pos.y,
+            gaze: p.gaze,
             distance: p.walk_distance,
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
         }
@@ -429,6 +435,8 @@ pub(crate) struct Memory {
     crept: f64,
     /// When the pointer took hold of the body.
     taken: Option<f64>,
+    /// The prop of an interrupted scene.
+    lost: Option<drop::Lost>,
     /// `squash` at touchdown; the landing outlives the decaying value.
     pub(crate) impact: f64,
 }
@@ -847,6 +855,13 @@ impl Pet {
         {
             self.rig.leaving = None;
         }
+        if self
+            .rig
+            .lost
+            .is_some_and(|lost| lost.over(self.time) || drop::gone(&lost, self))
+        {
+            self.rig.lost = None;
+        }
         if self.rig.leaving.is_some_and(|from| from.lead.is_none()) {
             let to = target(self);
             if let Some(from) = &mut self.rig.leaving {
@@ -900,6 +915,12 @@ impl Memory {
     }
 
     fn start(&mut self, last: &Shown, at: f64, next: State, held: bool) {
+        let leaves = held
+            || matches!(
+                next,
+                State::Jump | State::Fall | State::Thrown | State::Climb | State::Hold
+            );
+        self.lost = drop::lost(last, at, leaves).or(self.lost);
         // The springs go on underneath: leave their share out of the old pose.
         let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
         self.leaving = Some(HandOff {

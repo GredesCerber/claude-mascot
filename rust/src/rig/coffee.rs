@@ -2,7 +2,7 @@
 //!
 //! The acting is a keyframe table; nothing here keeps state, so the Gallery can
 //! scrub it. The first and the last key of every track are the neutral pose.
-use super::draw::{hand, px};
+use super::draw::{hand, px, Body, Brush};
 use super::keys::{sample, Ease, Key};
 use super::scenes::{Scene, Stage};
 use super::Pose;
@@ -18,6 +18,8 @@ pub(super) const SCENE: Scene = Scene {
         [props.carries(0), props.carries(1)]
     },
     front: draw,
+    loose: |body, pose, t| (props(t).shown > 0.3).then(|| place(body, pose, &props(t))),
+    fallen,
     ..Scene::BARE
 };
 
@@ -285,6 +287,45 @@ fn faded(rgb: u32, alpha: f64) -> u32 {
     ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb
 }
 
+fn glaze(alpha: f64) -> [(u8, u32); 4] {
+    [
+        (b'D', faded(0x35506B, alpha)),
+        (b'H', faded(0x6F93B3, alpha)),
+        (b'B', faded(0x4A2A1B, alpha)),
+        (b'W', faded(0xF6F1E7, alpha)),
+    ]
+}
+
+/// Top left corner of the mug.
+fn place(body: &Body, pose: &Pose, p: &Props) -> (i32, i32) {
+    let (hx, hy, hw) = hand(body, pose, 1);
+    let mix = |a: i32, b: i32| f64::from(a) + f64::from(b - a) * p.sip;
+    // Up in an arc: around the cheek, not through the eye.
+    let arc = (std::f64::consts::PI * p.sip).sin() * 5.0;
+    (
+        px(mix(hx + hw - 5, body.center - 9)),
+        px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - p.fly),
+    )
+}
+
+/// The mug without a hand, upright or lying with its mouth forward.
+fn fallen(b: &mut Brush<'_>, (x, y): (i32, i32), tipped: bool, alpha: f64) {
+    let ink = glaze(alpha);
+    if !tipped {
+        b.sprite((x, y), &MUG, &ink, 0.0);
+        return;
+    }
+    for (row, line) in MUG.iter().enumerate() {
+        for (column, key) in line.bytes().enumerate() {
+            if let Some(&(_, color)) = ink.iter().find(|(k, _)| *k == key) {
+                let (row, column) = (row as i32, column as i32);
+                // A quarter turn; the handle points up.
+                b.rect(x + 2 * (7 - row), y + 2 * (column - 3), 2, 2, color);
+            }
+        }
+    }
+}
+
 fn draw(stage: &mut Stage<'_, '_>) {
     let Stage {
         brush: b,
@@ -297,12 +338,7 @@ fn draw(stage: &mut Stage<'_, '_>) {
     if p.shown <= 0.0 {
         return;
     }
-    let (hx, hy, hw) = hand(body, pose, 1);
-    let mix = |a: i32, b: i32| f64::from(a) + f64::from(b - a) * p.sip;
-    // Up in an arc: around the cheek, not through the eye.
-    let arc = (std::f64::consts::PI * p.sip).sin() * 5.0;
-    let x = px(mix(hx + hw - 5, body.center - 9));
-    let y = px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - p.fly);
+    let (x, y) = place(body, pose, &p);
     if p.carries(1) {
         // Bent arms: an elbow at the side, a hand on the mug. The forearm in
         // between has the color of the chest behind it.
@@ -317,18 +353,7 @@ fn draw(stage: &mut Stage<'_, '_>) {
             b.rect(x - 6, line + 8, 10, 2, palette.shadow);
         }
     }
-    let ink = |rgb| faded(rgb, p.shown);
-    b.sprite(
-        (x, y),
-        &MUG,
-        &[
-            (b'D', ink(0x35506B)),
-            (b'H', ink(0x6F93B3)),
-            (b'B', ink(0x4A2A1B)),
-            (b'W', ink(0xF6F1E7)),
-        ],
-        p.tilt,
-    );
+    b.sprite((x, y), &MUG, &glaze(p.shown), p.tilt);
     // Steam only while the mug is calm.
     let hot = p.shown * (1.0 - p.sip * 2.0).max(0.0) * (1.0 - p.fly / 12.0).max(0.0);
     if hot > 0.05 {
