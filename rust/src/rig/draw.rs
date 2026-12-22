@@ -87,7 +87,8 @@ pub(super) struct Body {
 impl Body {
     pub fn of(pose: &Pose) -> Self {
         let sq = pose.sq.clamp(0.6, 1.4);
-        let slim = 1.0 - 0.24 * pose.slim.clamp(0.0, 1.0);
+        // Below zero the body gets fatter instead, up to 1.6 times.
+        let slim = 1.0 - 0.24 * pose.slim.clamp(-2.5, 1.0);
         let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55) * slim);
         // The belly may touch the soles, wherever they are, but not pass them.
         let soles = pose.feet.iter().fold(f64::MAX, |low, foot| low.min(foot.y));
