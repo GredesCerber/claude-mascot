@@ -28,6 +28,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Flag | 75 | In the wind the pet is the drawn double, with both hands on the pole; the flag flies up at the end instead of sinking. |
 | Welcome sign | 72 | The palm on the sign bends row by row when it waves, so that the fingers stay apart; the pet steps up to the post to plant it. |
 | It depends | 42 | The hand holds the end of the beam itself, not the string under it. |
+| Pop-up book | 54 | The hand cannot reach as far as in the prototype: the pet walks backwards to the book and turns the page behind its back. |
 
 ## Replaced tests
 
@@ -52,6 +53,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `tests/animation_frames.rs`: the question mark of scene 34 is listed as a sign.
 - `pack_actions/travel.rs`: the exception of scene 6 is gone.
 - `tests/animation_frames.rs`: the letters of the old scenes 42 (IT DEPENDS) and 72 (WELCOME) are gone; the question mark of 42 is listed as a sign.
+- `tests/animation_frames.rs`: the arrows of 18 and the question marks of 64 and 68 are listed as signs.
 
 ## Checks
 
@@ -61,7 +63,7 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 - After confetti (scene 3 of this branch): 517 tests passed, none failed; `--headless` ends well.
 - After the angry laptop (scene 6): 517 tests passed, none failed; `--headless` ends well.
 - After the server stack (scene 14): 516 tests passed, none failed; `--headless` ends well.
-- After the padlock (scene 18) and after the scales (scene 22): 517 tests passed, none failed; `--headless` ends well.
+- After the padlock (scene 18) and after the scales (scene 22) and after the check mark (scene 30): 517 tests passed, none failed; `--headless` ends well.
 - On Linux `cargo clippy --all-targets -D warnings` stops at an unused import of `Settings` in
   `main.rs`, which only the Windows code uses. It was there before. The check that counts is
   `cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings`; it runs

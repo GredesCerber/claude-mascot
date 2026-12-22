@@ -380,10 +380,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // reading-data-document
     &[
-        "Читаю пиксельную страницу!",
-        "Так, что на этой страничке?",
-        "Интересные пиксельные буквы",
-        "Перелистну ещё разок",
+        "Вторую страницу лучше не видеть!",
+        "Перевернул не глядя.",
+        "На третьей странице котик.",
+        "В очках всё страшнее.",
     ],
     // refresh-sync-pixel
     &[
@@ -925,10 +925,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // reading-data-document
     &[
-        "Reading a pixel page!",
-        "Now, what's on this page?",
-        "Interesting little pixel letters",
-        "I'll turn the page again",
+        "Page two is better not seen!",
+        "I turned it without looking.",
+        "The cat is on page three.",
+        "With glasses everything is scarier.",
     ],
     // refresh-sync-pixel
     &[

@@ -8,6 +8,7 @@ use crate::palette::Palette;
 mod banner;
 mod barbell;
 mod blocks;
+mod book;
 mod bulb;
 #[allow(dead_code)]
 mod cast;
@@ -119,6 +120,7 @@ pub(super) const SCENES: &[Scene] = &[
     flag::SCENE,
     banner::SCENE,
     scales::SCENE,
+    book::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

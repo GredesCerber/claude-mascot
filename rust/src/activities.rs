@@ -668,12 +668,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         54,
         "reading-data-document",
-        "Reading a document",
-        "Чтение документа",
+        "Pop-up book",
+        "Книжка-раскладушка",
         Coding,
-        "Reading a pixel page!",
-        "Читаю пиксельную страницу!",
-        3.8
+        "Page two is better not seen!",
+        "Вторую страницу лучше не видеть!",
+        6.9
     ),
     entry!(
         55,
