@@ -1211,9 +1211,8 @@ mod tests {
         p.command(Command::Wander, &w);
         let mut walked_on_floor = false;
         let mut went_home = false;
-        // Scenes on the way take their time, and every new length of a scene
-        // shifts the dice: an hour, while about half of that is usual.
-        for _ in 0..216_000 {
+        // Scenes of up to eight seconds on the way take their time.
+        for _ in 0..96_000 {
             let before = p.pos;
             p.update(dt, &w);
             walked_on_floor |= matches!(p.state, State::Walk | State::Run)
