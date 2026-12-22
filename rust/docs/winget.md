@@ -14,8 +14,9 @@ and runs `winget validate`. It installs and submits nothing.
 
 - Package identifier: `GredesCerber.ClaudeMascot`. It cannot be renamed casually once
   accepted.
-- The MSI is a per-user WiX package, so the manifest uses `InstallerType: wix` and
-  `Scope: user`.
+- The MSI is a WiX package (`InstallerType: wix`). It installs per user, but Windows
+  records it under `HKLM`, so winget sees a machine-wide install. The manifest therefore
+  leaves `Scope` out: with `Scope: user`, winget would refuse to upgrade it.
 - WiX creates a new product code for every build. Never copy it from an older manifest.
 
 ## First submission (by the owner)

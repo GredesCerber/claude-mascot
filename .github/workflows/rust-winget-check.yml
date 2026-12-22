@@ -90,7 +90,9 @@ jobs:
 
           Step 'install previous' @('install', '--manifest', $env:PREVIOUS_MANIFEST, '--accept-package-agreements')
           Launch $env:PREVIOUS
-          Step 'upgrade' @('upgrade', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          # `winget upgrade` cannot match an older version from a local manifest (it only
+          # knows the new product code), so install over the previous version instead.
+          Step 'install over previous' @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements')
           Launch $env:VERSION
           Step 'uninstall upgraded' @('uninstall', '--manifest', $env:MANIFEST)
           Gone

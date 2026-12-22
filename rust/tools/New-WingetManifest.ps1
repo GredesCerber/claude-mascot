@@ -79,10 +79,11 @@ ManifestVersion: $schema
 }
 
 Write-Manifest "$id.yaml" 'version' 'DefaultLocale: en-US'
+# No Scope: the MSI installs per user, but Windows lists it under HKLM, so winget sees
+# it as machine-wide. A declared user scope would then block `winget upgrade`.
 Write-Manifest "$id.installer.yaml" 'installer' @"
 MinimumOSVersion: 10.0.0.0
 InstallerType: wix
-Scope: user
 UpgradeBehavior: install
 RequireExplicitUpgrade: true
 Installers:
