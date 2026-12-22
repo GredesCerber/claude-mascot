@@ -87,17 +87,50 @@ their slugs keep working as aliases for `--activity`.
 
 ## Code map (batch 1)
 
-- `rust/src/rig/mod.rs`: `Pose`, `Memory` in `Pet` (the pose being left, two springs), the
-  hand-off, `owns()` (which states and scenes the rig draws), `grip()` (the engine's pin).
-  Move a state over by adding it to `owns()` and `target()`, and by giving `outgoing()` a
-  rough shape as long as its old drawing can hand over to a new one.
-- `rust/src/rig/acts.rs`: targets of the base states. `rig/coffee.rs`: a scene as keyframe
-  tables plus its prop drawer; the pattern for batch 5. `rig/draw.rs`: the drawer.
+- `rust/src/rig/mod.rs`: `Pose`, `Pins`, `Memory` in `Pet` (the last picture, the pose being
+  left, two springs), `owns()` (which states and scenes the rig draws), `pins()`. Move a
+  state over by adding it to `owns()` and `target()`, and by giving `outgoing()` a rough
+  shape as long as its old drawing can hand over to a new one.
+- Hand-offs are keyed by what is drawn: state, activity, owned by the rig. `set_state` starts
+  one through `rig_leave`; a direct write of the state, a restarted scene or a change of
+  `owns()` is found by comparing with the last picture, so pair scenes need no extra call.
+- Planted feet stay with their support. Engine code that moves a pet together with its
+  support calls `rig_carry`; what is left is clamped to `STRIDE`. `rig_pause` (paused or
+  hidden) makes the next step ignore how far the pet was moved meanwhile.
+- `rig/acts.rs`: targets of the base states. `rig/draw.rs`: the drawer. `rig/keys.rs`:
+  keyframe tracks (`Key`, `Ease`, `sample`), the only curve helper.
+- `rig/scenes.rs`: the scene table. An entry has `id`, `pose(t)`, `pins(t)`, `hides(t)`
+  (arms the scene paints itself) and prop drawers `behind` and `front` the body. A new scene
+  is one file plus one line in `SCENES`; `rig/coffee.rs` is the pattern.
 - Units are sprite pixels at 100%, x forward, y up; only the drawer rounds and mirrors.
 - `Renderer::old_drawing` draws everything the old way (comparisons only).
   `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
 - GIFs: `cargo run --release --example reforge_compare -- OUTPUT [CLIP ...]`; the clip `cost`
   prints the time per frame, old and new.
+
+## Pose channels for the scenes
+
+What the scenes prototype (`reforge/proto/scenes.py`) uses, and where it is:
+
+| Prototype | Rig |
+| --- | --- |
+| `openl`, `openr` | `eyes[side].open`, on top of `open` |
+| `eye` happy, squeeze, angry, flat | weights in `eyes[side]`; shown above 0.5 |
+| `lin`, `rin` (hand in front of the body) | `over[side]`, px inwards from the side |
+| `lw`, `rw` (hand behind the back) | `arm[side]`, length factor |
+| hand on a prop | `Scene::pins`: hands, soles, top of the head |
+| `crouch`, `spread`, `f0`..`f3`, `tuck` | `y` and `feet`; no channel of their own |
+| `soot`, `hide` | `soot`, `hidden` |
+
+Not there yet, to be added with the first scene that needs it:
+
+- `brow`: the low, sullen lid of the angry laptop (the brows of an unhappy pet exist, but
+  hang on `satisfaction`);
+- a walk cycle inside a scene (`feet`, `gait`, `step`): `acts::walk` runs on engine distance;
+- `Brush`: sprites that turn, scale or flip, discs and thick lines, clouds, dust and stars
+  shared by scenes;
+- eases `lin`, `st` (step), `el` (rings), `bo` (bounces) and the cubic ones in `keys.rs`;
+- props between the body and the hands that lie over it (`mid`).
 
 ## Batches
 
