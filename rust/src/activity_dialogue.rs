@@ -58,10 +58,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-25cla2
     &[
-        "Поиграю в пиксели!",
-        "Ещё один раунд!",
-        "Сейчас будет рекорд",
-        "Ну давай, пиксели!",
+        "Прыг! Прыг! Пры... ой.",
+        "Прыжок был. Только не у героя.",
+        "Кнопку, оказывается, тоже надо жать.",
+        "Осталось две жизни. Хватит.",
     ],
     // artboard-25cla3
     &[
@@ -603,10 +603,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-25cla2
     &[
-        "Time for pixel games!",
-        "One more round!",
-        "Here comes a high score",
-        "Come on, pixels!",
+        "Jump! Jump! Ju... oops.",
+        "I jumped. The hero did not.",
+        "You have to press the button, too.",
+        "Two lives left. Plenty.",
     ],
     // artboard-25cla3
     &[

@@ -13,6 +13,7 @@ mod confetti;
 mod detective;
 mod duck;
 mod fire;
+mod game;
 mod headphones;
 mod heart;
 mod laptop;
@@ -90,6 +91,7 @@ pub(super) const SCENES: &[Scene] = &[
     laptop::SCENE,
     plug::SCENE,
     duck::SCENE,
+    game::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

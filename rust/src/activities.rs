@@ -208,12 +208,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         8,
         "artboard-25cla2",
-        "Pixel game",
-        "Пиксельная игра",
+        "Video game",
+        "Видеоигра",
         Coding,
-        "Time for some pixels!",
-        "Поиграю в пиксели!",
-        3.9
+        "Jump! Jump! Ju... oops.",
+        "Прыг! Прыг! Пры... ой.",
+        6.9
     ),
     entry!(
         9,
