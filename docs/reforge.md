@@ -181,9 +181,7 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 
 ## Open work after the merge of the scene branch
 
-1. **Verify the merge.** It was made without compiling. By hand: `rig/draw.rs` (conflict),
-   `rig/drop.rs` and `render.rs` (`tucked(pet, canvas)` now also tucks away the props of rig
-   scenes without `loose`), the test of tucked props, the clip `drop`.
+1. The merge is verified: fmt, clippy and all tests on Windows and Linux (31fc43a).
 2. **The engine follows the finish of a climb.** The picture is on top about a second before
    the engine, so clicks and commands use the old place. Intended design, nothing written yet:
    - When the hands take the rim (`finish::GRIP`), the engine picks the way and keeps its start
