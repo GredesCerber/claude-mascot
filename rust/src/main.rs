@@ -121,7 +121,7 @@ fn options() -> Result<Options, String> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--help" | "-h" => {
-                println!("Claude Mascot Rust\n  --skin claude\n  --pets 1..8           Start with several Claudes\n  --activity SLUG       Start a catalog scene after landing\n  --fps 30..240         Set and persist target frame rate\n  --spacing MIN:MAX    Set and persist free edge distance (e.g. 24:96)\n  --config FILE\n  --preview DIRECTORY   Export Claude animation states as PNGs\n  --headless            Run deterministic simulation checks without a window\n  --smoke-test SECONDS  Open native pet, then exit automatically\n  --desktop-probe       Inspect desktop-icon geometry only\n  --trace FILE          Write smoke-test metrics as JSON");
+                println!("Claude Mascot Rust\n  --skin claude\n  --pets 1..8           Start with several Claudes\n  --activity SLUG       Start a catalog scene after landing\n  --fps 30..240         Set and persist target frame rate\n  --spacing MIN:MAX    Set and persist free edge distance (e.g. 24:96)\n  --config FILE\n  --preview DIRECTORY   Export Claude animation states as PNGs\n  --headless            Run deterministic simulation checks without a window\n  --smoke-test SECONDS  Open native pet, then exit automatically\n  --desktop-probe       Report desktop icons, displays and placement checks (JSON)\n  --trace FILE          Write smoke-test metrics as JSON");
                 std::process::exit(0)
             }
             "--preview" => {
@@ -360,10 +360,25 @@ fn platform_probe(o: &Options) -> Result<(), String> {
     let monitor = claude_mascot::desktop::DesktopMonitor::new();
     std::thread::sleep(std::time::Duration::from_millis(1800));
     let icons = monitor.snapshot();
+    let (windows, build, revision) = claude_mascot::platform::windows_version();
+    let monitors = claude_mascot::platform::monitors();
     let result = serde_json::json!({
+        "displays":{
+            "windows":{"version":windows,"build":build,"revision":revision},
+            "dpi_awareness":claude_mascot::platform::dpi_awareness(),
+            "monitors":monitors.iter().enumerate().map(|(index,m)|serde_json::json!({
+                "index":index,"primary":m.primary,"full":rect_json(m.full),"work":rect_json(m.work),
+                "dpi":m.dpi,"scale_percent":m.scale_percent(),"orientation":m.orientation()
+            })).collect::<Vec<_>>()
+        },
+        "seams":claude_mascot::displays::seams(&monitors).iter().map(|s|serde_json::json!({
+            "monitors":[s.first,s.second],"axis":s.axis.name(),"edge":s.edge,
+            "span":[s.span_start,s.span_end],"floor_step":s.floor_step
+        })).collect::<Vec<_>>(),
+        "placement_checks":placement_checks(&monitors),
         "version":env!("CARGO_PKG_VERSION"),
         "icon_count":icons.len(),
-        "rectangles":icons.iter().map(|icon|serde_json::json!({"x":icon.rect.x,"y":icon.rect.y,"w":icon.rect.w,"h":icon.rect.h})).collect::<Vec<_>>()
+        "rectangles":icons.iter().map(|icon|rect_json(icon.rect)).collect::<Vec<_>>()
     });
     let bytes = serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?;
     if let Some(path) = &o.trace {
@@ -371,6 +386,61 @@ fn platform_probe(o: &Options) -> Result<(), String> {
     }
     println!("{}", String::from_utf8_lossy(&bytes));
     Ok(())
+}
+
+#[cfg(windows)]
+fn rect_json(r: claude_mascot::Rect) -> serde_json::Value {
+    serde_json::json!({"x":r.x,"y":r.y,"w":r.w,"h":r.h})
+}
+
+/// Move one transparent pet window through every test point, as a pet would
+/// travel, and compare what the desktop compositor reports with what was asked.
+#[cfg(windows)]
+fn placement_checks(monitors: &[claude_mascot::displays::Monitor]) -> Vec<serde_json::Value> {
+    use claude_mascot::displays::{placement_matches, placements, Target};
+    use claude_mascot::platform::{placed_window, NativeHost};
+    use claude_mascot::render::{HEIGHT, WIDTH};
+    let blank = vec![0u32; WIDTH * HEIGHT];
+    let mut host = match NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32, false) {
+        Ok(host) => host,
+        Err(e) => return vec![serde_json::json!({"pass":false,"error":e})],
+    };
+    host.set_visible(true);
+    placements(monitors, WIDTH as f64, HEIGHT as f64)
+        .into_iter()
+        .map(|p| {
+            let placed = host
+                .present(&blank, p.expected.x as i32, p.expected.y as i32)
+                .and_then(|()| {
+                    NativeHost::pump();
+                    placed_window(&host)
+                });
+            let (mut check, monitor) = match p.target {
+                Target::Monitor(monitor) => (serde_json::json!({"monitor":monitor}), monitor),
+                Target::Seam { seam, mostly_on } => (
+                    serde_json::json!({"seam":seam,"mostly_on":mostly_on}),
+                    mostly_on,
+                ),
+            };
+            check["expected"] = rect_json(p.expected);
+            check["pass"] = placed
+                .as_ref()
+                .is_ok_and(|w| {
+                    placement_matches(p.expected, w.frame) && w.monitor == monitors[monitor].full
+                })
+                .into();
+            match placed {
+                Ok(w) => {
+                    check["actual"] = rect_json(w.frame);
+                    check["actual_monitor"] =
+                        monitors.iter().position(|m| m.full == w.monitor).into();
+                    check["window_dpi"] = w.dpi.into();
+                }
+                Err(e) => check["error"] = e.into(),
+            }
+            check
+        })
+        .collect()
 }
 
 fn preview(dir: &std::path::Path) -> Result<(), String> {
