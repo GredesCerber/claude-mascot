@@ -125,4 +125,6 @@ $report | Write-Host
 # (0x8A150028, validation warning). Any other warning still fails.
 $others = $report | Where-Object { $_ -match 'Manifest (Warning|Error)' -and $_ -notmatch 'schema header URL' }
 if ($status -ne 0 -and ($status -ne -1978335192 -or $others)) { throw "winget validate failed ($status)" }
+# Accepted: do not leave the warning code behind for the caller.
+$global:LASTEXITCODE = 0
 Write-Output $manifestDirectory
