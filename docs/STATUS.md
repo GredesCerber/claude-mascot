@@ -9,20 +9,16 @@ possible and give the README demos and screenshots. 0.17.0 is the latest release
 follows accumulates for 0.18.0 (draft notes: `rust/docs/releases/0.18.0.md`, PR #30).
 No version bump yet.
 
-## Pull requests of this batch (2026-12-22)
+## Merged in this batch (2026-12-22)
 
-They do not depend on each other. Suggested order:
-
-1. #30 `fix/hold-cursor-rate`: a pet hanging from the cursor moved at 30 Hz because the
-   pointer was read only with the window snapshot. It is now read every frame, and
-   shake-off throws use pointer speed over 33 ms.
-2. #31 `docs/readme-demos`: three GIFs (`readme_demos`) and two Settings screenshots
-   (`settings_screenshot`) in both READMEs. After #30 is merged, export the GIFs again:
-   the cursor demo contains a shake-off, so its throw may change.
-3. #32 `feat/display-report`: `--desktop-probe` reports monitors, seams and window
-   placement for issue #20.
-4. #33 `feat/winget-manifest`: script that builds and validates the winget manifest.
-5. `docs/signing-status`: this file and `rust/docs/signing.md`.
+- #30: a pet hanging from the cursor moved at 30 Hz because the pointer was read only
+  with the window snapshot. It is now read every frame, and shake-off throws use pointer
+  speed over 33 ms.
+- #31: three GIFs (`readme_demos`) and two Settings screenshots (`settings_screenshot`)
+  in both READMEs.
+- #32: `--desktop-probe` reports monitors, seams and window placement for issue #20.
+- #33: `rust/tools/New-WingetManifest.ps1` builds and validates the winget manifest.
+- #34: `rust/docs/signing.md` and this file.
 
 ## Open issues, all waiting for the owner
 
@@ -30,14 +26,16 @@ They do not depend on each other. Suggested order:
   and applies (SignPath first). No signing step goes into the release workflow untested.
 - #19 winget: the 0.17.0 manifest passes `winget validate`. Submitting it to
   `microsoft/winget-pkgs` and creating a token need the owner's separate "да".
-- #20 mixed DPI: needs a machine with two differently scaled monitors, and a build with
-  #32. Run the command in `rust/README.md` ("Display report"), then look at sharpness,
+- #20 mixed DPI: needs a machine with two differently scaled monitors, and a build
+  from `main` or a release after 0.17.0. Run the command in `rust/README.md` ("Display report"), then look at sharpness,
   walking and dragging across the seam, and standing on each taskbar.
 
 ## Agreements
 
-- Merging: the owner merges, or says "да" for the PR. Tags, releases, submissions to
-  other repositories and new repositories always need a separate "да".
+- Merging: until 2026-12-25 the agent may merge PRs of this batch itself once checks are
+  green (owner, 2026-12-22); after that the owner merges or says "да" for each PR. Tags,
+  releases, submissions to other repositories and new repositories always need a
+  separate "да".
 - Settings screenshots are the one exception to "images come from the renderer": they
   capture only the app's own window with sample data.
 
