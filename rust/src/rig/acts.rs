@@ -1,4 +1,5 @@
 //! Target poses of the base states. Pure functions of the pet.
+use super::keys::{sample, Ease::Both};
 use super::{facing, scale, Pose};
 use crate::engine::{corner_ease as ease, Pet, State, GRAVITY};
 use crate::social::{SocialRole, SIGN_OFF_DURATION};
@@ -8,18 +9,6 @@ use std::f64::consts::{PI, TAU};
 /// Smooth 0-1-0: rises from `from`, holds for `len`, then falls.
 fn pulse(t: f64, from: f64, len: f64, ramp: f64) -> f64 {
     ease((t - from) / ramp) * (1.0 - ease((t - from - len) / ramp))
-}
-
-/// Piecewise curve through `keys`, eased between neighbours.
-pub(super) fn curve(t: f64, keys: &[(f64, f64)]) -> f64 {
-    let mut last = keys[0];
-    for &next in keys {
-        if t < next.0 {
-            return last.1 + (next.1 - last.1) * ease((t - last.0) / (next.0 - last.0));
-        }
-        last = next;
-    }
-    last.1
 }
 
 /// Eyelids: the pet's own blink schedule, closing and opening within a beat.
@@ -68,7 +57,7 @@ fn courtesy(p: &Pet, pose: &mut Pose) {
                 let u = (t - 2.0 / 12.0) / (SIGN_OFF_DURATION - 2.0 / 12.0);
                 if u >= 0.0 {
                     nod = (PI * u).sin().max(0.2);
-                    pose.happy = 1.0;
+                    pose.eyes_both(|eye| eye.happy = 1.0);
                 }
             } else {
                 let up = (PI * t / SIGN_OFF_DURATION).sin();
@@ -320,15 +309,15 @@ pub(super) fn land(p: &Pet) -> Pose {
     };
     let hit = (p.rig.impact.max(seen).clamp(0.0, 1.0) / 0.85).min(1.0);
     // Compress, hold the weight for a moment, overshoot, settle.
-    let c = curve(
+    let c = sample(
         t,
         &[
-            (0.0, 0.78),
-            (0.04, 1.0),
-            (0.085, 0.94),
-            (0.21, -0.42),
-            (0.33, 0.14),
-            (0.45, 0.0),
+            (0.0, 0.78, Both),
+            (0.04, 1.0, Both),
+            (0.085, 0.94, Both),
+            (0.21, -0.42, Both),
+            (0.33, 0.14, Both),
+            (0.45, 0.0, Both),
         ],
     );
     let press = c.max(0.0);
@@ -342,20 +331,30 @@ pub(super) fn land(p: &Pet) -> Pose {
     };
     pose.lean = 0.05 * (vx / 100.0).clamp(-1.0, 1.0) * hit * press;
     // Arms arrive last: still up at the touch, slapped down, then a small lift.
-    let arm = curve(
+    let arm = sample(
         t,
         &[
-            (0.0, 0.9),
-            (0.10, -0.42),
-            (0.17, -0.38),
-            (0.29, 0.42),
-            (0.42, 0.0),
+            (0.0, 0.9, Both),
+            (0.10, -0.42, Both),
+            (0.17, -0.38, Both),
+            (0.29, 0.42, Both),
+            (0.42, 0.0, Both),
         ],
     );
     let wide = 4.0 * press;
     pose.hands = [Vec2::new(wide * hit, 13.0 * arm * hit); 2];
-    pose.squeeze = if hit > 0.55 && t < 0.15 { 1.0 } else { 0.0 };
-    pose.look.y = hit * curve(t, &[(0.0, 3.0), (0.12, 3.0), (0.26, -2.0), (0.42, 0.0)]);
+    let shut = f64::from(hit > 0.55 && t < 0.15);
+    pose.eyes_both(|eye| eye.squeeze = shut);
+    pose.look.y = hit
+        * sample(
+            t,
+            &[
+                (0.0, 3.0, Both),
+                (0.12, 3.0, Both),
+                (0.26, -2.0, Both),
+                (0.42, 0.0, Both),
+            ],
+        );
     pose.open = 1.0 - 0.5 * hit * pulse(t, -0.05, 0.12, 0.05);
     attend(p, &mut pose);
     pose
@@ -402,7 +401,8 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
             }
         }
         State::Happy => {
-            (pose.happy, pose.cheeks) = (1.0, 1.0);
+            pose.eyes_both(|eye| eye.happy = 1.0);
+            pose.cheeks = 1.0;
             pose.hands = [Vec2::new(0.0, 15.0); 2];
         }
         State::Thrown => {

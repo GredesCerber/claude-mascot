@@ -1,5 +1,6 @@
 //! The drawer: 0.17.1's character, cell for cell in the neutral pose.
-use super::{coffee, facing, grip, pose, Grip, Pose, BODY_H, BODY_W, LEG, TOES};
+use super::scenes::{self, Stage};
+use super::{facing, pins, pose, Pin, Pins, Pose, BODY_H, BODY_W, LEG, TOES};
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 use crate::render::{Canvas, FEET_X, FEET_Y};
@@ -8,6 +9,8 @@ use crate::Vec2;
 const CX: i32 = FEET_X as i32;
 const GROUND: i32 = FEET_Y as i32;
 const CELL: i32 = 5;
+/// Body, dark strip and eyes under soot.
+const SOOT: [u32; 3] = [0xFF675D63, 0xFF4C444A, 0xFFF3EDE4];
 
 pub(super) fn px(v: f64) -> i32 {
     (v + 0.5).floor() as i32
@@ -133,6 +136,7 @@ fn leg(b: &mut Brush<'_>, hip: (i32, i32), sole: (i32, i32), color: u32) {
 /// Resting shoulder line and hand box: x, y, width.
 pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
     let width = px(10.0 + pose.hands[side].x).clamp(6, 16);
+    let width = px(f64::from(width) * pose.arm[side].clamp(0.0, 1.5));
     let edge = if side == 0 {
         body.left
     } else {
@@ -140,6 +144,17 @@ pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
     };
     let shoulder = body.top + px(15.0 * body.sq) + body.tilt(edge);
     let y = shoulder - px(pose.hands[side].y);
+    let over = px(pose.over[side].max(0.0));
+    if over > 0 {
+        // Laid over the body: the elbow stays outside.
+        let elbow = (width - over / 2).max(4);
+        let x = if side == 0 {
+            body.left - elbow
+        } else {
+            body.right() - over
+        };
+        return (x, y, elbow + over);
+    }
     let x = if side == 0 {
         body.left - width
     } else {
@@ -148,8 +163,20 @@ pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
     (x, y, width)
 }
 
+/// An arm in front of the body, outlined against it.
+fn arm_over(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, palette: &Palette) {
+    let (x, y, width) = hand(body, pose, side);
+    b.rect(x, y, width, 10, palette.body);
+    b.rect(x, y + 10, width, 2, palette.shadow);
+    let tip = if side == 0 { x + width } else { x - 2 };
+    b.rect(tip, y, 2, 12, palette.shadow);
+}
+
 fn arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, color: u32) {
     let (x, y, width) = hand(body, pose, side);
+    if width <= 0 {
+        return;
+    }
     let rest = y + px(pose.hands[side].y);
     b.rect(x, y, width, 10, color);
     // The upper arm keeps a moved hand on its shoulder.
@@ -165,63 +192,64 @@ fn arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, color: u32) {
     }
 }
 
-/// Two-part limbs from the shoulders to the pinned palms beside the pointer.
-fn hanging_arms(b: &mut Brush<'_>, body: &Body, pose: &Pose, grip: &Grip, palette: &Palette) {
+/// A two-part limb from the shoulder to its pinned palm.
+fn pinned_arm(
+    b: &mut Brush<'_>,
+    body: &Body,
+    pose: &Pose,
+    side: usize,
+    pin: &Pin,
+    palette: &Palette,
+) {
     let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
-    let aim = Vec2::new(FEET_X + grip.aim.x, FEET_Y + grip.aim.y);
-    for (side, out) in [(0, -1.0), (1, 1.0)] {
-        let edge = if side == 0 {
-            body.left
-        } else {
-            body.right() - 1
-        };
-        let shoulder = Vec2::new(
-            f64::from(body.center) + out * (f64::from(body.width) / 2.0 - 4.0),
-            f64::from(body.top + body.tilt(edge)) + 12.0,
-        );
+    let (out, edge) = if side == 0 {
+        (-1.0, body.left)
+    } else {
+        (1.0, body.right() - 1)
+    };
+    let shoulder = Vec2::new(
+        f64::from(body.center) + out * (f64::from(body.width) / 2.0 - 4.0),
+        f64::from(body.top + body.tilt(edge)) + 12.0,
+    );
+    let mut palm = Vec2::new(FEET_X + pin.at.x, FEET_Y + pin.at.y);
+    if !pin.firm {
         let (x, y, width) = hand(body, pose, side);
         let rest = Vec2::new(f64::from(x) + f64::from(width) / 2.0, f64::from(y) + 3.5);
-        let mut palm = Vec2::new(
-            aim.x + out * if grip.attached { 10.0 } else { 12.0 },
-            aim.y + if grip.attached { 0.0 } else { 4.75 },
+        // Same reach as the real grab: never a longer arm on the way.
+        let (dx, dy) = (palm.x - shoulder.x, palm.y - shoulder.y);
+        let short = (55.0 / dx.hypot(dy).max(1.0)).min(1.0);
+        palm = Vec2::new(
+            mix(rest.x, shoulder.x + dx * short, pin.reach),
+            mix(rest.y, shoulder.y + dy * short, pin.reach),
         );
-        if !grip.attached {
-            // Same reach as the real grab: never a longer arm on the way.
-            let (dx, dy) = (palm.x - shoulder.x, palm.y - shoulder.y);
-            let short = (55.0 / dx.hypot(dy).max(1.0)).min(1.0);
-            palm = Vec2::new(
-                mix(rest.x, shoulder.x + dx * short, grip.reach),
-                mix(rest.y, shoulder.y + dy * short, grip.reach),
+    }
+    // The elbow gives way outwards while the arm is slack.
+    let slack = (1.0 - (shoulder.y - palm.y).max(0.0) / 34.0).clamp(0.0, 1.0);
+    let bend = (out * shoulder.x).max(out * palm.x) + (2.0 + 5.0 * slack) * pin.reach;
+    let elbow = Vec2::new(
+        mix(shoulder.x, out * bend, pin.reach),
+        shoulder.y * 0.5 + (palm.y + 8.0) * 0.5,
+    );
+    let wrist = Vec2::new(palm.x, palm.y + 5.0);
+    for (from, to) in [(shoulder, elbow), (elbow, wrist)] {
+        let steps = ((to.x - from.x).abs().max((to.y - from.y).abs()) / 3.0)
+            .ceil()
+            .clamp(1.0, 40.0);
+        for n in 0..=steps as i32 {
+            let t = f64::from(n) / steps;
+            b.rect(
+                px(mix(from.x, to.x, t) - 3.5),
+                px(mix(from.y, to.y, t) - 3.0),
+                7,
+                7,
+                palette.body,
             );
         }
-        // The elbow gives way outwards while the arm is slack.
-        let slack = (1.0 - (shoulder.y - palm.y).max(0.0) / 34.0).clamp(0.0, 1.0);
-        let bend = (out * shoulder.x).max(out * palm.x) + (2.0 + 5.0 * slack) * grip.reach;
-        let elbow = Vec2::new(
-            mix(shoulder.x, out * bend, grip.reach),
-            shoulder.y * 0.5 + (palm.y + 8.0) * 0.5,
-        );
-        let wrist = Vec2::new(palm.x, palm.y + 5.0);
-        for (from, to) in [(shoulder, elbow), (elbow, wrist)] {
-            let steps = ((to.x - from.x).abs().max((to.y - from.y).abs()) / 3.0)
-                .ceil()
-                .clamp(1.0, 40.0);
-            for n in 0..=steps as i32 {
-                let t = f64::from(n) / steps;
-                b.rect(
-                    px(mix(from.x, to.x, t) - 3.5),
-                    px(mix(from.y, to.y, t) - 3.0),
-                    7,
-                    7,
-                    palette.body,
-                );
-            }
-        }
-        let (x, y) = (px(palm.x - 4.0), px(palm.y - 3.0));
-        b.rect(x, y, 8, 10, palette.body);
-        if grip.attached {
-            b.rect(x + 1, y, 6, 4, palette.highlight);
-        }
+    }
+    let (x, y) = (px(palm.x - 4.0), px(palm.y - 3.0));
+    b.rect(x, y, 8, 10, palette.body);
+    if pin.firm {
+        b.rect(x + 1, y, 6, 4, palette.highlight);
     }
 }
 
@@ -245,19 +273,29 @@ fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Pale
         let x = home + look_x;
         let y = line + look_y + body.tilt(x + 2);
         let ink = [(b'X', palette.eyes)];
-        if pose.squeeze > 0.5 {
+        let eye = &pose.eyes[side];
+        let open = pose.open * eye.open;
+        if eye.squeeze > 0.5 {
             b.sprite(
                 (home - 3, line + body.tilt(home + 2)),
                 &SQUEEZE[side],
                 &ink,
                 0.0,
             );
-        } else if pose.happy > 0.5 {
+        } else if eye.happy > 0.5 {
             b.sprite((x - 3, y + 2), &HAPPY, &ink, 0.0);
-        } else if pose.open < 0.3 {
+        } else if open < 0.3 {
             b.rect(home - 2, line + body.tilt(home + 2) + 5, 9, 2, palette.eyes);
+        } else if eye.angry > 0.5 {
+            // Steps down towards the nose.
+            let s = side as i32;
+            b.rect(x, y + 4, CELL, 6, palette.eyes);
+            b.rect(x + 2 * s, y + 2, 3, 2, palette.eyes);
+            b.rect(x + 4 * s, y, 1, 2, palette.eyes);
+        } else if eye.flat > 0.5 {
+            b.rect(x - 1, y + 3, 7, 4, palette.eyes);
         } else {
-            let h = px(10.0 * pose.open.min(1.35)).max(3);
+            let h = px(10.0 * open.min(1.35)).max(3);
             b.rect(x, y + 5 - h / 2, CELL, h, palette.eyes);
         }
         if angry {
@@ -278,85 +316,138 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
             foot.x += snap * facing(p);
         }
     }
+    let pins = pins(p);
+    pins.hold(&mut pose);
     let palette = Palette::from_rgb(p.body_color);
     let mut b = Brush {
         canvas,
         flip: facing(p) < 0.0,
     };
     let body = Body::of(&pose);
-    let props = (p.state == State::Activity).then(|| coffee::props(p.state_time));
+    let scene = scenes::of(p);
+    let t = p.state_time;
+    if let Some(scene) = scene {
+        (scene.behind)(&mut Stage {
+            brush: &mut b,
+            body: &body,
+            pose: &pose,
+            t,
+            palette: &palette,
+        });
+    }
+    if pose.hidden <= 0.5 {
+        let painted = scene.map_or([false; 2], |scene| (scene.hides)(t));
+        let angry = p.satisfaction < 30.0;
+        figure(&mut b, &body, &pose, &pins, painted, angry, &palette);
+    }
+    if let Some(scene) = scene {
+        (scene.front)(&mut Stage {
+            brush: &mut b,
+            body: &body,
+            pose: &pose,
+            t,
+            palette: &palette,
+        });
+    }
+}
 
+/// Legs, arms, body and face. `painted` arms belong to the scene.
+fn figure(
+    b: &mut Brush<'_>,
+    body: &Body,
+    pose: &Pose,
+    pins: &Pins,
+    painted: [bool; 2],
+    angry: bool,
+    palette: &Palette,
+) {
+    let soot = pose.soot.clamp(0.0, 1.0);
+    // The soot climbs: legs and arms are inside the cloud only at the end.
+    let mut limbs = *palette;
+    if soot >= 0.7 {
+        (limbs.body, limbs.highlight) = (SOOT[0], SOOT[0]);
+    }
+    if soot >= 0.9 {
+        limbs.shadow = SOOT[1];
+    }
     for (i, toe) in TOES.into_iter().enumerate() {
         let hip = body.center + px(toe * f64::from(body.width) / BODY_W);
         let sole = (CX + px(toe + pose.feet[i].x), GROUND - px(pose.feet[i].y));
         // One pixel under the belly, and never shorter than a visible paw.
         let top = (body.bottom + body.tilt(hip + 2) - 2).min(sole.1 - 2);
-        leg(&mut b, (hip, top), sole, palette.shadow);
+        leg(b, (hip, top), sole, limbs.shadow);
     }
-    let grip = grip(p);
-    if grip.is_none() {
-        for side in [0, 1] {
-            // A hand in front of the chest is drawn there.
-            let free = props.as_ref().is_none_or(|props| !props.carries(side));
-            if free && (side == 0 || pose.chin < 0.5) {
-                arm(&mut b, &body, &pose, side, palette.body);
-            }
+    let over = |side: usize| px(pose.over[side]) > 0;
+    let free = |side: usize| {
+        pins.hands[side].is_none() && !painted[side] && (side == 0 || pose.chin < 0.5)
+    };
+    for side in [0, 1] {
+        if free(side) && !over(side) {
+            arm(b, body, pose, side, limbs.body);
         }
     }
 
     let height = body.bottom - body.top;
     let strip = px(5.0 * body.sq).max(3);
-    body.band(
-        &mut b,
-        body.left,
-        body.right(),
-        body.top,
-        height - strip,
-        palette.body,
-    );
-    body.band(
-        &mut b,
-        body.left,
-        body.right(),
-        body.bottom - strip,
-        strip,
-        palette.shadow,
-    );
+    let (left, right) = (body.left, body.right());
+    body.band(b, left, right, body.top, height - strip, palette.body);
+    body.band(b, left, right, body.bottom - strip, strip, palette.shadow);
     let unit = f64::from(body.width) / 12.0;
-    let shine = body.left + px(unit * (1.0 + 4.0 * (pose.shine + 1.0)));
-    body.band(
-        &mut b,
-        shine,
-        shine + px(3.0 * unit),
-        body.top,
-        strip,
-        palette.highlight,
-    );
-
-    if let Some(grip) = &grip {
-        hanging_arms(&mut b, &body, &pose, grip, &palette);
+    let shine = left + px(unit * (1.0 + 4.0 * (pose.shine + 1.0)));
+    let end = shine + px(3.0 * unit);
+    body.band(b, shine, end, body.top, strip, palette.highlight);
+    if soot > 0.0 {
+        // An uneven edge that closes over the head at the end.
+        const EDGE: [i32; 12] = [3, -5, 1, 6, -2, -6, 4, 0, -4, 5, 2, -3];
+        for (i, edge) in EDGE.into_iter().enumerate() {
+            let at = |i: usize| left + px(unit * i as f64);
+            let rough = if soot < 0.98 { edge } else { 0 };
+            let h = (px(f64::from(height) * soot) + rough).clamp(0, height);
+            body.band(b, at(i), at(i + 1), body.bottom - h, h, SOOT[0]);
+            let low = h.min(strip);
+            body.band(b, at(i), at(i + 1), body.bottom - low, low, SOOT[1]);
+        }
     }
-    eyes(&mut b, &body, &pose, p.satisfaction < 30.0, &palette);
+
+    for side in [0, 1] {
+        if let Some(pin) = pins.hands[side].as_ref().filter(|_| !painted[side]) {
+            pinned_arm(b, body, pose, side, pin, &limbs);
+        }
+    }
+    let mut face = *palette;
+    if soot >= 0.5 {
+        face.eyes = SOOT[2];
+    }
+    eyes(b, body, pose, angry, &face);
     if pose.cheeks > 0.02 {
         let color = (((170.0 * pose.cheeks.min(1.0)) as u32) << 24) | 0xFF8C96;
-        for x in [body.left + 3, body.right() - 10] {
-            b.rect(
-                x,
-                body.top + px(23.0 * body.sq) + body.tilt(x + 3),
-                7,
-                4,
-                color,
-            );
+        for x in [left + 3, right - 10] {
+            let y = body.top + px(23.0 * body.sq) + body.tilt(x + 3);
+            b.rect(x, y, 7, 4, color);
         }
     }
     if pose.chin >= 0.5 {
-        let x = body.right() - 12;
+        let x = right - 12;
         let y = body.top + px(26.0 * body.sq) + body.tilt(x) - px((pose.chin - 0.5) * 6.0);
-        b.rect(x, y, 14, 10, palette.body);
-        b.rect(x, y, 10, 4, palette.highlight);
-        b.rect(x, y + 8, 14, 2, palette.shadow);
+        b.rect(x, y, 14, 10, limbs.body);
+        b.rect(x, y, 10, 4, limbs.highlight);
+        b.rect(x, y + 8, 14, 2, limbs.shadow);
     }
-    if let Some(props) = props {
-        coffee::draw(&mut b, &body, &pose, &props, &palette);
+    for side in [0, 1] {
+        if free(side) && over(side) {
+            arm_over(b, body, pose, side, &limbs);
+        }
+    }
+}
+
+/// A pose and pins without a pet.
+#[cfg(test)]
+pub(super) fn paint_for_test(canvas: &mut Canvas, mut pose: Pose, pins: &Pins, flip: bool) {
+    pins.hold(&mut pose);
+    let palette = Palette::from_rgb(crate::palette::DEFAULT_BODY_COLOR);
+    let body = Body::of(&pose);
+    if pose.hidden <= 0.5 {
+        let b = &mut Brush { canvas, flip };
+        figure(b, &body, &pose, pins, [false; 2], false, &palette);
     }
 }

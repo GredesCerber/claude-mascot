@@ -771,6 +771,12 @@ pub(crate) fn run_feet(p: &Pet) -> [(f64, f64); 4] {
     })
 }
 
+/// Whether the pet is drawn by the new rig, not by the 0.17.1 code.
+#[doc(hidden)]
+pub fn drawn_by_rig(pet: &Pet) -> bool {
+    crate::rig::owns(pet)
+}
+
 /// Toes of a pet that still closes its stance after a chase, as `run_feet`.
 pub(crate) fn plant_feet(p: &Pet) -> Option<[(f64, f64); 4]> {
     let plant = p.chase_plant.filter(|plant| plant.active(p.time))?;
@@ -4419,8 +4425,22 @@ mod tests {
         let mug = 0xFF35506B;
         let contact = 190 * WIDTH + 140;
         let sip = renderer.frame(&pet, false);
-        let around = (0..12).any(|n| sip.pixels[contact - 6 + n] == mug);
-        assert!(around, "the mug is at the mouth halfway through");
+        // Columns and rows of one color: left, right, top, bottom.
+        let extent = |color: u32| {
+            let ink = sip.pixels.iter().enumerate();
+            ink.filter(|(_, &v)| v == color)
+                .map(|(i, _)| ((i % WIDTH) as i32, (i / WIDTH) as i32))
+                .fold((i32::MAX, 0, i32::MAX, 0), |e, (x, y)| {
+                    (e.0.min(x), e.1.max(x), e.2.min(y), e.3.max(y))
+                })
+        };
+        let (cup, face) = (extent(mug), extent(palette.eyes));
+        // The cup is 16 px wide without its handle. Its rim is at the mouth:
+        // in the middle under the closed eyes.
+        let aside = cup.0 + 8 - (face.0 + face.1 + 1) / 2;
+        let below = cup.2 - face.3;
+        assert!(aside.abs() <= 2, "the mug is {aside} px beside the mouth");
+        assert!((0..=3).contains(&below), "the rim is {below} px off");
         pet.state_time = 0.0;
         pet.time = 0.0;
         assert_eq!(

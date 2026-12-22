@@ -23,7 +23,7 @@ fn pet(state: State) -> Pet {
     p.activity_intensity = 0;
     p.frequencies.wandering = 0;
     p.frequencies.exploration = 0;
-    p.activity = (state == State::Activity).then_some(CATALOG[COFFEE].id);
+    p.activity = (state == State::Activity).then_some(CATALOG[coffee::SCENE.id].id);
     p
 }
 
@@ -64,7 +64,7 @@ fn tour(id: u64, scale: f64, mut see: impl FnMut(&Pet, usize)) {
                 p.set_state_for_test(State::Crouch);
             }
             3360 => p.jump(),
-            4100 => p.command(Command::Activity(CATALOG[COFFEE].id), &w),
+            4100 => p.command(Command::Activity(CATALOG[coffee::SCENE.id].id), &w),
             5000 => {
                 w.cursor = Vec2::new(p.pos.x + 20.0, FLOOR - 118.0 * scale);
                 p.command(Command::Chase, &w);
@@ -95,8 +95,46 @@ fn neutral_pose_is_the_old_sprite_pixel_for_pixel() {
     }
 }
 
+/// The knuckles as they appear on the desktop, against the real pointer.
+fn painted_palms(renderer: &mut Renderer, p: &Pet, cursor: Vec2) {
+    let scale = p.display_scale;
+    let left = (p.pos.x - FEET_X * scale).round();
+    let top = (p.pos.y - FEET_Y * scale).round();
+    let color = crate::palette::Palette::from_rgb(p.body_color).highlight;
+    let c = renderer.frame_scaled(p, false, scale);
+    // Within one sprite pixel; the window adds its own rounding.
+    let near = scale.max(1.0) + 0.5;
+    for side in [-1.0, 1.0] {
+        let palm = Vec2::new(cursor.x + side * 10.0 * scale, cursor.y);
+        // Knuckles: 6 px wide around the point, from 3 px above to 1 below.
+        let (mut low, mut high) = (Vec2::new(1e9, 1e9), Vec2::new(-1e9, -1e9));
+        for (i, _) in c.pixels.iter().enumerate().filter(|(_, &v)| v == color) {
+            let x = left + (i % c.width) as f64;
+            let y = top + (i / c.width) as f64;
+            if (x + 0.5 - palm.x).abs() < 7.0 * scale && (y + 0.5 - palm.y).abs() < 9.0 * scale {
+                low = Vec2::new(low.x.min(x), low.y.min(y));
+                high = Vec2::new(high.x.max(x + 1.0), high.y.max(y + 1.0));
+            }
+        }
+        for (what, seen, wanted) in [
+            ("left", low.x, palm.x - 3.0 * scale),
+            ("right", high.x, palm.x + 3.0 * scale),
+            ("top", low.y, palm.y - 3.0 * scale),
+            ("bottom", high.y, palm.y + scale),
+        ] {
+            assert!(
+                (seen - wanted).abs() <= near,
+                "{what} {side} at {scale}, facing {}: {seen} for {wanted}",
+                p.facing
+            );
+        }
+    }
+}
+
 #[test]
 fn pins_are_the_engine_point_at_every_scale() {
+    let mut renderer = Renderer::new().unwrap();
+    renderer.in_window = true;
     for scale in [0.75, 1.0, 2.0, 3.0] {
         for side in [-1.0, 1.0] {
             let mut w = world();
@@ -113,24 +151,24 @@ fn pins_are_the_engine_point_at_every_scale() {
                 }
                 p.update(STEP, &w);
                 assert_eq!(p.state, State::Hold);
-                let grip = grip(&p).unwrap();
+                let [Some(rear), Some(front)] = pins(&p).hands else {
+                    panic!("no grip")
+                };
+                assert!(rear.firm && front.firm);
+                // The pointer of the desktop, not the engine's own idea of it.
+                let middle = Vec2::new((rear.at.x + front.at.x) / 2.0, rear.at.y);
                 let at = Vec2::new(
-                    p.pos.x + grip.aim.x * scale * p.facing,
-                    p.pos.y + grip.aim.y * scale,
+                    p.pos.x + middle.x * scale * p.facing,
+                    p.pos.y + middle.y * scale,
                 );
                 assert!(
                     (at.x - w.cursor.x).abs() < 1e-6 && (at.y - w.cursor.y).abs() < 1e-6,
                     "{scale} {side} {step}: {at:?} {:?}",
                     w.cursor
                 );
-                // And the painted palms sit on both sides of that point.
-                let c = picture(&p);
-                let row = ((FEET_Y + grip.aim.y).round() as usize + 2) * WIDTH;
-                let center = (FEET_X + grip.aim.x * p.facing).round() as usize;
-                for palm in [center - 10, center + 9] {
-                    assert_ne!(c.pixels[row + palm], 0, "{scale} {side} {step}");
+                if step % 5 == 0 {
+                    painted_palms(&mut renderer, &p, w.cursor);
                 }
-                assert_eq!(c.pixels[row + center], 0, "pointer covered");
             }
             assert!(p.rig.sway.offset.abs() > 0.01);
         }
@@ -229,9 +267,9 @@ fn every_owned_picture_mirrors_exactly_and_stays_on_the_canvas() {
 
 #[test]
 fn coffee_starts_and_ends_neutral_and_never_jumps() {
-    let end = CATALOG[COFFEE].duration;
-    assert_eq!(coffee::pose(0.0), Pose::NEUTRAL);
-    assert_eq!(coffee::pose(end), Pose::NEUTRAL);
+    let end = CATALOG[coffee::SCENE.id].duration;
+    assert_eq!((coffee::SCENE.pose)(0.0), Pose::NEUTRAL);
+    assert_eq!((coffee::SCENE.pose)(end), Pose::NEUTRAL);
     let mut p = pet(State::Activity);
     let neutral = picture(&pet(State::Idle)).pixels;
     for t in [0.0, end - 0.05, end] {
@@ -240,7 +278,7 @@ fn coffee_starts_and_ends_neutral_and_never_jumps() {
     }
     for n in 1..(end * 120.0) as usize {
         let (a, b) = (n as f64 / 120.0, (n - 1) as f64 / 120.0);
-        let (a, b) = (coffee::pose(a), coffee::pose(b));
+        let (a, b) = ((coffee::SCENE.pose)(a), (coffee::SCENE.pose)(b));
         assert!((a.y - b.y).abs() < 4.0 && (a.sq - b.sq).abs() * BODY_H < 4.0);
         for side in 0..2 {
             assert!((a.hands[side].y - b.hands[side].y).abs() < 6.0, "{n}");
@@ -334,6 +372,16 @@ fn states_hand_over_without_a_pop_and_limbs_stay_attached() {
                         "{id} {tick} {state:?} -> {:?}: {d:?}",
                         p.state
                     );
+                }
+                if !landing {
+                    // A sole comes down on the floor at once, never later.
+                    for foot in d.feet {
+                        assert!(
+                            foot.x.max(foot.y) < 4.5,
+                            "{id} {tick} {state:?} -> {:?}: {d:?}",
+                            p.state
+                        );
+                    }
                 }
                 // On the touch the hands drop with the head at once.
                 let limit = if landing { 14.0 } else { 4.5 };
@@ -621,8 +669,8 @@ fn a_teleport_drops_the_hand_off() {
 #[test]
 fn activities_hand_over_and_a_restarted_scene_does_not_pop() {
     let w = world();
-    let scene = CATALOG[COFFEE].id;
-    for next in [CATALOG[COFFEE].id, CATALOG[20].id] {
+    let scene = CATALOG[coffee::SCENE.id].id;
+    for next in [CATALOG[coffee::SCENE.id].id, CATALOG[20].id] {
         for facing in [-1.0, 1.0] {
             let mut p = pet(State::Idle);
             p.facing = facing;
@@ -762,5 +810,139 @@ fn moving_a_paused_or_hidden_pet_gives_it_no_kick() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn hand_offs_are_mirror_images() {
+    let run = |side: f64| {
+        let w = World {
+            work_areas: vec![crate::Rect::new(-600.0, 0.0, 1200.0, FLOOR)],
+            ..world()
+        };
+        let mut p = pet(State::Idle);
+        (p.pos.x, p.facing) = (0.0, side);
+        let mut seen = Vec::new();
+        for tick in 0..1500 {
+            match tick {
+                10 | 300 => p.set_state_for_test(State::Walk),
+                // Stops mid-step, turns while closing the stance, turns in
+                // the middle of a step.
+                160 | 500 => p.set_state_for_test(State::Idle),
+                175 | 400 => p.facing = -p.facing,
+                520 => p.jump(),
+                800 | 1200 => p.command(Command::Activity(CATALOG[coffee::SCENE.id].id), &w),
+                1210 => p.facing = -p.facing,
+                1300 => p.set_state_for_test(State::Walk),
+                _ => {}
+            }
+            p.update(STEP, &w);
+            seen.push((shown(&p), p.state, p.pos.x, picture(&p).pixels));
+        }
+        seen
+    };
+    let (right, left) = (run(1.0), run(-1.0));
+    let mut landed = false;
+    for (tick, (a, b)) in right.iter().zip(&left).enumerate() {
+        assert_eq!(a.1, b.1, "{tick}");
+        assert_eq!((a.0).1, -(b.0).1, "{tick}");
+        assert!((a.2 + b.2).abs() < 1e-9, "{tick}: {} {}", a.2, b.2);
+        assert!(pop(((a.0).0, 1.0), ((b.0).0, 1.0)) < 1e-9, "{tick}");
+        for (i, &v) in a.3.iter().enumerate() {
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            assert_eq!(v, b.3[y * WIDTH + WIDTH - 1 - x], "{tick}");
+        }
+        landed |= a.1 == State::Land;
+    }
+    assert!(landed);
+}
+
+fn paint(pose: &Pose, pins: &Pins, flip: bool) -> Canvas {
+    let mut c = Canvas::new(WIDTH, HEIGHT);
+    super::draw::paint_for_test(&mut c, *pose, pins, flip);
+    c
+}
+
+#[test]
+fn every_channel_shows_and_mirrors() {
+    let neutral = paint(&Pose::NEUTRAL, &Pins::NONE, false).pixels;
+    assert!(neutral == picture(&pet(State::Idle)).pixels);
+    let changes: [fn(&mut Pose); 14] = [
+        |p| p.eyes[0].open = 0.1,
+        |p| p.eyes[1].open = 0.5,
+        |p| p.eyes[0].happy = 1.0,
+        |p| p.eyes[1].squeeze = 1.0,
+        |p| p.eyes[0].angry = 1.0,
+        |p| p.eyes[1].angry = 1.0,
+        |p| p.eyes_both(|eye| eye.flat = 1.0),
+        |p| p.over[0] = 16.0,
+        |p| p.over = [20.0, 14.0],
+        |p| p.arm[1] = 0.3,
+        |p| p.soot = 0.4,
+        |p| p.soot = 1.0,
+        |p| p.hidden = 1.0,
+        // Crouch and leg spread need no channel of their own.
+        |p| {
+            p.y = -7.0;
+            p.feet = [-6.0, -2.0, 2.0, 6.0].map(|x| Vec2::new(x, 0.0));
+        },
+    ];
+    for (n, change) in changes.iter().enumerate() {
+        let mut pose = Pose::NEUTRAL;
+        change(&mut pose);
+        let right = paint(&pose, &Pins::NONE, false);
+        let left = paint(&pose, &Pins::NONE, true);
+        assert!(right.pixels != neutral, "channel {n} shows nothing");
+        for (i, &v) in right.pixels.iter().enumerate() {
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            assert_eq!(v, left.pixels[y * WIDTH + WIDTH - 1 - x], "channel {n}");
+        }
+        assert_eq!(pose.mirrored().mirrored(), pose);
+    }
+    assert!(paint(
+        &Pose {
+            hidden: 1.0,
+            ..Pose::NEUTRAL
+        },
+        &Pins::NONE,
+        false
+    )
+    .pixels
+    .iter()
+    .all(|&v| v == 0));
+}
+
+#[test]
+fn pinned_parts_stay_put_whatever_the_body_does() {
+    let ink = |c: &Canvas, x: f64, y: f64| {
+        c.pixels[(FEET_Y + y) as usize * WIDTH + (FEET_X + x) as usize]
+    };
+    let palette = crate::palette::Palette::from_rgb(crate::palette::DEFAULT_BODY_COLOR);
+    let hand = |x: f64, y: f64| {
+        Some(Pin {
+            at: Vec2::new(x, y),
+            reach: 1.0,
+            firm: true,
+        })
+    };
+    let pins = Pins {
+        hands: [None, hand(48.0, -52.0)],
+        feet: [Some(Vec2::new(-30.0, -4.0)), None, None, None],
+        head: Some(Vec2::new(3.0, -61.0)),
+    };
+    for (sq, y, lean) in [(1.0, 0.0, 0.0), (0.85, -3.0, 0.0), (1.1, 6.0, 0.0)] {
+        let pose = Pose {
+            sq,
+            y,
+            lean,
+            ..Pose::NEUTRAL
+        };
+        let c = paint(&pose, &pins, false);
+        // Knuckles, the sole's last row and the first row of the head.
+        assert_eq!(ink(&c, 48.0, -52.0), palette.highlight);
+        assert_eq!(ink(&c, -30.0, -5.0), palette.shadow);
+        assert_eq!(ink(&c, -30.0, -4.0), 0);
+        assert_ne!(ink(&c, 3.0, -61.0), 0);
+        assert_eq!(ink(&c, 3.0, -62.0), 0);
     }
 }

@@ -1,7 +1,7 @@
 use claude_mascot::{
     activities::CATALOG,
     engine::{Pet, Skin, State},
-    render::Renderer,
+    render::{drawn_by_rig, Renderer},
     Vec2,
 };
 
@@ -140,11 +140,16 @@ fn endpoints_match_neutral_rig() {
                 let frame = r.frame(&p, false).pixels.clone();
                 // A different track at its resting key. Only the pose clock resets,
                 // preserving global blink time, skin and satisfaction.
-                p.activity = Some(CATALOG[if spec.id.index() == 0 { 5 } else { 0 }].id);
-                if spec.id.index() == 1 {
-                    // Drawn by the rig: it starts and ends as the standing pet
+                if drawn_by_rig(&p) {
+                    // A redrawn scene starts and ends as the standing pet
                     // itself, without the light corners of the old scene hands.
                     p.state = State::Idle;
+                } else {
+                    let other = CATALOG.iter().find(|other| {
+                        p.activity = Some(other.id);
+                        other.id != spec.id && !drawn_by_rig(&p)
+                    });
+                    p.activity = Some(other.expect("another old scene").id);
                 }
                 p.state_time = 0.;
                 assert!(

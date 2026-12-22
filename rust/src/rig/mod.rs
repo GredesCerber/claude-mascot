@@ -3,7 +3,7 @@
 //! `target` is a pure function of the pet, so a pet that is only scrubbed through
 //! time (Gallery, previews, tests) shows exactly that pose. `Memory` adds what a
 //! living pet needs on top: the pose it is leaving and two small springs. Pins
-//! (the cursor grip) are applied last and never see either of them.
+//! (the cursor grip, a prop in the hands) are applied last and never see either.
 //!
 //! Units are sprite pixels at 100%, x forward (the drawer mirrors), y up.
 //! Values stay fractional; only `draw` rounds.
@@ -15,6 +15,8 @@ use crate::Vec2;
 mod acts;
 mod coffee;
 mod draw;
+mod keys;
+mod scenes;
 #[cfg(test)]
 mod tests;
 
@@ -31,8 +33,18 @@ const BODY_H: f64 = 40.0;
 /// The furthest a planted foot may trail its resting toe in a hand-off.
 const STRIDE: f64 = 18.0;
 
-/// Index of the redrawn coffee scene in the catalog.
-const COFFEE: usize = 1;
+/// One eye. The shapes are weights: the strongest wish above one half wins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Eye {
+    /// This lid alone, on top of `Pose::open`.
+    pub open: f64,
+    pub happy: f64,
+    pub squeeze: f64,
+    /// Cut towards the nose.
+    pub angry: f64,
+    /// Half closed: unimpressed, focused.
+    pub flat: f64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Pose {
@@ -49,15 +61,23 @@ pub(crate) struct Pose {
     /// Offset of every hand from rest: x outwards, y up.
     pub hands: [Vec2; 2],
     pub look: Vec2,
-    /// Eyelids: 0 closed, 1 neutral, above 1 wide.
+    /// Both eyelids: 0 closed, 1 neutral, above 1 wide.
     pub open: f64,
-    pub happy: f64,
-    pub squeeze: f64,
+    pub eyes: [Eye; 2],
     pub cheeks: f64,
     /// Which end carries the highlight, -1 (behind) to 1. Slides during a turn.
     pub shine: f64,
     /// Front hand held under the face.
     pub chin: f64,
+    /// How far a hand reaches over the body from its side, in front of it.
+    /// 0 is an arm at the side.
+    pub over: [f64; 2],
+    /// Arm length factor; a short arm is a hand behind the back.
+    pub arm: [f64; 2],
+    /// Part of the body covered with soot, from the feet up.
+    pub soot: f64,
+    /// Above one half only the props are drawn.
+    pub hidden: f64,
 }
 
 impl Pose {
@@ -70,15 +90,31 @@ impl Pose {
         hands: [Vec2 { x: 0.0, y: 0.0 }; 2],
         look: Vec2 { x: 0.0, y: 0.0 },
         open: 1.0,
-        happy: 0.0,
-        squeeze: 0.0,
+        eyes: [Eye {
+            open: 1.0,
+            happy: 0.0,
+            squeeze: 0.0,
+            angry: 0.0,
+            flat: 0.0,
+        }; 2],
         cheeks: 0.0,
         shine: -1.0,
         chin: 0.0,
+        over: [0.0; 2],
+        arm: [1.0; 2],
+        soot: 0.0,
+        hidden: 0.0,
     };
 
     fn zip(self, o: Self, f: impl Fn(f64, f64) -> f64) -> Self {
         let v = |a: Vec2, b: Vec2| Vec2::new(f(a.x, b.x), f(a.y, b.y));
+        let eye = |a: Eye, b: Eye| Eye {
+            open: f(a.open, b.open),
+            happy: f(a.happy, b.happy),
+            squeeze: f(a.squeeze, b.squeeze),
+            angry: f(a.angry, b.angry),
+            flat: f(a.flat, b.flat),
+        };
         Self {
             x: f(self.x, o.x),
             y: f(self.y, o.y),
@@ -88,12 +124,19 @@ impl Pose {
             hands: std::array::from_fn(|i| v(self.hands[i], o.hands[i])),
             look: v(self.look, o.look),
             open: f(self.open, o.open),
-            happy: f(self.happy, o.happy),
-            squeeze: f(self.squeeze, o.squeeze),
+            eyes: std::array::from_fn(|i| eye(self.eyes[i], o.eyes[i])),
             cheeks: f(self.cheeks, o.cheeks),
             shine: f(self.shine, o.shine),
             chin: f(self.chin, o.chin),
+            over: std::array::from_fn(|i| f(self.over[i], o.over[i])),
+            arm: std::array::from_fn(|i| f(self.arm[i], o.arm[i])),
+            soot: f(self.soot, o.soot),
+            hidden: f(self.hidden, o.hidden),
         }
+    }
+
+    fn eyes_both(&mut self, set: impl Fn(&mut Eye)) {
+        self.eyes.iter_mut().for_each(set);
     }
 
     /// The same picture described by a pet that faces the other way.
@@ -107,18 +150,56 @@ impl Pose {
             look: flip(self.look),
             shine: -self.shine,
             chin: 0.0,
+            eyes: [self.eyes[1], self.eyes[0]],
+            over: [self.over[1], self.over[0]],
+            arm: [self.arm[1], self.arm[0]],
             ..self
         }
     }
 }
 
-/// Where the engine holds the hands. Drawn as given; nothing may move it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Grip {
-    /// Hotspot from the feet anchor, x forward, y down.
-    pub aim: Vec2,
+/// A palm held to a point. Nothing may move it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pin {
+    /// From the feet anchor: x forward, y down.
+    pub at: Vec2,
+    /// 0 is the free hand of the pose, 1 the pinned one.
     pub reach: f64,
-    pub attached: bool,
+    /// Closed around something: drawn at the point itself, however far it is.
+    pub firm: bool,
+}
+
+/// Points of the picture that are given, not posed: applied last.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pins {
+    pub hands: [Option<Pin>; 2],
+    /// Middle of a sole.
+    pub feet: [Option<Vec2>; 4],
+    /// Middle of the top of the head.
+    pub head: Option<Vec2>,
+}
+
+impl Pins {
+    pub const NONE: Self = Self {
+        hands: [None; 2],
+        feet: [None; 4],
+        head: None,
+    };
+
+    /// Put feet and head where they belong; the drawer places the hands.
+    fn hold(&self, pose: &mut Pose) {
+        for (i, pin) in self.feet.iter().enumerate() {
+            if let Some(at) = pin {
+                pose.feet[i] = Vec2::new(at.x - TOES[i] - 2.5, -at.y);
+            }
+        }
+        if let Some(at) = self.head {
+            // The body stretches as far as it can, the legs do the rest.
+            pose.x = at.x;
+            pose.sq = ((-at.y - LEG - pose.y) / BODY_H).clamp(0.6, 1.4);
+            pose.y = -at.y - BODY_H * pose.sq - LEG;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -174,6 +255,14 @@ struct HandOff {
     /// World position at that moment: planted feet stay there, not with the
     /// body. Moves along with whatever carries the pet.
     x: f64,
+    /// The pair of legs that steps first; settled by the first step.
+    lead: Option<usize>,
+}
+
+/// The pair that is in the air anyway steps first.
+fn leading_pair(old: &Pose, to: &Pose) -> usize {
+    let lifted = |pose: &Pose| pose.feet.iter().position(|foot| foot.y > 0.5);
+    lifted(old).or_else(|| lifted(to)).unwrap_or(0) / 2
 }
 
 /// The last picture of a finished step.
@@ -275,7 +364,7 @@ pub(crate) fn owns(p: &Pet) -> bool {
         // The first moments after a carry still show the draped body.
         State::Fall => p.pointer_drag_appearance().is_none(),
         State::Walk | State::Crouch | State::Jump | State::Land | State::Hold => true,
-        State::Activity => p.activity.is_some_and(|id| id.index() == COFFEE),
+        State::Activity => scenes::of(p).is_some(),
         _ => false,
     }
 }
@@ -291,7 +380,7 @@ fn target(p: &Pet) -> Pose {
         State::Jump | State::Fall => acts::flight(p),
         State::Land => acts::land(p),
         State::Hold => acts::hold(p),
-        State::Activity => coffee::pose(p.state_time),
+        State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
         _ => Pose::NEUTRAL,
     }
 }
@@ -299,12 +388,7 @@ fn target(p: &Pet) -> Pose {
 /// How the springs show in a state.
 fn inertia(state: State, m: &Memory) -> Pose {
     let soft = |v: f64, limit: f64| limit * (v / limit).tanh();
-    let mut d = Pose {
-        sq: 0.0,
-        open: 0.0,
-        shine: 0.0,
-        ..Pose::NEUTRAL
-    };
+    let mut d = Pose::NEUTRAL.zip(Pose::NEUTRAL, |_, _| 0.0);
     match state {
         State::Hold => {
             // Hanging: the whole body trails under fixed hands, legs furthest.
@@ -359,7 +443,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     if p.state == State::Land {
         // Touchdown compresses at once; only the limbs trail behind it.
         (pose.sq, pose.y) = (to.sq, to.y);
-        pose.squeeze = to.squeeze;
+        pose.eyes = to.eyes;
         for hand in &mut pose.hands {
             // Raised hands come down with the head they are next to.
             hand.y = hand.y.min(14.0 * pose.sq);
@@ -371,11 +455,6 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         let drift = (from.x - p.pos.x) / scale(p) * facing(p);
         // A foot left too far behind is dragged along by its leg.
         let trail = |x: f64| (x + drift).clamp(x.min(-STRIDE), x.max(STRIDE));
-        let lead = (0..4)
-            .find(|&i| old.feet[i].y > 0.5)
-            .or_else(|| (0..4).find(|&i| to.feet[i].y > 0.5))
-            .unwrap_or(0)
-            / 2;
         for i in 0..4 {
             // Touching down means touching: no sole above or under the floor.
             let height = if p.state == State::Land {
@@ -385,7 +464,12 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             };
             let start = Vec2::new(trail(old.feet[i].x), height);
             let goal = to.feet[i];
-            let t = ((u - if i / 2 == lead { 0.0 } else { 0.42 }) / 0.58).clamp(0.0, 1.0);
+            let t = ((u - if i / 2 == from.lead.unwrap_or(0) {
+                0.0
+            } else {
+                0.42
+            }) / 0.58)
+                .clamp(0.0, 1.0);
             let e = corner_ease(t);
             let step = (goal.x - start.x).abs();
             let hop = if step > 0.5 {
@@ -426,14 +510,21 @@ pub(crate) fn pose(p: &Pet) -> Pose {
     pose.zip(inertia(p.state, &now), |a, b| a + b)
 }
 
-/// The pinned points, taken from the engine and never from the pose.
-pub(crate) fn grip(p: &Pet) -> Option<Grip> {
-    let (aim, reach, attached) = p.cursor_arm_pose()?;
-    Some(Grip {
-        aim: Vec2::new(aim.x * facing(p), aim.y),
-        reach,
-        attached,
-    })
+/// The pinned points, taken from the engine or the scene, never from the pose.
+pub(crate) fn pins(p: &Pet) -> Pins {
+    let mut pins = scenes::of(p).map_or(Pins::NONE, |s| (s.pins)(p.state_time));
+    if let Some((aim, reach, attached)) = p.cursor_arm_pose() {
+        // One palm on each side of the pointer, which stays visible.
+        let (aside, below) = if attached { (10.0, 0.0) } else { (12.0, 4.75) };
+        pins.hands = [-aside, aside].map(|dx| {
+            Some(Pin {
+                at: Vec2::new(aim.x * facing(p) + dx, aim.y + below),
+                reach,
+                firm: attached,
+            })
+        });
+    }
+    pins
 }
 
 impl Pet {
@@ -534,6 +625,12 @@ impl Pet {
         {
             self.rig.leaving = None;
         }
+        if self.rig.leaving.is_some_and(|from| from.lead.is_none()) {
+            let to = target(self);
+            if let Some(from) = &mut self.rig.leaving {
+                from.lead = Some(leading_pair(&from.from, &to));
+            }
+        }
         let mut shown = Shown::of(self);
         if let Some(before) = before.filter(|_| shown.clock == 0.0 && !shown.drawn.owned) {
             // A pair scene may replace this state before anybody sees it.
@@ -587,6 +684,7 @@ impl Memory {
             turned: last.turned,
             at,
             x: last.x,
+            lead: None,
         });
     }
 }

@@ -2,52 +2,24 @@
 //!
 //! The acting is a keyframe table; nothing here keeps state, so the Gallery can
 //! scrub it. The first and the last key of every track are the neutral pose.
-use super::draw::{hand, px, Body, Brush};
+use super::draw::{hand, px};
+use super::keys::{sample, Ease, Key};
+use super::scenes::{Scene, Stage};
 use super::Pose;
-use crate::palette::Palette;
 use crate::Vec2;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Ease {
-    /// Accelerates into the key.
-    In,
-    /// Arrives early and slows down.
-    Out,
-    Both,
-    /// Goes past the key and comes back.
-    Over,
-}
-
-impl Ease {
-    fn at(self, t: f64) -> f64 {
-        match self {
-            Self::In => t * t,
-            Self::Out => 1.0 - (1.0 - t) * (1.0 - t),
-            Self::Both => t * t * (3.0 - 2.0 * t),
-            Self::Over => {
-                let u = t - 1.0;
-                1.0 + 2.7 * u * u * u + 1.7 * u * u
-            }
-        }
-    }
-}
-
-/// Time, value and how the value is reached.
-type Key = (f64, f64, Ease);
-
-fn sample(t: f64, keys: &[Key]) -> f64 {
-    let mut last = keys[0];
-    for &next in keys {
-        if t < next.0 {
-            let u = ((t - last.0) / (next.0 - last.0)).clamp(0.0, 1.0);
-            return last.1 + (next.1 - last.1) * next.2.at(u);
-        }
-        last = next;
-    }
-    last.1
-}
-
 use Ease::{Both, In, Out, Over};
+
+pub(super) const SCENE: Scene = Scene {
+    id: 1,
+    pose,
+    hides: |t| {
+        let props = props(t);
+        [props.carries(0), props.carries(1)]
+    },
+    front: draw,
+    ..Scene::BARE
+};
 
 /// The mug lands in the hand at this moment.
 const CATCH: f64 = 0.40;
@@ -233,7 +205,7 @@ const SHOWN: &[Key] = &[
     (3.22, 0.0, Both),
 ];
 
-pub(super) fn pose(t: f64) -> Pose {
+fn pose(t: f64) -> Pose {
     let mut pose = Pose::NEUTRAL;
     let hop = sample(t, HOP);
     pose.sq = sample(t, SQ);
@@ -260,7 +232,7 @@ pub(super) fn pose(t: f64) -> Pose {
     ];
     pose.look = Vec2::new(sample(t, LOOK_X), sample(t, LOOK_Y));
     pose.open = sample(t, OPEN);
-    pose.happy = f64::from((2.62..2.90).contains(&t));
+    pose.eyes_both(|eye| eye.happy = f64::from((2.62..2.90).contains(&t)));
     pose.cheeks = sample(
         t,
         &[
@@ -273,7 +245,7 @@ pub(super) fn pose(t: f64) -> Pose {
     pose
 }
 
-pub(super) struct Props {
+struct Props {
     t: f64,
     sip: f64,
     tilt: f64,
@@ -283,12 +255,12 @@ pub(super) struct Props {
 
 impl Props {
     /// Whether this arm reaches to the mug at the mouth.
-    pub fn carries(&self, side: usize) -> bool {
+    fn carries(&self, side: usize) -> bool {
         self.shown > 0.0 && self.sip > [0.7, 0.12][side]
     }
 }
 
-pub(super) fn props(t: f64) -> Props {
+fn props(t: f64) -> Props {
     Props {
         t,
         sip: sample(t, SIP),
@@ -313,7 +285,15 @@ fn faded(rgb: u32, alpha: f64) -> u32 {
     ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb
 }
 
-pub(super) fn draw(b: &mut Brush<'_>, body: &Body, pose: &Pose, p: &Props, palette: &Palette) {
+fn draw(stage: &mut Stage<'_, '_>) {
+    let Stage {
+        brush: b,
+        body,
+        pose,
+        palette,
+        ..
+    } = stage;
+    let p = props(stage.t);
     if p.shown <= 0.0 {
         return;
     }
