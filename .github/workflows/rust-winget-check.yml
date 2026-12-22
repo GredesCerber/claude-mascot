@@ -1,0 +1,81 @@
+name: Winget manifest check
+
+# Generates the winget manifest of a published release, then installs, launches and
+# removes the app through winget on a disposable GitHub-hosted Windows runner. Run it
+# before submitting a version to microsoft/winget-pkgs. It submits nothing; the
+# manifest is attached to the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version, for example 0.17.1 (empty = latest release)
+        required: false
+        default: ''
+        type: string
+  pull_request:
+    paths:
+      - 'rust/tools/New-WingetManifest.ps1'
+      - '.github/workflows/rust-winget-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-winget-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  winget:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate and validate the manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:VERSION
+          if (!$version) {
+            $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+            if ($LASTEXITCODE) { throw 'Cannot read the latest release' }
+            $version = $tag -replace '^rust-v', ''
+          }
+          winget --version
+          ./rust/tools/New-WingetManifest.ps1 -Version $version -OutputDirectory "$env:RUNNER_TEMP/winget"
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "MANIFEST=$env:RUNNER_TEMP/winget/manifests/g/GredesCerber/ClaudeMascot/$version" >> $env:GITHUB_ENV
+      - name: Install, launch and uninstall through winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust/claude-mascot.exe'
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw 'Cannot allow local manifests' }
+          winget install --manifest $env:MANIFEST --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget install failed ($LASTEXITCODE)" }
+          if (!(Test-Path -LiteralPath $exe)) { throw 'The app is not where the per-user MSI installs it' }
+
+          $trace = Join-Path $env:RUNNER_TEMP 'smoke.json'
+          $config = Join-Path $env:RUNNER_TEMP 'settings.json'
+          $p = Start-Process $exe -ArgumentList "--smoke-test 4 --skip-update-check --config `"$config`" --trace `"$trace`"" -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw 'The app did not exit after its smoke test' }
+          $r = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
+          if ($r.version -ne $env:VERSION -or $r.exit -ne 'clean' -or $r.presented_frames -lt 1) { throw 'The installed app did not run cleanly' }
+          "Launched $($r.version): $($r.presented_frames) frames"
+
+          winget uninstall --manifest $env:MANIFEST --silent --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget uninstall failed ($LASTEXITCODE)" }
+          if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the app behind' }
+          'Uninstalled'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifest
+          path: ${{ env.MANIFEST }}
+          if-no-files-found: error
+          retention-days: 7
