@@ -407,11 +407,15 @@ impl Pet {
         let k = scale(self) * dt;
         let now = Vec2::new((self.pos.x - from.x) * side / k, -(self.pos.y - from.y) / k);
         let jump = |v: f64| !v.is_finite() || v.abs() > 6000.0;
-        if self.dragging || jump(now.x) || jump(now.y) {
+        if self.dragging {
             (self.rig.sway, self.rig.dip) = (Spring::REST, Spring::REST);
             self.rig.velocity = None;
         } else {
-            let was = self.rig.velocity.replace(now).unwrap_or(now);
+            // Moved by the desktop rather than by itself: no push from that.
+            let teleported = jump(now.x) || jump(now.y);
+            let now = if teleported { Vec2::default() } else { now };
+            let was = self.rig.velocity.replace(now);
+            let was = was.filter(|_| !teleported).unwrap_or(now);
             let (omega, damping) = match self.state {
                 State::Hold => (6.4, 0.19),
                 State::Jump | State::Fall => (9.0, 0.5),

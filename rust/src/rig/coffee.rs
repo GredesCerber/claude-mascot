@@ -324,15 +324,17 @@ pub(super) fn draw(b: &mut Brush<'_>, body: &Body, pose: &Pose, p: &Props, palet
     let x = px(mix(hx + hw - 5, body.center - 9));
     let y = px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - p.fly);
     if p.carries(1) {
-        // Both arms come in front of the chest and carry the mug.
+        // Bent arms: an elbow at the side, a hand on the mug. The forearm in
+        // between has the color of the chest behind it.
         let line = y + 4;
-        let end = body.right() + px(8.0 - 4.0 * p.sip);
-        b.rect(x + 15, line, end - x - 15, 10, palette.body);
-        b.rect(x + 15, line + 8, end - x - 15, 2, palette.shadow);
+        let elbow = px(9.0 - 3.0 * p.sip);
+        b.rect(body.right() - 1, line, elbow + 1, 10, palette.body);
+        b.rect(x + 14, line, 10, 10, palette.body);
+        b.rect(x + 14, line + 8, 10, 2, palette.shadow);
         if p.carries(0) {
-            let start = body.left - px(8.0 - 4.0 * p.sip);
-            b.rect(start, line, x + 3 - start, 10, palette.body);
-            b.rect(start, line + 8, x + 3 - start, 2, palette.shadow);
+            b.rect(body.left - elbow, line, elbow + 1, 10, palette.body);
+            b.rect(x - 6, line, 10, 10, palette.body);
+            b.rect(x - 6, line + 8, 10, 2, palette.shadow);
         }
     }
     let ink = |rgb| faded(rgb, p.shown);

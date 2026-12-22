@@ -114,10 +114,6 @@ pub(super) fn idle(p: &Pet) -> Pose {
     for hand in &mut pose.hands {
         hand.y += 2.2 * arms;
     }
-    // The weight never rests quite in the middle.
-    let shift = calm * (clock / (period * 2.7) * TAU).sin();
-    pose.x += 1.4 * shift;
-    pose.lean += 0.014 * shift;
 
     let g = gaze(p);
     let free = calm * (1.0 - (g.x.hypot(g.y) / 0.25).min(1.0));
@@ -146,8 +142,8 @@ pub(super) fn idle(p: &Pet) -> Pose {
             }
         }
         2 => {
-            pose.chin = pulse(beat, 9.0, 13.0, 1.9) * free;
-            pose.look.y -= 3.0 * ahead;
+            pose.chin = ahead.max(back);
+            pose.look.y -= 3.0 * pose.chin;
         }
         _ => {
             let front = usize::from(side > 0.0);
