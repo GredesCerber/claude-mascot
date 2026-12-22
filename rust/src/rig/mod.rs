@@ -296,7 +296,7 @@ impl Shown {
     fn outdated(&self, p: &Pet) -> bool {
         // A walk runs on distance and has no clock to restart.
         let restarted = p.state_time < self.clock && p.state != State::Walk;
-        self.drawn != Drawn::of(p) || self.turned || restarted
+        self.drawn != Drawn::of(p) || restarted
     }
 }
 
@@ -494,8 +494,11 @@ pub(crate) fn pose(p: &Pet) -> Pose {
     }
     let mut now = p.rig;
     // Only for a change since the last step: a pet that is scrubbed by hand
-    // shows the target of any moment.
-    if now.last.is_some_and(|last| last.time == p.time) {
+    // shows the target of any moment, and turned around its mirror image.
+    if now
+        .last
+        .is_some_and(|last| last.time == p.time && last.outdated(p))
+    {
         now.catch_up(p);
     }
     if let Some(from) = &now.leaving {
@@ -646,7 +649,7 @@ impl Memory {
     fn catch_up(&mut self, p: &Pet) {
         let Some(mut last) = self.last else { return };
         self.turn(&mut last, facing(p));
-        if !self.handed && last.outdated(p) {
+        if !self.handed && (last.turned || last.outdated(p)) {
             self.start(&last, last.time, p.state);
         }
         self.last = Some(last);
