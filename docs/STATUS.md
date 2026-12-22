@@ -2,7 +2,15 @@
 
 Updated: 2026-12-22
 
-## Current goal
+## Current goal: reforge (branch `reforge`)
+
+All animation is redone for the same character, and 78 scenes become 41 (owner,
+2026-12-22). Decisions, scene list, design and batches: [reforge.md](reforge.md). State:
+design done, no code yet; batch 1 is next, after 2026-12-24 21:00. The permission to merge
+green PRs does not cover this work: `main` only after the owner approves the GIFs, a
+release only with a separate "да".
+
+## Portfolio batch (done except the open issues)
 
 Portfolio push until 2026-12-25 (owner, 2026-12-22): move the open issues as far as
 possible and give the README demos and screenshots. 0.17.1 releases this batch

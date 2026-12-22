@@ -1,0 +1,107 @@
+# Reforge: same character, new animation
+
+Owner's decisions (2026-12-22):
+
+- The 0.17.1 look stays: body 12x8 cells of 5 px, 2x2 arms, thin legs, 1x2 eyes, the
+  highlight, the dark strip, the size and the recolouring. Other looks were prototyped and
+  declined.
+- All animation is redone: weight, tilt, squash, legs, eyes, props with small stories.
+- The catalog shrinks from 78 scenes to about 40 strong ones; the rest are merged or dropped.
+- Work happens on the `reforge` branch. After each batch the owner gets before/after GIFs.
+  Nothing goes to `main` without the owner's approval; a release needs a separate "да".
+
+Work starts in batches after 2026-12-24 21:00 (usage limit reset). At most one heavy
+process at a time on the laptop.
+
+## Scenes
+
+The first twelve are redone first. "Absorbs" lists catalog IDs that disappear into a scene;
+their slugs keep working as aliases for `--activity`.
+
+| # | Scene | Built from | Absorbs |
+| --- | --- | --- | --- |
+| 1 | Headphones and dancing notes | new | 39 |
+| 2 | Detective with a magnifier finds a bug | 25 | 46, 57 |
+| 3 | Wizard: wand, sparks, a trick that misfires | 2 | 15, 17, 40 |
+| 4 | Coffee: sleepy, sip, wide awake | 1 | |
+| 5 | Broken heart is mended | 20 | 23, 45 |
+| 6 | Angry laptop | 0 | 29, 31 |
+| 7 | Barbell: struggles, then lifts it | 44 | 77 |
+| 8 | Rocket launch | 58 | |
+| 9 | Calm in the fire | 33 | |
+| 10 | Ninja | 62 | |
+| 11 | Confetti party | 76 | 4, 14, 35 |
+| 12 | Light bulb idea | 38 | 16, 66, 67 |
+| 13 | Writing code | 74 | 10, 49, 65 |
+| 14 | Pair programming | 26 | |
+| 15 | Plug and socket | 27 | 55 |
+| 16 | Video game | 8 | |
+| 17 | Laboratory | 43 | |
+| 18 | Building blocks | 21 | 24, 47 |
+| 19 | Repair with tools | 56 | |
+| 20 | Server stack | 60 | 41 |
+| 21 | Growing a plant | 34 | 9, 51 |
+| 22 | Mushrooms | 50 | |
+| 23 | Pie | 19 | |
+| 24 | Padlock and key | 59 | |
+| 25 | Shield | 6 | |
+| 26 | Flag | 75 | 63 |
+| 27 | Welcome banner | 72 | |
+| 28 | "It depends" sign | 42 | 52 |
+| 29 | Reading in glasses | 54 | 36, 53 |
+| 30 | Map with points | 68 | 71 |
+| 31 | Hourglass | 18 | |
+| 32 | Sound sleep | 61 | 5 |
+| 33 | Spiral of confusion | 22 | |
+| 34 | Dizzy failure | 28 | |
+| 35 | Error card | 64 | 11, 48 |
+| 36 | Success check mark | 73 | 3, 69 |
+| 37 | Leaf in the wind | 37 | |
+| 38 | Speech bubbles | 13 | 70 |
+| 39 | Dash | 7 | 32 |
+| 40 | Costume | 12 | |
+| 41 | Green globe | 30 | |
+
+## Design (reviewed by the advisor, 2026-12-22)
+
+- **Rig.** A new `rig` module: a rich `Pose` (tilt, squash, lift, four feet, two hands, eyes
+  and mood, look, props), a pure `target(pet)` and a pure `draw(pose, palette)`.
+- **Springs store offsets from the target**, only for physics-driven channels, in the pet,
+  advanced at the fixed 240 Hz step. Zero by default, so a pet that is only scrubbed through
+  time (Gallery, previews, tests) renders exactly the target.
+- **Contacts are hard pins, applied last:** window corner, cursor, high-five, tower,
+  leapfrog. Springs never write a pinned channel; squash and tilt move the shoulder, not the
+  hand. A carrying pet does not stretch upwards. `rig::anchors(pose)` must equal the engine's
+  point at scales 0.75 to 3.
+- **Scenes are keyframe tables** (time, channel, value, easing with overshoot) plus small
+  prop drawers. No springs in scenes, so they stay stateless.
+- **One generic hand-off** (previous pose and a crossfade, captured in `set_state`) replaces
+  `RestExit`, `SleepOrigin`, `SleepToSit`, `sit_from_dance` and `chase_plant`.
+- **No pose clock in targets.** Sample at render time; round only when drawing. Feet use the
+  engine's world plant positions. Sub-cell tilt and squash are the approved look, unlike the
+  old whole-cell, 15-degree steps.
+- **Migration.** New and old drawing are dispatched per state and per scene; the old code goes
+  at the end. All 78 IDs stay until then, with `retired_into` hiding merged scenes from the
+  menu, the Gallery and automatic choice. The last PR renumbers, replaces the literal `78`
+  and adds slug aliases.
+
+## Batches
+
+1. Rig, Idle, Walk, Jump/Fall/Land, Hold (cursor pin), Coffee. Proves every part once.
+2. Run, Chase, Approach, Crouch, Climb, Ledge, drag, Thrown, Dizzy.
+3. Sit, Sleep, Wave, Dance, Stretch, LookAround, Peek, Laptop, Happy.
+4. Social play and the tower.
+5. Scenes 1-12 (without Coffee).
+6. The other scenes, eight to ten at a time.
+7. Removal of the old code, catalog renumbering, README images, app icon check, docs.
+
+## Checks for every batch
+
+- Kept as gates: all engine, contact, tower, leapfrog, social and exploration tests,
+  `motion_matrix.rs`, and the mirror and neutral-endpoint tests in `animation_frames.rs`.
+- Tests that encode the old drawing are replaced together with the code and listed in the PR.
+- Before/after GIFs at 75%, 100% and 200% on light and dark backgrounds, looked at frame by
+  frame; loop seams compared numerically; frame cost not above today's.
+
+The prototype that defines the target lives in the work folder (`reforge/proto/rig.py`,
+`cur.py`), its GIFs in `reforge/gif/now-*.gif`.
