@@ -184,10 +184,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // developer-pair-programming-scene
     &[
-        "Пишем код вместе!",
-        "Вместе веселее писать",
-        "Давай подумаем над строчкой",
-        "Лапку к клавиатуре!",
+        "Сейчас объясню это утке.",
+        "Вот тут у нас... ой. ОЙ!",
+        "Утка, ты гений.",
+        "Кажется, она знала с самого начала.",
     ],
     // disconnected-plug-pixel
     &[
@@ -729,10 +729,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // developer-pair-programming-scene
     &[
-        "Let's code together!",
-        "Writing code is more fun together",
-        "Let's think through this line",
-        "Claws to the keyboard!",
+        "Let me explain this to the duck.",
+        "So here we... oh. OH!",
+        "Duck, you are a genius.",
+        "I have a feeling it knew.",
     ],
     // disconnected-plug-pixel
     &[

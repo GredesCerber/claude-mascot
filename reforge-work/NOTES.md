@@ -13,6 +13,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Calm in the fire | 33 | The mug slides out from behind the back into the hand and goes back the same way. |
 | Angry laptop | 0 | As drafted; the lamp on the lid is a readable sign, so it does not mirror. |
 | Plug and socket | 27 | The foot that holds the cord down is drawn on it and is the one that lets go; the pull throws the pet back in a hop. |
+| Pair programming | 26 | The ticks in the bubble are readable signs. |
 
 ## Replaced tests
 

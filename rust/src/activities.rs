@@ -391,9 +391,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Pair programming",
         "Парное программирование",
         Coding,
-        "Coding together!",
-        "Пишем код вместе!",
-        4.1
+        "Let me explain this to the duck.",
+        "Сейчас объясню это утке.",
+        6.9
     ),
     entry!(
         27,
