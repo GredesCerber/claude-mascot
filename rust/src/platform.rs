@@ -2,7 +2,7 @@
 //! pixel surface passed to `present` is premultiplied BGRA (ARGB `u32` values).
 use crate::{Rect, Vec2, WindowInfo, World};
 use std::ffi::c_void;
-use std::mem::{size_of, zeroed};
+use std::mem::{size_of, size_of_val, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
@@ -12,6 +12,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, CreateWaitableTimerExW, GetCurrentProcessId, SetWaitableTimer, INFINITE,
@@ -1109,34 +1110,7 @@ pub fn snapshot() -> World {
         let mut world = World::default();
         world.windows.clear();
         world.work_areas.clear();
-        let mut monitors: Vec<Monitor> = Vec::new();
-        EnumDisplayMonitors(
-            null_mut(),
-            null(),
-            Some(enum_monitor),
-            (&mut monitors as *mut Vec<Monitor>) as LPARAM,
-        );
-        let taskbars = visible_taskbars();
-        world.work_areas = monitors
-            .iter()
-            .map(|m| {
-                let full = Rect::new(
-                    m.full.left as f64,
-                    m.full.top as f64,
-                    (m.full.right - m.full.left) as f64,
-                    (m.full.bottom - m.full.top) as f64,
-                );
-                let work = Rect::new(
-                    m.work.left as f64,
-                    m.work.top as f64,
-                    (m.work.right - m.work.left) as f64,
-                    (m.work.bottom - m.work.top) as f64,
-                );
-                taskbars
-                    .iter()
-                    .fold(work, |work, &bar| clip_bottom_taskbar(work, full, bar))
-            })
-            .collect();
+        world.work_areas = monitors().iter().map(|m| m.work).collect();
         if world.work_areas.is_empty() {
             world.work_areas.push(Rect::new(0.0, 0.0, 1920.0, 1040.0));
         }
@@ -1203,9 +1177,130 @@ unsafe fn visible_taskbars() -> Vec<Rect> {
     bars
 }
 
+/// Connected monitors in enumeration order, with work areas as the app uses them.
+pub fn monitors() -> Vec<crate::displays::Monitor> {
+    let mut found: Vec<Monitor> = Vec::new();
+    // SAFETY: the callback only receives `found`, which outlives the call.
+    unsafe {
+        EnumDisplayMonitors(
+            null_mut(),
+            null(),
+            Some(enum_monitor),
+            (&mut found as *mut Vec<Monitor>) as LPARAM,
+        );
+    }
+    let taskbars = unsafe { visible_taskbars() };
+    let rect = |r: RECT| {
+        Rect::new(
+            r.left as f64,
+            r.top as f64,
+            (r.right - r.left) as f64,
+            (r.bottom - r.top) as f64,
+        )
+    };
+    found
+        .iter()
+        .map(|m| {
+            let full = rect(m.full);
+            let (mut dpi_x, mut dpi_y) = (0, 0);
+            // SAFETY: the handle comes from the enumeration above; both outputs are live.
+            if unsafe { GetDpiForMonitor(m.handle, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }
+                != S_OK
+            {
+                dpi_x = 0;
+            }
+            crate::displays::Monitor {
+                full,
+                work: taskbars.iter().fold(rect(m.work), |work, &bar| {
+                    clip_bottom_taskbar(work, full, bar)
+                }),
+                primary: m.primary,
+                dpi: dpi_x,
+            }
+        })
+        .collect()
+}
+
+/// DPI awareness of the calling thread, as a stable report string.
+pub fn dpi_awareness() -> &'static str {
+    // SAFETY: both calls only inspect awareness context handles.
+    unsafe {
+        let current = GetThreadDpiAwarenessContext();
+        [
+            (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, "per-monitor-v2"),
+            (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE, "per-monitor"),
+            (DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, "system"),
+            (DPI_AWARENESS_CONTEXT_UNAWARE, "unaware"),
+        ]
+        .into_iter()
+        .find(|&(context, _)| AreDpiAwarenessContextsEqual(current, context) != 0)
+        .map_or("unknown", |(_, name)| name)
+    }
+}
+
+/// Windows `major.minor`, build and update revision from the registry.
+pub fn windows_version() -> (String, u32, u32) {
+    let key = wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+    let number = |name: &str| {
+        let name = wide(name);
+        let mut value = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: the output buffer is a u32 and `size` states its length.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                null_mut(),
+                (&mut value as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        if status == 0 {
+            value
+        } else {
+            0
+        }
+    };
+    let build = {
+        let name = wide("CurrentBuildNumber");
+        let mut text = [0u16; 16];
+        let mut size = size_of_val(&text) as u32;
+        // SAFETY: the output buffer and its byte length match.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                text.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        let length = text.iter().position(|&c| c == 0).unwrap_or(0);
+        if status == 0 {
+            String::from_utf16_lossy(&text[..length])
+                .parse()
+                .unwrap_or(0)
+        } else {
+            0
+        }
+    };
+    let version = format!(
+        "{}.{}",
+        number("CurrentMajorVersionNumber"),
+        number("CurrentMinorVersionNumber")
+    );
+    (version, build, number("UBR"))
+}
+
 struct Monitor {
+    handle: HMONITOR,
     work: RECT,
     full: RECT,
+    primary: bool,
 }
 unsafe extern "system" fn enum_monitor(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
     let mut info: MONITORINFO = zeroed();
@@ -1214,6 +1309,8 @@ unsafe extern "system" fn enum_monitor(h: HMONITOR, _: HDC, _: *mut RECT, data: 
     // address of the caller-owned Vec<Monitor> supplied as dwData.
     if GetMonitorInfoW(h, &mut info) != 0 {
         (*(data as *mut Vec<Monitor>)).push(Monitor {
+            handle: h,
+            primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
             work: info.rcWork,
             full: info.rcMonitor,
         });

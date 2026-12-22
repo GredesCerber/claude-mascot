@@ -178,6 +178,23 @@ embed the icon and package a portable ZIP. Executable QA arguments:
 .\target\release\claude-mascot.exe --smoke-test 5 --trace .\smoke.json
 ```
 
+### Display report
+
+To check a mixed-DPI or multi-monitor setup, run this in PowerShell against the
+installed app and paste the clipboard into an issue (releases after 0.17.0; it
+takes a few seconds):
+
+```powershell
+& "$env:LOCALAPPDATA\claude-mascot-rust\claude-mascot.exe" --desktop-probe | Out-String | Set-Clipboard
+```
+
+The JSON lists the Windows build, DPI awareness, each monitor's rectangle, work
+area, DPI and orientation, the seams between monitors, and placement checks that
+show a transparent pet window on every monitor and across every seam and compare
+the rectangle Windows reports with the requested one. It also lists desktop icon
+rectangles. It contains no names, titles or paths. Keep the pipe: the release
+executable has no console, and PowerShell only waits for it when piped.
+
 See [architecture](docs/architecture.md). Older plans and verification records
 are kept in [docs/archive](docs/archive/README.md).
 Runtime speech banks and their cooldowns are implemented in `dialogue.rs`.

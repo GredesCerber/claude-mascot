@@ -8,6 +8,7 @@ pub mod contacts;
 #[cfg(windows)]
 pub mod desktop;
 pub mod dialogue;
+pub mod displays;
 pub mod engine;
 pub(crate) mod exploration;
 pub(crate) mod exploration_climb;
