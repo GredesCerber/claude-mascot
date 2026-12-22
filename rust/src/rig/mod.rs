@@ -29,7 +29,7 @@ mod variants;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
-pub(crate) use air::turn;
+pub(crate) use air::{turn, Turn};
 pub(crate) use draw::draw;
 pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
@@ -477,6 +477,8 @@ pub(crate) struct Memory {
     cast: variants::Cast,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
+    /// When and at what height the ground threw the falling body back up.
+    bounce: Option<(f64, f64)>,
     /// `squash` at touchdown; the landing outlives the decaying value.
     pub(crate) impact: f64,
 }
@@ -808,6 +810,11 @@ impl Pet {
     /// over.
     pub(crate) fn rig_room(&mut self, room: Option<f64>) {
         self.rig.room = room;
+    }
+
+    /// The ground at this height throws the falling body back up.
+    pub(crate) fn rig_bounce(&mut self, ground: f64) {
+        self.rig.bounce = Some((self.time, ground));
     }
 
     /// The climbed window moved.

@@ -160,35 +160,85 @@ pub(super) fn turning(p: &Pet) -> bool {
     p.is_tumbling() || p.tilt.abs() > 0.05
 }
 
-/// Body turn of the picture, clockwise, and how flat the impact presses it.
+/// How the finished picture is turned and set down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Turn {
+    /// Clockwise.
+    pub angle: f64,
+    /// Height left by an impact.
+    pub press: f64,
+    /// The point to turn around, from the feet, if it is not the usual one.
+    pub middle: Option<Vec2>,
+    /// The ground under the picture: how far below the feet anchor, and how
+    /// firmly (0 to 1) the lowest point of the outline stays on it.
+    pub ground: Option<(f64, f64)>,
+}
+
+impl Turn {
+    pub const NONE: Self = Self {
+        angle: 0.0,
+        press: 1.0,
+        middle: None,
+        ground: None,
+    };
+}
+
 /// Steps of 7.5 degrees keep the cells crisp; they follow the engine's angle
-/// at the moment of drawing. The point to turn around, from the feet, if it is
-/// not the usual one.
-pub(crate) fn turn(p: &Pet) -> (f64, f64, Option<Vec2>) {
+/// at the moment of drawing.
+pub(crate) fn turn(p: &Pet) -> Turn {
     use crate::engine::State;
     if let Some((angle, middle)) = super::finish::turn(p) {
         let side = facing(p);
-        return (
-            angle * side,
-            1.0,
-            Some(Vec2::new(middle.x * side, middle.y)),
-        );
+        return Turn {
+            angle: angle * side,
+            middle: Some(Vec2::new(middle.x * side, middle.y)),
+            ..Turn::NONE
+        };
     }
     if p.dragging || !p.tilt.is_finite() {
-        return (0.0, 1.0, None);
+        return Turn::NONE;
     }
     match p.state {
         State::Thrown | State::Fall | State::Jump | State::Dizzy => {}
-        _ => return (0.0, 1.0, None),
+        _ => return Turn::NONE,
     }
     const STEP: f64 = PI / 24.0;
-    let angle = (p.tilt / STEP).round() * STEP;
-    let press = if p.state != State::Dizzy && turning(p) {
+    if p.state == State::Dizzy {
+        return Turn {
+            angle: (p.tilt / STEP).round() * STEP,
+            ..Turn::NONE
+        };
+    }
+    let press = if turning(p) {
         1.0 - 0.5 * p.squash.clamp(0.0, 0.6)
     } else {
-        1.0
+        touch(p).map_or(1.0, |(t, _)| 0.8 + 0.2 * ease((t - 0.03) / 0.08))
     };
-    (angle, press, None)
+    Turn {
+        angle: (p.tilt / STEP).round() * STEP,
+        press,
+        middle: None,
+        ground: contact(p),
+    }
+}
+
+/// Seconds since the ground threw the falling body back up, and its height.
+fn touch(p: &Pet) -> Option<(f64, f64)> {
+    let (at, ground) = p.rig.bounce.filter(|_| super::airborne(p.state))?;
+    let t = p.time - at;
+    (0.0..0.2).contains(&t).then_some((t, ground))
+}
+
+/// The engine turns a fall into a bounce within one step, so no picture would
+/// show the touch. The outline stays on the ground for two of them, flattened,
+/// and then goes after the real position.
+fn contact(p: &Pet) -> Option<(f64, f64)> {
+    /// Rows of the canvas under the feet anchor.
+    const ROOM: f64 = 22.0;
+    let (t, ground) = touch(p)?;
+    let below = ((ground - p.pos.y) / super::scale(p)).max(0.0);
+    let firm = 1.0 - ease((t - 0.035) / 0.06);
+    Some((below, firm * (ROOM / below.max(ROOM))))
 }
 
 /// How much of the dizziness is left.

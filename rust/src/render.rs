@@ -318,19 +318,22 @@ impl Renderer {
         }
         // Activities contribute only their props. Claude's recognizable body,
         // palette, eyes, and proportions always come from this renderer.
-        let (angle, press, middle) = if old {
-            (body_angle(pet), 1.0, None)
+        let turn = if old {
+            crate::rig::Turn {
+                angle: body_angle(pet),
+                ..crate::rig::Turn::NONE
+            }
         } else {
             crate::rig::turn(pet)
         };
-        if angle == 0.0 && press == 1.0 {
+        if turn == crate::rig::Turn::NONE {
             draw_body(&mut self.canvas);
         } else {
             // The same canonical sprite is drawn once, then rotated with
             // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
             draw_body(&mut self.body);
-            blit_rotated(&self.body, &mut self.canvas, angle, press, middle);
+            blit_rotated(&self.body, &mut self.canvas, turn, old);
         }
         if old && pet.state == State::Activity && !pet.dragging {
             if let Some(activity) = pet.activity {
@@ -554,43 +557,47 @@ fn draw_bubble(
 /// composite them over `dst`. The pivot is raised just enough that the lowest
 /// rotated pixel stays on the feet line, so a rolled body never sinks into the
 /// floor or leaves the window bottom.
-/// `press` is the height left by an impact; the lowest pixel stays down.
-/// With `middle` (from the feet) the turn is around that point and nothing is
-/// lifted: the pet is in the air.
-fn blit_rotated(
-    src: &Canvas,
-    dst: &mut Canvas,
-    angle: f64,
-    press: f64,
-    middle: Option<crate::Vec2>,
-) {
+/// `press` flattens the picture towards its lowest pixel. With a `middle` of
+/// its own the pet is in the air and nothing is lifted. `boxed` measures the box
+/// around the body instead of its outline, as the old drawing does.
+fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: bool) {
+    let crate::rig::Turn {
+        angle,
+        press,
+        middle,
+        ground,
+    } = turn;
     let (w, h) = (src.width, src.height);
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
+    // The corners of the first and the last pixel of every row.
+    let mut outline = Vec::new();
     for (y, row) in src.pixels.chunks_exact(w.max(1)).enumerate().take(h) {
-        for (x, pixel) in row.iter().enumerate() {
-            if pixel >> 24 != 0 {
-                x0 = x0.min(x);
-                x1 = x1.max(x);
-                y0 = y0.min(y);
-                y1 = y1.max(y);
-            }
+        let seen = |pixel: &u32| pixel >> 24 != 0;
+        let (Some(from), Some(to)) = (row.iter().position(seen), row.iter().rposition(seen)) else {
+            continue;
+        };
+        (x0, x1) = (x0.min(from), x1.max(to));
+        (y0, y1) = (y0.min(y), y1.max(y));
+        for x in [from as f64, to as f64 + 1.0] {
+            outline.extend([(x, y as f64), (x, y as f64 + 1.0)]);
         }
     }
     if x0 > x1 || y0 > y1 {
         return;
     }
+    if boxed {
+        let (right, bottom) = (x1 as f64 + 1.0, y1 as f64 + 1.0);
+        outline = [x0 as f64, right]
+            .iter()
+            .flat_map(|&x| [(x, y0 as f64), (x, bottom)])
+            .collect();
+    }
     let (sin, cos) = angle.sin_cos();
     let pivot = middle.map_or((FEET_X, FEET_Y - BODY_PIVOT_Y), |at| {
         (FEET_X + at.x, FEET_Y + at.y)
     });
-    let corners = [
-        (x0 as f64, y0 as f64),
-        (x1 as f64 + 1.0, y0 as f64),
-        (x0 as f64, y1 as f64 + 1.0),
-        (x1 as f64 + 1.0, y1 as f64 + 1.0),
-    ];
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for (cx, cy) in corners {
+    for (cx, cy) in outline {
         let (rx, ry) = (cx - pivot.0, cy - pivot.1);
         let x = rx * cos - ry * sin;
         let y = rx * sin + ry * cos;
@@ -599,16 +606,18 @@ fn blit_rotated(
         min_y = min_y.min(y);
         max_y = max_y.max(y);
     }
+    let mut bottom = pivot.1 + max_y;
+    if middle.is_none() {
+        bottom = bottom.min(y1 as f64 + 1.0);
+    }
+    if let Some((below, firm)) = ground {
+        let floor = FEET_Y + below;
+        bottom = (bottom + (floor - bottom) * firm).min(floor);
+    }
     let wide = press.powf(-0.5);
     (min_x, max_x) = (min_x * wide, max_x * wide);
     (min_y, max_y) = (min_y * press, max_y * press);
-    let lift = max_y - (y1 as f64 + 1.0 - pivot.1);
-    let lift = match middle {
-        Some(_) => 0.0,
-        None if press < 1.0 => lift,
-        None => lift.max(0.0),
-    };
-    let target = (pivot.0, pivot.1 - lift);
+    let target = (pivot.0, bottom - max_y);
     let bx0 = (target.0 + min_x).floor().max(0.0) as usize;
     let by0 = (target.1 + min_y).floor().max(0.0) as usize;
     let bx1 = ((target.0 + max_x).ceil().max(0.0) as usize).min(dst.width);

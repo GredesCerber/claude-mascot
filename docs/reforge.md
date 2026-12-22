@@ -110,7 +110,11 @@ their slugs keep working as aliases for `--activity`.
   is one file plus one line in `SCENES`; `rig/coffee.rs` is the pattern.
 - `Pose::lean` and `Pose::skew` together turn the body by up to about 25 degrees without
   resampling. A full turn (tumble) is `rig::turn`: the engine's own `tilt`, in steps of 7.5
-  degrees, blitted by `render.rs`, with the height that an impact leaves.
+  degrees, blitted by `render.rs`, with the height that an impact leaves and the ground on
+  which the lowest point of the outline (not of a box around it) stays.
+- The engine turns a hard fall into a bounce within one step and reports it with `rig_bounce`;
+  `air::contact` keeps the picture on the ground for about 40 ms. A small pet that hits hard
+  leaves earlier: the canvas has only 22 px below the feet anchor.
 - Approach is drawn as Walk and Chase as Run (`drawn_as`), so changes between them are no
   hand-off. After a pointer slower than a run the engine alternates between Chase and Idle
   every few steps; `Memory::creep` turns that into one walk on the distance really covered.
@@ -200,8 +204,7 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
      `approach_climb_and_rollover_have_no_position_snap_at_any_scale` (speed limits); the
      exploration route must still pass through `Approach` after `Ledge`.
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
-   - Bounce of a thrown pet above the ground: the engine reverses within one step, no picture
-     shows the contact; `blit_rotated` also lifts by the box around the body, not its outline.
+   - Done: bounce of a thrown pet above the ground.
    - Sideways jump of a thrown pet: `blend` applies the landing height at once while the body
      still lies on its side (`tilt`), so height becomes a shift.
    - Jump: soles 3 px under the floor before the touch (`flight` puts feet at `-2 * down`), and

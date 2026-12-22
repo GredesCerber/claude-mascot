@@ -1231,7 +1231,7 @@ fn a_tumble_follows_the_angle_of_the_engine() {
     let mut angles = std::collections::BTreeSet::new();
     while p.state != State::Dizzy {
         p.update(STEP, &w);
-        let (angle, press, _) = turn(&p);
+        let Turn { angle, press, .. } = turn(&p);
         let off = (angle - p.tilt).rem_euclid(std::f64::consts::TAU);
         assert!(off.min(std::f64::consts::TAU - off) <= std::f64::consts::PI / 48.0 + 1e-9);
         assert!((0.6..=1.0).contains(&press));
@@ -1823,4 +1823,87 @@ fn legs_hang_over_a_rim_and_come_back_up() {
     });
     assert!(swing > 4.0);
     assert!(last.0.feet.iter().all(|foot| foot.y.abs() < 0.01));
+}
+
+/// Rows of the painted body: first, and one past the last.
+fn rows(c: &Canvas) -> (usize, usize) {
+    let full = |row: &[u32]| row.iter().any(|pixel| pixel >> 24 == 255);
+    let seen = || c.pixels.chunks(c.width).map(full);
+    (
+        seen().position(|row| row).unwrap(),
+        c.height - seen().rev().position(|row| row).unwrap(),
+    )
+}
+
+/// A hard fall: a thrown pet rolls over on the ground, one that only falls
+/// (`State::Fall`) bounces off it upright first.
+fn toss(from: State, scale: f64, mut see: impl FnMut(&Pet, usize)) {
+    let w = world();
+    let mut p = pet(from);
+    p.display_scale = scale;
+    p.pos.y = FLOOR - 200.0;
+    p.vel = Vec2::new(-420.0, -1500.0);
+    for tick in 0..900 {
+        p.update(STEP, &w);
+        see(&p, tick);
+        if p.state == State::Idle {
+            return;
+        }
+    }
+}
+
+#[test]
+fn a_bounce_is_seen_on_the_ground_and_flattened() {
+    let mut renderer = Renderer::new().unwrap();
+    for (from, scale) in [State::Thrown, State::Fall]
+        .into_iter()
+        .flat_map(|from| [0.75, 1.0, 2.0, 3.0].map(|scale| (from, scale)))
+    {
+        // Tick of the last contact, height and stretch of the body before it.
+        let mut hit = None;
+        let (mut bounces, mut falling) = (0, 0.0);
+        let mut before = (0.0, 0.0, 1.0);
+        toss(from, scale, |p, tick| {
+            let c = renderer.frame(p, false);
+            let (top, bottom) = rows(c);
+            // From the ground, in sprite pixels.
+            let low = (FLOOR - p.pos.y) / scale + FEET_Y - bottom as f64;
+            let tall = (bottom - top) as f64;
+            if p.state == State::Thrown && falling > 200.0 && p.vel.y < 0.0 {
+                hit = Some((tick, before.1, before.2));
+                bounces += 1;
+            }
+            falling = p.vel.y;
+            assert!(low > -1.6, "{scale} {tick}: {low} under the ground");
+            if let Some((at, height, sq)) = hit.filter(|_| p.state == State::Thrown) {
+                let age = tick - at;
+                if age <= 8 {
+                    // As long as the window has room below: a small pet
+                    // that hits hard is off a little earlier.
+                    let late = ((FLOOR - p.pos.y) / scale - 22.0).max(0.0);
+                    assert!(
+                        (low - late).abs() < 1.6,
+                        "{scale} {tick} +{age}: {low} {late}"
+                    );
+                    assert!(age > 4 || late == 0.0, "{scale} +{age}: {late}");
+                    // A turned body is taller again, however flat.
+                    if age <= 2 {
+                        assert!(tall < 0.95 * height, "{scale} +{age}: {tall} {height}");
+                    }
+                    let flat = turn(p).press * pose(p).sq;
+                    assert!(flat < 0.9 * sq, "{scale} +{age}: {flat} {sq}");
+                } else if age <= 30 {
+                    // Then up, without a jump.
+                    let up: f64 = low - before.0;
+                    assert!(up.abs() < 6.5, "{scale} {tick} +{age}: {up}");
+                }
+                let real = (FLOOR - p.pos.y) / scale;
+                if age == 24 && real > 8.0 {
+                    assert!(low > 0.5 * real, "{scale} +{age}: {low} {real}");
+                }
+            }
+            before = (low, tall, pose(p).sq);
+        });
+        assert!(bounces >= 1, "{scale}: {bounces}");
+    }
 }
