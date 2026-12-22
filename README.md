@@ -59,6 +59,14 @@ several lineups and switch between them.
 
 ![Claudes waving, sleeping, dancing, and climbing a window edge](docs/images/claude-moments.png)
 
+**Climb a window.** The pet walks to the edge, climbs it and stands on top.
+
+![A Claude walks to a window, climbs its edge and stands on top](docs/images/claude-climb.gif)
+
+**Catch the cursor.** The pet chases the pointer, grabs it and hangs on until you shake it off.
+
+![A Claude chases the cursor, hangs from it by its hands and gets shaken off](docs/images/claude-cursor.gif)
+
 ## Install and run
 
 1. Open the [latest release](https://github.com/GredesCerber/claude-mascot/releases/latest).
@@ -87,9 +95,15 @@ has its own confirmation flow. See [how updates work](rust/docs/updates.md) (in 
 | Right-click a pet or the tray icon | Open commands and settings |
 | Wiggle the cursor near a pet | The pet may wave back |
 
+![The cursor picks up a Claude, throws it, and the pet bounces off the screen edge and lands](docs/images/claude-throw.gif)
+
 ## Make it yours
 
 Right-click a pet or the tray icon and choose **Open settings…**.
+
+| Gallery of 78 animations | Appearance |
+| :---: | :---: |
+| ![Settings window with animated previews in the Gallery](docs/images/settings-gallery.png) | ![Settings window with pet color and size](docs/images/settings-appearance.png) |
 
 - **Appearance:** colors per pet or for the whole crew, size from 75% to 300%,
   speech bubbles.

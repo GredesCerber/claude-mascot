@@ -1,8 +1,9 @@
 # README images
 
-Every image here comes from the app's own pixel renderer. None of them is a screenshot
-of a real desktop, so no other windows, settings or screen content can leak into them.
-Scaling is nearest-neighbor, without smoothing.
+Every pet image here comes from the app's own pixel renderer, scaled with
+nearest-neighbor and no smoothing. The one exception is the Settings window
+(`settings-*.png`), a native Win32 window that the renderer cannot draw. No image is a
+screenshot of a real desktop, so no other windows or screen content can leak in.
 
 ## Hero animation (`claude-hero.gif`)
 
@@ -22,6 +23,27 @@ and records 20 frames per second. The export fails instead of writing a file if:
 - the frames need more than 256 colors (the GIF uses one exact palette, no dithering).
 
 The output is deterministic: two runs on the same machine produce identical bytes.
+
+## Behavior demos (`claude-cursor.gif`, `claude-throw.gif`, `claude-climb.gif`)
+
+```powershell
+cargo run --release --manifest-path rust/Cargo.toml --example readme_demos -- docs/images
+```
+
+Scripted input (a moving pointer, a drag, the Chase cursor and Climb commands) drives the real
+simulation; chasing is switched off again once the pet is shaken off. Otherwise
+the pet's reactions are its own. The pointer and the sample window are drawn by the
+example. The export fails if the expected behavior does not happen.
+
+## Settings window (`settings-gallery.png`, `settings-appearance.png`)
+
+```powershell
+cargo run --release --manifest-path rust/Cargo.toml --example settings_screenshot -- docs/images
+```
+
+Windows only. `PrintWindow` captures just the app's own window, filled with sample data;
+it does not read or write your settings. Fonts, theme and scaling come from the machine,
+so the files are not byte-for-byte reproducible.
 
 ## Still images
 
