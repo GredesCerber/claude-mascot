@@ -108,6 +108,8 @@ pub(super) struct Act {
     pub soot: f64,
     pub breath: f64,
     pub hidden: bool,
+    /// Turned away: no face.
+    pub back: bool,
     /// Width of the body: 1.5 after a whole pie.
     pub fat: f64,
 }
@@ -155,6 +157,7 @@ impl Act {
             soot: get(tracks.soot, 0.0),
             breath: get(tracks.breath, 1.0),
             hidden: false,
+            back: false,
             fat: 1.0,
         }
     }
@@ -224,6 +227,7 @@ impl Act {
             soot: self.soot,
             slim: (1.0 - self.fat) / 0.24,
             hidden: f64::from(self.hidden),
+            back: f64::from(self.back),
             hands: std::array::from_fn(|i| Vec2::new(self.out[i], self.up[i])),
             eyes: std::array::from_fn(|i| {
                 let is = |mood: Mood| f64::from(self.mood[i] == mood);

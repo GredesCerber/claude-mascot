@@ -149,6 +149,7 @@ fn pet(stage: &mut Stage<'_, '_>) {
         reach,
         swing: 7.0 * wind * k * (t * 24.0).sin(),
         mood: if t < 5.36 { Squeeze } else { Dot },
+        ..Doll::STANDING
     });
     // The upper hand once more, closed around the pole.
     if k > 0.97 && t < 5.84 {

@@ -18,6 +18,9 @@ pub(super) struct Doll {
     /// The feet swing aside.
     pub swing: f64,
     pub mood: Mood,
+    pub look: Vec2,
+    /// It lies on its front arm.
+    pub lies: bool,
 }
 
 impl Doll {
@@ -29,6 +32,8 @@ impl Doll {
         reach: 0.0,
         swing: 0.0,
         mood: Mood::Dot,
+        look: Vec2 { x: 0.0, y: 0.0 },
+        lies: false,
     };
 
     /// Squashed the way the rig squashes a body.
@@ -56,7 +61,8 @@ impl Doll {
         let within = |v: f64, from: f64, to: f64| v >= from && v < to;
         let side = x.abs();
         if side < 30.0 && within(up, -15.0, 30.0) {
-            let eye = self.eye(17.5 - side, up - 15.0);
+            let look = if x > 0.0 { self.look.x } else { -self.look.x };
+            let eye = self.eye(17.5 - side + look, up - 15.0 + self.look.y);
             return Some(match () {
                 () if eye => 3,
                 () if up < -10.0 => 1,
@@ -67,7 +73,8 @@ impl Doll {
         // The shoulder travels up the side; then the arm gets longer.
         let low = 5.0 + 15.0 * self.arms;
         let high = low + 10.0 + self.reach * self.arms;
-        if within(side, 30.0, 40.0) && within(up, low, high) {
+        let there = !self.lies || x < 0.0;
+        if there && within(side, 30.0, 40.0) && within(up, low, high) {
             return Some(0);
         }
         let swung = x - self.swing * (-15.0 - up) / 15.0;
