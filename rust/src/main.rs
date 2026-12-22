@@ -972,6 +972,7 @@ mod native {
             settings.skin = s;
         }
         let mut renderer = Renderer::new()?;
+        renderer.in_window = true;
         let desktop = claude_mascot::desktop::DesktopMonitor::new();
         desktop.set_enabled(settings.desktop_perches);
         let ui_perches = claude_mascot::ui_perches::UiPerchMonitor::new();

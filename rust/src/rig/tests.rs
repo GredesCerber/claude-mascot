@@ -29,7 +29,7 @@ fn pet(state: State) -> Pet {
 
 fn picture(p: &Pet) -> Canvas {
     let mut c = Canvas::new(WIDTH, HEIGHT);
-    draw(&mut c, p);
+    draw(&mut c, p, 0.0);
     c
 }
 
@@ -382,4 +382,35 @@ fn a_landing_compresses_at_once_rebounds_and_settles() {
         heights.push(low);
     }
     assert!(heights[1] + 0.08 < heights[0], "{heights:?}");
+}
+
+#[test]
+fn a_planted_sole_is_painted_on_the_same_screen_pixel() {
+    let w = world();
+    let mut renderer = Renderer::new().unwrap();
+    renderer.in_window = true;
+    let mut p = pet(State::Walk);
+    let mut planted: [Option<i64>; 4] = [None; 4];
+    let mut held = 0;
+    for _ in 0..960 {
+        p.update(STEP, &w);
+        let left = (p.pos.x - FEET_X).round() as i64;
+        let feet = pose(&p).feet;
+        let c = renderer.frame(&p, false);
+        let row = &c.pixels[(FEET_Y as usize - 1) * WIDTH..FEET_Y as usize * WIDTH];
+        for (i, start) in planted.iter_mut().enumerate() {
+            if feet[i].y > 0.0 {
+                *start = None;
+                continue;
+            }
+            // The run of sole pixels around the expected middle of this foot.
+            let near = (FEET_X + TOES[i] + 2.5 + feet[i].x) as usize;
+            let first = (near - 4..near + 4).find(|&x| row[x] != 0 && row[x - 1] == 0);
+            let Some(first) = first else { continue };
+            let x = left + first as i64;
+            assert_eq!(x, *start.get_or_insert(x), "leg {i}");
+            held += 1;
+        }
+    }
+    assert!(held > 1000);
 }

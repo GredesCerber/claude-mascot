@@ -157,17 +157,20 @@ pub(super) fn idle(p: &Pet) -> Pose {
     pose.x += 1.5 * g.x * calm;
     pose.sq -= 0.02 * g.y * calm;
 
-    if let Some((depth, closed)) = p.rest_exit.map(|last| last.shape()) {
-        let up = ease(t / 0.25);
-        pose.y -= 15.0 / 3.0 * depth * (1.0 - up);
-        if closed {
-            pose.open *= ease((t - 0.03) / 0.16);
-        }
-    }
     attend(p, &mut pose);
     courtesy(p, &mut pose);
     bump(p, &mut pose);
     pose
+}
+
+/// Getting up from an old seat or bed: its depth and closed eyes run out.
+pub(super) fn get_up(p: &Pet, pose: &mut Pose) {
+    if let Some((depth, closed)) = p.rest_exit.map(|last| last.shape()) {
+        pose.y -= 5.0 * depth * (1.0 - ease(p.state_time / 0.25));
+        if closed {
+            pose.open *= ease((p.state_time - 0.03) / 0.16);
+        }
+    }
 }
 
 /// Part of the cycle a foot spends on the ground.

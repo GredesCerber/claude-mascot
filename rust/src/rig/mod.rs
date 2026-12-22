@@ -316,7 +316,13 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             .unwrap_or(0)
             / 2;
         for i in 0..4 {
-            let start = Vec2::new(old.feet[i].x + drift, old.feet[i].y);
+            // Touching down means touching: no sole above or under the floor.
+            let height = if p.state == State::Land {
+                0.0
+            } else {
+                old.feet[i].y.max(0.0)
+            };
+            let start = Vec2::new(old.feet[i].x + drift, height);
             let goal = to.feet[i];
             let t = ((u - if i / 2 == lead { 0.0 } else { 0.42 }) / 0.58).clamp(0.0, 1.0);
             let e = corner_ease(t);
@@ -343,6 +349,9 @@ pub(crate) fn pose(p: &Pet) -> Pose {
         if (0.0..1.0).contains(&u) {
             pose = blend(from, pose, p, u);
         }
+    }
+    if p.state == State::Idle && owns(p) {
+        acts::get_up(p, &mut pose);
     }
     pose.zip(inertia(p.state, &p.rig), |a, b| a + b)
 }

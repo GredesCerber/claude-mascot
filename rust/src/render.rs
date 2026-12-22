@@ -243,6 +243,10 @@ pub struct Renderer {
     /// Draw every state the old way; for before/after comparisons only.
     #[doc(hidden)]
     pub old_drawing: bool,
+    /// The caller shows frames in a window at `pos - feet * scale` rounded to
+    /// whole pixels, as the application does. Planted feet then make up for
+    /// the rounding. Off for plain pictures, which must mirror exactly.
+    pub in_window: bool,
     scaled_canvas: Canvas,
     /// Reused scratch layer for the body while it is rotated by a tumble.
     body: Canvas,
@@ -264,6 +268,7 @@ impl Renderer {
         Ok(Self {
             canvas: Canvas::new(WIDTH, HEIGHT),
             old_drawing: false,
+            in_window: false,
             scaled_canvas: Canvas::new(WIDTH, HEIGHT),
             body: Canvas::new(WIDTH, HEIGHT),
             font,
@@ -274,7 +279,20 @@ impl Renderer {
         self.canvas.clear();
         let animation_time = pose_time(pet.time);
         let old = self.old_drawing || !crate::rig::owns(pet);
-        let draw_body = if old { draw_claude_old } else { draw_claude };
+        let snap = if self.in_window && pet.pos.x.is_finite() {
+            let scale = pet.display_scale.clamp(0.5, 3.0);
+            let left = pet.pos.x - FEET_X * scale;
+            (left - left.round()) / scale
+        } else {
+            0.0
+        };
+        let draw_body = |c: &mut Canvas| {
+            if old {
+                draw_claude_old(c, pet);
+            } else {
+                crate::rig::draw(c, pet, snap);
+            }
+        };
         draw_motion_trails(&mut self.canvas, pet);
         // The rig draws the props of its own scenes.
         if old && pet.state == State::Activity && !pet.dragging {
@@ -292,12 +310,12 @@ impl Renderer {
         // palette, eyes, and proportions always come from this renderer.
         let angle = body_angle(pet);
         if angle == 0.0 {
-            draw_body(&mut self.canvas, pet);
+            draw_body(&mut self.canvas);
         } else {
             // The same canonical sprite is drawn once, then rotated with
             // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
-            draw_body(&mut self.body, pet);
+            draw_body(&mut self.body);
             blit_rotated(&self.body, &mut self.canvas, angle);
         }
         if old && pet.state == State::Activity && !pet.dragging {
@@ -1035,9 +1053,11 @@ impl SleepToSit {
     }
 }
 
+/// The body as `frame` picks it, without trails, props and speech.
+#[cfg(test)]
 fn draw_claude(c: &mut Canvas, p: &Pet) {
     if crate::rig::owns(p) {
-        crate::rig::draw(c, p);
+        crate::rig::draw(c, p, 0.0);
     } else {
         draw_claude_old(c, p);
     }

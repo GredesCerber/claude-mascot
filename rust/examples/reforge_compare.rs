@@ -495,6 +495,7 @@ fn main() -> Result<()> {
     let font = Font::from_bytes(font, FontSettings::default())?;
     let mut renderers = [Renderer::new()?, Renderer::new()?];
     renderers[0].old_drawing = true;
+    renderers[1].in_window = true;
     if want("cost") {
         cost(&mut renderers);
     }
