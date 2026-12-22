@@ -177,10 +177,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // debugging-system-bugs
     &[
-        "Ищу жучка в рисунке!",
-        "Где спрятался жучок?",
-        "Этот баг только на картинке",
-        "Жучок, выходи знакомиться",
+        "Где-то здесь жучок...",
+        "Ага, вот ты где!",
+        "Под шляпу его!",
+        "Эй, моя шляпа!",
     ],
     // developer-pair-programming-scene
     &[
@@ -722,10 +722,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // debugging-system-bugs
     &[
-        "Looking for a bug in the picture!",
-        "Where's that little bug hiding?",
-        "This bug's just in the picture",
-        "Come on out, little bug",
+        "Somewhere here there's a bug...",
+        "Aha, there you are!",
+        "Under the hat with you!",
+        "Hey, my hat!",
     ],
     // developer-pair-programming-scene
     &[

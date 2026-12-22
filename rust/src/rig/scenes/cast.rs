@@ -207,7 +207,8 @@ impl Act {
             ..Pose::NEUTRAL
         };
         for (i, foot) in pose.feet.iter_mut().enumerate() {
-            let phase = (self.x / CYCLE + 0.5 * (i % 2) as f64).rem_euclid(1.0);
+            // A walk starts with the feet next to where they stand.
+            let phase = (self.x / CYCLE + 0.275 + 0.5 * (i % 2) as f64).rem_euclid(1.0);
             // On the ground for 0.55 of the cycle, exactly as fast as the body.
             let (stride, raised) = if phase < 0.55 {
                 (0.5 - phase / 0.55, 0.0)

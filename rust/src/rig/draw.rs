@@ -129,7 +129,7 @@ impl Body {
     }
 
     /// Paint a horizontal band of the body, tilted and sheared with it.
-    fn band(&self, b: &mut Brush<'_>, x0: i32, x1: i32, y: i32, h: i32, color: u32) {
+    pub fn band(&self, b: &mut Brush<'_>, x0: i32, x1: i32, y: i32, h: i32, color: u32) {
         let mut from = y;
         while from < y + h {
             let shift = self.slide(from);

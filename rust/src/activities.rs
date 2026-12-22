@@ -378,12 +378,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         25,
         "debugging-system-bugs",
-        "Pixel debugging",
-        "Пиксельная отладка",
+        "Detective",
+        "Сыщик",
         Coding,
-        "Spot the bug in my drawing!",
-        "Ищу жучка в рисунке!",
-        4.0
+        "Somewhere here there's a bug...",
+        "Где-то здесь жучок...",
+        6.6
     ),
     entry!(
         26,

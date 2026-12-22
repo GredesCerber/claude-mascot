@@ -449,6 +449,9 @@ mod tests {
             p.body_color = rgb;
             p.state = State::Activity;
             p.activity = Some(spec.id);
+            if crate::rig::owns(&p) {
+                continue; // Checked by rig::scenes::tests.
+            }
             for facing in [-1., 1.] {
                 p.facing = facing;
                 for stamp in (0..(spec.duration * 1000.).round() as u32).step_by(83) {
