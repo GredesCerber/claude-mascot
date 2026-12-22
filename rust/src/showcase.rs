@@ -390,6 +390,7 @@ mod tests {
     fn flag_staff_is_solid_and_remains_inside_the_carrying_palm_in_both_facings() {
         let duration = crate::activities::CATALOG[FLAG].duration;
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
         pet.state = State::Activity;
         pet.activity = crate::activities::ActivityId::new(FLAG);
@@ -428,6 +429,7 @@ mod tests {
     #[test]
     fn confetti_begins_on_each_planted_impact_then_clears_before_the_long_rest() {
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
         pet.state = State::Activity;
         pet.activity = crate::activities::ActivityId::new(CONFETTI);
@@ -502,6 +504,7 @@ mod tests {
     #[test]
     fn residual_world_squash_does_not_separate_activity_hands_and_props() {
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
         pet.state = State::Activity;
         for id in FLAG..=GYM {

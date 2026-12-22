@@ -310,10 +310,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // lifting-heavy-barbell
     &[
-        "Подниму на счёт три!",
+        "Раз... два... взяли!",
         "Ух, тяжёлая штука!",
-        "Раз, два... поднимаю!",
-        "Лапки станут сильнее",
+        "Не идёт... а теперь идёт!",
+        "Лапки становятся сильнее",
     ],
     // love-cloud-pixel
     &[
@@ -855,9 +855,9 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // lifting-heavy-barbell
     &[
-        "I'll lift on three!",
+        "One... two... and lift!",
         "Whew, that's heavy!",
-        "One, two... lift!",
+        "It won't budge... now it does!",
         "My claws are getting stronger",
     ],
     // love-cloud-pixel

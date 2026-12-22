@@ -335,7 +335,7 @@ const SQUEEZE: [[&str; 5]; 2] = [
     ["...XX", ".XXX.", "XX...", ".XXX.", "...XX"],
 ];
 
-fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Palette) {
+pub(super) fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Palette) {
     let inset = px(10.0 * f64::from(body.width) / BODY_W);
     let (look_x, look_y) = (px(pose.look.x), px(pose.look.y));
     for side in [0, 1] {

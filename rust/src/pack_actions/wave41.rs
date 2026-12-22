@@ -428,6 +428,7 @@ mod tests {
     #[test]
     fn exact_gallery_staged_actor_keeps_all_limbs_connected_and_support_clear() {
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
         pet.body_color = 0x609BD5;
         let pal = Palette::from_rgb(pet.body_color);

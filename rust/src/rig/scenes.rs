@@ -5,6 +5,7 @@ use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
 // The scenes are ported one by one; the last one uses the last helper.
+mod barbell;
 #[allow(dead_code)]
 mod cast;
 mod detective;
@@ -56,7 +57,7 @@ impl Scene {
 }
 
 /// Add a scene here and nowhere else.
-pub(super) const SCENES: &[Scene] = &[coffee::SCENE, detective::SCENE];
+pub(super) const SCENES: &[Scene] = &[coffee::SCENE, detective::SCENE, barbell::SCENE];
 
 /// The scene the rig plays for this pet, if any.
 pub(super) fn of(p: &Pet) -> Option<&'static Scene> {

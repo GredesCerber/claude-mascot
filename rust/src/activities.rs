@@ -568,12 +568,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         44,
         "lifting-heavy-barbell",
-        "Pixel barbell",
-        "Пиксельная штанга",
+        "Barbell",
+        "Штанга",
         Strength,
-        "Lifting on three!",
-        "Подниму на счёт три!",
-        4.1
+        "One... two... and lift!",
+        "Раз... два... взяли!",
+        7.6
     ),
     entry!(
         45,

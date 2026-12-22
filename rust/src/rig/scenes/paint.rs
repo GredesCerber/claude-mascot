@@ -4,7 +4,7 @@
 //! rounds and mirrors. Colors are 0xRRGGBB.
 use super::cast::{chance, palm};
 use super::Stage;
-use crate::rig::draw::{arm, arm_over, eye, limbs, px, Body, Brush};
+use crate::rig::draw::{arm, arm_over, eye, eyes, limbs, px, Body, Brush};
 use crate::rig::keys::{part, Ease};
 use crate::Vec2;
 use std::f64::consts::PI;
@@ -24,6 +24,7 @@ pub(super) struct Art<'a> {
     flip: bool,
     sign: bool,
     ride: Option<&'a Body>,
+    slant: f64,
 }
 
 impl<'a> Art<'a> {
@@ -38,6 +39,7 @@ impl<'a> Art<'a> {
             flip: false,
             sign: false,
             ride: None,
+            slant: 0.0,
         }
     }
     /// Placed by another column.
@@ -71,6 +73,12 @@ impl<'a> Art<'a> {
     /// Tilted together with the body it lies on.
     pub fn on(mut self, body: &'a Body) -> Self {
         self.ride = Some(body);
+        self
+    }
+
+    /// Columns slide down towards the front.
+    pub fn slant(mut self, slope: f64) -> Self {
+        self.slant = slope;
         self
     }
 
@@ -143,7 +151,10 @@ impl Brush<'_> {
         }
         // Undo the mirror of the rectangles inside the bitmap.
         let flip = art.flip != (art.sign && self.flip);
-        let drop = |x: i32| art.ride.map_or(0, |body| body.slope(x));
+        let drop = |at: i32| {
+            let ride = art.ride.map_or(0, |body| body.slope(at));
+            ride + px(f64::from(at - x) * art.slant)
+        };
         if art.turn == 0.0 && art.size == (1.0, 1.0) {
             for j in 0..h {
                 for i in 0..w {
@@ -228,8 +239,25 @@ impl Brush<'_> {
         }
     }
 
-    /// Dust thrown to both sides of a landing, `width` far.
-    pub(super) fn kick(&mut self, x: f64, y: f64, u: f64, width: f64, n: usize) {
+    /// An explosion with `rays` points, three colors from the outside in.
+    pub(super) fn burst(&mut self, x: f64, y: f64, r: f64, rays: f64, colors: [u32; 3]) {
+        for (rgb, size) in colors.into_iter().zip([1.0, 0.7, 0.4]) {
+            let n = (r * size / 2.0) as i32 + 1;
+            for j in -n..n {
+                for i in -n..n {
+                    let (u, v) = (f64::from(2 * i + 1), f64::from(2 * j + 1));
+                    let edge = 0.62 + 0.38 * (v.atan2(u) * rays / 2.0).cos().abs().powi(3);
+                    if u.hypot(v) < r * size * edge {
+                        let (x, y) = (px(x) + 2 * i, px(y) + 2 * j);
+                        self.rect(x, y, 2, 2, 0xFF00_0000 | rgb);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Dust thrown to both sides of a landing on `floor`, `width` far.
+    pub(super) fn kick(&mut self, x: f64, floor: f64, u: f64, width: f64, n: usize) {
         if u <= 0.0 || u >= 1.0 {
             return;
         }
@@ -237,10 +265,11 @@ impl Brush<'_> {
         for k in 0..n {
             let side = if k % 2 == 1 { -1.0 } else { 1.0 };
             let q = 0.4 + 0.6 * chance(k, width as usize);
+            let r = 5.5 * (1.0 - u) * (0.6 + 0.6 * q);
             self.disc(
                 x + side * (6.0 + width * q * grown),
-                y - 2.0 - 7.0 * grown * chance(k, 3),
-                5.5 * (1.0 - u) * (0.6 + 0.6 * q),
+                floor - (r + 2.0).max(2.0 + 7.0 * grown * chance(k, 3)),
+                r,
                 [0xB9AE9E, 0x9C9184][k % 2],
             );
         }
@@ -290,6 +319,11 @@ impl Stage<'_, '_> {
         }
     }
 
+    /// Paint the eyes once more, over whatever covers the body.
+    pub(super) fn face(&mut self) {
+        eyes(self.brush, self.body, self.pose, false, self.palette);
+    }
+
     /// Top left corner of an eye.
     pub(super) fn eye(&self, side: usize) -> Vec2 {
         let (x, y) = eye(self.body, self.pose, side);
@@ -302,8 +336,15 @@ impl Stage<'_, '_> {
     }
 
     /// A hat `raised` over its place. The brim follows the tilt of the head,
-    /// `lag` pushes the crown back against the movement.
-    pub(super) fn hat(&mut self, rows: &[&str], colors: Colors<'_>, raised: f64, lag: f64) {
+    /// `lag` pushes the crown back against the movement, `slant` hangs it askew.
+    pub(super) fn hat(
+        &mut self,
+        rows: &[&str],
+        colors: Colors<'_>,
+        raised: f64,
+        lag: f64,
+        slant: f64,
+    ) {
         let head = self.head();
         for (j, row) in rows.iter().enumerate() {
             let up = (rows.len() - j) as f64;
@@ -311,7 +352,7 @@ impl Stage<'_, '_> {
             self.brush.art(
                 head.x - f64::from(px(lag * up * 2.0)),
                 head.y + 4.0 - raised - 2.0 * up,
-                &art.on(self.body),
+                &art.on(self.body).slant(slant),
             );
         }
     }
