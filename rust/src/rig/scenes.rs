@@ -32,6 +32,7 @@ mod plant;
 mod plug;
 mod rocket;
 mod servers;
+mod shield;
 #[cfg(test)]
 mod tests;
 mod wizard;
@@ -111,6 +112,7 @@ pub(super) const SCENES: &[Scene] = &[
     plant::SCENE,
     mushroom::SCENE,
     lock::SCENE,
+    shield::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

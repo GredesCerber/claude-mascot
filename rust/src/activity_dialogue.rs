@@ -44,10 +44,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-24cla3
     &[
-        "Держу щит крепко!",
-        "Щит больше меня!",
-        "За этим щитом уютно",
-        "Крабик на страже",
+        "Готов к худшему!",
+        "И это было худшее?",
+        "Снег на лице не считается.",
+        "Снежинка попалась тяжёлая.",
     ],
     // artboard-25cla
     &[
@@ -589,10 +589,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-24cla3
     &[
-        "Holding my shield tight!",
-        "This shield's bigger than me!",
-        "It's cozy behind this shield",
-        "Little crab on guard",
+        "Ready for the worst!",
+        "That was the worst?",
+        "Snow does not count as a face.",
+        "It was a very heavy snowflake.",
     ],
     // artboard-25cla
     &[

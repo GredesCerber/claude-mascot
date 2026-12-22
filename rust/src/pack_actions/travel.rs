@@ -8,7 +8,6 @@ use crate::{
 };
 
 const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
-    (6, (21, 22), "Free arm swings outward on shield recoil"),
     (
         7,
         (11, 12),

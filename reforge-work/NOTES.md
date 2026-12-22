@@ -24,6 +24,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Growing a plant | 34 | The can slides out from behind the back; the flower shrinks together with its stem. |
 | Mushroom trampoline | 50 | The somersault and the flight off the canvas are a drawn double of the pet, because the rig cannot turn over; the third jump is lower, so that the flip stays in the picture; stars go around the cap after the fall. |
 | Padlock and key | 59 | The key is thrown out over the head and off the canvas instead of vanishing in the air. |
+| Green shield | 6 | Green instead of blue, so that the catalog title stays true; the hand is on the shield; every snowball throws the pet back in a small hop; the flattened shield springs off instead of sinking. |
 
 ## Replaced tests
 
@@ -46,6 +47,8 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
   the old pie (19) at two moments; `rig::scenes::tests` now checks that the new smell moves and the
   pie stands still. The part about other scenes stays as `back_layer_props_are_there_early`.
 - `tests/animation_frames.rs`: the question mark of scene 34 is listed as a sign.
+- `pack_actions/travel.rs`: the exception of scene 6 is gone.
+- `tests/animation_frames.rs`: the letters of the old scenes 42 (IT DEPENDS) and 72 (WELCOME) are gone; the question mark of 42 is listed as a sign.
 
 ## Checks
 
@@ -55,6 +58,7 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 - After confetti (scene 3 of this branch): 517 tests passed, none failed; `--headless` ends well.
 - After the angry laptop (scene 6): 517 tests passed, none failed; `--headless` ends well.
 - After the server stack (scene 14): 516 tests passed, none failed; `--headless` ends well.
+- After the padlock (scene 18) and after the scales (scene 22): 517 tests passed, none failed; `--headless` ends well.
 - On Linux `cargo clippy --all-targets -D warnings` stops at an unused import of `Settings` in
   `main.rs`, which only the Windows code uses. It was there before. The check that counts is
   `cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings`; it runs

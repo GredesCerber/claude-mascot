@@ -191,9 +191,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Green shield",
         "Зелёный щит",
         Security,
-        "Holding my shield tight!",
-        "Держу щит крепко!",
-        3.8
+        "Ready for the worst!",
+        "Готов к худшему!",
+        7.0
     ),
     entry!(
         7,
