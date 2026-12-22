@@ -18,6 +18,7 @@ mod detective;
 mod dizzy;
 mod doll;
 mod duck;
+mod error;
 mod fire;
 mod flag;
 mod game;
@@ -131,6 +132,7 @@ pub(super) const SCENES: &[Scene] = &[
     sleep::SCENE,
     tangle::SCENE,
     dizzy::SCENE,
+    error::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

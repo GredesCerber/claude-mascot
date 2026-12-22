@@ -768,12 +768,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         64,
         "system-error-alert",
-        "Pink card",
-        "Розовая карточка",
+        "Error window",
+        "Окно с ошибкой",
         Error,
-        "Studying this card.",
-        "Смотрю на карточку.",
-        3.8
+        "Where did that button go?",
+        "Куда делась эта кнопка?",
+        6.6
     ),
     entry!(
         65,

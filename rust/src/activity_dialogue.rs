@@ -450,10 +450,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // system-error-alert
     &[
-        "Смотрю на карточку.",
-        "Карточка просит внимания",
-        "Розовый сигнал на рисунке",
-        "Что тут за пометка?",
+        "Куда делась эта кнопка?",
+        "Она не хочет, чтобы её нажали.",
+        "Нашлась. На моей голове.",
+        "Ошибка закрыта. Вручную.",
     ],
     // system-monitoring-dashboard
     &[
@@ -995,10 +995,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // system-error-alert
     &[
-        "Looking at the card.",
-        "This card needs attention",
-        "A pink signal in the picture",
-        "What's that little mark?",
+        "Where did that button go?",
+        "It does not want to be pressed.",
+        "Found it. It was on my head.",
+        "Error closed. By hand.",
     ],
     // system-monitoring-dashboard
     &[

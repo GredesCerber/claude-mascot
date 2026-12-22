@@ -34,6 +34,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Deep sleep | 61 | The cap is taken by its pompom and tossed over the clock; the clock walks away in it. |
 | Tangle of thoughts | 22 | The heap of thread is reeled off upwards at the end instead of shrinking. |
 | Pirouette | 28 | While it lies on its side the pet is the drawn double; the last star lands on its hand. |
+| Error window | 64 | The button has eyes instead of a check mark: a mark would be mirrored with the pet, and so it is alive. |
 
 ## Replaced tests
 
