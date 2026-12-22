@@ -31,7 +31,7 @@ fn picture(scene: &Scene, t: f64, facing: f64) -> (Canvas, Vec<Sign>) {
     p.state_time = t;
     let mut c = Canvas::new(WIDTH, HEIGHT);
     SIGNS.with_borrow_mut(Vec::clear);
-    draw::draw(&mut c, &p, 0.0);
+    draw::draw(&mut c, &p, Vec2::default());
     (c, SIGNS.with_borrow_mut(std::mem::take))
 }
 
