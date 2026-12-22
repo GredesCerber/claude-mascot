@@ -2136,3 +2136,23 @@ fn a_run_turns_with_a_push_from_the_ground() {
         &faults[..faults.len().min(40)]
     );
 }
+
+#[test]
+fn a_run_clears_the_ground_and_keeps_its_front_paws_in_sight() {
+    for id in 1..=4 {
+        let mut p = pet(State::Run);
+        p.id = id;
+        let length = run_cycle(&p);
+        let mut clear: f64 = 0.0;
+        for n in 0..200 {
+            p.walk_distance = length * f64::from(n) / 200.0;
+            let pose = pose(&p);
+            clear = clear.max(pose.feet.iter().fold(99.0, |low, foot| foot.y.min(low)));
+            for (foot, toe) in pose.feet.iter().zip(TOES).skip(2) {
+                let belly = LEG + pose.y - 0.85 * pose.lean * (toe + 2.5);
+                assert!(belly - foot.y > 4.9, "{id} {n}: {} {belly}", foot.y);
+            }
+        }
+        assert!((4.5..9.0).contains(&clear), "{id}: {clear}");
+    }
+}

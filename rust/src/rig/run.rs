@@ -2,7 +2,7 @@
 //! cycle, leans into the way and lets its arms trail.
 use super::acts::{attend, bump, courtesy, ease};
 use super::draw::{px, Brush, CX, GROUND};
-use super::{facing, scale, HandOff, Pose};
+use super::{facing, scale, HandOff, Pose, LEG, TOES};
 use crate::engine::{Pet, State};
 use crate::Vec2;
 use std::f64::consts::{PI, TAU};
@@ -12,6 +12,8 @@ use std::f64::consts::{PI, TAU};
 const STANCE: f64 = 0.34;
 /// Part of the cycle between the two legs of one side.
 const TRAIL: f64 = 0.05;
+/// What stays visible of a front leg under the body.
+const PAW: f64 = 5.0;
 /// A run shorter than this has no speed to brake.
 pub(super) const RUN_UP: f64 = 24.0;
 /// Length of a stop: plant, lean against it, close the stance.
@@ -142,13 +144,25 @@ pub(super) fn run(p: &Pet) -> Pose {
             )
         };
     }
+    // Between two steps everything is thrown a little higher.
+    let air = 0.5 - STANCE - TRAIL;
+    let v = ((f.rem_euclid(0.5) - STANCE - TRAIL) / air).clamp(0.0, 1.0);
+    let fly = 3.5 * 4.0 * v * (1.0 - v);
+    for foot in &mut pose.feet {
+        foot.y += fly;
+    }
     let bounce = [1.0, 1.2, 0.85, 1.05][p.motion_profile()];
     // 1 on the loaded leg, -1 in the middle of the flight.
     let step = 2.0 * TAU * (f - middle);
-    pose.y = bounce * (1.4 - 4.4 * step.cos());
+    pose.y = bounce * (1.6 - 5.0 * step.cos()) + fly;
     pose.sq = 1.0 - 0.065 * bounce * (step - 0.35).cos();
     pose.lean = 0.165 + 0.035 * (step - 1.2).sin();
     pose.x = 4.0 + 1.2 * step.sin();
+    // The leaning belly is low in front: a paw passes under it, not behind it.
+    for (foot, toe) in pose.feet.iter_mut().zip(TOES).skip(2) {
+        let belly = LEG + pose.y - 0.85 * pose.lean * (toe + 2.5);
+        foot.y = foot.y.min((belly - PAW).max(0.0));
+    }
     // The arms are left behind: the rear one streams, the front one is pressed
     // back against the body. Both come up when the body drops.
     let late = (step - 0.9).cos();
