@@ -1,21 +1,19 @@
 //! The last part of a climb: from the first grip on the rim to standing on
 //! top, in one go. Four ways to do it.
 //!
-//! The engine takes its time to lift the pet over the corner. The picture
-//! does not wait for it: all tracks are places of the window, counted from its
-//! corner (x away from the window, y up), and the pet stands on top until the
-//! engine has caught up with it.
+//! `engine_climb` picks the way and moves the pet beside the window, then on
+//! top of it, at the pace of these tracks. The tracks themselves are places of
+//! the window, counted from its corner (x away from the window, y up), and the
+//! picture makes up for the difference: the engine knows nothing of the arc
+//! above the rim. What follows the landing goes on while the pet stands there.
 use super::acts::{ambient, attend, ease};
 use super::climb;
 use super::keys::{sample, Ease::*, Key};
-use super::variants::{variant, Action};
 use super::{facing, scale, Pin, Pins, Pose, BODY_H, LEG, TOES};
-use crate::engine::{Pet, State};
+use crate::engine::{ClimbFinish, Pet, State, GRIP, PULL, SALTO, VAULT};
 use crate::Vec2;
 use std::f64::consts::PI;
 
-/// Height of the rim over the feet when the hands take it.
-const GRIP: f64 = 75.0;
 /// The dip before the push.
 const LOW: f64 = -GRIP - 6.0;
 /// The feet on top: a body's half width behind the corner.
@@ -24,19 +22,8 @@ const TOP: f64 = -24.0;
 const HOLD: [f64; 2] = [-4.0, -11.0];
 /// Seconds of the last reach from the wall to the rim.
 const REACH: f64 = 0.07;
-/// Free height over the rim that a somersault and a vault need.
-const ROOM: [f64; 2] = [115.0, 95.0];
-
-// Ways to get on top, in the order of `Action::Climb`; the last is clumsy.
-const SALTO: usize = 0;
-const VAULT: usize = 1;
-const PULL: usize = 2;
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Finish {
-    /// When the hands took the rim.
-    at: f64,
-}
+/// Seconds after the grip when the last flourish is over.
+const END: f64 = 2.0;
 
 /// The picture at one moment, in places of the window.
 struct Act {
@@ -51,8 +38,9 @@ struct Act {
     hold: [f64; 2],
 }
 
-/// From the window's corner to the engine's root, in sprite pixels, y up.
-fn root(p: &Pet) -> Option<Vec2> {
+/// From the window's corner to the engine's root, in sprite pixels, y up, and
+/// how far in from the edge the pet comes to stand.
+fn root(p: &Pet) -> Option<(Vec2, f64)> {
     let rect = p.surface_prev.filter(|_| p.surface.is_some())?;
     let edge = if facing(p) < 0.0 {
         rect.x
@@ -60,33 +48,44 @@ fn root(p: &Pet) -> Option<Vec2> {
         rect.right()
     };
     let k = scale(p);
-    Some(Vec2::new(
-        (p.pos.x - edge) * facing(p) / k,
-        (rect.y - p.pos.y) / k,
-    ))
+    let at = Vec2::new((p.pos.x - edge) * facing(p) / k, (rect.y - p.pos.y) / k);
+    Some((at, rect.w / 2.0 / k))
 }
 
-/// Keep, start or end the finish after a step of the simulation, in which the
-/// pet climbed by `up` screen pixels.
-pub(super) fn follow(p: &Pet, dt: f64, up: f64) -> Option<Finish> {
-    match p.state {
-        State::Climb if !p.climb_front && !p.dragging => {}
-        State::Ledge if p.corner_grip().is_some() => return p.rig.finish,
-        _ => return None,
+/// The finish this picture is part of: that of the engine, and after the
+/// landing the flourish of a pet that stands where it came down.
+pub(super) fn current(p: &Pet) -> Option<ClimbFinish> {
+    if p.state != State::Idle {
+        return p.climb_finish();
     }
-    p.rig.room?;
-    let below = -root(p)?.y;
-    p.rig.finish.or_else(|| {
-        // The step may have gone a little past the moment of the grip.
-        let past = ((GRIP - below) * scale(p) * dt / up.max(1e-3)).min(dt);
-        (past >= 0.0 && p.state_time > 0.12).then_some(Finish { at: p.time - past })
+    p.rig.finish.filter(|finish| {
+        finish.landed(p.time) && !p.dragging && p.social.is_none() && finish.window == p.surface_id
     })
+}
+
+/// Whether a change to `next` is part of the finish and no hand-off.
+pub(super) fn goes_on(p: &Pet, next: State) -> bool {
+    current(p).is_some_and(|finish| match (p.state, next) {
+        (State::Climb, State::Ledge) => true,
+        (State::Ledge, State::Idle) => finish.landed(p.time),
+        _ => false,
+    })
+}
+
+/// Keep or end the finish after a step of the simulation. `strayed`: the pet
+/// has moved by itself, not with its window.
+pub(super) fn follow(p: &Pet, strayed: bool) -> Option<ClimbFinish> {
+    let turned = p.rig.last.is_some_and(|last| last.facing != facing(p));
+    let standing = p.state == State::Idle;
+    // The step that brought it on top still belongs to the climb.
+    let strayed = strayed && p.state_time > 0.0;
+    current(p).filter(|finish| !standing || p.time - finish.at < END && !turned && !strayed)
 }
 
 /// Seconds since the hands took the rim.
 #[cfg(test)]
 pub(super) fn since(p: &Pet) -> Option<f64> {
-    p.rig.finish.map(|finish| p.time - finish.at)
+    current(p).map(|finish| p.time - finish.at)
 }
 
 /// Where the near hand holds the edge, while it does.
@@ -96,32 +95,32 @@ pub(super) fn hold(p: &Pet) -> Option<f64> {
     (act.grip[0] == 1.0).then_some(act.hold[0])
 }
 
-/// How likely each way is for this pet, here and now.
-pub(super) fn ways(p: &Pet) -> [u32; 4] {
-    let mut ways = [[14, 3, 2, 1], [15, 4, 1, 1], [11, 4, 3, 1], [14, 3, 1, 2]][p.motion_profile()];
-    let room = p.rig.room.unwrap_or(0.0);
-    let shaken = p.rig.shaken.is_some_and(|at| p.time - at < 0.5);
-    for (way, need) in ways.iter_mut().zip(ROOM) {
-        if shaken || room < need {
-            *way = 0;
-        }
-    }
-    if shaken {
-        ways[3] = 0;
-    }
-    ways
+/// From the engine's root to the feet of the picture.
+#[cfg(test)]
+pub(super) fn gap(p: &Pet) -> Option<Vec2> {
+    let (act, _, root) = act(p)?;
+    Some(Vec2::new(act.at.x - root.x, act.at.y - root.y))
 }
 
+/// The picture, seconds since the grip, and the engine's root.
 fn act(p: &Pet) -> Option<(Act, f64, Vec2)> {
-    let finish = p.rig.finish?;
+    let finish = current(p)?;
     let t = (p.time - finish.at).max(0.0);
-    let act = match variant(p, Action::Climb) {
+    let mut act = match finish.way {
         SALTO => salto(t),
         VAULT => vault(t),
         PULL => pull(t),
         _ => clumsy(t),
     };
-    Some((act, t, root(p)?))
+    if p.state == State::Idle {
+        // It stands where it landed, whatever the window does by now.
+        return Some((act, t, Vec2::new(TOP, 0.0)));
+    }
+    let (root, middle) = root(p)?;
+    // On a window narrower than the pet it lands in the middle.
+    let pace = finish.pace();
+    act.at.x += (-TOP - middle).max(0.0) * ease((t - pace.up) / (pace.land - pace.up));
+    Some((act, t, root))
 }
 
 pub(super) fn pose(p: &Pet) -> Option<Pose> {
@@ -161,8 +160,13 @@ pub(super) fn pins(p: &Pet) -> Option<Pins> {
     let mut pins = Pins::NONE;
     let turn = turn(p);
     let wall = climb::holds(p);
+    // A pet that started just under the rim has not quite got hold of it yet.
+    let grasp = match p.state {
+        State::Climb => ease(p.state_time / climb::GRASP),
+        _ => 1.0,
+    };
     let hold = |side: usize| {
-        let reach = act.grip[side];
+        let reach = act.grip[side] * grasp;
         if reach <= 0.0 {
             return None;
         }

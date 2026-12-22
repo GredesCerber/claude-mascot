@@ -8,7 +8,7 @@
 //! Units are sprite pixels at 100%, x forward (the drawer mirrors), y up.
 //! Values stay fractional; only `draw` rounds.
 use crate::activities::ActivityId;
-use crate::engine::{corner_ease, Pet, State};
+use crate::engine::{corner_ease, ClimbFinish, Pet, State};
 use crate::social::SocialKind;
 use crate::Vec2;
 
@@ -35,6 +35,7 @@ pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
+pub(crate) use variants::{variant, Action, Cast};
 
 /// Resting toes from the feet anchor, left to right.
 pub(crate) const TOES: [f64; 4] = [-25.0, -15.0, 10.0, 20.0];
@@ -311,7 +312,7 @@ impl Drawn {
         Self {
             state: match p.state {
                 // One movement, whatever the engine calls its halves.
-                State::Ledge if p.rig.finish.is_some() => State::Climb,
+                _ if finish::current(p).is_some() => State::Climb,
                 _ if creeping(p) => State::Walk,
                 state => drawn_as(state),
             },
@@ -436,7 +437,7 @@ impl Shown {
                 _ => acts::cycles(p, p.walk_distance),
             },
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
-            finish: p.rig.finish.is_some(),
+            finish: finish::current(p).is_some(),
         }
     }
 
@@ -444,7 +445,7 @@ impl Shown {
     fn outdated(&self, p: &Pet) -> bool {
         // A gait runs on distance and has no clock to restart.
         let now = Drawn::of(p);
-        let one = self.finish && p.rig.finish.is_some();
+        let one = self.finish && finish::current(p).is_some();
         let restarted = p.state_time < self.clock && !gait(now.state) && !one;
         self.drawn != now || restarted
     }
@@ -477,14 +478,8 @@ pub(crate) struct Memory {
     /// How the present state began, for a rest and for getting up from one.
     /// None: the pet has no past, it is only shown.
     rest: Option<rest::Rest>,
-    /// Over the rim of a window, in one of several ways.
-    finish: Option<finish::Finish>,
-    /// Free height over that rim. None: a rim the pet does not swing over.
-    room: Option<f64>,
-    /// When the climbed window last moved.
-    shaken: Option<f64>,
-    /// Which way the pet does things.
-    cast: variants::Cast,
+    /// The engine's way over a rim, kept until the flourish after it ends.
+    finish: Option<ClimbFinish>,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// Shift of the gait in cycles, so that a turn goes on from the same soles.
@@ -798,7 +793,7 @@ impl Pet {
         if creeping(self) && matches!(next, State::Idle | State::Chase) {
             return;
         }
-        if self.rig.finish.is_some() && (self.state, next) == (State::Climb, State::Ledge) {
+        if finish::goes_on(self, next) {
             return;
         }
         if drawn_as(next) == drawn_as(self.state) && !self.dragging && gait(next) {
@@ -828,20 +823,9 @@ impl Pet {
         self.rig.carried.y += dy;
     }
 
-    /// Free height over the rim of the climbed window, if it has one to swing
-    /// over.
-    pub(crate) fn rig_room(&mut self, room: Option<f64>) {
-        self.rig.room = room;
-    }
-
     /// The ground at this height throws the falling body back up.
     pub(crate) fn rig_bounce(&mut self, ground: f64) {
         self.rig.bounce = Some((self.time, ground));
-    }
-
-    /// The climbed window moved.
-    pub(crate) fn rig_shaken(&mut self) {
-        self.rig.shaken = Some(self.time);
     }
 
     /// The host shows the pet without simulating it, or does not show it.
@@ -873,6 +857,13 @@ impl Pet {
         if dt <= 0.0 {
             return;
         }
+        // Real displacement: walks and the cursor grip store no velocity.
+        let from = self.rig.pos.replace(self.pos).unwrap_or(self.pos);
+        let moved = Vec2::new(self.pos.x - from.x, self.pos.y - from.y);
+        let carried = self.rig.carried;
+        let own = (moved.x - carried.x).hypot(moved.y - carried.y);
+        // First of all: the end of a flourish is a hand-off like any other.
+        self.rig.finish = finish::follow(self, own > 1e-6);
         let mut rig = self.rig;
         let stopped =
             |last: Shown| last.drawn.state == State::Run && self.state == State::Idle && self.chase;
@@ -894,10 +885,7 @@ impl Pet {
         self.rig = rig;
         let before = self.rig.last.take();
         self.rig.handed = false;
-        // Real displacement: walks and the cursor grip store no velocity.
-        let from = self.rig.pos.replace(self.pos).unwrap_or(self.pos);
         let k = scale(self) * dt;
-        let moved = Vec2::new(self.pos.x - from.x, self.pos.y - from.y);
         if creeping(self) {
             self.rig.crept += moved.x.abs().min(400.0 * dt);
         }
@@ -938,11 +926,14 @@ impl Pet {
             }
             // Its old soles are somewhere else. In the air there are none, and
             // a quick pointer or a screen edge may move the pet as far.
-            let carried = self.rig.carried;
             if !airborne(self.state)
                 && (jump((moved.x - carried.x) / k) || jump((moved.y - carried.y) / k))
             {
                 self.rig.leaving = None;
+            }
+            if self.rig.finish.is_some() {
+                // The tracks have the whole weight in them already.
+                (self.rig.sway, self.rig.velocity) = (Spring::REST, None);
             }
         }
         if self
@@ -965,12 +956,6 @@ impl Pet {
                 from.lead = Some(leading_pair(&from.from, &to));
             }
         }
-        let finish = finish::follow(self, dt, -moved.y);
-        if finish.is_some() && self.rig.finish.is_none() {
-            let ways = finish::ways(self);
-            self.rig.cast.pick(self.id, variants::Action::Climb, &ways);
-        }
-        self.rig.finish = finish;
         let mut shown = Shown::of(self);
         if let Some(before) = before.filter(|_| shown.clock == 0.0 && !shown.drawn.owned) {
             // A pair scene may replace this state before anybody sees it.
@@ -990,6 +975,9 @@ impl Memory {
             let phase = self.phase;
             self.start(&last, last.time, p.state, p.dragging);
             self.turn_gait(&last, phase, p);
+            if let Some(rest) = self.rest.as_mut().filter(|_| last.finish) {
+                rest.late = p.state_time;
+            }
         }
         self.last = Some(last);
     }

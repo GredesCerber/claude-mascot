@@ -19,6 +19,8 @@ const HANDS: f64 = 52.0;
 const FEET: f64 = 3.0;
 /// How far the body gets ahead of the engine in a pull.
 const PULL_UP: f64 = 10.0;
+/// Seconds until the hands of a pet that starts to climb hold on.
+pub(super) const GRASP: f64 = 0.16;
 /// Rest distance from the edge to the middle of the pet.
 const ASIDE: f64 = 24.0;
 
@@ -278,7 +280,7 @@ fn pin(x: f64, h: f64, reach: f64) -> Option<Pin> {
 /// Holds of the near and the far hand on the side of a window.
 pub(super) fn holds(p: &Pet) -> [Option<Pin>; 2] {
     let w = wall(p);
-    let reach = ease(p.state_time / 0.16);
+    let reach = ease(p.state_time / GRASP);
     let [near, far] = palms(p, &w);
     [
         pin(w.edge + 7.0 * near.1 - 5.0 * near.2, near.0, reach),
@@ -296,7 +298,7 @@ pub(super) fn pins(p: &Pet) -> Pins {
     match p.state {
         State::Climb => {
             let w = wall(p);
-            let reach = ease(p.state_time / 0.16);
+            let reach = ease(p.state_time / GRASP);
             let [near, far] = palms(p, &w);
             if p.climb_front {
                 // Off the rim again before the feet get there.
