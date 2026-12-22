@@ -132,12 +132,21 @@ their slugs keep working as aliases for `--activity`.
 - `rig/variants.rs`: which way a pet does an action. `Cast::pick(id, action, weights)` when
   the action starts, `variant(pet, action)` when it is drawn. It depends on the id and on how
   often this pet has done it, never repeats itself twice in a row, and is 0 for a pet that is
-  only shown. `Pet::show_variant` fixes it for previews and tests.
-- `rig/finish.rs`: from the first grip on a rim to standing on top, four ways (somersault,
-  vault, pull-up, clumsy). Tracks are places of the window, not of the pet: the picture is on
-  top after about 0.6 s and waits there for the engine, which moves as before. The engine only
-  reports the free height over the rim (`rig_room`) and a window that moves (`rig_shaken`).
-  Hands are pins on the edge, also while the whole picture turns.
+  only shown. The `Cast` belongs to the engine (`Pet::cast`). `Pet::show_variant` fixes it for previews and tests.
+- `engine_climb.rs`: from the first grip on a rim to standing on top. The engine picks one of
+  four ways (somersault, vault, pull-up, clumsy) when the rim comes down past 75 px over the
+  feet, and keeps `ClimbFinish` (way, time of the grip, window). Its place is a function of
+  that time, at the `Pace` of the way: the feet wait through the dip (`hold`), are at the rim
+  at `up` (`Climb` becomes `Ledge`) and on the window at `land`. 0.12 s later the pet is `Idle`.
+  Anything that changes the state or the window ends it; a route that is cleared does not.
+- `rig/finish.rs` draws the same ways. Tracks are places of the window; the picture makes up
+  for the difference to the engine, which knows nothing of the arc above the rim. After the
+  landing `Memory::finish` keeps the flourish going in `Idle` until 2 s after the grip, as long
+  as the pet does not move by itself. Hands are pins on the edge, also while the whole picture
+  turns. The canvas ends 24 px under the feet: after a change of a track or a pace look at
+  `the_picture_of_a_finish_stays_on_the_canvas_and_lands_with_the_engine`.
+- A rim that is lower than the raised hands at the start has no finish: `climb::climb` and
+  `climb::ledge` step over it.
 - `rig/rest.rs`: sitting, sleeping, getting up. `Rest` remembers how deep the last picture
   was, so nothing stands up between two rests.
 - Climbing limbs run on the climbed distance (`climb::grab`), so holds stay on the window
@@ -195,23 +204,12 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 ## Open work after the merge of the scene branch
 
 1. The merge is verified: fmt, clippy and all tests on Windows and Linux (31fc43a).
-2. **The engine follows the finish of a climb.** The picture is on top about a second before
-   the engine, so clicks and commands use the old place. Intended design, nothing written yet:
-   - When the hands take the rim (`finish::GRIP`), the engine picks the way and keeps its start
-     time and two times per way: `up` (feet at the height of the rim) and `land`. Proposed
-     seconds: somersault 0.22/0.54, vault 0.22/0.44, pull 0.36/0.62, clumsy 0.50/1.20.
-   - Until `up` the state stays `Climb`, with x fixed at the side; then `Ledge` at the height
-     of the rim, with x going inwards until `land`; about 0.12 s later `Idle`. The arc above
-     the rim stays a matter of the picture, so a cancelled climb never leaves the pet in the
-     air. Positions are functions of the time, not sums of steps.
-   - The flourish after the landing goes on in `Idle` as long as the pet stands there. Then
-     `finish::follow` must run before `Memory::catch_up`, or its end is a pop.
-   - The support check that lets go of a window shorter than the reach must keep its exception
-     for a climb from below.
-   - Engine tests that contain the old timing: `corner_load_and_transfer_use_a_weighted_arc_on_both_sides`,
-     `corner_grip_manual_climb_shifts_weight_onto_the_window`,
-     `approach_climb_and_rollover_have_no_position_snap_at_any_scale` (speed limits); the
-     exploration route must still pass through `Approach` after `Ledge`.
+2. Done: the engine follows the finish of a climb. What is left of it:
+   - A climb that is interrupted in the middle of a somersault or a vault shows the body
+     upright in the next picture: a hand-off knows no turn of the whole picture.
+   - `life_cycle_roams_rests_naps_and_roams_again` depends on luck and fails with the new
+     timing (home after 1883 s of the 1600 allowed; 865 s before). Over 300 seeds the pet is
+     home in time in 76% of the runs, before in 84%.
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
    - Done: bounce of a thrown pet above the ground.
    - Done: sideways jump of a thrown pet that lands on its feet.

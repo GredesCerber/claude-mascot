@@ -13,7 +13,7 @@ const ACTIONS: usize = 1;
 
 /// What this pet does now, and how often it has done it.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Cast {
+pub(crate) struct Cast {
     now: [u8; ACTIONS],
     times: [u16; ACTIONS],
     /// Chosen from outside, for every action.
@@ -22,7 +22,7 @@ pub(super) struct Cast {
 
 /// Which way the pet does `action` at the moment.
 pub(crate) fn variant(p: &Pet, action: Action) -> usize {
-    let cast = &p.rig.cast;
+    let cast = &p.cast;
     usize::from(cast.fixed.unwrap_or(cast.now[action as usize]))
 }
 
@@ -67,6 +67,6 @@ impl Pet {
     /// Do everything in one given way: previews, comparisons and tests.
     #[doc(hidden)]
     pub fn show_variant(&mut self, variant: Option<usize>) {
-        self.rig.cast.fixed = variant.map(|v| v.min(255) as u8);
+        self.cast.fixed = variant.map(|v| v.min(255) as u8);
     }
 }

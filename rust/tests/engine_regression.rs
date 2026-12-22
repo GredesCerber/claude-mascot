@@ -1236,37 +1236,44 @@ fn a_paw_holds_the_visible_rim_and_then_the_pet_stands_on_it() {
             p.display_scale = scale;
             p.squash = 1.;
             approach_manual_climb(&mut p, &mut w);
-            for gap in [69., 37., 18., 4.] {
-                // Both a moving window and a moving right edge on resize.
-                w.windows[0].rect.x += 3.;
-                w.windows[0].rect.w += 2.;
-                for _ in 0..240 {
-                    step(&mut p, &w, 1);
-                    assert_eq!(p.state, State::Climb);
-                    if (p.pos.y - 300.) / scale <= gap {
-                        break;
-                    }
-                }
-                assert!((p.pos.y - 300.) / scale <= gap);
+            let mut check = |p: &Pet, w: &World, stands: bool| {
                 let edge = if side < 0. {
                     w.windows[0].rect.x
                 } else {
                     w.windows[0].rect.right()
                 };
-                let frame = renderer.frame_scaled(&p, false, scale);
+                let frame = renderer.frame_scaled(p, false, scale);
                 let solid = |inwards: f64, up: f64| {
                     let x = FEET_X * scale + edge - p.pos.x - side * inwards * scale;
                     let y = FEET_Y * scale + 300. - p.pos.y - up * scale;
                     frame.pixels[y.round() as usize * frame.width + x.round() as usize] >> 24 != 0
                 };
-                let place = format!("scale {scale}, side {side}, gap {gap}");
-                if gap > 60. {
-                    assert!(solid(5., 0.), "no grip: {place}");
-                } else {
-                    // The picture is on top before the engine is.
+                let place = format!("scale {scale}, side {side}, {:?}", p.pos);
+                if stands {
                     assert!(solid(24., 30.) && !solid(-20., -20.), "{place}");
+                } else {
+                    assert!(solid(5., 0.), "no grip: {place}");
                 }
+            };
+            while (p.pos.y - 300.) / scale > 76. {
+                step(&mut p, &w, 1);
+                assert_eq!(p.state, State::Climb);
             }
+            // Both hands are on the rim: a moving window and a moving right
+            // edge on resize take them along.
+            step(&mut p, &w, 5);
+            for _ in 0..3 {
+                w.windows[0].rect.x += 3.;
+                w.windows[0].rect.w += 2.;
+                step(&mut p, &w, 1);
+                assert_eq!(p.state, State::Climb);
+                check(&p, &w, false);
+            }
+            for _ in 0..90 {
+                step(&mut p, &w, 1);
+            }
+            assert_eq!((p.state, p.pos.y), (State::Idle, 300.));
+            check(&p, &w, true);
             p.drag_to(Vec2::new(420., 440.));
             assert!(p.dragging);
             assert_eq!(p.state, State::Thrown);
@@ -1295,57 +1302,39 @@ fn corner_grip_manual_climb_shifts_weight_onto_the_window() {
 }
 
 #[test]
-fn corner_load_and_transfer_use_a_weighted_arc_on_both_sides() {
+fn every_way_over_a_corner_is_an_eased_arc_on_both_sides() {
     for start in [260., 700.] {
-        let mut w = world();
-        w.windows
-            .push(window(41, Rect::new(200., 300., 550., 320.)));
-        let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 385.));
-        approach_manual_climb(&mut p, &mut w);
-        let mut observed = [0_f64; 3];
-        let mut travel = Vec::new();
-        for _ in 0..420 {
-            let before = p.pos;
-            p.update(1. / 120., &w);
-            let dy = (p.pos.y - before.y).abs();
-            let dx = (p.pos.x - before.x).abs();
-            if p.state == State::Climb {
-                let gap = p.pos.y - 300.;
-                for (i, zone) in [77.0..82., 56.5..59.5, 23.0..27.].iter().enumerate() {
-                    if zone.contains(&gap) {
-                        observed[i] = observed[i].max(dy);
-                    }
+        for way in 0..4 {
+            let mut w = world();
+            w.windows
+                .push(window(41, Rect::new(200., 300., 550., 320.)));
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(start, 385.));
+            p.show_variant(Some(way));
+            approach_manual_climb(&mut p, &mut w);
+            let mut rise = Vec::new();
+            let mut travel = Vec::new();
+            for _ in 0..420 {
+                let before = p.pos;
+                p.update(1. / 120., &w);
+                match p.state {
+                    State::Climb if p.pos.y < 375. => rise.push(before.y - p.pos.y),
+                    State::Ledge => travel.push((p.pos.x - before.x).abs()),
+                    State::Idle => break,
+                    _ => {}
                 }
             }
-            if p.state == State::Ledge {
-                travel.push(dx);
-            }
-            if p.state == State::Idle {
-                break;
-            }
+            assert_eq!(p.state, State::Idle);
+            assert_eq!(p.pos.y, 300.);
+            // Off the wall and up without a jerk, straight into the way in.
+            assert!(rise[0] < 2., "{way}: snapped up by {}", rise[0]);
+            let fast = rise.iter().copied().fold(0., f64::max);
+            assert!((1.0..12.).contains(&fast), "{way}: {fast}");
+            let fast = travel.iter().copied().fold(0., f64::max);
+            assert!((0.8..4.).contains(&fast), "{way}: {fast}");
+            assert!(travel[..2].iter().all(|v| *v < fast / 2.), "{way}");
+            assert!(travel.last().unwrap() < &0.01, "{way}: no rest on top");
+            assert!((travel.iter().sum::<f64>() - 48.).abs() < 0.02);
         }
-        assert_eq!(p.state, State::Idle);
-        assert!(observed.iter().all(|&v| v > 0.));
-        assert!(
-            observed[1] < observed[0] * 0.5,
-            "no visible loading of the wrist"
-        );
-        assert!(
-            observed[2] > 2. * observed[1],
-            "no acceleration after taking the load"
-        );
-        assert!(travel.len() > 50);
-        assert!(travel[..6].iter().all(|&v| v < 0.01), "no pause on the rim");
-        let fast = travel[26..35].iter().copied().fold(0., f64::max);
-        assert!(
-            (0.9..1.6).contains(&fast),
-            "transfer stalled or snapped: {fast}"
-        );
-        assert!(
-            travel.last().unwrap() < &0.15,
-            "transfer does not ease to rest"
-        );
-        assert!((travel.iter().sum::<f64>() - 48.).abs() < 0.02);
     }
 }
 

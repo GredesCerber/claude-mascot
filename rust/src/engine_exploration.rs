@@ -84,7 +84,7 @@ impl Pet {
             State::Approach | State::Crouch | State::LookAround
         ) {
             self.set_state(State::Idle, 0.0);
-        } else if self.state == State::Climb {
+        } else if self.state == State::Climb && self.climb_finish().is_none() {
             self.surface = None;
             self.surface_id = None;
             self.surface_prev = None;
@@ -97,6 +97,10 @@ impl Pet {
         self.exploration_route = None;
         self.target = None;
         self.explore_cooldown = self.explore_cooldown.max(3.0);
+        if self.climb_finish().is_some() {
+            // Half over the rim it goes on by itself.
+            return;
+        }
         if matches!(
             self.state,
             State::Approach | State::Crouch | State::Climb | State::Ledge | State::LookAround
@@ -682,6 +686,17 @@ impl Pet {
                     self.abort_exploration(world);
                     return false;
                 }
+                if self.corner_rollover {
+                    // The same way over the rim as for any other climb. The
+                    // route has nothing left to do once the pet stands on top.
+                    if self.rolled_over() {
+                        self.target = None;
+                    } else {
+                        route.phase = Phase::Rollover(plan);
+                        self.exploration_route = Some(route);
+                    }
+                    return false;
+                }
                 let x = if let Some(fraction) = plan.face_fraction {
                     rect.x + rect.w * fraction
                 } else if plan.side < 0.0 {
@@ -689,15 +704,8 @@ impl Pet {
                 } else {
                     rect.right() - BODY_HALF_WIDTH * scale - 1.0
                 };
-                // Keep the outward-facing hand braced until the root crosses the rim.
-                let edge = if plan.side < 0. { rect.x } else { rect.right() };
-                if self.corner_rollover && (self.pos.x - edge) * plan.side >= -10. * scale {
-                    self.pos.x -= plan.side * WALK_SPEED * dt;
-                    self.vel = Vec2::default();
-                } else {
-                    self.set_state(State::Approach, 0.0);
-                    self.walk_route_toward(x, dt);
-                }
+                self.set_state(State::Approach, 0.0);
+                self.walk_route_toward(x, dt);
                 if (self.pos.x - x).abs() < 0.1 {
                     self.vel = Vec2::default();
                     self.target = None;
@@ -917,7 +925,7 @@ fn scene_hash(world: &World) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{Command, Skin};
+    use crate::engine::{Command, Skin, GRIP};
     use crate::WindowInfo;
     const DT: f64 = 1.0 / 240.0;
     fn window(id: usize, rect: Rect) -> WindowInfo {
@@ -1410,15 +1418,15 @@ mod tests {
             assert_eq!(p.vel, Vec2::default());
         }
     }
-    #[test]
-    fn clearing_route_mid_ledge_preserves_walking_speed() {
-        for (seed, start, edge, side) in [
+    /// Pets on a route up either side of a window, with the edge and the side.
+    fn side_routes(w: &World) -> Vec<(Pet, f64, f64)> {
+        [
             (7, 1350., 1250., 1.),
             (11, 1350., 1250., 1.),
             (11, 400., 600., -1.),
-        ] {
-            let mut w = world();
-            w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+        ]
+        .into_iter()
+        .map(|(seed, start, edge, side)| {
             let mut p = Pet::new(seed, Skin::Claude, Vec2::new(start, 1000.));
             p.state = State::Idle;
             let plan = ClimbPlan {
@@ -1428,68 +1436,80 @@ mod tests {
                 hop: 0.,
                 face_fraction: None,
             };
-            assert!(p.begin_climb_route(plan, &w));
-            for _ in 0..4000 {
-                p.update(DT, &w);
-                if p.state == State::Ledge && p.state_time > 0.35 {
-                    break;
+            assert!(p.begin_climb_route(plan, w));
+            (p, edge, side)
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_route_cleared_or_aborted_mid_finish_ends_in_the_same_place() {
+        let mut w = world();
+        w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+        for after in [0.0, 0.1, 0.2, 0.35, 0.5, 1.0] {
+            for (start, edge, side) in side_routes(&w) {
+                for way in 0..4 {
+                    let mut p = start.clone();
+                    p.show_variant(Some(way));
+                    while p.climb_finish().is_none_or(|f| p.time - f.at < after) {
+                        p.update(DT, &w);
+                        if p.state == State::Idle {
+                            break;
+                        }
+                    }
+                    if p.state == State::Idle {
+                        continue; // This way was over before.
+                    }
+                    let (mut cleared, mut aborted) = (p.clone(), p.clone());
+                    cleared.clear_exploration();
+                    // Turned off in the settings.
+                    aborted.auto_activities = false;
+                    while p.state != State::Idle {
+                        for p in [&mut p, &mut cleared, &mut aborted] {
+                            p.update(DT, &w);
+                        }
+                        assert!(cleared.exploration_route.is_none());
+                        assert!(aborted.exploration_route.is_none());
+                        assert_eq!((p.pos, p.state), (cleared.pos, cleared.state));
+                        assert_eq!((p.pos, p.state), (aborted.pos, aborted.state));
+                    }
+                    assert_eq!(p.pos.y, 690.);
+                    assert!((p.pos.x - edge + side * BODY_HALF_WIDTH).abs() < 1e-6);
                 }
             }
-            assert_eq!(p.state, State::Ledge);
-            assert!((p.pos.x - edge) * side > 0.);
-            p.clear_exploration();
-            for _ in 0..300 {
-                let x = p.pos.x;
-                p.update(DT, &w);
-                assert!((p.pos.x - x).abs() <= WALK_SPEED * DT + 1e-6);
-                if p.state != State::Ledge {
-                    break;
-                }
-            }
-            assert_eq!(p.state, State::Idle);
-            assert!((p.pos.x - edge) * side < 0.);
         }
     }
 
     #[test]
-    fn exploration_grips_until_inside_either_rim() {
-        for (seed, start, edge, side) in [
-            (7, 1350., 1250., 1.),
-            (11, 1350., 1250., 1.),
-            (11, 400., 600., -1.),
-        ] {
-            let mut w = world();
-            w.windows[0].rect = Rect::new(600., 690., 650., 310.);
-            let mut p = Pet::new(seed, Skin::Claude, Vec2::new(start, 1000.));
-            p.state = State::Idle;
-            let plan = ClimbPlan {
-                window_id: 77,
-                side,
-                approach_x: edge + side * BODY_HALF_WIDTH,
-                hop: 0.,
-                face_fraction: None,
-            };
-            assert!(p.begin_climb_route(plan, &w));
-            let mut pose_x = p.pos.x;
+    fn a_route_goes_over_either_rim_in_one_movement_and_ends_on_top() {
+        let mut w = world();
+        w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+        for (mut p, edge, side) in side_routes(&w) {
+            let mut states = vec![p.state];
             let mut held = false;
-            for tick in 1..=4000 {
+            for _ in 0..4000 {
                 p.update(DT, &w);
-                assert!((p.pos.x - pose_x).abs() < 35.);
-                if tick % 20 == 0 {
-                    pose_x = p.pos.x;
+                if states.last() != Some(&p.state) {
+                    states.push(p.state);
                 }
-                if p.pos.y == 690. && (p.pos.x - edge) * side >= 0. {
-                    assert_eq!(p.state, State::Ledge);
-                    assert_eq!(p.facing, side);
+                let inside = (edge - p.pos.x) * side;
+                if p.state == State::Ledge {
+                    assert_eq!((p.pos.y, p.facing), (690., side));
                     assert!(p.corner_grip().is_some());
-                    held = true;
+                    held |= inside <= 0.;
+                    // Until it stands there, the route owns the pet.
+                    let on_top = (inside - BODY_HALF_WIDTH).abs() < 1e-6;
+                    assert!(on_top || p.exploration_route.is_some());
                 }
-                if held && p.state == State::Approach {
+                if p.state == State::Idle {
                     break;
                 }
             }
-            assert!(held && p.state == State::Approach);
-            assert!((p.pos.x - edge) * side < 0.);
+            assert!(held && p.exploration_route.is_none() && p.target.is_none());
+            assert_eq!(
+                states,
+                [State::Approach, State::Climb, State::Ledge, State::Idle]
+            );
         }
     }
     #[test]
@@ -1513,13 +1533,19 @@ mod tests {
             for _ in 0..6000 {
                 let old = p.pos;
                 p.update(DT, &w);
+                // Over the rim it is as quick as its picture, but on the way.
+                let finish = p.climb_finish().map(|f| f.pace());
+                let (across, up) = finish.map_or((WALK_SPEED, 65.0), |pace| {
+                    let across = 1.5 * 48.0 * scale / (pace.land - pace.up);
+                    (across, 1.5 * GRIP * scale / (pace.up - pace.hold))
+                });
                 assert!(
-                    (p.pos.x - old.x).abs() <= WALK_SPEED * DT + 1e-6,
+                    (p.pos.x - old.x).abs() <= across * DT + 1e-6,
                     "horizontal teleport at {scale}: {:?}",
                     p.state
                 );
                 assert!(
-                    (p.pos.y - old.y).abs() <= 65.0 * DT + 1e-6,
+                    (p.pos.y - old.y).abs() <= up * DT + 1e-6,
                     "vertical teleport at {scale}: {:?}",
                     p.state
                 );

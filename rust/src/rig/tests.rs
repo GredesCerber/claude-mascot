@@ -1391,7 +1391,7 @@ fn every_way_over_the_rim_is_smooth_and_ends_on_planted_feet() {
                 let Some(from) = began.filter(|from| p.time > from + late) else {
                     return;
                 };
-                // On top long before the engine is, and it does not slide.
+                // On top, and it does not slide.
                 let rect = w.windows[0].rect;
                 for (i, foot) in now.0.feet.iter().enumerate() {
                     let at = Vec2::new(
@@ -1468,6 +1468,163 @@ fn hands_hold_the_rim_and_the_whole_turn_fits_the_canvas() {
     }
 }
 
+/// Up the side of a window, from `gap` sprite pixels under its rim, until the
+/// pet has stood on top for a while.
+fn over_rim(
+    scale: f64,
+    side: f64,
+    gap: f64,
+    way: Option<usize>,
+    mut see: impl FnMut(&Pet, &World),
+) -> Pet {
+    let mut w = world();
+    w.windows = vec![crate::WindowInfo {
+        rect: crate::Rect::new(700.0, 500.0, 500.0, 540.0),
+        ..window(0.0)
+    }];
+    let edge = if side < 0.0 { 700.0 } else { 1200.0 };
+    let mut p = pet(State::Idle);
+    p.display_scale = scale;
+    p.pos = Vec2::new(edge + side * 24.0 * scale, 500.0 + gap * scale);
+    p.show_variant(way);
+    p.command(Command::Climb, &w);
+    assert_eq!(p.state, State::Climb);
+    while p.state != State::Idle || p.state_time < 2.0 {
+        p.update(STEP, &w);
+        p.bubble = None;
+        see(&p, &w);
+        assert!(p.time < 9.0);
+    }
+    p
+}
+
+/// Rows from the feet down to the lowest painted one.
+fn depth(renderer: &mut Renderer, p: &Pet) -> i64 {
+    let c = renderer.frame(p, false);
+    let low = c.pixels.iter().rposition(|&v| v != 0).unwrap() / WIDTH;
+    low as i64 + 1 - FEET_Y as i64
+}
+
+/// The canvas ends 24 px under the feet.
+const UNDER: i64 = (HEIGHT - FEET_Y as usize) as i64;
+
+#[test]
+fn the_picture_of_a_finish_stays_on_the_canvas_and_lands_with_the_engine() {
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 1.5, 2.0, 3.0] {
+        for (side, way) in [(-1.0, 0), (1.0, 1), (-1.0, 2), (1.0, 3)] {
+            let (mut deep, mut landed) = (0, 0);
+            over_rim(scale, side, 100.0, Some(way), |p, _| {
+                let Some(t) = finish::since(p) else { return };
+                let low = depth(&mut renderer, p);
+                deep = deep.max(low);
+                assert!(low < UNDER - 4, "{scale} {way} at {t}: {low}");
+                let Some(gap) = finish::gap(p).filter(|_| p.rig.finish.unwrap().landed(p.time))
+                else {
+                    return;
+                };
+                landed += 1;
+                assert!(gap.x.hypot(gap.y) <= 1.0, "{scale} {way} at {t}: {gap:?}");
+            });
+            assert!(deep > 0 && landed > 180, "{way}: {deep} {landed}");
+        }
+    }
+}
+
+#[test]
+fn a_rim_below_the_raised_hands_is_stepped_over_on_the_canvas() {
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for gap in [30.0, 40.0, 50.0, 60.0, 70.0] {
+            let mut before: Option<(Pose, f64)> = None;
+            over_rim(scale, 1.0, gap, None, |p, _| {
+                assert!(finish::since(p).is_none());
+                let low = depth(&mut renderer, p);
+                assert!(low < UNDER / 2, "{scale} {gap} {:?}: {low}", p.state);
+                let now = shown(p);
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(
+                        far < 4.0,
+                        "{scale} {gap} {:?} {}: {far}",
+                        p.state,
+                        p.state_time
+                    );
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn a_flourish_ends_softly_and_at_once_when_the_pet_walks_off() {
+    for scale in [0.75, 1.0, 3.0] {
+        for way in 0..4 {
+            let mut before: Option<(Pose, f64)> = None;
+            let mut longest = 0.0_f64;
+            let mut low = 0;
+            over_rim(scale, 1.0, 90.0, Some(way), |p, _| {
+                let now = shown(p);
+                let old = before.replace(now);
+                let since = finish::since(p);
+                longest = longest.max(since.unwrap_or(0.0));
+                // From the end of the clowning on it only stands there.
+                if p.state == State::Idle && since.is_none_or(|t| t > 1.8) {
+                    let far = pop(old.unwrap(), now);
+                    assert!(far < 1.0, "{scale} {way} {}: {far}", p.state_time);
+                    low += usize::from(since.is_none() && now.0.y < -4.0);
+                }
+            });
+            // The one that sat down where it fell gets up like any other.
+            assert_eq!((30..120).contains(&low), way == 3, "{way}: {low}");
+            assert!((1.9..2.05).contains(&longest), "{way}: {longest}");
+        }
+    }
+    // Called away in the middle of it.
+    let mut left = None;
+    over_rim(1.0, 1.0, 90.0, Some(0), |p, w| {
+        if p.state == State::Idle && left.is_none() && finish::since(p).is_some_and(|t| t > 0.9) {
+            let mut p = p.clone();
+            let mut before = shown(&p);
+            p.set_state_for_test(State::Walk);
+            for _ in 0..120 {
+                p.update(STEP, w);
+                assert!(finish::since(&p).is_none());
+                let now = shown(&p);
+                assert!(pop(before, now) < 5.5);
+                before = now;
+            }
+            left = Some(p.pos.x);
+        }
+    });
+    assert!(left.is_some());
+}
+
+#[test]
+fn a_flourish_goes_along_with_a_dragged_window() {
+    let mut w = world();
+    w.windows = vec![crate::WindowInfo {
+        rect: crate::Rect::new(700.0, 500.0, 500.0, 540.0),
+        ..window(0.0)
+    }];
+    let mut p = pet(State::Idle);
+    p.pos = Vec2::new(1224.0, 590.0);
+    p.show_variant(Some(0));
+    p.command(Command::Climb, &w);
+    let mut last = 0.0;
+    while p.state != State::Idle || finish::since(&p).is_some() {
+        // Dragged and at the end of it pulled wider.
+        w.windows[0].rect.x += 1.0;
+        w.windows[0].rect.w += f64::from(u8::from(p.state == State::Idle));
+        p.update(STEP, &w);
+        if let Some(t) = finish::since(&p) {
+            last = t;
+        }
+        assert!(p.time < 9.0);
+    }
+    assert!((1.9..2.05).contains(&last), "{last}");
+}
+
 #[test]
 fn ways_are_varied_repeatable_and_ask_for_room() {
     use variants::{variant, Action, Cast};
@@ -1475,14 +1632,13 @@ fn ways_are_varied_repeatable_and_ask_for_room() {
     for id in 1..=40 {
         let mut p = pet(State::Climb);
         p.id = id;
-        p.rig.room = Some(400.0);
-        let ways = finish::ways(&p);
+        let ways = p.climb_ways(400.0);
         let play = || {
             let mut cast = Cast::default();
             (0..60).map(move |_| {
                 cast.pick(id, Action::Climb, &ways);
                 let mut p = pet(State::Climb);
-                p.rig.cast = cast;
+                p.cast = cast;
                 variant(&p, Action::Climb)
             })
         };
@@ -1493,14 +1649,12 @@ fn ways_are_varied_repeatable_and_ask_for_room() {
             all[way] += 1;
         }
         // No room, or a window on the move: hands on the rim and up.
-        p.rig.room = Some(60.0);
-        assert_eq!(finish::ways(&p)[..2], [0, 0]);
-        p.rig.room = Some(400.0);
-        p.rig.shaken = Some(p.time);
-        let ways = finish::ways(&p);
+        assert_eq!(p.climb_ways(60.0)[..2], [0, 0]);
+        p.climb_shaken = Some(p.time);
+        let ways = p.climb_ways(400.0);
         assert!(ways[0] + ways[1] + ways[3] == 0 && ways[2] > 0);
         for _ in 0..3 {
-            p.rig.cast.pick(id, Action::Climb, &ways);
+            p.cast.pick(id, Action::Climb, &ways);
             assert_eq!(variant(&p, Action::Climb), 2);
         }
     }
