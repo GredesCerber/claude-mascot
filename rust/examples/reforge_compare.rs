@@ -161,6 +161,7 @@ impl Gif {
     }
 }
 
+#[derive(Clone)]
 struct Clip {
     name: &'static str,
     seconds: f64,
@@ -358,9 +359,12 @@ fn compare(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) 
 /// One pet per panel at the given scales: old above, new below.
 fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -> Result<()> {
     let mut runs: Vec<Vec<Pet>> = Vec::new();
-    for scale in [0.75, 2.0] {
+    for scale in [0.75_f64, 2.0] {
         let mut pets = Vec::new();
-        play(clip, 1, scale, |p| {
+        // A big pet needs a wider room between the same two walls.
+        let mut clip = clip.clone();
+        clip.area.w *= scale.max(1.0) * 1.3;
+        play(&clip, 1, scale, |p| {
             pets.push(p.clone());
             Ok(())
         })?;

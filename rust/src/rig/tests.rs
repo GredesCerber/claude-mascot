@@ -335,8 +335,10 @@ fn states_hand_over_without_a_pop_and_limbs_stay_attached() {
                         p.state
                     );
                 }
+                // On the touch the hands drop with the head at once.
+                let limit = if landing { 14.0 } else { 4.5 };
                 for hand in d.hands {
-                    assert!(hand.x.max(hand.y) < 4.5, "{id} {tick} {state:?}: {d:?}");
+                    assert!(hand.x.max(hand.y) < limit, "{id} {tick} {state:?}: {d:?}");
                 }
             }
             before = Some((now, p.state, p.facing));

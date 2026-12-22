@@ -85,6 +85,20 @@ their slugs keep working as aliases for `--activity`.
   menu, the Gallery and automatic choice. The last PR renumbers, replaces the literal `78`
   and adds slug aliases.
 
+## Code map (batch 1)
+
+- `rust/src/rig/mod.rs`: `Pose`, `Memory` in `Pet` (the pose being left, two springs), the
+  hand-off, `owns()` (which states and scenes the rig draws), `grip()` (the engine's pin).
+  Move a state over by adding it to `owns()` and `target()`, and by giving `outgoing()` a
+  rough shape as long as its old drawing can hand over to a new one.
+- `rust/src/rig/acts.rs`: targets of the base states. `rig/coffee.rs`: a scene as keyframe
+  tables plus its prop drawer; the pattern for batch 5. `rig/draw.rs`: the drawer.
+- Units are sprite pixels at 100%, x forward, y up; only the drawer rounds and mirrors.
+- `Renderer::old_drawing` draws everything the old way (comparisons only).
+  `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
+- GIFs: `cargo run --release --example reforge_compare -- OUTPUT [CLIP ...]`; the clip `cost`
+  prints the time per frame, old and new.
+
 ## Batches
 
 1. Rig, Idle, Walk, Jump/Fall/Land, Hold (cursor pin), Coffee. Proves every part once.

@@ -180,7 +180,7 @@ const TRAIL: f64 = 0.06;
 
 /// World distance of a full step cycle. A big pet takes longer, slower steps.
 pub(crate) fn cycle(p: &Pet) -> f64 {
-    [36.0, 34.0, 42.0, 38.0][p.motion_profile()] * scale(p).powf(0.8)
+    [33.0, 31.0, 38.0, 35.0][p.motion_profile()] * scale(p).powf(0.8)
 }
 
 pub(super) fn walk(p: &Pet) -> Pose {
@@ -323,7 +323,7 @@ pub(super) fn land(p: &Pet) -> Pose {
     let c = curve(
         t,
         &[
-            (0.0, 0.62),
+            (0.0, 0.78),
             (0.04, 1.0),
             (0.085, 0.94),
             (0.21, -0.42),

@@ -305,6 +305,10 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         // Touchdown compresses at once; only the limbs trail behind it.
         (pose.sq, pose.y) = (to.sq, to.y);
         pose.squeeze = to.squeeze;
+        for hand in &mut pose.hands {
+            // Raised hands come down with the head they are next to.
+            hand.y = hand.y.min(14.0 * pose.sq);
+        }
     }
     if grounded || p.state == State::Land {
         // Feet that carried weight stay where they are in the world, then
