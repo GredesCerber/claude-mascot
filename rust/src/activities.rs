@@ -548,12 +548,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         42,
         "it-depends-sign",
-        "Dependency sign",
-        "Знак зависимости",
+        "It depends",
+        "Как посмотреть",
         Reflection,
-        "It depends on context!",
-        "Тут всё зависит от контекста!",
-        3.8
+        "Yes. No. It depends.",
+        "Да. Нет. Как посмотреть.",
+        6.9
     ),
     entry!(
         43,

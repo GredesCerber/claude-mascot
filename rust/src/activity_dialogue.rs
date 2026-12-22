@@ -296,10 +296,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // it-depends-sign
     &[
-        "Тут всё зависит от контекста!",
-        "Смотря с какой стороны",
-        "А тут есть нюанс",
-        "Надо сначала подумать",
+        "Да. Нет. Как посмотреть.",
+        "Даже весы пожали плечами.",
+        "Яблоко как яблоко. Или нет?",
+        "Подержу. Вот теперь точно.",
     ],
     // lab-science-testing
     &[
@@ -841,10 +841,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // it-depends-sign
     &[
-        "It all depends on the context!",
-        "Depends how you look at it",
-        "There's a little nuance here",
-        "Better think it through first",
+        "Yes. No. It depends.",
+        "Even the scales are shrugging.",
+        "An apple is an apple. Or is it?",
+        "I will hold it. Now it is exact.",
     ],
     // lab-science-testing
     &[

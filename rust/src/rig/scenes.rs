@@ -33,6 +33,7 @@ mod pipes;
 mod plant;
 mod plug;
 mod rocket;
+mod scales;
 mod servers;
 mod shield;
 #[cfg(test)]
@@ -117,6 +118,7 @@ pub(super) const SCENES: &[Scene] = &[
     shield::SCENE,
     flag::SCENE,
     banner::SCENE,
+    scales::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.
