@@ -688,12 +688,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         56,
         "repairing-with-tools",
-        "Repair tools",
-        "Инструменты ремонта",
+        "Repair",
+        "Ремонт",
         Building,
-        "Fixing my toy!",
-        "Починю игрушечную деталь!",
-        4.0
+        "Three leaks, two hands. And a head!",
+        "Три течи, две руки. И голова!",
+        7.0
     ),
     entry!(
         57,

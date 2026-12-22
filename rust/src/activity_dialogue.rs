@@ -394,10 +394,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // repairing-with-tools
     &[
-        "Починю игрушечную деталь!",
-        "Где мой маленький ключик?",
-        "Деталька, держись крепче",
-        "Мастер с лапками прибыл",
+        "Три течи, две руки. И голова!",
+        "Надо просто держать. Всегда.",
+        "Ой. Тут, оказывается, кран.",
+        "Починил! На пол не смотрите.",
     ],
     // reviewing-long-data-log
     &[
@@ -939,10 +939,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // repairing-with-tools
     &[
-        "I'll fix this toy part!",
-        "Where's my little wrench?",
-        "Hold on tight, little part",
-        "The crab repair crew is here",
+        "Three leaks, two hands. And a head!",
+        "I only need to hold it. Forever.",
+        "Oh. There was a tap.",
+        "Fixed! Nobody look at the floor.",
     ],
     // reviewing-long-data-log
     &[
