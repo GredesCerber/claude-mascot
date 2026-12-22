@@ -54,6 +54,7 @@ pub(super) struct Body {
     /// Center line the tilt turns around.
     pub center: i32,
     lean: f64,
+    skew: f64,
     pub sq: f64,
 }
 
@@ -73,7 +74,8 @@ impl Body {
             top,
             bottom,
             center,
-            lean: pose.lean.clamp(-0.3, 0.3),
+            lean: pose.lean.clamp(-0.45, 0.45),
+            skew: pose.skew.clamp(-0.45, 0.45),
             sq,
         }
     }
@@ -92,8 +94,40 @@ impl Body {
         px(self.lean * 0.85 * (cell - 5.5) * f64::from(self.width) / 12.0)
     }
 
-    /// Paint a horizontal band of the body, tilted with it.
+    /// How far a row of the body is moved forward by the shear.
+    pub fn slide(&self, y: i32) -> i32 {
+        if self.skew == 0.0 {
+            return 0;
+        }
+        let height = (self.bottom - self.top).max(1);
+        let row = ((y - self.top) * 8).div_euclid(height);
+        px(self.skew * (3.5 - f64::from(row)) * f64::from(height) / 8.0)
+    }
+
+    /// Paint a horizontal band of the body, tilted and sheared with it.
     fn band(&self, b: &mut Brush<'_>, x0: i32, x1: i32, y: i32, h: i32, color: u32) {
+        let mut from = y;
+        while from < y + h {
+            let shift = self.slide(from);
+            let mut to = from + 1;
+            while to < y + h && self.slide(to) == shift {
+                to += 1;
+            }
+            // Rows overlap: a tilted corner must not open a gap between them.
+            let more = (y + h - to).min(3);
+            self.row(b, (x0, x1), (from, to - from + more), shift, color);
+            from = to;
+        }
+    }
+
+    fn row(
+        &self,
+        b: &mut Brush<'_>,
+        (x0, x1): (i32, i32),
+        (y, h): (i32, i32),
+        shift: i32,
+        color: u32,
+    ) {
         let mut x = x0;
         while x < x1 {
             let drop = self.tilt(x);
@@ -101,7 +135,7 @@ impl Body {
             while end < x1 && self.tilt(end) == drop {
                 end += 1;
             }
-            b.rect(x, y + drop, end - x, h, color);
+            b.rect(x + shift, y + drop, end - x, h, color);
             x = end;
         }
     }
@@ -142,8 +176,9 @@ pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
     } else {
         body.right() - 1
     };
-    let shoulder = body.top + px(15.0 * body.sq) + body.tilt(edge);
-    let y = shoulder - px(pose.hands[side].y);
+    let line = body.top + px(15.0 * body.sq);
+    let y = line + body.tilt(edge) - px(pose.hands[side].y);
+    let shift = body.slide(line + 5);
     let over = px(pose.over[side].max(0.0));
     if over > 0 {
         // Laid over the body: the elbow stays outside.
@@ -153,14 +188,14 @@ pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
         } else {
             body.right() - over
         };
-        return (x, y, elbow + over);
+        return (x + shift, y, elbow + over);
     }
     let x = if side == 0 {
         body.left - width
     } else {
         body.right()
     };
-    (x, y, width)
+    (x + shift, y, width)
 }
 
 /// An arm in front of the body, outlined against it.
@@ -180,11 +215,7 @@ fn arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, color: u32) {
     let rest = y + px(pose.hands[side].y);
     b.rect(x, y, width, 10, color);
     // The upper arm keeps a moved hand on its shoulder.
-    let sleeve = if side == 0 {
-        body.left - CELL
-    } else {
-        body.right()
-    };
+    let sleeve = if side == 0 { x + width - CELL } else { x };
     if y + 10 < rest + 6 {
         b.rect(sleeve, y + 5, CELL, rest + 6 - (y + 5), color);
     } else if y > rest + 4 {
@@ -208,7 +239,8 @@ fn pinned_arm(
         (1.0, body.right() - 1)
     };
     let shoulder = Vec2::new(
-        f64::from(body.center) + out * (f64::from(body.width) / 2.0 - 4.0),
+        f64::from(body.center + body.slide(body.top + 12))
+            + out * (f64::from(body.width) / 2.0 - 4.0),
         f64::from(body.top + body.tilt(edge)) + 12.0,
     );
     let mut palm = Vec2::new(FEET_X + pin.at.x, FEET_Y + pin.at.y);
@@ -270,10 +302,11 @@ fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Pale
             body.right() - inset - CELL
         };
         let line = body.top + px(10.0 * body.sq);
-        let x = home + look_x;
-        let y = line + look_y + body.tilt(x + 2);
-        let ink = [(b'X', palette.eyes)];
         let eye = &pose.eyes[side];
+        let home = home + body.slide(line + 5);
+        let x = home + look_x + px(eye.roll.x);
+        let y = line + look_y + px(eye.roll.y) + body.tilt(x + 2);
+        let ink = [(b'X', palette.eyes)];
         let open = pose.open * eye.open;
         if eye.squeeze > 0.5 {
             b.sprite(
@@ -310,7 +343,10 @@ fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Pale
 /// Everything else stays with the body it moves with.
 pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
     let mut pose = pose(p);
-    let standing = !matches!(p.state, State::Jump | State::Fall | State::Hold);
+    let standing = !matches!(
+        p.state,
+        State::Jump | State::Fall | State::Thrown | State::Hold
+    );
     for foot in &mut pose.feet {
         if standing && foot.y.abs() < 0.3 {
             foot.x += snap * facing(p);
@@ -335,11 +371,18 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
             palette: &palette,
         });
     }
+    let dazed = p.state == State::Dizzy && !p.dragging;
+    if dazed {
+        super::air::stars(&mut b, &body, p, false);
+    }
     super::run::dust(&mut b, p);
     if pose.hidden <= 0.5 {
         let painted = scene.map_or([false; 2], |scene| (scene.hides)(t));
         let angry = p.satisfaction < 30.0;
         figure(&mut b, &body, &pose, &pins, painted, angry, &palette);
+    }
+    if dazed {
+        super::air::stars(&mut b, &body, p, true);
     }
     if let Some(scene) = scene {
         (scene.front)(&mut Stage {
@@ -373,9 +416,11 @@ fn figure(
     }
     for (i, toe) in TOES.into_iter().enumerate() {
         let hip = body.center + px(toe * f64::from(body.width) / BODY_W);
+        let drop = body.tilt(hip + 2);
+        let hip = hip + body.slide(body.bottom - 1);
         let sole = (CX + px(toe + pose.feet[i].x), GROUND - px(pose.feet[i].y));
         // One pixel under the belly, and never shorter than a visible paw.
-        let top = (body.bottom + body.tilt(hip + 2) - 2).min(sole.1 - 2);
+        let top = (body.bottom + drop - 2).min(sole.1 - 2);
         leg(b, (hip, top), sole, limbs.shadow);
     }
     let over = |side: usize| px(pose.over[side]) > 0;
@@ -391,7 +436,8 @@ fn figure(
     let height = body.bottom - body.top;
     let strip = px(5.0 * body.sq).max(3);
     let (left, right) = (body.left, body.right());
-    body.band(b, left, right, body.top, height - strip, palette.body);
+    // Down to the soles: the strip lies over it, without a seam in between.
+    body.band(b, left, right, body.top, height, palette.body);
     body.band(b, left, right, body.bottom - strip, strip, palette.shadow);
     let unit = f64::from(body.width) / 12.0;
     let shine = left + px(unit * (1.0 + 4.0 * (pose.shine + 1.0)));
@@ -424,7 +470,7 @@ fn figure(
         let color = (((170.0 * pose.cheeks.min(1.0)) as u32) << 24) | 0xFF8C96;
         for x in [left + 3, right - 10] {
             let y = body.top + px(23.0 * body.sq) + body.tilt(x + 3);
-            b.rect(x, y, 7, 4, color);
+            b.rect(x + body.slide(y), y, 7, 4, color);
         }
     }
     if pose.chin >= 0.5 {

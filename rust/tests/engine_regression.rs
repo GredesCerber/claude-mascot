@@ -1571,9 +1571,16 @@ fn body_drag_preserves_the_chosen_hit_and_lets_limbs_lag_on_either_side() {
             p.facing = side;
             p.display_scale = scale;
             let mut calm = p.clone();
-            let hit = Vec2::new(pos.x + side * 26. * scale, pos.y - 35. * scale);
-            for _ in 0..16 {
-                p.drag_from_pointer(pos, hit, Vec2::new(1500. * side, 0.));
+            // Near the middle: a pet held by its side hangs turned even at rest.
+            let hit = Vec2::new(pos.x + side * 8. * scale, pos.y - 45. * scale);
+            for n in 0..16 {
+                // A real pull that arrives at the place where the other hangs.
+                let back = f64::from(15 - n) * 5. * side * scale;
+                p.drag_from_pointer(
+                    Vec2::new(pos.x - back, pos.y),
+                    Vec2::new(hit.x - back, hit.y),
+                    Vec2::new(600. * side * scale, 0.),
+                );
                 calm.drag_from_pointer(pos, hit, Vec2::default());
                 p.update(1. / 120., &w);
                 calm.update(1. / 120., &w);
@@ -1590,10 +1597,11 @@ fn body_drag_preserves_the_chosen_hit_and_lets_limbs_lag_on_either_side() {
                     0,
                     "the clicked body pixel separates"
                 );
-                let y = ((FEET_Y - 6.) * scale).round() as usize;
+                // All of the legs: a turned body lifts one pair over the other.
+                let y = ((FEET_Y - 13.) * scale).round() as usize;
                 let mut total = 0.;
                 let mut n = 0;
-                for yy in y..((FEET_Y + 3.) * scale).ceil() as usize {
+                for yy in y..f.height {
                     for (xx, col) in f.pixels[yy * f.width..(yy + 1) * f.width]
                         .iter()
                         .enumerate()
@@ -1752,6 +1760,11 @@ fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
     regrabbed.update(0.02, &w);
     fresh.update(0.02, &w);
     assert_eq!(regrabbed.pos, new_root);
+    // The second grab grows out of what was shown, and forgets it soon.
+    for _ in 0..10 {
+        regrabbed.update(0.02, &w);
+        fresh.update(0.02, &w);
+    }
     let grabbed = renderer.frame_scaled(&regrabbed, false, 1.).pixels.clone();
     assert_eq!(grabbed, renderer.frame_scaled(&fresh, false, 1.).pixels);
     assert!(

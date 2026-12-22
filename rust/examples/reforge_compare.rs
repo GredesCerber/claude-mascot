@@ -344,6 +344,83 @@ fn clips() -> Vec<Clip> {
                 }
             },
         },
+        Clip {
+            name: "drag",
+            seconds: 7.0,
+            size: (260, 200),
+            area: wide,
+            start: Vec2::new(900.0, FLOOR),
+            follow: false,
+            script: |tick, p, _| {
+                // Picked up by the head, swung, held; then once more by the
+                // side; put down gently both times.
+                let t = tick as f64 / 240.0;
+                let (from, grip) = if t < 4.0 {
+                    (0.5, Vec2::new(4.0, -52.0))
+                } else {
+                    (4.5, Vec2::new(27.0, -42.0))
+                };
+                let feet = |t: f64| {
+                    let ease = |a: f64, b: f64| {
+                        let t = ((t - a) / (b - a)).clamp(0.0, 1.0);
+                        t * t * (3.0 - 2.0 * t)
+                    };
+                    if t < 4.0 {
+                        Vec2::new(
+                            900.0 + 110.0 * ease(1.0, 1.35) - 70.0 * ease(1.9, 2.2),
+                            FLOOR - 90.0 * ease(0.5, 0.8) + 72.0 * ease(3.1, 3.4),
+                        )
+                    } else {
+                        Vec2::new(940.0 + 40.0 * ease(5.0, 5.3), FLOOR - 80.0 * ease(4.5, 4.8))
+                    }
+                };
+                let held = (0.5..3.5).contains(&t) || (4.5..6.2).contains(&t);
+                if held && tick % 4 == 0 {
+                    let (now, old) = (feet(t), feet((t - 1.0 / 30.0).max(from)));
+                    p.drag_from_pointer(
+                        now,
+                        Vec2::new(now.x + grip.x, now.y + grip.y),
+                        Vec2::new((now.x - old.x) * 30.0, (now.y - old.y) * 30.0),
+                    );
+                } else if !held && p.dragging {
+                    p.release_from_pointer(Vec2::default());
+                }
+            },
+        },
+        Clip {
+            name: "throw",
+            seconds: 6.5,
+            size: (300, 230),
+            area: Rect::new(700.0, 0.0, 520.0, FLOOR),
+            start: Vec2::new(800.0, FLOOR),
+            follow: true,
+            script: |tick, p, _| {
+                // A toss, then a hard throw that rolls over and ends dizzy.
+                let t = tick as f64 / 240.0;
+                for (from, to, up, throw) in [
+                    (0.3, 0.6, 60.0, Vec2::new(420.0, -560.0)),
+                    (2.6, 2.9, 160.0, Vec2::new(-700.0, -1150.0)),
+                ] {
+                    if at(tick, from) {
+                        p.drag_from_pointer(
+                            p.pos,
+                            Vec2::new(p.pos.x, p.pos.y - 45.0),
+                            Vec2::default(),
+                        );
+                    } else if (from..to).contains(&t) && tick % 4 == 0 && p.dragging {
+                        let step = Vec2::new(throw.x * 0.02, -up / 18.0);
+                        let now = Vec2::new(p.pos.x + step.x * 0.3, p.pos.y + step.y);
+                        p.drag_from_pointer(
+                            now,
+                            Vec2::new(now.x, now.y - 45.0),
+                            Vec2::new(step.x * 60.0, step.y * 60.0),
+                        );
+                    } else if at(tick, to) {
+                        p.release_from_pointer(throw);
+                    }
+                }
+            },
+        },
     ]
 }
 

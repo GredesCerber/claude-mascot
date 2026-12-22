@@ -406,10 +406,6 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
             pose.cheeks = 1.0;
             pose.hands = [Vec2::new(0.0, 15.0); 2];
         }
-        State::Thrown => {
-            let lift = if p.dragging { -5.0 } else { 15.0 };
-            pose.hands = [Vec2::new(0.0, lift); 2];
-        }
         State::Sit | State::Peek | State::Ledge => pose.cheeks = 1.0,
         _ => {}
     }

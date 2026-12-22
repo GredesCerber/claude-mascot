@@ -13,6 +13,7 @@ use crate::social::SocialKind;
 use crate::Vec2;
 
 mod acts;
+mod air;
 mod coffee;
 mod draw;
 mod keys;
@@ -23,6 +24,7 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
+pub(crate) use air::turn;
 pub(crate) use draw::draw;
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
@@ -47,6 +49,8 @@ pub(crate) struct Eye {
     pub angry: f64,
     /// Half closed: unimpressed, focused.
     pub flat: f64,
+    /// This eye alone, off its place: x forward, y down.
+    pub roll: Vec2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +63,9 @@ pub(crate) struct Pose {
     pub sq: f64,
     /// Forward tilt: positive lowers the leading side.
     pub lean: f64,
+    /// Sideways shear: positive moves the head forward. The same `lean` and
+    /// `skew` together are a turn of the whole body.
+    pub skew: f64,
     /// Offset of every foot from its resting toe.
     pub feet: [Vec2; 4],
     /// Offset of every hand from rest: x outwards, y up.
@@ -89,6 +96,7 @@ impl Pose {
         y: 0.0,
         sq: 1.0,
         lean: 0.0,
+        skew: 0.0,
         feet: [Vec2 { x: 0.0, y: 0.0 }; 4],
         hands: [Vec2 { x: 0.0, y: 0.0 }; 2],
         look: Vec2 { x: 0.0, y: 0.0 },
@@ -99,6 +107,7 @@ impl Pose {
             squeeze: 0.0,
             angry: 0.0,
             flat: 0.0,
+            roll: Vec2 { x: 0.0, y: 0.0 },
         }; 2],
         cheeks: 0.0,
         shine: -1.0,
@@ -109,6 +118,19 @@ impl Pose {
         hidden: 0.0,
     };
 
+    /// No change in any channel.
+    const ZERO: Self = Self {
+        sq: 0.0,
+        open: 0.0,
+        eyes: [Eye {
+            open: 0.0,
+            ..Self::NEUTRAL.eyes[0]
+        }; 2],
+        shine: 0.0,
+        arm: [0.0; 2],
+        ..Self::NEUTRAL
+    };
+
     fn zip(self, o: Self, f: impl Fn(f64, f64) -> f64) -> Self {
         let v = |a: Vec2, b: Vec2| Vec2::new(f(a.x, b.x), f(a.y, b.y));
         let eye = |a: Eye, b: Eye| Eye {
@@ -117,12 +139,14 @@ impl Pose {
             squeeze: f(a.squeeze, b.squeeze),
             angry: f(a.angry, b.angry),
             flat: f(a.flat, b.flat),
+            roll: v(a.roll, b.roll),
         };
         Self {
             x: f(self.x, o.x),
             y: f(self.y, o.y),
             sq: f(self.sq, o.sq),
             lean: f(self.lean, o.lean),
+            skew: f(self.skew, o.skew),
             feet: std::array::from_fn(|i| v(self.feet[i], o.feet[i])),
             hands: std::array::from_fn(|i| v(self.hands[i], o.hands[i])),
             look: v(self.look, o.look),
@@ -148,12 +172,16 @@ impl Pose {
         Self {
             x: -self.x,
             lean: -self.lean,
+            skew: -self.skew,
             feet: std::array::from_fn(|i| flip(self.feet[3 - i])),
             hands: [self.hands[1], self.hands[0]],
             look: flip(self.look),
             shine: -self.shine,
             chin: 0.0,
-            eyes: [self.eyes[1], self.eyes[0]],
+            eyes: [1, 0].map(|i| Eye {
+                roll: flip(self.eyes[i].roll),
+                ..self.eyes[i]
+            }),
             over: [self.over[1], self.over[0]],
             arm: [self.arm[1], self.arm[0]],
             ..self
@@ -227,6 +255,21 @@ impl Spring {
             self.offset += self.speed * h;
         }
     }
+
+    /// A body on a short string whose upper end is moved by `way`. Here
+    /// `speed` is that of the body in the world: a hand moves in jumps of a
+    /// host frame, the body does not.
+    fn tow(&mut self, dt: f64, way: f64, omega: f64, damping: f64) {
+        const STRING: f64 = 48.0;
+        const FAST: f64 = 700.0;
+        let n = (dt * 240.0 - 1e-6).ceil().clamp(1.0, 24.0);
+        let h = dt / n;
+        for _ in 0..n as usize {
+            self.speed -= (omega * omega * self.offset + 2.0 * damping * omega * self.speed) * h;
+            self.speed = self.speed.clamp(-FAST, FAST);
+            self.offset = (self.offset + self.speed * h - way / n).clamp(-STRING, STRING);
+        }
+    }
 }
 
 /// What a picture shows. A change of any part is a hand-off.
@@ -236,23 +279,20 @@ struct Drawn {
     activity: Option<ActivityId>,
     /// Drawn by the rig; the old drawing is only known roughly.
     owned: bool,
+    /// Carried by the pointer.
+    held: bool,
 }
 
 impl Drawn {
     fn of(p: &Pet) -> Self {
-        // The drape of a released pet runs out into the plain fall by itself;
-        // a second hand-off behind it would only delay that.
-        let draped = p.state == State::Fall
-            && !p.dragging
-            && p.social.is_none()
-            && p.pointer_drag_appearance().is_some();
         Self {
             state: match p.state {
                 _ if creeping(p) => State::Walk,
                 state => drawn_as(state),
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
-            owned: owns(p) || draped,
+            owned: owns(p),
+            held: p.dragging,
         }
     }
 }
@@ -360,11 +400,15 @@ pub(crate) struct Memory {
     velocity: Option<Vec2>,
     /// Horizontal lag of the body behind its support, x forward.
     sway: Spring,
+    /// The same for the legs of a carried pet: a longer pendulum.
+    trail: Spring,
     /// Vertical lag under the cursor, y up.
     dip: Spring,
     /// The chase only follows a slow pointer: until when, and how far it went.
     creep: Option<f64>,
     crept: f64,
+    /// When the pointer took hold of the body.
+    taken: Option<f64>,
     /// `squash` at touchdown; the landing outlives the decaying value.
     pub(crate) impact: f64,
 }
@@ -406,7 +450,7 @@ fn creeping(p: &Pet) -> bool {
 /// Whether the rig draws this pet. Everything else keeps its old drawing.
 pub(crate) fn owns(p: &Pet) -> bool {
     if p.dragging {
-        return false;
+        return true;
     }
     if let Some(social) = &p.social {
         // The other pair scenes draw their gestures over any state.
@@ -419,15 +463,16 @@ pub(crate) fn owns(p: &Pet) -> bool {
     }
     match p.state {
         State::Idle => p.balance_pose().is_none(),
-        // The first moments after a carry still show the draped body.
-        State::Fall => p.pointer_drag_appearance().is_none(),
         State::Walk
         | State::Approach
         | State::Run
         | State::Chase
         | State::Crouch
         | State::Jump
+        | State::Fall
+        | State::Thrown
         | State::Land
+        | State::Dizzy
         | State::Hold => true,
         State::Activity => scenes::of(p).is_some(),
         _ => false,
@@ -441,12 +486,18 @@ fn target(p: &Pet) -> Pose {
     if creeping(p) {
         return acts::walk(p, p.rig.crept);
     }
+    if p.dragging {
+        return air::carried(p);
+    }
     match p.state {
         State::Idle => acts::idle(p),
         State::Walk | State::Approach => acts::walk(p, p.walk_distance),
         State::Run | State::Chase => run::run(p),
         State::Crouch => acts::crouch(p),
+        State::Fall if air::turning(p) => air::thrown(p),
         State::Jump | State::Fall => acts::flight(p),
+        State::Thrown => air::thrown(p),
+        State::Dizzy => air::dizzy(p),
         State::Land => acts::land(p),
         State::Hold => acts::hold(p),
         State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
@@ -454,10 +505,17 @@ fn target(p: &Pet) -> Pose {
     }
 }
 
+/// `v` as long as it is small, never more than `limit`.
+fn soft(v: f64, limit: f64) -> f64 {
+    limit * (v / limit).tanh()
+}
+
 /// How the springs show in a state.
-fn inertia(state: State, m: &Memory) -> Pose {
-    let soft = |v: f64, limit: f64| limit * (v / limit).tanh();
-    let mut d = Pose::NEUTRAL.zip(Pose::NEUTRAL, |_, _| 0.0);
+fn inertia(state: State, held: bool, m: &Memory) -> Pose {
+    if held {
+        return air::swing(m.sway, m.trail, m.dip);
+    }
+    let mut d = Pose::ZERO;
     match state {
         State::Hold => {
             // Hanging: the whole body trails under fixed hands, legs furthest.
@@ -486,7 +544,7 @@ fn inertia(state: State, m: &Memory) -> Pose {
             d.x = s;
             d.lean = s * 0.012;
         }
-        State::Jump | State::Fall => d.lean = soft(m.sway.offset, 8.0) * 0.010,
+        State::Jump | State::Fall | State::Thrown => d.lean = soft(m.sway.offset, 8.0) * 0.010,
         _ => {}
     }
     d
@@ -495,8 +553,9 @@ fn inertia(state: State, m: &Memory) -> Pose {
 fn handoff_time(state: State) -> f64 {
     match state {
         State::Jump => 0.04,
-        // A carried pet must be a plain falling one once its drape is gone.
         State::Fall | State::Crouch => 0.10,
+        State::Thrown => 0.11,
+        State::Dizzy => 0.14,
         State::Land => 0.12,
         State::Hold => 0.16,
         _ => 0.20,
@@ -519,7 +578,8 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
-    if p.state == State::Land {
+    let landed = matches!(p.state, State::Land | State::Dizzy);
+    if landed {
         // Touchdown compresses at once; only the limbs trail behind it.
         (pose.sq, pose.y) = (to.sq, to.y);
         pose.eyes = to.eyes;
@@ -528,7 +588,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             hand.y = hand.y.min(14.0 * pose.sq);
         }
     }
-    if grounded || p.state == State::Land {
+    if grounded || landed {
         // Feet that carried weight stay where they are in the world, then
         // step to the new stance one pair after the other. Never a slide.
         let drift = (from.x - p.pos.x) / scale(p) * facing(p);
@@ -542,11 +602,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         let trail = |x: f64| (x + drift).clamp(x.min(-limit), x.max(limit));
         for i in 0..4 {
             // Touching down means touching: no sole above or under the floor.
-            let height = if p.state == State::Land {
-                0.0
-            } else {
-                old.feet[i].y.max(0.0)
-            };
+            let height = if landed { 0.0 } else { old.feet[i].y.max(0.0) };
             let start = Vec2::new(trail(old.feet[i].x), height);
             let goal = to.feet[i];
             let t = ((u - if i / 2 == from.lead.unwrap_or(0) {
@@ -595,7 +651,11 @@ pub(crate) fn pose(p: &Pet) -> Pose {
     if p.state == State::Idle {
         acts::get_up(p, &mut pose);
     }
-    pose.zip(inertia(p.state, &now), |a, b| a + b)
+    let mut pose = pose.zip(inertia(p.state, p.dragging, &now), |a, b| a + b);
+    if p.dragging {
+        air::hang(p, &mut pose);
+    }
+    pose
 }
 
 /// The pinned points, taken from the engine or the scene, never from the pose.
@@ -634,9 +694,9 @@ impl Pet {
             .unwrap_or_else(|| Shown::of(self));
         self.rig.turn(&mut last, facing(self));
         self.rig.last = Some(last);
-        self.rig.start(&last, self.time, next);
+        self.rig.start(&last, self.time, next, self.dragging);
         self.rig.handed = true;
-        if next == State::Land {
+        if matches!(next, State::Land | State::Dizzy) {
             self.rig.impact = self.squash;
         }
     }
@@ -708,9 +768,22 @@ impl Pet {
         let now = Vec2::new(moved.x * facing(self) / k, -moved.y / k);
         let jump = |v: f64| !v.is_finite() || v.abs() > 6000.0;
         if self.dragging {
-            (self.rig.sway, self.rig.dip) = (Spring::REST, Spring::REST);
+            if self.rig.taken.is_none() {
+                self.rig.taken = Some(self.time - dt);
+                (self.rig.sway.speed, self.rig.dip) = (0.0, Spring::REST);
+                self.rig.trail = self.rig.sway;
+            }
             self.rig.velocity = None;
+            let (x, y) = (now.x * dt, now.y * dt);
+            self.rig.sway.tow(dt, x, 8.5, 0.24);
+            self.rig.trail.tow(dt, x, 6.0, 0.30);
+            self.rig.dip.tow(dt, y, 15.0, 0.30);
         } else {
+            if self.rig.taken.take().is_some() {
+                // Let go: what is left of the swing calms down in the flight.
+                self.rig.sway.speed = 0.0;
+                self.rig.trail = Spring::REST;
+            }
             // Moved by the desktop rather than by itself: no push from that.
             let teleported = jump(now.x) || jump(now.y);
             let now = if teleported { Vec2::default() } else { now };
@@ -718,7 +791,7 @@ impl Pet {
             let old = old.filter(|_| !teleported).unwrap_or(now);
             let (omega, damping) = match self.state {
                 State::Hold => (6.4, 0.19),
-                State::Jump | State::Fall => (9.0, 0.5),
+                State::Jump | State::Fall | State::Thrown => (9.0, 0.5),
                 _ => (13.0, 0.40),
             };
             self.rig.sway.step(dt, now.x - old.x, omega, damping);
@@ -730,7 +803,10 @@ impl Pet {
             // Its old soles are somewhere else. In the air there are none, and
             // a quick pointer or a screen edge may move the pet as far.
             let carried = self.rig.carried;
-            let airborne = matches!(self.state, State::Jump | State::Fall | State::Hold);
+            let airborne = matches!(
+                self.state,
+                State::Jump | State::Fall | State::Thrown | State::Hold
+            );
             if !airborne && (jump((moved.x - carried.x) / k) || jump((moved.y - carried.y) / k)) {
                 self.rig.leaving = None;
             }
@@ -764,7 +840,7 @@ impl Memory {
         let Some(mut last) = self.last else { return };
         self.turn(&mut last, facing(p));
         if !self.handed && (last.turned || last.outdated(p)) {
-            self.start(&last, last.time, p.state);
+            self.start(&last, last.time, p.state, p.dragging);
         }
         self.last = Some(last);
     }
@@ -778,6 +854,8 @@ impl Memory {
         last.turned = !last.turned;
         self.sway.offset *= -1.0;
         self.sway.speed *= -1.0;
+        self.trail.offset *= -1.0;
+        self.trail.speed *= -1.0;
         if let Some(v) = &mut self.velocity {
             v.x *= -1.0;
         }
@@ -792,9 +870,9 @@ impl Memory {
         }
     }
 
-    fn start(&mut self, last: &Shown, at: f64, next: State) {
+    fn start(&mut self, last: &Shown, at: f64, next: State, held: bool) {
         // The springs go on underneath: leave their share out of the old pose.
-        let from = last.pose.zip(inertia(next, self), |a, b| a - b);
+        let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
         self.leaving = Some(HandOff {
             from,
             facing: last.facing,

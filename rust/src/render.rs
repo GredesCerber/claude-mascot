@@ -308,15 +308,19 @@ impl Renderer {
         }
         // Activities contribute only their props. Claude's recognizable body,
         // palette, eyes, and proportions always come from this renderer.
-        let angle = body_angle(pet);
-        if angle == 0.0 {
+        let (angle, press) = if old {
+            (body_angle(pet), 1.0)
+        } else {
+            crate::rig::turn(pet)
+        };
+        if angle == 0.0 && press == 1.0 {
             draw_body(&mut self.canvas);
         } else {
             // The same canonical sprite is drawn once, then rotated with
             // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
             draw_body(&mut self.body);
-            blit_rotated(&self.body, &mut self.canvas, angle);
+            blit_rotated(&self.body, &mut self.canvas, angle, press);
         }
         if old && pet.state == State::Activity && !pet.dragging {
             if let Some(activity) = pet.activity {
@@ -329,7 +333,7 @@ impl Renderer {
                 );
             }
         }
-        if pet.state == State::Dizzy && !pet.dragging {
+        if old && pet.state == State::Dizzy && !pet.dragging {
             dizzy_stars(&mut self.canvas, pose_time(pet.state_time));
         }
         if pet.hearts > 0.0 {
@@ -534,7 +538,8 @@ fn draw_bubble(
 /// composite them over `dst`. The pivot is raised just enough that the lowest
 /// rotated pixel stays on the feet line, so a rolled body never sinks into the
 /// floor or leaves the window bottom.
-fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64) {
+/// `press` is the height left by an impact; the lowest pixel stays down.
+fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64, press: f64) {
     let (w, h) = (src.width, src.height);
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
     for (y, row) in src.pixels.chunks_exact(w.max(1)).enumerate().take(h) {
@@ -568,7 +573,11 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64) {
         min_y = min_y.min(y);
         max_y = max_y.max(y);
     }
-    let lift = (max_y - (y1 as f64 + 1.0 - pivot.1)).max(0.0);
+    let wide = press.powf(-0.5);
+    (min_x, max_x) = (min_x * wide, max_x * wide);
+    (min_y, max_y) = (min_y * press, max_y * press);
+    let lift = max_y - (y1 as f64 + 1.0 - pivot.1);
+    let lift = if press < 1.0 { lift } else { lift.max(0.0) };
     let target = (pivot.0, pivot.1 - lift);
     let bx0 = (target.0 + min_x).floor().max(0.0) as usize;
     let by0 = (target.1 + min_y).floor().max(0.0) as usize;
@@ -577,8 +586,8 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64) {
     for dy in by0..by1 {
         for dx in bx0..bx1 {
             // Inverse-map the destination pixel center into the source sprite.
-            let rx = dx as f64 + 0.5 - target.0;
-            let ry = dy as f64 + 0.5 - target.1;
+            let rx = (dx as f64 + 0.5 - target.0) / wide;
+            let ry = (dy as f64 + 0.5 - target.1) / press;
             let sx = (rx * cos + ry * sin + pivot.0).floor();
             let sy = (-rx * sin + ry * cos + pivot.1).floor();
             if sx < x0 as f64 || sy < y0 as f64 || sx > x1 as f64 || sy > y1 as f64 {
@@ -4892,10 +4901,10 @@ mod tests {
     fn rotation_is_quantized_and_dizzy_shows_stars_upright() {
         let mut renderer = Renderer::new().unwrap();
         let upright = renderer.frame(&tumbling_pet(0.0), false).pixels.clone();
-        let tiny = renderer.frame(&tumbling_pet(0.1), false).pixels.clone();
+        let tiny = renderer.frame(&tumbling_pet(0.04), false).pixels.clone();
         assert_eq!(upright, tiny, "sub-step tilts snap to the upright sprite");
-        let step = renderer.frame(&tumbling_pet(0.27), false).pixels.clone();
-        assert_ne!(upright, step, "a 15 degree step is visible");
+        let step = renderer.frame(&tumbling_pet(0.13), false).pixels.clone();
+        assert_ne!(upright, step, "a turn is visible");
         for tilt in [0.6, 1.3, 2.4, -2.9, std::f64::consts::PI] {
             let frame = renderer.frame(&tumbling_pet(tilt), false).pixels.clone();
             let (count, _, bottom) = body_rows(&frame, 0xFF609BD5);

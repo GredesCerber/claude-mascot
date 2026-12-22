@@ -176,6 +176,8 @@ fn check_base(r: &mut Renderer, p: &mut Pet) {
     let w = right.width;
     let right = right.pixels.clone();
     p.facing = -1.;
+    // The mirror image of a throw flies the other way.
+    p.vel.x = -p.vel.x;
     let l = r.frame(p, false);
     let effects = matches!(
         p.state,
@@ -195,6 +197,7 @@ fn check_base(r: &mut Renderer, p: &mut Pet) {
             i / w
         );
     }
+    p.vel.x = -p.vel.x;
 }
 
 #[test]

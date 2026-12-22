@@ -33,7 +33,7 @@ fn picture(p: &Pet) -> Canvas {
     c
 }
 
-const OWNED: [State; 11] = [
+const OWNED: [State; 13] = [
     State::Idle,
     State::Walk,
     State::Approach,
@@ -42,7 +42,9 @@ const OWNED: [State; 11] = [
     State::Crouch,
     State::Jump,
     State::Fall,
+    State::Thrown,
     State::Land,
+    State::Dizzy,
     State::Hold,
     State::Activity,
 ];
@@ -202,11 +204,11 @@ fn poses_do_not_depend_on_the_frame_rate() {
         }
         v
     };
-    for scene in 0..3 {
+    for scene in 0..4 {
         let mut runs = Vec::new();
         for fps in [30, 60, 144, 240] {
             let mut w = world();
-            let mut p = pet([State::Walk, State::Hold, State::Idle][scene]);
+            let mut p = pet([State::Walk, State::Hold, State::Idle, State::Idle][scene]);
             p.time = 1.0;
             if scene == 1 {
                 w.cursor = Vec2::new(900.0, 500.0);
@@ -218,6 +220,16 @@ fn poses_do_not_depend_on_the_frame_rate() {
                 if scene == 1 {
                     let t = (f64::from(n) / f64::from(fps)).min(0.5);
                     w.cursor.x = 900.0 + 160.0 * (t - 0.2).max(0.0);
+                }
+                if scene == 3 {
+                    // Every rate sees the same smooth way of the hand.
+                    let t = f64::from(n) / f64::from(fps);
+                    let x = 900.0 + 90.0 * corner_ease((t - 0.2) / 0.5);
+                    p.drag_from_pointer(
+                        Vec2::new(x, FLOOR - 100.0),
+                        Vec2::new(x, FLOOR - 150.0),
+                        Vec2::default(),
+                    );
                 }
                 p.update(1.0 / f64::from(fps), &w);
                 if n % (fps / 6) == 0 {
@@ -1068,4 +1080,157 @@ fn a_slow_pointer_is_followed_by_a_walk() {
             "{speed}: {steps} {cycles}"
         );
     }
+}
+
+/// A pet in the hand of the user: `at` gives the pointer from the start.
+fn carry(
+    p: &mut Pet,
+    w: &World,
+    grip: Vec2,
+    at: impl Fn(f64) -> Vec2,
+    mut see: impl FnMut(&Pet, Vec2),
+) {
+    let (start, scale) = (p.pos, p.display_scale);
+    for tick in 0..480 {
+        let t = tick as f64 * STEP;
+        if tick % 4 == 0 {
+            let (now, old) = (at(t), at((t - 1.0 / 60.0).max(0.0)));
+            let feet = Vec2::new(start.x + now.x, start.y + now.y);
+            p.drag_from_pointer(
+                feet,
+                Vec2::new(feet.x + grip.x * scale, feet.y + grip.y * scale),
+                Vec2::new((now.x - old.x) * 60.0, (now.y - old.y) * 60.0),
+            );
+        }
+        p.update(STEP, w);
+        let pointer = Vec2::new(p.pos.x + grip.x * scale, p.pos.y + grip.y * scale);
+        see(p, pointer);
+    }
+}
+
+fn shake(t: f64) -> Vec2 {
+    let on = corner_ease((t - 0.2) / 0.3);
+    Vec2::new(
+        150.0 * on * (t * 9.0).sin(),
+        -120.0 * on - 40.0 * on * (t * 13.0).sin(),
+    )
+}
+
+#[test]
+fn a_carried_body_hangs_from_the_pointer() {
+    let w = world();
+    let mut renderer = Renderer::new().unwrap();
+    renderer.in_window = true;
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for side in [-1.0, 1.0] {
+            for grip in [
+                Vec2::new(0.0, -50.0),
+                Vec2::new(-26.0, -45.0),
+                Vec2::new(22.0, -20.0),
+            ] {
+                let mut p = pet(State::Idle);
+                p.display_scale = scale;
+                p.facing = side;
+                let mut turned: f64 = 0.0;
+                let mut n = 0;
+                carry(&mut p, &w, grip, shake, |p, pointer| {
+                    n += 1;
+                    if n < 40 {
+                        return;
+                    }
+                    let pose = pose(p);
+                    turned = turned.max(pose.lean.abs());
+                    let (u, v) = (grip.x * side, -grip.y - LEG - BODY_H / 2.0);
+                    let (u, v) = (u * pose.sq.powf(-0.55), v * pose.sq);
+                    let x = pose.x + u + pose.skew * v;
+                    let y = LEG + pose.y + BODY_H * pose.sq / 2.0 + v - pose.lean * u;
+                    let at = Vec2::new(p.pos.x + x * side * scale, p.pos.y - y * scale);
+                    assert!(
+                        (at.x - pointer.x).abs() < 1e-6 && (at.y - pointer.y).abs() < 1e-6,
+                        "{scale} {side} {grip:?}: {at:?} {pointer:?}"
+                    );
+                    if n % 7 == 0 {
+                        // Something of the trunk is painted under the pointer.
+                        let c = renderer.frame_scaled(p, false, scale);
+                        let left = (p.pos.x - FEET_X * scale).round();
+                        let top = (p.pos.y - FEET_Y * scale).round();
+                        let (x, y) = (pointer.x - left, pointer.y - top);
+                        assert_ne!(c.pixels[y as usize * c.width + x as usize], 0);
+                    }
+                });
+                assert!(turned > 0.1, "{turned}");
+            }
+        }
+    }
+}
+
+#[test]
+fn carried_thrown_and_dizzy_hand_over_without_a_pop() {
+    let w = world();
+    for (id, throw) in [
+        (1, Vec2::new(0.0, 0.0)),
+        (2, Vec2::new(500.0, -500.0)),
+        (3, Vec2::new(-900.0, -1300.0)),
+        (4, Vec2::new(1500.0, 900.0)),
+    ] {
+        let mut p = pet(State::Walk);
+        p.id = id;
+        p.update(STEP, &w);
+        let mut before = shown(&p);
+        let mut state = p.state;
+        let mut seen = Vec::new();
+        let mut pos = p.pos;
+        let mut check = |p: &Pet, held: bool| {
+            let now = shown(p);
+            let landing = p.state != state && matches!(p.state, State::Land | State::Dizzy);
+            // A pointer jumps once per host frame and the body stays behind.
+            let moved = (p.pos.x - pos.x).hypot(p.pos.y - pos.y);
+            pos = p.pos;
+            let limit = if held { 4.0 + 1.7 * moved } else { 6.0 };
+            let far = pop(before, now);
+            assert!(
+                landing || far < limit,
+                "{id} {state:?} -> {:?}: {far}",
+                p.state
+            );
+            (before, state) = (now, p.state);
+            if seen.last() != Some(&p.state) {
+                seen.push(p.state);
+            }
+        };
+        carry(&mut p, &w, Vec2::new(10.0, -48.0), shake, |p, _| {
+            check(p, true)
+        });
+        p.release_from_pointer(throw);
+        for _ in 0..1500 {
+            p.update(STEP, &w);
+            check(&p, false);
+        }
+        assert_eq!(p.state, State::Idle);
+        assert!((pose(&p).lean - target(&p).lean).abs() < 1e-6);
+        if id == 3 {
+            assert!(seen.contains(&State::Dizzy), "{seen:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tumble_follows_the_angle_of_the_engine() {
+    let w = world();
+    let mut p = pet(State::Idle);
+    p.pos.x = 960.0;
+    assert!(p.knock_back(crate::engine::Knock {
+        direction: 1.0,
+        strength: 900.0,
+    }));
+    let mut angles = std::collections::BTreeSet::new();
+    while p.state != State::Dizzy {
+        p.update(STEP, &w);
+        let (angle, press) = turn(&p);
+        let off = (angle - p.tilt).rem_euclid(std::f64::consts::TAU);
+        assert!(off.min(std::f64::consts::TAU - off) <= std::f64::consts::PI / 48.0 + 1e-9);
+        assert!((0.6..=1.0).contains(&press));
+        angles.insert((angle * 1000.0) as i64);
+    }
+    assert!(angles.len() > 20, "{}", angles.len());
 }
