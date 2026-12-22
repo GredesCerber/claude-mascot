@@ -84,6 +84,7 @@ MinimumOSVersion: 10.0.0.0
 InstallerType: wix
 Scope: user
 UpgradeBehavior: install
+RequireExplicitUpgrade: true
 Installers:
 - Architecture: x64
   InstallerUrl: $url

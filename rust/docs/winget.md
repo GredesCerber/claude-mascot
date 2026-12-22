@@ -32,4 +32,5 @@ and runs `winget validate`. It installs and submits nothing.
 After it is accepted, each new release needs an update pull request there. A release
 workflow step can open it, but needs a token with access to a fork of `winget-pkgs`;
 that is a separate decision. The app also updates itself, so the winget version may
-lag behind the installed one.
+lag behind the installed one; `RequireExplicitUpgrade` therefore keeps it out of
+`winget upgrade --all`.
