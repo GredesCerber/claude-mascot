@@ -237,10 +237,16 @@ struct Drawn {
 
 impl Drawn {
     fn of(p: &Pet) -> Self {
+        // The drape of a released pet runs out into the plain fall by itself;
+        // a second hand-off behind it would only delay that.
+        let draped = p.state == State::Fall
+            && !p.dragging
+            && p.social.is_none()
+            && p.pointer_drag_appearance().is_some();
         Self {
             state: p.state,
             activity: p.activity.filter(|_| p.state == State::Activity),
-            owned: owns(p),
+            owned: owns(p) || draped,
         }
     }
 }
