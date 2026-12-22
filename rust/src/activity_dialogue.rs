@@ -415,10 +415,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // secure-access-padlock
     &[
-        "Закрою замочек!",
-        "Ключик подошёл к замочку",
-        "Щёлк, закрыто!",
-        "У игрушечного замка свой ключ",
+        "Занято? В замке?",
+        "Там кто-то моргнул.",
+        "В следующий раз постучу.",
+        "Извините! Не та дверь!",
     ],
     // server-stack-pixel
     &[
@@ -960,10 +960,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // secure-access-padlock
     &[
-        "I'll lock it up!",
-        "The little key fits",
-        "Click, all locked!",
-        "This toy lock has its own key",
+        "Occupied? In a padlock?",
+        "Something blinked in there.",
+        "I will knock next time.",
+        "Sorry! Wrong door!",
     ],
     // server-stack-pixel
     &[

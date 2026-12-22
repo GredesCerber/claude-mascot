@@ -20,6 +20,7 @@ mod headphones;
 mod heart;
 mod lab;
 mod laptop;
+mod lock;
 mod mushroom;
 mod ninja;
 #[allow(dead_code)]
@@ -108,6 +109,7 @@ pub(super) const SCENES: &[Scene] = &[
     pie::SCENE,
     plant::SCENE,
     mushroom::SCENE,
+    lock::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

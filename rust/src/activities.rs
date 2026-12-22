@@ -718,12 +718,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         59,
         "secure-access-padlock",
-        "Lock and key",
-        "Замочек с ключом",
+        "Padlock and key",
+        "Замок и ключ",
         Security,
-        "Locking my padlock!",
-        "Закрою замочек!",
-        3.9
+        "Occupied? In a padlock?",
+        "Занято? В замке?",
+        7.0
     ),
     entry!(
         60,
