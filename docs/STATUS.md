@@ -5,9 +5,8 @@ Updated: 2026-12-22
 ## Current goal
 
 Portfolio push until 2026-12-25 (owner, 2026-12-22): move the open issues as far as
-possible and give the README demos and screenshots. 0.17.0 is the latest release; what
-follows accumulates for 0.18.0 (draft notes: `rust/docs/releases/0.18.0.md`, PR #30).
-No version bump yet.
+possible and give the README demos and screenshots. 0.17.1 releases this batch
+(owner's yes, 2026-12-22; notes: `rust/docs/releases/0.17.1.md`).
 
 ## Merged in this batch (2026-12-22)
 
@@ -48,6 +47,8 @@ has no API for it).
 
 ## Releases
 
+- 0.17.1 (2026-12-22): PR #30 smooth cursor hold and frame-rate independent shake-off,
+  PR #32 display report. Tagged only after the MSI gate on `main` passed.
 - 0.17.0 (2026-12-21, tag on 4ef05c1): PR #24 animation seams, PR #26 Climb walks to
   the window edge (#25), PR #27 palm-travel smoothing (#16). MSI gate on `main` before
   the tag: clean install, upgrade 0.16.0 -> 0.17.0, uninstall all passed.
