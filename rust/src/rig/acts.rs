@@ -82,21 +82,31 @@ pub(super) fn bump(p: &Pet, pose: &mut Pose) {
 
 pub(super) fn idle(p: &Pet) -> Pose {
     let mut pose = Pose::NEUTRAL;
-    let t = p.state_time;
-    let profile = p.motion_profile();
     // Everything ambient fades in after the neutral pose has been shown.
     let calm = if p.social.is_none() {
-        ease((t - 0.5) / 0.7)
+        ease((p.state_time - 0.5) / 0.7)
     } else {
         0.0
     };
+    ambient(p, &mut pose, calm, 1.0);
+    balance(p, &mut pose);
+    attend(p, &mut pose);
+    courtesy(p, &mut pose);
+    bump(p, &mut pose);
+    pose
+}
+
+/// A pet that has nothing to do: it breathes and looks around, each in its own
+/// way. `room` is how far the body may follow the eyes.
+pub(super) fn ambient(p: &Pet, pose: &mut Pose, calm: f64, room: f64) {
+    let profile = p.motion_profile();
     let clock = p.time * 12.0 + (p.id.wrapping_sub(1) % 120 * 17) as f64;
     let period = [40.0, 29.0, 51.0, 34.0][profile];
     let phase = clock / period * TAU;
     let mut breath = calm * (0.5 - 0.5 * phase.cos());
     let mut arms = calm * (0.5 - 0.5 * (phase - 0.8).cos());
     if p.catching_breath() {
-        let gasp = pulse(t, 0.12, 0.16, 0.11);
+        let gasp = pulse(p.state_time, 0.12, 0.16, 0.11);
         breath += 1.9 * gasp;
         arms += 2.0 * gasp;
     }
@@ -117,6 +127,7 @@ pub(super) fn idle(p: &Pet) -> Pose {
         * (pulse(beat, 10.2, [8.0, 5.0, 13.0, 9.0][profile], 3.0)
             - pulse(beat, span / 2.0 + 1.2, [6.0, 7.0, 9.0, 11.0][profile], 3.0));
     let (tilt, travel) = [(0.055, 3.0), (0.045, 2.5), (0.035, 2.0), (0.085, 4.0)][profile];
+    let (tilt, travel) = (tilt * room, travel * room);
     pose.look.x += 4.5 * side;
     pose.lean += tilt * follow;
     pose.x += travel * follow;
@@ -136,22 +147,16 @@ pub(super) fn idle(p: &Pet) -> Pose {
             pose.look.y -= 3.0 * pose.chin;
         }
         _ => {
-            let front = usize::from(side > 0.0);
+            let front = usize::from(follow > 0.0);
             pose.hands[front].y += 15.0 * follow.abs();
             pose.sq += 0.04 * follow.abs();
             pose.open += 0.12 * side.abs();
         }
     }
     // A body that wants to see leans after its eyes.
-    pose.lean += 0.022 * g.x * calm;
-    pose.x += 1.5 * g.x * calm;
+    pose.lean += 0.022 * g.x * calm * room;
+    pose.x += 1.5 * g.x * calm * room;
     pose.sq -= 0.02 * g.y * calm;
-
-    balance(p, &mut pose);
-    attend(p, &mut pose);
-    courtesy(p, &mut pose);
-    bump(p, &mut pose);
-    pose
 }
 
 /// The window was pulled away underneath: the body stays behind, the arms
@@ -202,16 +207,6 @@ fn balance(p: &Pet, pose: &mut Pose) {
     }
     pose.look.x += 2.5 * side * live;
     pose.open += 0.22 * live;
-}
-
-/// Getting up from an old seat or bed: its depth and closed eyes run out.
-pub(super) fn get_up(p: &Pet, pose: &mut Pose) {
-    if let Some((depth, closed)) = p.rest_exit.map(|last| last.shape()) {
-        pose.y -= 5.0 * depth * (1.0 - ease(p.state_time / 0.25));
-        if closed {
-            pose.open *= ease((p.state_time - 0.03) / 0.16);
-        }
-    }
 }
 
 /// Part of the cycle a foot spends on the ground.

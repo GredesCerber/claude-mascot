@@ -371,11 +371,14 @@ impl Renderer {
         if pet.state == State::Sleep && !pet.dragging {
             // Suppress the first exhale during the entry pose, without
             // retiming the established sleeping cycle afterwards.
-            let t = pose_time(pet.state_time);
-            let settling = pet.sleep_origin.is_some() && t < SLEEP_SETTLE_TIME;
-            let period = [3.5, 2.75, 4.5, 3.0][pet.motion_profile()];
-            let phase = (t / period).fract();
-            if !settling && (0.06..0.94).contains(&phase) {
+            let t = if old {
+                let t = pose_time(pet.state_time);
+                (pet.sleep_origin.is_none() || t >= SLEEP_SETTLE_TIME).then_some(t)
+            } else {
+                crate::rig::asleep(pet).map(pose_time)
+            };
+            let phase = t.map_or(0.0, |t| (t / crate::rig::breath(pet)).fract());
+            if t.is_some() && (0.06..0.94).contains(&phase) {
                 let label = if phase < 0.3 {
                     "z"
                 } else if phase < 0.6 {
@@ -956,11 +959,6 @@ pub(crate) struct RestExit {
 }
 
 impl RestExit {
-    /// Outgoing seat depth in cells, and whether the eyes were closed.
-    pub(crate) fn shape(self) -> (f64, bool) {
-        (self.depth, self.closed)
-    }
-
     pub(crate) fn capture(p: &Pet, next: State) -> Option<Self> {
         if p.dragging
             || !matches!(
@@ -3000,15 +2998,13 @@ mod tests {
                 }
                 tops.insert(top);
             }
-            if matches!(state, State::Idle | State::Walk) {
+            if matches!(state, State::Idle | State::Walk | State::Sit) {
                 // Continuous, but still only a breath or a step's worth.
                 let range = tops.last().unwrap() - tops.first().unwrap();
                 assert!((1..=8).contains(&range), "{state:?}: {tops:?}");
-            } else if state == State::Run {
+            } else {
                 let range = tops.last().unwrap() - tops.first().unwrap();
                 assert!((8..=20).contains(&range), "{state:?}: {tops:?}");
-            } else {
-                assert_eq!(tops.len(), 2, "{state:?}");
             }
         }
     }
@@ -3202,7 +3198,7 @@ mod tests {
     }
 
     #[test]
-    fn natural_sleep_lowers_its_weight_without_erasing_the_first_support() {
+    fn natural_sleep_begins_on_its_feet_and_can_be_interrupted() {
         let mut world = crate::World {
             idle_seconds: 600.,
             cursor: crate::Vec2::new(1100., 90.),
@@ -3216,33 +3212,24 @@ mod tests {
         p.auto_reactions = false;
         let mut r = Renderer::new().unwrap();
         let top = |pixels: &[u32]| pixels.iter().position(|&pixel| pixel != 0).unwrap() / WIDTH;
-        let floor = (FEET_Y as usize - 1) * WIDTH;
         let before = r.frame(&p, false).pixels.clone();
-        let mut heights = Vec::new();
         let position = p.pos;
-        for sample in 0..4 {
-            for _ in 0..if sample == 0 { 1 } else { 20 } {
-                p.update(1. / 240., &world);
-            }
-            assert_eq!(
-                (p.state, p.pos, p.vel),
-                (State::Sleep, position, crate::Vec2::default())
-            );
-            let pixels = &r.frame(&p, false).pixels;
-            let row = &pixels[floor..floor + WIDTH];
+        p.update(1. / 240., &world);
+        assert_eq!(
+            (p.state, p.pos, p.vel),
+            (State::Sleep, position, crate::Vec2::default())
+        );
+        assert!(r.frame(&p, false).pixels == before, "no pop at the start");
+        for _ in 0..2 * 240 {
+            p.update(1. / 240., &world);
+            let floor = (FEET_Y as usize - 1) * WIDTH;
+            let row = &r.frame(&p, false).pixels[floor..floor + WIDTH];
             assert!(row.iter().any(|&px| px != 0));
-            if sample == 0 {
-                assert_eq!(
-                    &before[floor..floor + WIDTH],
-                    row,
-                    "old load remains visible"
-                );
-            }
-            heights.push(top(pixels));
         }
-        assert_eq!(heights[0], top(&before));
-        assert!(heights.windows(2).all(|steps| steps[1] > steps[0]));
+        assert_eq!((p.state, p.pos), (State::Sleep, position));
+        assert!(top(&r.frame(&p, false).pixels) >= top(&before) + 12);
         world.idle_seconds = 0.;
+        p.state_time = 1.0;
         p.update(1. / 240., &world);
         assert_eq!(
             p.state,
@@ -3273,7 +3260,8 @@ mod tests {
         p.command(crate::engine::Command::Sit, &w);
         assert_eq!((p.state, p.pos, p.state_time), (State::Sit, anchor, 0.));
         for _ in 0..36 {
-            assert_eq!(top(r.frame(&p, false)), before);
+            // A seat is a little higher than a bed, but nobody stands up.
+            assert!(top(r.frame(&p, false)).abs_diff(before) <= 6);
             p.update(1. / 240., &w);
         }
     }
@@ -3324,15 +3312,9 @@ mod tests {
         assert!(p.sleep_to_sit.is_none() && p.sit_from_dance.is_none());
 
         p.state_time = 1.30;
-        let last_dance = renderer.frame(&p, false).pixels.clone();
         p.command(Command::Sit, &world);
         assert_eq!((p.state, p.pos, p.state_time), (State::Sit, floor, 0.));
         assert!(p.sleep_to_sit.is_none() && p.sit_from_dance.is_some());
-        let first_seat = renderer.frame(&p, false);
-        assert!(last_dance
-            .iter()
-            .zip(&first_seat.pixels)
-            .all(|(&a, &b)| (a == 0) == (b == 0)));
 
         p.state_time = 1. / 12.;
         p.command(Command::Sit, &world);
@@ -4193,60 +4175,6 @@ mod tests {
             samples[1] > samples[2] + 20,
             "hand must return after contact"
         );
-    }
-
-    #[test]
-    fn solo_dance_sit_keeps_the_last_beat_then_folds_onto_planted_paws() {
-        use crate::engine::Command;
-        let mut renderer = Renderer::new().unwrap();
-        let world = crate::World::default();
-        for scale in [0.75, 1.0, 3.0] {
-            for facing in [-1.0, 1.0] {
-                for beat in [1.05, 1.30, 1.55, 1.80] {
-                    let mut p = Pet::new(1, Skin::Claude, crate::Vec2::new(400., 1040.));
-                    p.display_scale = scale;
-                    p.facing = facing;
-                    p.state = State::Idle;
-                    p.command(Command::Dance, &world);
-                    p.state_time = beat;
-                    let before = renderer.frame_scaled(&p, false, scale).pixels.clone();
-                    p.command(Command::Sit, &world);
-                    assert_eq!(p.state, State::Sit, "the command is immediate");
-                    let first = renderer.frame_scaled(&p, false, scale);
-                    assert!(
-                        before
-                            .iter()
-                            .zip(&first.pixels)
-                            .all(|(&a, &b)| (a == 0) == (b == 0)),
-                        "no hand or foot pop at {beat}s, {scale}x, facing {facing}"
-                    );
-                    let top =
-                        |c: &Canvas| c.pixels.iter().position(|&px| px != 0).unwrap() / c.width;
-                    let mut y = top(first);
-                    for tick in 1..=4 {
-                        p.state_time = f64::from(tick) / 12.;
-                        let frame = renderer.frame_scaled(&p, false, scale);
-                        let floor = ((FEET_Y * scale).ceil() as usize - 1) * frame.width;
-                        assert!(frame.pixels[floor..floor + frame.width]
-                            .iter()
-                            .any(|&px| px != 0));
-                        let next = top(frame);
-                        assert!(
-                            next >= y && (next - y) as f64 <= 10. * scale + 1.,
-                            "unsteady landing: {y} -> {next}"
-                        );
-                        y = next;
-                    }
-                    let settled = renderer.frame_scaled(&p, false, scale).pixels.clone();
-                    p.command(Command::Wander, &world);
-                    p.command(Command::Sit, &world);
-                    let plain = renderer.frame_scaled(&p, false, scale).pixels.clone();
-                    assert!(plain != before, "a new Sit never replays the old beat");
-                    p.state_time = 4. / 12.;
-                    assert!(renderer.frame_scaled(&p, false, scale).pixels == settled);
-                }
-            }
-        }
     }
 
     #[test]

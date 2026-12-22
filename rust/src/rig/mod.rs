@@ -19,6 +19,7 @@ mod coffee;
 mod draw;
 mod drop;
 mod keys;
+mod rest;
 mod run;
 mod scenes;
 #[cfg(test)]
@@ -29,6 +30,7 @@ pub(crate) use acts::cycle;
 pub(crate) use air::turn;
 pub(crate) use draw::draw;
 pub(crate) use drop::{fallen, tucked};
+pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
 
@@ -328,6 +330,8 @@ struct HandOff {
     brake: bool,
     /// Swung over the rim of a window: the weight comes down on top.
     settle: bool,
+    /// Sat on a rim: the soles are below the ground they will stand on.
+    hung: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -375,6 +379,19 @@ fn drawn_as(state: State) -> State {
         State::Chase => State::Run,
         other => other,
     }
+}
+
+/// No support under the feet.
+fn airborne(state: State) -> bool {
+    matches!(
+        state,
+        State::Jump | State::Fall | State::Thrown | State::Hold
+    )
+}
+
+/// The feet carry the pet or lie on the ground.
+fn stands(state: State) -> bool {
+    matches!(state, State::Idle | State::Crouch) || gait(state) || rest::rests(state)
 }
 
 /// States that run on distance.
@@ -435,6 +452,9 @@ pub(crate) struct Memory {
     crept: f64,
     /// When the pointer took hold of the body.
     taken: Option<f64>,
+    /// How the present state began, for a rest and for getting up from one.
+    /// None: the pet has no past, it is only shown.
+    rest: Option<rest::Rest>,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// `squash` at touchdown; the landing outlives the decaying value.
@@ -503,7 +523,9 @@ pub(crate) fn owns(p: &Pet) -> bool {
         | State::Dizzy
         | State::Climb
         | State::Ledge
-        | State::Hold => true,
+        | State::Hold
+        | State::Sit
+        | State::Sleep => true,
         State::Activity => scenes::of(p).is_some(),
         _ => false,
     }
@@ -519,7 +541,7 @@ fn target(p: &Pet) -> Pose {
     if p.dragging {
         return air::carried(p);
     }
-    match p.state {
+    let mut pose = match p.state {
         State::Idle => acts::idle(p),
         State::Walk | State::Approach => acts::walk(p, p.walk_distance),
         State::Run | State::Chase => run::run(p),
@@ -532,9 +554,15 @@ fn target(p: &Pet) -> Pose {
         State::Ledge => climb::ledge(p),
         State::Land => acts::land(p),
         State::Hold => acts::hold(p),
+        State::Sit => rest::sit(p),
+        State::Sleep => rest::sleep(p),
         State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
         _ => Pose::NEUTRAL,
+    };
+    if stands(p.state) && !rest::rests(p.state) {
+        rest::get_up(p, &mut pose);
     }
+    pose
 }
 
 /// `v` as long as it is small, never more than `limit`.
@@ -576,6 +604,8 @@ fn inertia(state: State, held: bool, m: &Memory) -> Pose {
             d.x = s;
             d.lean = s * 0.012;
         }
+        // Too low to tip: only the head gives way.
+        State::Sit | State::Sleep => d.skew = soft(m.sway.offset, 8.0) * 0.012,
         State::Jump | State::Fall | State::Thrown => d.lean = soft(m.sway.offset, 8.0) * 0.010,
         _ => {}
     }
@@ -606,7 +636,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
     let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
-    let grounded = gait(p.state) || matches!(p.state, State::Idle | State::Crouch);
+    let grounded = stands(p.state);
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
@@ -639,7 +669,13 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         let trail = |x: f64| (x + drift).clamp(x.min(-limit), x.max(limit));
         for i in 0..4 {
             // Touching down means touching: no sole above or under the floor.
-            let height = if landed { 0.0 } else { old.feet[i].y.max(0.0) };
+            let height = if landed {
+                0.0
+            } else if from.hung {
+                old.feet[i].y
+            } else {
+                old.feet[i].y.max(0.0)
+            };
             let start = Vec2::new(trail(old.feet[i].x), height);
             let goal = to.feet[i];
             let t = ((u - if i / 2 == from.lead.unwrap_or(0) {
@@ -684,9 +720,6 @@ pub(crate) fn pose(p: &Pet) -> Pose {
         if (0.0..1.0).contains(&u) {
             pose = blend(from, pose, p, u);
         }
-    }
-    if p.state == State::Idle {
-        acts::get_up(p, &mut pose);
     }
     let mut pose = pose.zip(inertia(p.state, p.dragging, &now), |a, b| a + b);
     if p.dragging {
@@ -840,11 +873,9 @@ impl Pet {
             // Its old soles are somewhere else. In the air there are none, and
             // a quick pointer or a screen edge may move the pet as far.
             let carried = self.rig.carried;
-            let airborne = matches!(
-                self.state,
-                State::Jump | State::Fall | State::Thrown | State::Hold
-            );
-            if !airborne && (jump((moved.x - carried.x) / k) || jump((moved.y - carried.y) / k)) {
+            if !airborne(self.state)
+                && (jump((moved.x - carried.x) / k) || jump((moved.y - carried.y) / k))
+            {
                 self.rig.leaving = None;
             }
         }
@@ -915,11 +946,8 @@ impl Memory {
     }
 
     fn start(&mut self, last: &Shown, at: f64, next: State, held: bool) {
-        let leaves = held
-            || matches!(
-                next,
-                State::Jump | State::Fall | State::Thrown | State::Climb | State::Hold
-            );
+        let leaves = held || airborne(next) || next == State::Climb;
+        self.rest = Some(rest::Rest::after(last, self.rest, next, held));
         self.lost = drop::lost(last, at, leaves).or(self.lost);
         // The springs go on underneath: leave their share out of the old pose.
         let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
@@ -932,6 +960,7 @@ impl Memory {
             lead: None,
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && next == State::Idle,
+            hung: last.drawn.state == State::Sit,
         });
     }
 }

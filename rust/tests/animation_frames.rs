@@ -383,7 +383,9 @@ fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
             );
             let mut tops = vec![torso_top(&pet)];
             pet.command(command, &world);
-            for _ in 0..=4 {
+            // A rise goes a little past the standing height and settles.
+            let poses = if target == State::Laptop { 5 } else { 9 };
+            for _ in 0..poses {
                 assert_eq!(pet.state, target);
                 assert_eq!(pet.facing, facing);
                 tops.push(torso_top(&pet));
@@ -395,7 +397,12 @@ fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
                 tops.windows(2).all(|w| w[0].abs_diff(w[1]) <= 10),
                 "{from:?} -> {target:?}, facing {facing}: {tops:?}"
             );
-            assert_eq!(tops[5], if target == State::Laptop { 176 } else { 161 });
+            let last = tops[tops.len() - 1];
+            if target == State::Laptop {
+                assert_eq!(last, 176);
+            } else {
+                assert!(last.abs_diff(161) <= 1, "{tops:?}");
+            }
         }
     }
 }

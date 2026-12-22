@@ -33,7 +33,7 @@ fn picture(p: &Pet) -> Canvas {
     c
 }
 
-const OWNED: [State; 15] = [
+const OWNED: [State; 17] = [
     State::Idle,
     State::Walk,
     State::Approach,
@@ -48,6 +48,8 @@ const OWNED: [State; 15] = [
     State::Climb,
     State::Ledge,
     State::Hold,
+    State::Sit,
+    State::Sleep,
     State::Activity,
 ];
 
@@ -266,15 +268,15 @@ fn every_owned_picture_mirrors_exactly_and_stays_on_the_canvas() {
                     let right = picture(&p);
                     p.facing = -1.0;
                     let left = picture(&p);
-                    for (i, &v) in right.pixels.iter().enumerate() {
-                        let (x, y) = (i % WIDTH, i / WIDTH);
-                        assert_eq!(
-                            v,
-                            left.pixels[y * WIDTH + WIDTH - 1 - x],
-                            "{state:?} {tick}"
-                        );
-                        let edge = x == 0 || y == 0 || x == WIDTH - 1 || y == HEIGHT - 1;
-                        assert!(!edge || v == 0, "{state:?} {tick} touches the border");
+                    let rows = |c: &'_ Canvas| c.pixels.as_chunks::<WIDTH>().0.to_vec();
+                    for (y, (a, b)) in rows(&right).iter().zip(&rows(&left)).enumerate() {
+                        assert!(a.iter().eq(b.iter().rev()), "{state:?} {tick} row {y}");
+                        let empty = if y == 0 || y == HEIGHT - 1 {
+                            a.iter().all(|&v| v == 0)
+                        } else {
+                            a[0] == 0 && a[WIDTH - 1] == 0
+                        };
+                        assert!(empty, "{state:?} {tick} touches the border");
                     }
                 }
             }
@@ -1585,4 +1587,106 @@ fn a_pet_that_leaves_the_ground_takes_its_mug_along() {
         }
         assert!(p.rig.lost.is_none());
     }
+}
+
+/// Commands at fixed ticks, `see` after every step.
+fn rehearse(
+    p: &mut Pet,
+    w: &World,
+    ticks: usize,
+    script: &[(usize, Command)],
+    mut see: impl FnMut(&Pet, usize),
+) {
+    for tick in 0..ticks {
+        for (_, command) in script.iter().filter(|(at, _)| *at == tick) {
+            p.command(*command, w);
+        }
+        p.update(STEP, w);
+        see(p, tick);
+    }
+}
+
+#[test]
+fn rests_hand_over_without_a_pop_and_never_stand_up_in_between() {
+    use Command::{Sit, Sleep, Wander};
+    let w = world();
+    let script = [
+        (200, Sit),
+        (900, Sleep),
+        (1700, Sit),
+        (1760, Sleep),
+        (1800, Sit),
+        (2300, Wander),
+        // Changes its mind on the way up, and again on the way down.
+        (2340, Sit),
+        (2380, Wander),
+        (3000, Sleep),
+        (3300, Wander),
+        (3700, Sleep),
+        (4600, Wander),
+    ];
+    for id in 1..=4 {
+        let mut p = pet(State::Idle);
+        p.id = id;
+        let mut last = shown(&p);
+        rehearse(&mut p, &w, 5400, &script, |p, tick| {
+            let now = shown(p);
+            let far = pop(last, now);
+            assert!(far < 2.0, "{id} {tick} {:?}: {far}", p.state);
+            last = now;
+            let hip = now.0.y;
+            if (1100..2300).contains(&tick) {
+                assert!(hip < -SEATED, "{id} {tick}: stood up to {hip}");
+            }
+            if p.state == State::Idle && p.state_time > 1.2 {
+                assert!(hip.abs() < 3.0, "{id} {tick}: still low, {hip}");
+            }
+        });
+    }
+}
+
+/// A hip that is clearly down.
+const SEATED: f64 = 10.0;
+
+#[test]
+fn sleep_comes_in_stages_and_breathes() {
+    let w = world();
+    let mut p = pet(State::Idle);
+    let mut track = Vec::new();
+    rehearse(&mut p, &w, 3000, &[(200, Command::Sleep)], |p, _| {
+        track.push((pose(p), asleep(p)));
+    });
+    let at = |t: f64| track[200 + (t / STEP) as usize];
+    assert!(at(0.05).0.open > 0.9);
+    assert!(at(0.95).0.open < 0.1 && at(0.95).0.y > -SEATED, "nods");
+    assert!(at(1.12).0.open > 1.0, "starts up");
+    assert!(at(2.0).0.open < 0.1 && at(2.0).0.y < -SEATED, "is down");
+    assert!(at(2.0).1.is_none() && at(2.3).1.is_some());
+    let deep = &track[200 + (3.4 / STEP) as usize..];
+    let chest = |f: fn(f64, f64) -> f64, from: f64| deep.iter().map(|s| s.0.sq).fold(from, f);
+    let breath = (chest(f64::max, 0.0) - chest(f64::min, 9.0)) * BODY_H;
+    assert!((2.0..6.0).contains(&breath), "{breath}");
+    assert!(deep.iter().all(|s| s.0.open < 0.1));
+}
+
+#[test]
+fn legs_hang_over_a_rim_and_come_back_up() {
+    let mut w = world();
+    let mut p = walker_on_window(&mut w, 1.0);
+    p.set_state_for_test(State::Idle);
+    let mut last = shown(&p);
+    let mut swing = 0.0_f64;
+    let script = [(100, Command::Sit), (1900, Command::Wander)];
+    rehearse(&mut p, &w, 2500, &script, |p, tick| {
+        assert_eq!(p.surface, Some(0));
+        let now = shown(p);
+        assert!(pop(last, now) < 2.0, "{tick}: {}", pop(last, now));
+        last = now;
+        if (400..1900).contains(&tick) {
+            assert!(now.0.feet.iter().all(|foot| foot.y < -10.0), "{tick}");
+            swing = swing.max(now.0.feet[0].x.abs());
+        }
+    });
+    assert!(swing > 4.0);
+    assert!(last.0.feet.iter().all(|foot| foot.y.abs() < 0.01));
 }

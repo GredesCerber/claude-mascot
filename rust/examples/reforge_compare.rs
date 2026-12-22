@@ -199,6 +199,8 @@ struct Clip {
 fn batch(clip: &str) -> &'static str {
     match clip {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
+        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "look"
+        | "peek" | "happy" => "b3",
         _ => "b2",
     }
 }
@@ -521,6 +523,85 @@ fn clips() -> Vec<Clip> {
                     w.windows_sampled_at = Some(
                         std::time::Instant::now() + std::time::Duration::from_secs_f64(1.0 + t),
                     );
+                }
+            },
+        },
+        Clip {
+            name: "sit",
+            seconds: 9.0,
+            size: (150, 100),
+            area: wide,
+            start: Vec2::new(960.0, FLOOR),
+            follow: false,
+            window: None,
+            script: |tick, p, w| {
+                if at(tick, 0.4) {
+                    p.command(Command::Sit, w);
+                } else if at(tick, 7.8) {
+                    p.command(Command::Wander, w);
+                }
+            },
+        },
+        Clip {
+            name: "bench",
+            seconds: 9.0,
+            size: (180, 140),
+            area: wide,
+            start: Vec2::new(960.0, FLOOR - 50.0),
+            follow: false,
+            window: Some(Rect::new(880.0, FLOOR - 50.0, 240.0, 50.0)),
+            script: |tick, p, w| {
+                if tick == 0 {
+                    p.surface = Some(0);
+                }
+                if at(tick, 0.4) {
+                    p.command(Command::Sit, w);
+                } else if at(tick, 7.8) {
+                    p.command(Command::Wander, w);
+                }
+            },
+        },
+        Clip {
+            name: "sleep",
+            seconds: 11.5,
+            size: (170, 130),
+            area: wide,
+            start: Vec2::new(960.0, FLOOR),
+            follow: false,
+            window: None,
+            script: |tick, p, w| {
+                // The user leaves and comes back: a natural sleep.
+                let away = (0.4..9.6).contains(&(tick as f64 / 240.0));
+                w.idle_seconds = if away { 900.0 } else { 0.0 };
+                if at(tick, 9.6) {
+                    (p.auto_activities, p.activity_intensity) = (true, 1);
+                }
+                if at(tick, 10.7) {
+                    p.auto_activities = false;
+                }
+            },
+        },
+        Clip {
+            name: "nap",
+            seconds: 9.0,
+            size: (170, 130),
+            area: wide,
+            start: Vec2::new(960.0, FLOOR),
+            follow: false,
+            window: None,
+            script: |tick, p, w| {
+                // From the seat into sleep, back into the seat, up.
+                for (seconds, command) in [
+                    (0.3, Command::Sit),
+                    (1.8, Command::Sleep),
+                    (5.0, Command::Sit),
+                    (6.4, Command::Sleep),
+                    (6.9, Command::Sit),
+                    (7.6, Command::Wander),
+                ] {
+                    if at(tick, seconds) {
+                        p.command(command, w);
+                    }
                 }
             },
         },
