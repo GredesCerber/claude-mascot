@@ -5,6 +5,7 @@ use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
 // The scenes are ported one by one; the last one uses the last helper.
+mod banner;
 mod barbell;
 mod blocks;
 mod bulb;
@@ -115,6 +116,7 @@ pub(super) const SCENES: &[Scene] = &[
     lock::SCENE,
     shield::SCENE,
     flag::SCENE,
+    banner::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

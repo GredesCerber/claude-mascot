@@ -848,12 +848,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         72,
         "welcome-pixel-banner",
-        "Welcome",
-        "Добро пожаловать",
+        "Welcome sign",
+        "Табличка",
         Celebration,
-        "Good to see you!",
-        "Рад тебя видеть!",
-        3.2
+        "Good to see you! My arm is tired.",
+        "Рад видеть! Рука устала.",
+        6.3
     ),
     entry!(
         73,

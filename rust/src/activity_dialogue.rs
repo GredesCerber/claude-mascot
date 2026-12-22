@@ -506,10 +506,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // welcome-pixel-banner
     &[
-        "Рад тебя видеть!",
-        "Заходи, я уже тут!",
-        "Рад компании!",
-        "Устраивайся поудобнее",
+        "Рад видеть! Рука устала.",
+        "Табличка помашет за меня.",
+        "Дай пять!",
+        "Работает без перерыва.",
     ],
     // with-success-checkmark
     &[
@@ -1051,10 +1051,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // welcome-pixel-banner
     &[
-        "Good to see you!",
-        "Come on in, I'm already here!",
-        "Glad to have company!",
-        "Make yourself comfortable",
+        "Good to see you! My arm is tired.",
+        "The sign waves for me.",
+        "High five!",
+        "It works without a break.",
     ],
     // with-success-checkmark
     &[
