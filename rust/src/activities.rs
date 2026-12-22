@@ -748,12 +748,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         62,
         "stealth-ninja-security",
-        "Silent ninja",
-        "Тихий ниндзя",
+        "Ninja",
+        "Ниндзя",
         Security,
-        "Tiptoeing across pixels!",
-        "Тихо ступаю по пикселям!",
-        3.9
+        "Freeze... and vanish!",
+        "Замри... и исчезни!",
+        7.0
     ),
     entry!(
         63,

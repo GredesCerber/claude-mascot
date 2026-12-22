@@ -436,10 +436,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // stealth-ninja-security
     &[
-        "Тихо ступаю по пикселям!",
+        "Замри... и исчезни!",
         "Меня почти не видно",
         "Тихо-тихо, на лапочках",
-        "Тень маленького крабика",
+        "Тук-тук. Угадай, кто?",
     ],
     // success-achievement-milestone
     &[
@@ -981,10 +981,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // stealth-ninja-security
     &[
-        "Stepping softly on the pixels!",
+        "Freeze... and vanish!",
         "You can barely see me",
         "Very quiet, on little feet",
-        "The shadow of a little crab",
+        "Tap-tap. Guess who?",
     ],
     // success-achievement-milestone
     &[

@@ -4,7 +4,7 @@
 //! rounds and mirrors. Colors are 0xRRGGBB.
 use super::cast::{chance, palm};
 use super::Stage;
-use crate::rig::draw::{arm, arm_over, eye, eyes, limbs, px, Body, Brush};
+use crate::rig::draw::{arm, arm_over, eye, eyes, limbs, px, Body, Brush, GROUND};
 use crate::rig::keys::{part, Ease};
 use crate::Vec2;
 use std::f64::consts::PI;
@@ -230,12 +230,11 @@ impl Brush<'_> {
         for k in 0..puff.n {
             let angle = k as f64 * 2.4 + puff.seed as f64;
             let far = puff.r * (0.35 + 0.75 * chance(k, puff.seed)) * grown * (1.0 + 0.35 * u);
-            self.disc(
-                x + far * angle.cos(),
-                y + far * angle.sin() * 0.8 - puff.rise * u * (0.5 + chance(k, puff.seed + 1)),
-                puff.r * (0.42 + 0.3 * chance(k, puff.seed + 2)) * grown * left,
-                puff.colors[k % 3],
-            );
+            let r = puff.r * (0.42 + 0.3 * chance(k, puff.seed + 2)) * grown * left;
+            let up = puff.rise * u * (0.5 + chance(k, puff.seed + 1));
+            // Clouds lie on the floor, not under it.
+            let y = (y + far * angle.sin() * 0.8 - up).min(f64::from(GROUND) - r - 2.0);
+            self.disc(x + far * angle.cos(), y, r, puff.colors[k % 3]);
         }
     }
 
