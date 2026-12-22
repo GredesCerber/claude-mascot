@@ -338,12 +338,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         21,
         "building-colorful-blocks",
-        "Colorful blocks",
-        "Цветные кубики",
+        "Building blocks",
+        "Кубики",
         Building,
-        "One block at a time!",
-        "Сложу кубик к кубику!",
-        4.0
+        "Nobody breathe. The roof is next.",
+        "Не дышать. Осталась крыша.",
+        7.1
     ),
     entry!(
         22,

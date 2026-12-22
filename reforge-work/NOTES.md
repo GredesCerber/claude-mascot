@@ -17,6 +17,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Video game | 8 | A bigger pad with a clear cross and buttons; it follows the hands up and down. |
 | Writing code | 74 | The keyboard is wider than the pet and lies under the hands; the deleted lines fall inside the screen. |
 | Laboratory | 43 | The flask slides out from behind the side of the body, never over the head; the hand reaches the tube by itself. |
+| Building blocks | 21 | The blocks come from behind the back; the tower leaves block by block, the roof first. |
 
 ## Replaced tests
 

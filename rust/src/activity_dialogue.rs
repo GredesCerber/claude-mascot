@@ -149,10 +149,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // building-colorful-blocks
     &[
-        "Сложу кубик к кубику!",
-        "А сверху ещё один кубик",
-        "Главное, чтобы не упало",
-        "Моя цветная стройка",
+        "Не дышать. Осталась крыша.",
+        "Рухнуло... аккуратно?",
+        "Так и было задумано. Честно.",
+        "Башню я перенёс. Сам.",
     ],
     // confusion-spiral-pixel
     &[
@@ -694,10 +694,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // building-colorful-blocks
     &[
-        "Block by block!",
-        "And one more on top",
-        "Just don't fall",
-        "My colorful little build",
+        "Nobody breathe. The roof is next.",
+        "It fell over... tidily?",
+        "That was the plan. Exactly the plan.",
+        "I moved the tower. By hand.",
     ],
     // confusion-spiral-pixel
     &[

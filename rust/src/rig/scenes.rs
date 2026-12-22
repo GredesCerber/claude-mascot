@@ -6,6 +6,7 @@ use crate::palette::Palette;
 
 // The scenes are ported one by one; the last one uses the last helper.
 mod barbell;
+mod blocks;
 mod bulb;
 #[allow(dead_code)]
 mod cast;
@@ -96,6 +97,7 @@ pub(super) const SCENES: &[Scene] = &[
     game::SCENE,
     code::SCENE,
     lab::SCENE,
+    blocks::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.
