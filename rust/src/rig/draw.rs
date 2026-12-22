@@ -268,11 +268,15 @@ fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Pale
 }
 
 /// `snap` is what the window lost to whole pixels, in sprite pixels to the
-/// right. Soles take it back, so a planted foot does not shimmer.
+/// right. Soles on the ground take it back, so a planted foot does not shimmer.
+/// Everything else stays with the body it moves with.
 pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
     let mut pose = pose(p);
+    let standing = !matches!(p.state, State::Jump | State::Fall | State::Hold);
     for foot in &mut pose.feet {
-        foot.x += snap * facing(p);
+        if standing && foot.y.abs() < 0.3 {
+            foot.x += snap * facing(p);
+        }
     }
     let palette = Palette::from_rgb(p.body_color);
     let mut b = Brush {

@@ -386,35 +386,119 @@ fn a_landing_compresses_at_once_rebounds_and_settles() {
     assert!(heights[1] + 0.08 < heights[0], "{heights:?}");
 }
 
+/// Screen columns where each planted sole starts, as the application shows it.
+fn soles(renderer: &mut Renderer, p: &Pet) -> [Option<i64>; 4] {
+    let scale = p.display_scale;
+    let left = (p.pos.x - FEET_X * scale).round() as i64;
+    let feet = pose(p).feet;
+    let c = renderer.frame_scaled(p, false, scale);
+    let y = ((FEET_Y - 2.0) * scale).ceil() as usize;
+    let row = &c.pixels[y * c.width..(y + 1) * c.width];
+    std::array::from_fn(|i| {
+        if feet[i].y > 0.0 {
+            return None;
+        }
+        // The run of sole pixels around the expected middle of this foot.
+        let middle = FEET_X + (TOES[i] + 2.5 + feet[i].x) * facing(p);
+        let near = |d: f64| ((middle + d) * scale).round() as usize;
+        (near(-4.0)..near(4.0))
+            .find(|&x| row[x] != 0 && row[x - 1] == 0)
+            .map(|x| left + x as i64)
+    })
+}
+
+/// How far a sole may wander because its window sits on whole screen pixels
+/// while its own pixels are `scale` wide.
+fn grid(scale: f64) -> i64 {
+    [1, 0, 1, 2][[0.75, 1.0, 2.0, 3.0]
+        .iter()
+        .position(|&s| s == scale)
+        .unwrap()]
+}
+
 #[test]
 fn a_planted_sole_is_painted_on_the_same_screen_pixel() {
     let w = world();
     let mut renderer = Renderer::new().unwrap();
     renderer.in_window = true;
-    let mut p = pet(State::Walk);
-    let mut planted: [Option<i64>; 4] = [None; 4];
-    let mut held = 0;
-    for _ in 0..960 {
-        p.update(STEP, &w);
-        let left = (p.pos.x - FEET_X).round() as i64;
-        let feet = pose(&p).feet;
-        let c = renderer.frame(&p, false);
-        let row = &c.pixels[(FEET_Y as usize - 1) * WIDTH..FEET_Y as usize * WIDTH];
-        for (i, start) in planted.iter_mut().enumerate() {
-            if feet[i].y > 0.0 {
-                *start = None;
-                continue;
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for side in [-1.0, 1.0] {
+            let mut p = pet(State::Walk);
+            p.display_scale = scale;
+            p.facing = side;
+            let mut planted: [Option<(i64, i64)>; 4] = [None; 4];
+            let mut held = 0;
+            for _ in 0..600 {
+                p.update(STEP, &w);
+                for (i, x) in soles(&mut renderer, &p).into_iter().enumerate() {
+                    let Some(x) = x else {
+                        if pose(&p).feet[i].y > 0.0 {
+                            planted[i] = None;
+                        }
+                        continue;
+                    };
+                    let (low, high) = planted[i].get_or_insert((x, x));
+                    (*low, *high) = ((*low).min(x), (*high).max(x));
+                    let slip = *high - *low;
+                    assert!(slip <= grid(scale), "{scale} {side} leg {i}: {slip}");
+                    held += 1;
+                }
             }
-            // The run of sole pixels around the expected middle of this foot.
-            let near = (FEET_X + TOES[i] + 2.5 + feet[i].x) as usize;
-            let first = (near - 4..near + 4).find(|&x| row[x] != 0 && row[x - 1] == 0);
-            let Some(first) = first else { continue };
-            let x = left + first as i64;
-            assert_eq!(x, *start.get_or_insert(x), "leg {i}");
-            held += 1;
+            assert!(held > 600, "{scale}: {held}");
         }
     }
-    assert!(held > 1000);
+}
+
+#[test]
+fn soles_ride_on_a_moving_window_without_shimmer() {
+    let mut renderer = Renderer::new().unwrap();
+    renderer.in_window = true;
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        let mut w = world();
+        let mut p = walker_on_window(&mut w, scale);
+        p.set_state_for_test(State::Idle);
+        let mut planted: [Option<(i64, i64)>; 4] = [None; 4];
+        for tick in 0..240 {
+            w.windows[0].rect.x += f64::from(tick % 3);
+            p.update(STEP, &w);
+            let on = w.windows[0].rect.x as i64;
+            for (i, x) in soles(&mut renderer, &p).into_iter().enumerate() {
+                let Some(x) = x else {
+                    if pose(&p).feet[i].y > 0.0 {
+                        planted[i] = None;
+                    }
+                    continue;
+                };
+                let x = x - on;
+                let (low, high) = planted[i].get_or_insert((x, x));
+                (*low, *high) = ((*low).min(x), (*high).max(x));
+                assert!(*high - *low <= grid(scale), "{scale} {tick} leg {i}");
+            }
+        }
+        assert!(planted.iter().all(Option::is_some));
+    }
+}
+
+#[test]
+fn feet_in_the_air_do_not_follow_the_window_grid() {
+    let mut plain = Renderer::new().unwrap();
+    let mut windowed = Renderer::new().unwrap();
+    windowed.in_window = true;
+    for (state, vy) in [
+        (State::Jump, -300.0),
+        (State::Jump, 200.0),
+        (State::Fall, 700.0),
+        (State::Hold, 0.0),
+    ] {
+        let mut p = pet(state);
+        p.state_time = 0.4;
+        p.vel.y = vy;
+        for step in 0..10 {
+            p.pos.x = 900.0 + f64::from(step) / 10.0;
+            let same = plain.frame(&p, false).pixels == windowed.frame(&p, false).pixels;
+            assert!(same, "{state:?} {step}");
+        }
+    }
 }
 
 fn window(x: f64) -> crate::WindowInfo {
