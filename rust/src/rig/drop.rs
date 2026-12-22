@@ -35,6 +35,12 @@ pub(super) struct Lost {
 }
 
 impl Lost {
+    /// Whatever carries the pet carries what lies next to it.
+    pub fn carry(&mut self, dx: f64, dy: f64) {
+        self.pos.x += dx;
+        self.pos.y += dy;
+    }
+
     pub fn over(&self, now: f64) -> bool {
         let falls = self.from.is_some() && !self.kept;
         let length = if falls { LIE } else { TUCK };

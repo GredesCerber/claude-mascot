@@ -1730,6 +1730,49 @@ fn a_pet_that_leaves_the_ground_takes_its_mug_along() {
     }
 }
 
+/// Middle of the painted columns, from the feet.
+fn middle_of(paint: impl FnOnce(&mut Canvas)) -> Option<f64> {
+    let mut c = Canvas::new(WIDTH, HEIGHT);
+    paint(&mut c);
+    let columns = c.pixels.iter().enumerate().filter(|(_, &v)| v != 0);
+    let (left, right) = columns.fold((WIDTH, 0), |(left, right), (i, _)| {
+        (left.min(i % WIDTH), right.max(i % WIDTH))
+    });
+    (left <= right).then(|| (left + right) as f64 / 2.0 - FEET_X)
+}
+
+#[test]
+fn a_dropped_mug_goes_along_with_a_dragged_window() {
+    for scale in [0.75, 1.0, 2.0] {
+        let mut w = world();
+        let mut p = walker_on_window(&mut w, scale);
+        p.set_state_for_test(State::Idle);
+        p.command(Command::Activity(CATALOG[coffee::SCENE.id].id), &w);
+        for _ in 0..(0.8 / STEP) as usize {
+            p.update(STEP, &w);
+        }
+        p.command(Command::Wander, &w);
+        // Until it lies there.
+        for _ in 0..120 {
+            p.update(STEP, &w);
+        }
+        let mug = |p: &Pet| middle_of(|c| fallen(c, p)).expect("a mug") * scale + p.pos.x;
+        let (before, from) = (mug(&p), p.pos);
+        for _ in 0..12 {
+            w.windows[0].rect.x += 4.0;
+            w.windows[0].rect.y -= 1.0;
+            p.update(STEP, &w);
+        }
+        assert_eq!(p.pos, Vec2::new(from.x + 48.0, from.y - 12.0));
+        let moved = mug(&p) - before;
+        assert!((moved - 48.0).abs() <= 2.0 * scale, "{scale}: {moved}");
+        let mut c = Canvas::new(WIDTH, HEIGHT);
+        fallen(&mut c, &p);
+        let low = c.pixels.iter().rposition(|&v| v != 0).unwrap() / WIDTH;
+        assert_eq!(low as f64, FEET_Y - 1.0, "still on the window");
+    }
+}
+
 /// Commands at fixed ticks, `see` after every step.
 fn rehearse(
     p: &mut Pet,
