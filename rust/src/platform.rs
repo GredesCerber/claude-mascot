@@ -1221,6 +1221,51 @@ pub fn monitors() -> Vec<crate::displays::Monitor> {
         .collect()
 }
 
+/// Where a window really is, for `--desktop-probe`.
+pub struct PlacedWindow {
+    /// Bounds from the desktop compositor in physical pixels. Unlike
+    /// `GetWindowRect`, these are not adjusted for the caller's DPI awareness.
+    pub frame: Rect,
+    /// Full rectangle of the monitor Windows assigns the window to.
+    pub monitor: Rect,
+    pub dpi: u32,
+}
+
+pub fn placed_window(hwnd: HWND) -> Result<PlacedWindow, String> {
+    let rect = |r: RECT| {
+        Rect::new(
+            r.left as f64,
+            r.top as f64,
+            (r.right - r.left) as f64,
+            (r.bottom - r.top) as f64,
+        )
+    };
+    // SAFETY: Windows validates `hwnd`; the output structures are live and
+    // their sizes are passed.
+    unsafe {
+        let mut frame: RECT = zeroed();
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut frame as *mut RECT).cast(),
+            size_of::<RECT>() as u32,
+        ) != S_OK
+        {
+            return Err("DwmGetWindowAttribute failed".into());
+        }
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
+            return Err("GetMonitorInfoW failed".into());
+        }
+        Ok(PlacedWindow {
+            frame: rect(frame),
+            monitor: rect(info.rcMonitor),
+            dpi: GetDpiForWindow(hwnd),
+        })
+    }
+}
+
 /// DPI awareness of the calling thread, as a stable report string.
 pub fn dpi_awareness() -> &'static str {
     // SAFETY: both calls only inspect awareness context handles.

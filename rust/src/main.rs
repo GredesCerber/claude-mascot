@@ -393,49 +393,49 @@ fn rect_json(r: claude_mascot::Rect) -> serde_json::Value {
     serde_json::json!({"x":r.x,"y":r.y,"w":r.w,"h":r.h})
 }
 
-/// Present a fully transparent pet window at each test point and read it back.
+/// Move one transparent pet window through every test point, as a pet would
+/// travel, and compare what the desktop compositor reports with what was asked.
 #[cfg(windows)]
 fn placement_checks(monitors: &[claude_mascot::displays::Monitor]) -> Vec<serde_json::Value> {
     use claude_mascot::displays::{placement_matches, placements, Target};
-    use claude_mascot::platform::NativeHost;
+    use claude_mascot::platform::{placed_window, NativeHost};
     use claude_mascot::render::{HEIGHT, WIDTH};
-    use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
     let blank = vec![0u32; WIDTH * HEIGHT];
+    let mut host = match NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32, false) {
+        Ok(host) => host,
+        Err(e) => return vec![serde_json::json!({"pass":false,"error":e})],
+    };
+    host.set_visible(true);
     placements(monitors, WIDTH as f64, HEIGHT as f64)
         .into_iter()
         .map(|p| {
-            let actual = NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32, false)
-                .and_then(|mut host| {
-                    let (x, y) = (p.expected.x as i32, p.expected.y as i32);
-                    host.set_visible(true);
-                    host.present(&blank, x, y)?;
+            let placed = host
+                .present(&blank, p.expected.x as i32, p.expected.y as i32)
+                .and_then(|()| {
                     NativeHost::pump();
-                    let mut r: RECT = unsafe { std::mem::zeroed() };
-                    // SAFETY: the window is alive while `host` is; `r` is writable.
-                    if unsafe { GetWindowRect(host.hwnd(), &mut r) } == 0 {
-                        return Err("GetWindowRect failed".into());
-                    }
-                    Ok(claude_mascot::Rect::new(
-                        r.left as f64,
-                        r.top as f64,
-                        (r.right - r.left) as f64,
-                        (r.bottom - r.top) as f64,
-                    ))
+                    placed_window(host.hwnd())
                 });
-            let mut check = match p.target {
-                Target::Monitor(monitor) => serde_json::json!({"monitor":monitor}),
-                Target::Seam { seam, mostly_on } => {
-                    serde_json::json!({"seam":seam,"mostly_on":mostly_on})
-                }
+            let (mut check, monitor) = match p.target {
+                Target::Monitor(monitor) => (serde_json::json!({"monitor":monitor}), monitor),
+                Target::Seam { seam, mostly_on } => (
+                    serde_json::json!({"seam":seam,"mostly_on":mostly_on}),
+                    mostly_on,
+                ),
             };
             check["expected"] = rect_json(p.expected);
-            check["pass"] = actual
+            check["pass"] = placed
                 .as_ref()
-                .is_ok_and(|&a| placement_matches(p.expected, a))
+                .is_ok_and(|w| {
+                    placement_matches(p.expected, w.frame) && w.monitor == monitors[monitor].full
+                })
                 .into();
-            match actual {
-                Ok(a) => check["actual"] = rect_json(a),
+            match placed {
+                Ok(w) => {
+                    check["actual"] = rect_json(w.frame);
+                    check["actual_monitor"] =
+                        monitors.iter().position(|m| m.full == w.monitor).into();
+                    check["window_dpi"] = w.dpi.into();
+                }
                 Err(e) => check["error"] = e.into(),
             }
             check

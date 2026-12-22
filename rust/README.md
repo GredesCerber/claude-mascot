@@ -189,10 +189,12 @@ takes a few seconds):
 ```
 
 The JSON lists the Windows build, DPI awareness, each monitor's rectangle, work
-area, DPI and orientation, the seams between monitors, and placement checks that
-show a transparent pet window on every monitor and across every seam and compare
-the rectangle Windows reports with the requested one. It also lists desktop icon
-rectangles. It contains no names, titles or paths. Keep the pipe: the release
+area, DPI and orientation, and the seams between monitors. The placement checks move
+a transparent pet window to every monitor and across every seam, then compare the
+requested place with the bounds and monitor the desktop compositor reports. They
+cover window placement only: whether a pet looks sharp, walks across a seam without
+a jump and stands on each taskbar still needs a look. The report also lists desktop
+icon rectangles. It contains no names, titles or paths. Keep the pipe: the release
 executable has no console, and PowerShell only waits for it when piped.
 
 See [architecture](docs/architecture.md). Older plans and verification records
