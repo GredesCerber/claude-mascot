@@ -258,12 +258,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         13,
         "artboard-3cla",
-        "Two bubbles",
-        "Два пузырька",
+        "Chatterbox",
+        "Болтун",
         Coding,
-        "Chatting with bubbles!",
-        "Поговорю с пузырьками!",
-        3.8
+        "Bla-bla, and then, bla-bla...",
+        "Бла-бла, а потом ещё бла-бла...",
+        6.7
     ),
     entry!(
         14,

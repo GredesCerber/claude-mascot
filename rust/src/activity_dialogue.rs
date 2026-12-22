@@ -93,10 +93,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-3cla
     &[
-        "Поговорю с пузырьками!",
-        "Есть что обсудить",
-        "Пузырёк, твоя очередь",
-        "Лапками много не расскажешь",
+        "Бла-бла, а потом ещё бла-бла...",
+        "Наговорил лишнего.",
+        "Слова бывают тяжёлыми.",
+        "Давай немного помолчим.",
     ],
     // artboard-3cla2
     &[
@@ -638,10 +638,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-3cla
     &[
-        "Let's talk in bubbles!",
-        "We've got things to discuss",
-        "Your turn, little bubble",
-        "Claws can only say so much",
+        "Bla-bla, and then, bla-bla...",
+        "I said too much.",
+        "Words can be heavy.",
+        "Let us be silent for a moment.",
     ],
     // artboard-3cla2
     &[

@@ -45,6 +45,7 @@ mod scales;
 mod servers;
 mod shield;
 mod sleep;
+mod talk;
 mod tangle;
 #[cfg(test)]
 mod tests;
@@ -139,6 +140,7 @@ pub(super) const SCENES: &[Scene] = &[
     check::SCENE,
     dash::SCENE,
     leaf::SCENE,
+    talk::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.
