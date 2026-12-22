@@ -7,21 +7,7 @@ use crate::{
     Vec2,
 };
 
-const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
-    (
-        7,
-        (11, 12),
-        "High arm pump with lifted feet and speed lines",
-    ),
-    (
-        7,
-        (17, 18),
-        "Arm swings down as the feet swap and body drops",
-    ),
-    (7, (20, 21), "Quick upstroke on the faster dash stride"),
-    (7, (23, 24), "Both arms reverse on the next footfall"),
-    (7, (27, 28), "Final raised pump as the stride slows"),
-];
+const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[];
 
 // Record independent prop anchors in the same feet-relative grid. Props drawn
 // directly from a palm have no separate constraint to sample.

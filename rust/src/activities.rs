@@ -198,12 +198,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         7,
         "artboard-25cla",
-        "Quick steps",
-        "Быстрые шаги",
+        "Dash",
+        "Рывок",
         Strength,
-        "One step at a time!",
-        "Шаг за шагом!",
-        3.6
+        "On your marks... wait, my eyes!",
+        "На старт... стойте, а глаза?",
+        6.7
     ),
     entry!(
         8,

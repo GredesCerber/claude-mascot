@@ -24,6 +24,7 @@ fn lettering(id: usize, n: usize) -> Option<(usize, usize, usize, &'static str)>
 fn sign(id: usize) -> Option<(usize, usize, usize, usize)> {
     match id {
         0 => Some((130, 174, 20, 32)),
+        7 => Some((172, 132, 28, 24)),
         18 => Some((206, 121, 38, 22)),
         26 => Some((44, 82, 18, 46)),
         34 => Some((160, 122, 36, 36)),

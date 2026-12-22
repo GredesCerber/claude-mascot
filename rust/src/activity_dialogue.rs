@@ -51,10 +51,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-25cla
     &[
-        "Шаг за шагом!",
-        "Топ-топ-топ!",
-        "Лапки, не отставайте",
-        "Пройдусь туда и обратно",
+        "На старт... стойте, а глаза?",
+        "Глаза отстали.",
+        "Один поймал!",
+        "Всё снова на месте.",
     ],
     // artboard-25cla2
     &[
@@ -596,10 +596,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-25cla
     &[
-        "One step at a time!",
-        "Tap, tap, tap!",
-        "Keep up, little feet",
-        "I'll walk there and back",
+        "On your marks... wait, my eyes!",
+        "The eyes could not keep up.",
+        "Caught one!",
+        "Everything back in place.",
     ],
     // artboard-25cla2
     &[

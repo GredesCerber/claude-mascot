@@ -15,6 +15,7 @@ mod cast;
 mod check;
 mod code;
 mod confetti;
+mod dash;
 mod detective;
 mod dizzy;
 mod doll;
@@ -135,6 +136,7 @@ pub(super) const SCENES: &[Scene] = &[
     dizzy::SCENE,
     error::SCENE,
     check::SCENE,
+    dash::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

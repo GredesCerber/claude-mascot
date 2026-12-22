@@ -3128,7 +3128,7 @@ mod tests {
                 .any(|&id| CATALOG[id].title_en == title)
         };
         assert!(has_title("Tiny trees"));
-        assert!(!has_title("Blue suit")); // "es" only spans the space in "bluesuit".
+        assert!(!has_title("Welcome sign")); // "es" only spans the space in "welcomesign".
     }
 
     #[test]
