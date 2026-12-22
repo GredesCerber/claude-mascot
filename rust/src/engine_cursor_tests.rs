@@ -106,3 +106,71 @@ fn smooth_shakes_throw_in_the_final_flick_direction_at_all_frame_rates() {
         }
     }
 }
+#[test]
+fn hold_follows_a_pointer_sampled_every_frame() {
+    // The host reads the pointer once per frame. Hold must move with every
+    // sample, and the grab slack must still ease out.
+    for fps in [60, 144, 240] {
+        let (mut pet, mut world) = grounded();
+        world.cursor = Vec2::new(700.0, 500.0);
+        pet.chase = true;
+        pet.initialized = true;
+        pet.pos = Vec2::new(712.0, 580.0);
+        assert!(pet.try_catch_cursor(&world));
+        let settle = (CURSOR_HOLD_SETTLE * fps as f64).ceil() as usize + 1;
+        let mut previous = pet.pos;
+        for frame in 1..=fps as usize {
+            // 240 px/s, slow enough never to count as a shake.
+            world.cursor = Vec2::new(700.0 + 240.0 * frame as f64 / fps as f64, 500.0);
+            pet.update(1.0 / fps as f64, &world);
+            assert_eq!(pet.state, State::Hold, "dropped at {fps}Hz frame {frame}");
+            assert_ne!(pet.pos.x, previous.x, "stalled at {fps}Hz frame {frame}");
+            if frame > settle {
+                assert_eq!(pet.pos.x, world.cursor.x, "lags at {fps}Hz frame {frame}");
+            }
+            previous = pet.pos;
+        }
+    }
+}
+#[test]
+fn shake_off_speed_does_not_depend_on_pointer_sampling_rate() {
+    // Physics always runs at 240 Hz; the pointer may be read every step or
+    // only every few steps (a 60 Hz frame loop, or a 30 Hz snapshot).
+    let mut speeds = Vec::new();
+    for sample_every in [1usize, 4, 8] {
+        let (mut pet, mut world) = grounded();
+        world.cursor = Vec2::new(700.0, 500.0);
+        pet.chase = true;
+        pet.initialized = true;
+        pet.pos = Vec2::new(700.0, 570.0);
+        assert!(pet.try_catch_cursor(&world));
+        let mut thrown = None;
+        for step in 1..=480 {
+            if step % sample_every == 0 {
+                let t = step as f64 / 240.0;
+                let offset = 60.0 * (t * 4.0 * std::f64::consts::TAU).sin();
+                world.cursor = Vec2::new(700.0 + offset, 500.0);
+            }
+            pet.update(1.0 / 240.0, &world);
+            if pet.state == State::Thrown {
+                thrown = Some(pet.vel.x.abs());
+                break;
+            }
+        }
+        let speed =
+            thrown.unwrap_or_else(|| panic!("no shake-off when sampled every {sample_every}"));
+        // A 60 px, 4 Hz shake peaks near 1500 px/s.
+        assert!(
+            speed > 300.0 && speed < 1800.0,
+            "speed {speed} at 1/{sample_every}"
+        );
+        speeds.push(speed);
+    }
+    let (min, max) = speeds
+        .iter()
+        .fold((f64::MAX, 0.0f64), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    assert!(
+        max / min < 1.6,
+        "throw speed depends on sampling: {speeds:?}"
+    );
+}

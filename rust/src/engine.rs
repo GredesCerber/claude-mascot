@@ -49,6 +49,10 @@ const RUN_SPEED: f64 = 150.0;
 const IDLE_SLEEP: f64 = 60.0;
 const SHAKE_WINDOW: f64 = 1.5;
 const SHAKE_HITS: usize = 7;
+/// A shake-off throws with the pointer's speed over this window, so the
+/// throw does not depend on the frame rate or on how often Windows reports
+/// pointer motion.
+const HOLD_FLICK_WINDOW: f64 = 1.0 / 30.0;
 const MAX_COORD: f64 = 10_000_000.0;
 const WALL_BOUNCE_MIN_SPEED: f64 = 280.0;
 const WALL_RESTITUTION: f64 = 0.62;
@@ -279,6 +283,7 @@ pub struct Pet {
     ui_surface: Option<crate::UiSurface>,
     pub(crate) surface_id: Option<usize>,
     pub(crate) shake_samples: VecDeque<(f64, Vec2)>,
+    hold_trail: VecDeque<(f64, Vec2)>,
     pub(crate) hold_offset: Option<Vec2>,
     cursor_air_aim: Option<Vec2>,
     cursor_release_point: Option<Vec2>,
@@ -459,6 +464,7 @@ impl Pet {
             ui_surface: None,
             surface_id: None,
             shake_samples: VecDeque::new(),
+            hold_trail: VecDeque::new(),
             hold_offset: None,
             cursor_air_aim: None,
             cursor_release_point: None,
@@ -2569,17 +2575,36 @@ impl Pet {
             self.shake_samples.push_back((self.time, cursor));
         }
         self.last_cursor = cursor;
+        // Record when the pointer moved, not every step: between host
+        // samples the pointer only looks still.
+        if self.hold_trail.back().is_none_or(|(_, p)| *p != cursor) {
+            self.hold_trail.push_back((self.time, cursor));
+        }
+        while self
+            .hold_trail
+            .get(1)
+            .is_some_and(|(t, _)| self.time - *t >= HOLD_FLICK_WINDOW)
+        {
+            self.hold_trail.pop_front();
+        }
         self.prune_shake();
         let oscillations = direction_reversals(&self.shake_samples);
         if oscillations >= SHAKE_HITS {
             self.surface = None;
             self.cancel_auto_pursuit();
-            let elapsed = dt.max(1.0 / 1000.0);
+            let (delta, elapsed) = match self.hold_trail.front() {
+                Some(&(at, from)) if self.time - at > dt => (
+                    Vec2::new(cursor.x - from.x, cursor.y - from.y),
+                    self.time - at,
+                ),
+                _ => (delta, dt.max(1.0 / 1000.0)),
+            };
             self.vel = Vec2::new(
                 (delta.x / elapsed).clamp(-1800.0, 1800.0),
                 (delta.y / elapsed).clamp(-1800.0, 1800.0),
             );
             self.shake_samples.clear();
+            self.hold_trail.clear();
             self.grab_cooldown = 1.0;
             self.set_state(State::Thrown, 0.0);
             self.speak(SpeechEvent::Falling, 1.5);
@@ -3799,6 +3824,8 @@ impl Pet {
         self.vel = Vec2::default();
         self.shake_samples.clear();
         self.shake_samples.push_back((self.time, world.cursor));
+        self.hold_trail.clear();
+        self.hold_trail.push_back((self.time, world.cursor));
         self.last_cursor = world.cursor;
         // At the first frame the palm goes to the hotspot, not the whole
         // pet. The next tracked tick starts to take up the slack.
