@@ -156,10 +156,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // confusion-spiral-pixel
     &[
-        "Распутаю эту мысль!",
-        "Мысли завязались узлом",
-        "Так, распутаем по одной",
-        "Голова кругом от идей",
+        "Всё запуталось... хотя стоп!",
+        "Потянул за одну ниточку.",
+        "И это вся мысль?",
+        "Меня осенило. Прямо по голове.",
     ],
     // crying-sad-reaction
     &[
@@ -701,10 +701,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // confusion-spiral-pixel
     &[
-        "I'll untangle this thought!",
-        "My thoughts are all knotted up",
-        "One loose end at a time",
-        "My head's spinning with ideas",
+        "Everything is tangled... wait!",
+        "I pulled one thread.",
+        "And that was the whole thought?",
+        "It hit me. On the head.",
     ],
     // crying-sad-reaction
     &[

@@ -32,6 +32,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Treasure map | 68 | The map unfolds from the right hand and is folded back into it; the cross is drawn stroke by stroke; it spins free when it is turned the right way up. |
 | Hourglass | 18 | The rewind starts where the pet stands and plays its way back to the dance; the sand flows up meanwhile, and as much of it as came down; the pet walks up to the vase to push it away. |
 | Deep sleep | 61 | The cap is taken by its pompom and tossed over the clock; the clock walks away in it. |
+| Tangle of thoughts | 22 | The heap of thread is reeled off upwards at the end instead of shrinking. |
 
 ## Replaced tests
 

@@ -40,6 +40,7 @@ mod scales;
 mod servers;
 mod shield;
 mod sleep;
+mod tangle;
 #[cfg(test)]
 mod tests;
 mod wizard;
@@ -127,6 +128,7 @@ pub(super) const SCENES: &[Scene] = &[
     map::SCENE,
     hourglass::SCENE,
     sleep::SCENE,
+    tangle::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

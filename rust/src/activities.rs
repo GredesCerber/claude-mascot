@@ -348,12 +348,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         22,
         "confusion-spiral-pixel",
-        "Spiral of thoughts",
-        "Спираль мыслей",
+        "Tangle of thoughts",
+        "Клубок мыслей",
         Reflection,
-        "Untangling a thought!",
-        "Распутаю эту мысль!",
-        3.8
+        "Everything is tangled... wait!",
+        "Всё запуталось... хотя стоп!",
+        6.7
     ),
     entry!(
         23,
