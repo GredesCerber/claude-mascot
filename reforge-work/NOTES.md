@@ -15,6 +15,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Plug and socket | 27 | The foot that holds the cord down is drawn on it and is the one that lets go; the pull throws the pet back in a hop. |
 | Pair programming | 26 | The ticks in the bubble are readable signs. |
 | Video game | 8 | A bigger pad with a clear cross and buttons; it follows the hands up and down. |
+| Writing code | 74 | The keyboard is wider than the pet and lies under the hands; the deleted lines fall inside the screen. |
 
 ## Replaced tests
 

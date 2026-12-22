@@ -520,10 +520,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // writing-software-code
     &[
-        "Печатаю пиксельный код!",
-        "Клавиши сами не нажмутся",
-        "Лапки печатают историю",
-        "Ещё одна строчка кода",
+        "Десять строк. Почти готово!",
+        "Удалить. Удалить. Удалить.",
+        "Одна строка, зато верная.",
+        "Лучший код тот, что я удалил.",
     ],
     &[
         "Поднимаю наш флаг!",
@@ -1065,10 +1065,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // writing-software-code
     &[
-        "Typing pixel code!",
-        "The keys won't press themselves",
-        "My claws are typing a story",
-        "One more line of code",
+        "Ten lines. Almost there!",
+        "Delete. Delete. Delete.",
+        "One line, and it is the right one.",
+        "The best code is the code I removed.",
     ],
     &[
         "Raising our flag!",

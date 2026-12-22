@@ -868,12 +868,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         74,
         "writing-software-code",
-        "Pixel code",
-        "Пиксельный код",
+        "Writing code",
+        "Пишет код",
         Coding,
-        "Typing pixel code!",
-        "Печатаю пиксельный код!",
-        3.9
+        "Ten lines. Almost there!",
+        "Десять строк. Почти готово!",
+        6.9
     ),
     entry!(
         75,

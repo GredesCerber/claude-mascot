@@ -9,6 +9,7 @@ mod barbell;
 mod bulb;
 #[allow(dead_code)]
 mod cast;
+mod code;
 mod confetti;
 mod detective;
 mod duck;
@@ -92,6 +93,7 @@ pub(super) const SCENES: &[Scene] = &[
     plug::SCENE,
     duck::SCENE,
     game::SCENE,
+    code::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.
