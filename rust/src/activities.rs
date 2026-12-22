@@ -148,12 +148,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         2,
         "angry-powerful-lightning",
-        "Lightning boost",
-        "Молния энергии",
+        "Wizard",
+        "Волшебник",
         Mood,
-        "What a jolt!",
-        "Вот это заряд!",
-        3.4
+        "And now, a trick!",
+        "А сейчас будет фокус!",
+        7.4
     ),
     entry!(
         3,
@@ -568,12 +568,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         44,
         "lifting-heavy-barbell",
-        "Pixel barbell",
-        "Пиксельная штанга",
+        "Barbell",
+        "Штанга",
         Strength,
-        "Lifting on three!",
-        "Подниму на счёт три!",
-        4.1
+        "One... two... and lift!",
+        "Раз... два... взяли!",
+        7.6
     ),
     entry!(
         45,
@@ -748,12 +748,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         62,
         "stealth-ninja-security",
-        "Silent ninja",
-        "Тихий ниндзя",
+        "Ninja",
+        "Ниндзя",
         Security,
-        "Tiptoeing across pixels!",
-        "Тихо ступаю по пикселям!",
-        3.9
+        "Freeze... and vanish!",
+        "Замри... и исчезни!",
+        7.0
     ),
     entry!(
         63,

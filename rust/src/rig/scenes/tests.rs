@@ -3,7 +3,7 @@ use super::{Scene, SCENES};
 use crate::activities::CATALOG;
 use crate::engine::{Pet, Skin, State};
 use crate::palette::DEFAULT_BODY_COLOR;
-use crate::render::{Canvas, FEET_X, HEIGHT, WIDTH};
+use crate::render::{Canvas, FEET_X, FEET_Y, HEIGHT, WIDTH};
 use crate::rig::draw::{self, hand, Body, RIM};
 use crate::rig::{Pins, Pose};
 use crate::Vec2;
@@ -76,6 +76,12 @@ fn scenes_stay_on_the_canvas_and_mirror_except_signs() {
                 let (x, y) = ((i % WIDTH) as i32, (i / WIDTH) as i32);
                 let edge = x == 0 || y == 0 || x == WIDTH as i32 - 1 || y == HEIGHT as i32 - 1;
                 assert!(!edge || v == 0, "{} at {t:.3}: border", slug(scene));
+                let under = y >= FEET_Y as i32;
+                assert!(
+                    !under || v == 0,
+                    "{} at {t:.3}: under the floor",
+                    slug(scene)
+                );
                 let other = left.pixels[i / WIDTH * WIDTH + WIDTH - 1 - i % WIDTH];
                 let sign = signs.iter().find(|([x0, y0, w, h], _)| {
                     (*x0..x0 + w).contains(&x) && (*y0..y0 + h).contains(&y)

@@ -70,16 +70,18 @@ const ACT: Tracks = Tracks {
 const HAT: &[Key] = &[(0.0, -190.0, Both), (0.42, 0.0, In), (0.5, -9.0, Out), (0.6, 0.0, In)];
 #[rustfmt::skip]
 const LA: &[Key] = &[(0.6, 3.15, Both), (0.78, 3.15, Both), (1.0, 1.0, Out), (1.2, 2.42, Over),
-    (2.45, 2.42, Both), (2.85, -0.95, Over), (3.7, -0.95, Both), (3.85, 0.9, Out),
+    (2.45, 2.42, Both), (2.85, -0.38, Out), (3.7, -0.38, Both), (3.85, 0.9, Out),
     (4.2, 0.5, Both), (5.1, 0.7, Both), (5.35, 1.1, Both), (5.6, 3.15, In)];
 #[rustfmt::skip]
-const BUG_X: &[Key] = &[(1.75, 292.0, Both), (2.05, 262.0, Lin), (2.15, 262.0, Both),
-    (2.4, 226.0, Lin), (2.5, 226.0, Both), (2.6, 216.0, Lin)];
+const BUG_X: &[Key] = &[(1.75, 292.0, Both), (2.05, 264.0, Lin), (2.15, 264.0, Both),
+    (2.4, 232.0, Lin), (2.5, 232.0, Both), (2.6, 222.0, Lin)];
 #[rustfmt::skip]
 const ESC: &[Key] = &[(4.95, 0.0, Both), (5.1, -4.0, Out), (5.95, 130.0, In)];
 
+/// The bug looks back. Another ending may take over here.
+const FOUND: f64 = 3.74;
 /// The bug and the hat meet here.
-const SPOT: f64 = 216.0;
+const SPOT: f64 = 222.0;
 const FLOOR: f64 = 216.0;
 
 const FEDORA: [&str; 12] = [
@@ -152,7 +154,9 @@ fn lens(stage: &mut Stage<'_, '_>) {
     let angle = sample(t, LA);
     let (cos, sin) = (angle.cos(), angle.sin());
     let on = |far: f64| Vec2::new(hand.x + cos * far, hand.y - sin * far);
-    let glass = on(R + 12.0);
+    let mut glass = on(R + 12.0);
+    // It may touch the floor, not sink into it.
+    glass.y = glass.y.min(FLOOR - R - 1.0);
     let (x, y) = (f64::from(px(glass.x)), f64::from(px(glass.y)));
     let b = &mut *stage.brush;
     b.line(on(-5.0), on(12.0), 4, 0x9A6A3F);
@@ -200,7 +204,7 @@ fn trap(stage: &mut Stage<'_, '_>) {
         0.0
     };
     let raised = if runs {
-        (t * 32.0).sin().abs() * 3.0
+        6.0 + (t * 32.0).sin().abs() * 3.0
     } else {
         2.0 * f64::from((4.6..4.9).contains(&t))
     };
@@ -240,15 +244,15 @@ fn front(stage: &mut Stage<'_, '_>) {
             b.bar(x - 5.0 + 4.0 * k + step, FLOOR - 2.0, 2, 2, GREEN_DARK);
         }
     }
-    if t < 3.74 {
+    if t < FOUND {
         let lag = (sample(t, ACT.lean) - sample(t - 0.1, ACT.lean)) * 0.8;
-        stage.hat(&FEDORA, FELT, -sample(t, HAT), lag);
+        stage.hat(&FEDORA, FELT, -sample(t, HAT), lag, 0.0);
     }
     if (0.9..=5.4).contains(&t) {
         lens(stage);
         stage.arm(1);
     }
-    if let Some(u) = life(t, 3.74, 0.56) {
+    if let Some(u) = life(t, FOUND, 0.56) {
         // Off the head, over the lens and down on the bug.
         let (from, turned) = (Vec2::new(154.0, 163.0), Ease::Both.at(u));
         let arc = 312.0 * u * (1.0 - u) * (1.0 - 0.2 * u);

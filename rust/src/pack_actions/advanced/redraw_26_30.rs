@@ -440,6 +440,7 @@ mod tests {
     fn exact_redraw_gallery_keeps_all_actor_pixels_connected_on_both_facings() {
         use crate::engine::{Pet, Skin, State};
         let mut renderer = crate::render::Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let rgb = 0x609BD5;
         let palette = crate::palette::Palette::from_rgb(rgb);
         let colors = [palette.body, palette.highlight, palette.shadow];
@@ -449,9 +450,6 @@ mod tests {
             p.body_color = rgb;
             p.state = State::Activity;
             p.activity = Some(spec.id);
-            if crate::rig::owns(&p) {
-                continue; // Checked by rig::scenes::tests.
-            }
             for facing in [-1., 1.] {
                 p.facing = facing;
                 for stamp in (0..(spec.duration * 1000.).round() as u32).step_by(83) {

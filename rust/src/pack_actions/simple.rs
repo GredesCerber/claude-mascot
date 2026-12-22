@@ -1172,6 +1172,7 @@ mod tests {
         pet.activity = Some(spec.id);
         pet.state = State::Activity;
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         for stamp in [2.49, 2.66, 2.82, 2.98, 3.15] {
             pet.time = stamp;
             pet.state_time = stamp;

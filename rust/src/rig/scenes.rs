@@ -5,14 +5,17 @@ use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
 // The scenes are ported one by one; the last one uses the last helper.
+mod barbell;
 #[allow(dead_code)]
 mod cast;
 mod detective;
 mod headphones;
+mod ninja;
 #[allow(dead_code)]
 mod paint;
 #[cfg(test)]
 mod tests;
+mod wizard;
 
 /// What a prop drawer works with. Coordinates are those of the forward-facing
 /// sprite; the brush mirrors.
@@ -57,7 +60,14 @@ impl Scene {
 }
 
 /// Add a scene here and nowhere else.
-pub(super) const SCENES: &[Scene] = &[coffee::SCENE, detective::SCENE, headphones::SCENE];
+pub(super) const SCENES: &[Scene] = &[
+    coffee::SCENE,
+    detective::SCENE,
+    headphones::SCENE,
+    barbell::SCENE,
+    ninja::SCENE,
+    wizard::SCENE,
+];
 
 /// The scene the rig plays for this pet, if any.
 pub(super) fn of(p: &Pet) -> Option<&'static Scene> {

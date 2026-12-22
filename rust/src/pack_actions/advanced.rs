@@ -1812,6 +1812,7 @@ mod tests {
         let spec = &CATALOG[21];
         assert_eq!(spec.slug, "building-colorful-blocks");
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
         pet.body_color = BODY & 0xFFFFFF;
         pet.state = State::Activity;

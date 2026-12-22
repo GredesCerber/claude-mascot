@@ -496,6 +496,7 @@ mod tests {
             render::Renderer,
         };
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let rgb = 0x609BD5;
         let palette = Palette::from_rgb(rgb);
         let body = [palette.body, palette.highlight, palette.shadow];

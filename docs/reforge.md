@@ -143,7 +143,9 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 - Layers: `behind` the body, `mid` over the body but under a hand laid on it, `front`.
 - Within 14 px of the canvas edge a scene fades out, so props may come and go there. The pet
   itself must stay out of that rim.
-- `scenes/tests.rs` checks every entry of the table: neutral ends, border, mirror, no jumps or
+- One version per scene for now. The moment where another ending could take over is a named
+  constant, so a variant can branch there later.
+- `scenes/tests.rs` checks every entry of the table: neutral ends, border, floor, mirror, no jumps or
   sliding soles, and the prop in the hand while `holds` says so.
 - Pictures: `activity_frames OUTPUT --fps 25 SLUG`.
 

@@ -4385,6 +4385,9 @@ mod tests {
         ];
         for (index, spec) in crate::activities::CATALOG.iter().enumerate() {
             pet.activity = Some(spec.id);
+            if crate::rig::owns(&pet) {
+                continue; // Props lie over the body; see rig::scenes::tests.
+            }
             let mut unobscured_face = false;
             for phase in [0.0, 0.2, 0.45, 0.5, 0.65, 0.85] {
                 pet.state_time = spec.duration * phase;
