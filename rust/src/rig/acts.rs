@@ -2,7 +2,7 @@
 use super::keys::{sample, Ease::Both};
 use super::{facing, scale, Pose};
 pub(super) use crate::engine::corner_ease as ease;
-use crate::engine::{Pet, State, GRAVITY};
+use crate::engine::{BalancePace, Pet, State, GRAVITY};
 use crate::social::{SocialRole, SIGN_OFF_DURATION};
 use crate::Vec2;
 use std::f64::consts::{PI, TAU};
@@ -147,10 +147,61 @@ pub(super) fn idle(p: &Pet) -> Pose {
     pose.x += 1.5 * g.x * calm;
     pose.sq -= 0.02 * g.y * calm;
 
+    balance(p, &mut pose);
     attend(p, &mut pose);
     courtesy(p, &mut pose);
     bump(p, &mut pose);
     pose
+}
+
+/// The window was pulled away underneath: the body stays behind, the arms
+/// paddle and the free pair steps off the ground. The other pair never moves.
+fn balance(p: &Pet, pose: &mut Pose) {
+    let Some((side, t, length, pace)) = p.balance_cue() else {
+        return;
+    };
+    let (size, step) = match pace {
+        BalancePace::Slow => (0.5, 0.0),
+        BalancePace::Medium => (0.85, 1.0),
+        BalancePace::Fast => (1.25, 1.5),
+    };
+    let u = t / length;
+    let side = side * facing(p);
+    // Over at once, back slowly and a little past upright.
+    let tip = size
+        * sample(
+            u,
+            &[
+                (0.0, 0.0, Both),
+                (0.28, 1.0, Both),
+                (0.50, 0.75, Both),
+                (0.84, -0.22, Both),
+                (1.0, 0.0, Both),
+            ],
+        );
+    pose.x += 7.0 * side * tip;
+    pose.lean += 0.11 * side * tip;
+    pose.skew += 0.10 * side * tip;
+    pose.sq -= 0.07 * tip.max(0.0);
+    let live = pulse(u, 0.0, 0.68, 0.16) * size;
+    let paddle = (t * 19.0).sin();
+    let low = usize::from(side > 0.0);
+    // The arm on the low side reaches out, the other one is thrown up.
+    pose.hands[low].x += 5.0 * live;
+    pose.hands[low].y += live * (-3.0 + 5.0 * paddle);
+    pose.hands[1 - low].x += 2.0 * live;
+    pose.hands[1 - low].y += live * (13.0 + 5.0 * paddle);
+    if step > 0.0 {
+        let lift = pulse(u, 0.02, 0.62, 0.17);
+        let free = if side > 0.0 { [0, 1] } else { [2, 3] };
+        for i in free {
+            let late = [0.0, 0.12][i % 2];
+            pose.feet[i].x += 5.0 * side * step * lift;
+            pose.feet[i].y += (6.0 + 3.0 * step) * lift * (1.0 - late * paddle);
+        }
+    }
+    pose.look.x += 2.5 * side * live;
+    pose.open += 0.22 * live;
 }
 
 /// Getting up from an old seat or bed: its depth and closed eyes run out.
@@ -395,11 +446,6 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
     match p.state {
         State::Run | State::Chase if !p.dragging => {
             pose.feet = crate::render::run_feet(p).map(|(x, y)| Vec2::new(x, y));
-        }
-        State::Idle if !p.dragging && p.social.is_none() && p.balance_pose().is_none() => {
-            if let Some(feet) = crate::render::plant_feet(p) {
-                pose.feet = feet.map(|(x, y)| Vec2::new(x, y));
-            }
         }
         State::Happy => {
             pose.eyes_both(|eye| eye.happy = 1.0);

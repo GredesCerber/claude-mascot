@@ -2100,6 +2100,14 @@ impl Pet {
         Some((cue.offset, beat, cue.pace))
     }
 
+    /// The same reaction without the sprite clock: side, seconds since the
+    /// shift, length.
+    pub(crate) fn balance_cue(&self) -> Option<(f64, f64, f64, BalancePace)> {
+        let (side, _, pace) = self.balance_pose()?;
+        let elapsed = self.time - self.counterbalance?.started;
+        Some((side, elapsed, f64::from(pace.ticks()) / 12.0, pace))
+    }
+
     #[cfg(test)]
     fn balance_offset(&self) -> f64 {
         self.balance_pose()
@@ -4701,7 +4709,10 @@ mod responsive_engine_tests {
                     } else {
                         assert_eq!(animated[lifted.clone()], reference[lifted]);
                     }
-                    if step < 6 {
+                    if step == 0 {
+                        // It grows out of the standing pose.
+                        assert_eq!(&animated, reference);
+                    } else if step < 6 {
                         assert_ne!(&animated, reference);
                     } else {
                         assert_eq!(&animated, reference);

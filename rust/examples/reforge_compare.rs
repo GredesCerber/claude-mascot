@@ -81,7 +81,13 @@ impl Image {
 }
 
 /// Part of the desktop around the pet, placed as the application places it.
-fn view(frame: &Canvas, p: &Pet, clip: &Clip, size: (usize, usize), back: u32) -> Image {
+fn view(
+    frame: &Canvas,
+    p: &Pet,
+    (clip, window): (&Clip, Option<Rect>),
+    size: (usize, usize),
+    back: u32,
+) -> Image {
     let camera = camera(clip, p);
     let mut out = Image::new(size.0, size.1, back);
     let (left, top) = (camera.0 - size.0 as i32 / 2, camera.1 - size.1 as i32);
@@ -100,7 +106,7 @@ fn view(frame: &Canvas, p: &Pet, clip: &Clip, size: (usize, usize), back: u32) -
             }
         }
     }
-    if let Some(r) = clip.window {
+    if let Some(r) = window {
         let (fill, bar) = if back == DARK {
             (0x333A47, 0x4A5466)
         } else {
@@ -491,11 +497,43 @@ fn clips() -> Vec<Clip> {
                 }
             },
         },
+        Clip {
+            name: "balance",
+            seconds: 4.4,
+            size: (220, 110),
+            area: wide,
+            start: Vec2::new(960.0, FLOOR - 40.0),
+            follow: false,
+            window: Some(Rect::new(700.0, FLOOR - 40.0, 520.0, 40.0)),
+            script: |tick, p, w| {
+                p.auto_reactions = true;
+                if tick == 0 {
+                    p.surface = Some(0);
+                }
+                // The user pulls the window: a nudge, a push, a jerk.
+                let t = tick as f64 / 240.0;
+                if tick % 6 == 0 {
+                    for (from, to, step) in [(0.4, 0.6, 2.5), (1.6, 1.8, -7.0), (3.0, 3.12, 20.0)] {
+                        if (from..to).contains(&t) {
+                            w.windows[0].rect.x += step;
+                        }
+                    }
+                    w.windows_sampled_at = Some(
+                        std::time::Instant::now() + std::time::Duration::from_secs_f64(1.0 + t),
+                    );
+                }
+            },
+        },
     ]
 }
 
 /// Run a script and hand over the pet at every picture.
-fn play(clip: &Clip, id: u64, scale: f64, mut show: impl FnMut(&Pet) -> Result<()>) -> Result<()> {
+fn play(
+    clip: &Clip,
+    id: u64,
+    scale: f64,
+    mut show: impl FnMut(&Pet, Option<Rect>) -> Result<()>,
+) -> Result<()> {
     let mut world = World {
         work_areas: vec![clip.area],
         cursor: Vec2::new(-5000.0, -5000.0),
@@ -509,7 +547,7 @@ fn play(clip: &Clip, id: u64, scale: f64, mut show: impl FnMut(&Pet) -> Result<(
         pet.update(STEP, &world);
         pet.bubble = None;
         if tick % EVERY == 0 {
-            show(&pet)?;
+            show(&pet, world.windows.first().map(|w| w.rect))?;
         }
     }
     Ok(())
@@ -536,13 +574,13 @@ fn compare(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) 
         &out.join(format!("{}-{}.gif", batch(clip.name), clip.name)),
         (panel.0 * 2, panel.1),
     )?;
-    play(clip, 1, 1.0, |p| {
+    play(clip, 1, 1.0, |p, window| {
         let mut sheet = Image::new(panel.0 * 2, panel.1, LIGHT);
         for (i, renderer) in renderers.iter_mut().enumerate() {
             let left = i * panel.0;
             let frame = renderer.frame_scaled(p, false, 1.0);
-            let light = view(frame, p, clip, clip.size, LIGHT);
-            let dark = view(frame, p, clip, clip.size, DARK);
+            let light = view(frame, p, (clip, window), clip.size, LIGHT);
+            let dark = view(frame, p, (clip, window), clip.size, DARK);
             sheet.paste(&light, left, head, 3);
             sheet.paste(&light, left + w * 3, head, 1);
             sheet.paste(&dark, left + w * 3, head + h, 1);
@@ -564,7 +602,7 @@ fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -
         // A big pet needs a wider room between the same two walls.
         let mut clip = clip.clone();
         clip.area.w *= scale.max(1.0) * 1.3;
-        play(&clip, 1, scale, |p| {
+        play(&clip, 1, scale, |p, _| {
             pets.push(p.clone());
             Ok(())
         })?;
@@ -582,7 +620,7 @@ fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -
                 let p = &run[n];
                 let frame = renderer.frame_scaled(p, false, p.display_scale);
                 let back = if column == 0 { LIGHT } else { DARK };
-                let picture = view(frame, p, clip, size, back);
+                let picture = view(frame, p, (clip, None), size, back);
                 let corner = (column * size.0, row * size.1);
                 sheet.paste(&picture, corner.0, corner.1, 1);
                 let title = format!(
@@ -610,7 +648,7 @@ fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Resul
     let runs: Vec<Vec<Pet>> = (1..=4)
         .map(|id| {
             let mut pets = Vec::new();
-            play(clip, id, 1.0, |p| {
+            play(clip, id, 1.0, |p, _| {
                 pets.push(p.clone());
                 Ok(())
             })
@@ -626,7 +664,7 @@ fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Resul
                 let mut p = run[n].clone();
                 p.body_color = claude_mascot::palette::distinct_color([0, 7, 3, 4][column]);
                 let frame = renderer.frame_scaled(&p, false, 1.0);
-                let picture = view(frame, &p, clip, clip.size, LIGHT);
+                let picture = view(frame, &p, (clip, None), clip.size, LIGHT);
                 sheet.paste(&picture, column * w * 2, row * h * 2, 2);
             }
         }

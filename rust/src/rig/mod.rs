@@ -482,8 +482,8 @@ pub(crate) fn owns(p: &Pet) -> bool {
         }
     }
     match p.state {
-        State::Idle => p.balance_pose().is_none(),
-        State::Walk
+        State::Idle
+        | State::Walk
         | State::Approach
         | State::Run
         | State::Chase

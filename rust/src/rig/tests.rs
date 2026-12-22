@@ -1398,3 +1398,59 @@ fn the_way_over_the_rim_has_no_pop_and_ends_on_planted_feet() {
         }
     }
 }
+
+#[test]
+fn a_pulled_window_tips_the_body_over_its_planted_pair() {
+    use std::time::{Duration, Instant};
+    let clock = Instant::now();
+    for (step, lifts) in [(3.0, false), (9.0, true), (20.0, true)] {
+        for scale in [0.75, 1.0, 2.0, 3.0] {
+            for side in [-1.0, 1.0] {
+                for facing in [-1.0, 1.0] {
+                    let mut w = world();
+                    let mut p = walker_on_window(&mut w, scale);
+                    p.set_state_for_test(State::Idle);
+                    (p.auto_reactions, p.facing) = (true, facing);
+                    let pull = |tick: usize| (120..144).contains(&tick) && tick.is_multiple_of(6);
+                    let mut before: Option<(Pose, f64)> = None;
+                    let (mut leaned, mut stepped, mut reacted) = (0.0_f64, false, false);
+                    for tick in 0..400 {
+                        if pull(tick) {
+                            w.windows[0].rect.x += step * side;
+                        }
+                        if tick.is_multiple_of(6) {
+                            w.windows_sampled_at =
+                                Some(clock + Duration::from_secs_f64(1.0 + tick as f64 * STEP));
+                        }
+                        p.update(STEP, &w);
+                        assert!(owns(&p) && p.state == State::Idle);
+                        let now = shown(&p);
+                        if let Some(before) = before.replace(now) {
+                            let far = pop(before, now);
+                            // The body does not jump with the window at all.
+                            let jerk = if pull(tick) { step / scale } else { 0.0 };
+                            assert!(far < 3.5 + jerk, "{step} {scale} {side} {tick}: {far}");
+                        }
+                        let Some((way, ..)) = p.balance_cue().filter(|_| tick > 110) else {
+                            continue;
+                        };
+                        reacted = true;
+                        assert_eq!(way, -side, "the body stays behind");
+                        leaned = leaned.max(now.0.lean * facing * way);
+                        for (i, foot) in now.0.feet.iter().enumerate() {
+                            let under = (i >= 2) == (way * facing > 0.0);
+                            if under {
+                                assert!(foot.x.abs() < 1e-6 && foot.y.abs() < 1e-6);
+                            } else {
+                                stepped |= foot.y > 4.0;
+                            }
+                        }
+                    }
+                    assert!(reacted && leaned > 0.03, "{step} {scale}: {leaned}");
+                    assert_eq!(stepped, lifts, "{step} {scale}");
+                    assert_eq!(pose(&p).feet, Pose::NEUTRAL.feet);
+                }
+            }
+        }
+    }
+}
