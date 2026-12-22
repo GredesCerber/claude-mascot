@@ -25,6 +25,7 @@ mod ninja;
 mod paint;
 mod pie;
 mod pipes;
+mod plant;
 mod plug;
 mod rocket;
 mod servers;
@@ -104,6 +105,7 @@ pub(super) const SCENES: &[Scene] = &[
     pipes::SCENE,
     servers::SCENE,
     pie::SCENE,
+    plant::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

@@ -240,10 +240,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // growing-pixel-nature
     &[
-        "Пусть всё растёт!",
-        "Ещё один зелёный листик",
-        "Растите, маленькие",
-        "Как тут всё зазеленело",
+        "Растёт, только когда не смотришь.",
+        "Я не смотрю. Расти давай.",
+        "Вода, терпение и одна хитрость.",
+        "У него мои глаза!",
     ],
     // happy-pixel-celebrating
     &[
@@ -785,10 +785,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // growing-pixel-nature
     &[
-        "Let it all grow!",
-        "Another little green leaf",
-        "Grow, little ones",
-        "Look how green it is now",
+        "It only grows when I do not look.",
+        "I am not looking. Go on.",
+        "Water, patience and one trick.",
+        "It has my eyes!",
     ],
     // happy-pixel-celebrating
     &[

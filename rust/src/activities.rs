@@ -468,12 +468,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         34,
         "growing-pixel-nature",
-        "Pixel greenery",
-        "Пиксельная зелень",
+        "Growing a plant",
+        "Росток",
         Nature,
-        "Let it grow!",
-        "Пусть всё растёт!",
-        4.1
+        "It only grows when I do not look.",
+        "Растёт, только когда не смотришь.",
+        7.0
     ),
     entry!(
         35,

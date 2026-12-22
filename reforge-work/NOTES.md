@@ -21,6 +21,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Repair | 56 | The frame is 14 px narrower so that both hands reach the joints; the dropped wrench lies on the floor until the water takes it. |
 | Server stack | 60 | As drafted; the units fall ill in the order in which they noticed the stroking. |
 | Pie | 19 | The whole pie is eaten as it stood, without the first slice; the empty dish flies up like the other props instead of sinking into the floor. |
+| Growing a plant | 34 | The can slides out from behind the back; the flower shrinks together with its stem. |
 
 ## Replaced tests
 
