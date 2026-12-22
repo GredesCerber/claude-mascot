@@ -5,7 +5,7 @@ manifest from a published release, so no manifest that goes stale is kept in thi
 repository.
 
 ```powershell
-pwsh -File rust/tools/New-WingetManifest.ps1 -Version 0.17.0 -OutputDirectory .\winget
+pwsh -File rust/tools/New-WingetManifest.ps1 -Version 0.17.1 -OutputDirectory .\winget
 ```
 
 The script downloads the MSI of the release tag, checks it against `SHA256SUMS`, reads
@@ -14,16 +14,18 @@ and runs `winget validate`. It installs and submits nothing.
 
 - Package identifier: `GredesCerber.ClaudeMascot`. It cannot be renamed casually once
   accepted.
-- The MSI is a per-user WiX package, so the manifest uses `InstallerType: wix` and
-  `Scope: user`.
+- The MSI is a WiX package (`InstallerType: wix`). It installs per user, but Windows
+  records it under `HKLM`, so winget sees a machine-wide install. The manifest therefore
+  leaves `Scope` out: with `Scope: user`, winget would refuse to upgrade it.
 - WiX creates a new product code for every build. Never copy it from an older manifest.
 
 ## First submission (by the owner)
 
 1. Generate the manifest for the latest release.
-2. Test it. Local manifests must be allowed once, in an administrator terminal:
-   `winget settings --enable LocalManifestFiles`. Then run
-   `winget install --manifest <folder>`, start the app and uninstall it.
+2. Test it on a clean machine: run the **Winget manifest check** workflow (Actions). It
+   installs, launches, upgrades and uninstalls the release through winget and attaches the
+   manifest to the run. Testing on a computer that already has the app would touch that
+   copy.
 3. Open a pull request in
    [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) that adds only this
    folder, titled `New package: GredesCerber.ClaudeMascot version <version>`, and sign

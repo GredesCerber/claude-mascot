@@ -1,0 +1,105 @@
+name: Winget manifest check
+
+# Generates the winget manifest of a published release, then installs, launches,
+# upgrades from the release before it and removes the app through winget on a disposable GitHub-hosted Windows runner. Run it
+# before submitting a version to microsoft/winget-pkgs. It submits nothing; the
+# manifest is attached to the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version, for example 0.17.1 (empty = latest release)
+        required: false
+        default: ''
+        type: string
+  pull_request:
+    paths:
+      - 'rust/tools/New-WingetManifest.ps1'
+      - '.github/workflows/rust-winget-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-winget-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  winget:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate and validate the manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:VERSION
+          if (!$version) {
+            $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+            if ($LASTEXITCODE) { throw 'Cannot read the latest release' }
+            $version = $tag -replace '^rust-v', ''
+          }
+          $previous = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' |
+            Where-Object { $_ -match '^rust-v\d+\.\d+\.\d+$' } | ForEach-Object { [version]($_ -replace '^rust-v', '') } |
+            Where-Object { $_ -lt [version]$version } | Sort-Object -Descending | Select-Object -First 1
+          if (!$previous) { throw 'No earlier release to upgrade from' }
+          winget --version
+          ./rust/tools/New-WingetManifest.ps1 -Version $previous -OutputDirectory "$env:RUNNER_TEMP/winget-previous"
+          "PREVIOUS=$previous" >> $env:GITHUB_ENV
+          "PREVIOUS_MANIFEST=$env:RUNNER_TEMP/winget-previous/manifests/g/GredesCerber/ClaudeMascot/$previous" >> $env:GITHUB_ENV
+          ./rust/tools/New-WingetManifest.ps1 -Version $version -OutputDirectory "$env:RUNNER_TEMP/winget"
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "MANIFEST=$env:RUNNER_TEMP/winget/manifests/g/GredesCerber/ClaudeMascot/$version" >> $env:GITHUB_ENV
+      - name: Install, launch, upgrade and uninstall through winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust/claude-mascot.exe'
+          function Step([string]$step, [string[]]$arguments) {
+            "::group::$step"
+            winget @arguments --silent --accept-source-agreements --disable-interactivity
+            $code = $LASTEXITCODE
+            '::endgroup::'
+            if ($code) { throw "$step failed ($code)" }
+          }
+          function Launch([string]$version) {
+            if (!(Test-Path -LiteralPath $exe)) { throw 'The app is not where the per-user MSI installs it' }
+            $trace = Join-Path $env:RUNNER_TEMP "smoke-$version.json"
+            $config = Join-Path $env:RUNNER_TEMP 'settings.json'
+            $p = Start-Process $exe -ArgumentList "--smoke-test 4 --skip-update-check --config `"$config`" --trace `"$trace`"" -PassThru
+            if (!$p.WaitForExit(30000)) { $p.Kill(); throw 'The app did not exit after its smoke test' }
+            $r = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
+            if ($r.version -ne $version -or $r.exit -ne 'clean' -or $r.presented_frames -lt 1) { throw "Expected a clean run of $version, got $($r.version)" }
+            "Launched $($r.version): $($r.presented_frames) frames"
+          }
+          function Gone { if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the app behind' } }
+
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw 'Cannot allow local manifests' }
+          Step 'clean install' @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          Launch $env:VERSION
+          Step 'uninstall' @('uninstall', '--manifest', $env:MANIFEST)
+          Gone
+
+          Step 'install previous' @('install', '--manifest', $env:PREVIOUS_MANIFEST, '--accept-package-agreements')
+          Launch $env:PREVIOUS
+          # `winget upgrade` cannot match an older version from a local manifest (it only
+          # knows the new product code), so install over the previous version instead.
+          Step 'install over previous' @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          Launch $env:VERSION
+          Step 'uninstall upgraded' @('uninstall', '--manifest', $env:MANIFEST)
+          Gone
+          'All steps passed'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifest
+          path: ${{ env.MANIFEST }}
+          if-no-files-found: error
+          retention-days: 7

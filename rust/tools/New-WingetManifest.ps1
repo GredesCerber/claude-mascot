@@ -79,10 +79,11 @@ ManifestVersion: $schema
 }
 
 Write-Manifest "$id.yaml" 'version' 'DefaultLocale: en-US'
+# No Scope: the MSI installs per user, but Windows lists it under HKLM, so winget sees
+# it as machine-wide. A declared user scope would then block `winget upgrade`.
 Write-Manifest "$id.installer.yaml" 'installer' @"
 MinimumOSVersion: 10.0.0.0
 InstallerType: wix
-Scope: user
 UpgradeBehavior: install
 RequireExplicitUpgrade: true
 Installers:
@@ -118,6 +119,13 @@ Tags:
 ReleaseNotesUrl: $repo/releases/tag/$tag
 "@
 
-winget validate --manifest $manifestDirectory --disable-interactivity
-if ($LASTEXITCODE -ne 0) { throw "winget validate failed ($LASTEXITCODE)" }
+$report = winget validate --manifest $manifestDirectory --disable-interactivity
+$status = $LASTEXITCODE
+$report | Write-Host
+# A winget older than the schema only warns that it does not know the header URL
+# (0x8A150028, validation warning). Any other warning still fails.
+$others = $report | Where-Object { $_ -match 'Manifest (Warning|Error)' -and $_ -notmatch 'schema header URL' }
+if ($status -ne 0 -and ($status -ne -1978335192 -or $others)) { throw "winget validate failed ($status)" }
+# Accepted: do not leave the warning code behind for the caller.
+$global:LASTEXITCODE = 0
 Write-Output $manifestDirectory
