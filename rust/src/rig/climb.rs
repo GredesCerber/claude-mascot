@@ -15,8 +15,8 @@ const SPEED: f64 = 65.0;
 /// Part of a cycle a hand holds on.
 const HOLD: f64 = 0.64;
 /// Middle of the wall-side hand's way over the feet.
-const HANDS: f64 = 46.0;
-const FEET: f64 = 8.0;
+const HANDS: f64 = 52.0;
+const FEET: f64 = 3.0;
 /// Rest distance from the edge to the middle of the pet.
 const ASIDE: f64 = 24.0;
 
@@ -38,12 +38,18 @@ fn wall(p: &Pet) -> Wall {
             way: p.state_time * SPEED / k,
         };
     };
-    let side = if facing(p) < 0.0 { rect.x } else { rect.right() };
+    let side = if facing(p) < 0.0 {
+        rect.x
+    } else {
+        rect.right()
+    };
     let rim = (p.pos.y - rect.y) / k;
     Wall {
         edge: (side - p.pos.x) * facing(p) / k,
         rim,
-        way: -rim,
+        // The near hand arrives at the rim near the top of its reach, just
+        // where the engine lets it take the load.
+        way: HANDS + HOLD * cycle(p) / 2.0 - 8.0 - rim,
     }
 }
 
@@ -72,7 +78,7 @@ fn palms(p: &Pet, w: &Wall) -> [(f64, f64, f64); 2] {
         let (h, off) = grab(w.way, cycle(p), late, HANDS);
         let over = h - w.rim;
         if over >= 0.0 {
-            (w.rim, 0.0, ease(over / 8.0))
+            (w.rim, 0.0, ease(over / 4.0))
         } else {
             (h, off * ease(-over / 6.0), 0.0)
         }
@@ -91,6 +97,7 @@ pub(super) fn climb(p: &Pet) -> Pose {
     if p.climb_front {
         let sway = (TAU * f).sin();
         pose.back = 1.0;
+        pose.slim = 0.4;
         pose.x = 2.5 * sway;
         pose.lean = 0.07 * sway;
         pose.skew = 0.04 * sway;
@@ -113,18 +120,37 @@ pub(super) fn climb(p: &Pet) -> Pose {
     let roll = -0.10 - 0.05 * (TAU * f).sin() * (1.0 - press) + 0.05 * load - 0.12 * press;
     pose.lean = roll;
     pose.skew = roll;
-    for i in 0..4 {
-        let (h, off) = grab(w.way, cycle(p) / 2.0, 0.5 * (i % 2) as f64 + 0.12, FEET);
-        let h = (h - 3.0 * (i / 2) as f64).min(w.rim - 9.0);
-        pose.feet[i] = at(i, w.edge + 3.0 + 6.0 * off, h);
+    for (i, foot) in pose.feet.iter_mut().enumerate().take(2) {
+        // These two push off the wall, two short steps per reach.
+        let (h, off) = grab(w.way, cycle(p) / 2.0, 0.5 * i as f64 + 0.12, FEET);
+        // Not into the floor it has just left.
+        let floor = -p.state_time * SPEED * 0.6 / scale(p);
+        let h = h.max(floor).min(w.rim - 9.0);
+        *foot = at(i, w.edge + 3.0 + 6.0 * off, h);
     }
+    dangle(&mut pose, f);
     let (h, _, _) = palms(p, &w)[0];
     pose.hands[0] = Vec2::new(2.0, h - 40.0);
     pose.look = Vec2::new(-4.0, -3.0 + 2.0 * press);
-    let strain = f64::from((load > 0.6 || press > 0.35) && press < 0.93);
+    let strain = f64::from(load > 0.6 || press > 0.35);
     pose.eyes_both(|eye| eye.squeeze = strain);
     attend(p, &mut pose);
     pose
+}
+
+/// The outer pair finds no hold and paddles in the air.
+fn dangle(pose: &mut Pose, f: f64) {
+    let Pose {
+        x, y, skew, lean, ..
+    } = *pose;
+    for (i, foot) in pose.feet.iter_mut().enumerate().skip(2) {
+        let turn = 2.0 * TAU * f + 2.4 * i as f64;
+        let below = 34.0;
+        *foot = Vec2::new(
+            x - skew * below - 0.23 * TOES[i] + 3.0 * turn.sin(),
+            y + 1.5 - lean * TOES[i] + 2.5 * turn.cos(),
+        );
+    }
 }
 
 /// Offset that puts the middle of sole `i` to a point.
@@ -160,22 +186,36 @@ pub(super) fn ledge(p: &Pet) -> Pose {
     let roll = tuned(&[(0.0, -0.22), (0.35, -0.30), (0.85, 0.07), (1.0, 0.0)]);
     pose.lean = roll;
     pose.skew = roll;
+    // Phases of the limbs at the moment the climb ends.
+    let end = Pose {
+        x: 4.5,
+        y: 3.0,
+        lean: -0.22,
+        skew: -0.22,
+        ..Pose::NEUTRAL
+    };
+    let way = HANDS + HOLD * cycle(p) / 2.0 - 8.0;
+    let mut from = end;
+    dangle(&mut from, way / cycle(p));
     for i in 0..4 {
         // The wall-side pair goes over first and lands while the body still
         // travels: from then on it stays where it is on the window.
-        let (up, down) = [(0.04, 0.60), (0.22, 0.90)][i / 2];
-        let (from, _) = grab(0.0, cycle(p) / 2.0, 0.5 * (i % 2) as f64 + 0.12, FEET);
-        let from = at(i, -ASIDE + 3.0, (from - 3.0 * (i / 2) as f64).min(-9.0));
-        let landed = |u: f64| -2.0 * ASIDE * (1.0 - u);
+        let (up, down) = [(0.04, 0.60), (0.30, 0.90)][i / 2];
+        let start = if i < 2 {
+            let (h, off) = grab(way, cycle(p) / 2.0, 0.5 * i as f64 + 0.12, FEET);
+            // Until it lifts off, the foot stays on the wall that moves by.
+            let wall = edge.min(-ASIDE + 2.0 * ASIDE * 0.2);
+            at(i, wall + 3.0 + 6.0 * off, h.min(-9.0))
+        } else {
+            from.feet[i]
+        };
         let v = ((u - up) / (down - up)).clamp(0.0, 1.0);
         let e = ease(v);
-        // Until it lifts off, the foot stays on the wall that moves by.
-        let hold = edge + ASIDE;
-        let start = Vec2::new(from.x + hold.min(2.0 * ASIDE * up), from.y);
-        let goal = landed(u.max(down));
+        let goal = -2.0 * ASIDE * (1.0 - u.max(down));
         pose.feet[i] = Vec2::new(
-            start.x + (goal - start.x) * e,
-            start.y * (1.0 - e) + 17.0 * (PI * v).sin(),
+            // Up first, then over the corner.
+            start.x + (goal - start.x) * ease((v - 0.28) / 0.72),
+            start.y * (1.0 - e) + [17.0, 9.0][i / 2] * (PI * v).sin(),
         );
     }
     pose.hands[0].y = -10.0 * (1.0 - ease((u - 0.6) / 0.35));
@@ -225,20 +265,19 @@ pub(super) fn pins(p: &Pet) -> Pins {
             if p.climb_front {
                 // Off the rim again before the feet get there.
                 let reach = reach * ease((w.rim - 4.0) / 22.0);
-                pins.hands = [(-1.0, near), (1.0, far)].map(|(side, (h, off, _))| {
-                    pin(side * (21.0 + 3.0 * off), h, reach)
-                });
+                pins.hands = [(-1.0, near), (1.0, far)]
+                    .map(|(side, (h, off, _))| pin(side * (35.0 + 3.0 * off), h, reach));
             } else {
-                pins.hands[0] = pin(w.edge + 7.0 * near.1, near.0, reach);
+                pins.hands[0] = pin(w.edge + 7.0 * near.1 - 5.0 * near.2, near.0, reach);
                 // Two hands on one corner: the far one lies on the top edge.
-                pins.far = pin(w.edge + 7.0 * far.1 - 7.0 * far.2, far.0, reach);
+                pins.far = pin(w.edge + 7.0 * far.1 - 11.0 * far.2, far.0, reach);
             }
         }
         State::Ledge => {
             if let Some((_, edge)) = over(p) {
-                let reach = 1.0 - ease((edge - 3.0) / 15.0);
-                pins.hands[0] = pin(edge, 0.0, reach);
-                pins.far = pin(edge - 7.0, 0.0, 1.0 - ease((edge + 6.0) / 15.0));
+                let reach = 1.0 - ease((edge + 4.0) / 13.0);
+                pins.hands[0] = pin(edge - 5.0, 0.0, reach);
+                pins.far = pin(edge - 11.0, 0.0, 1.0 - ease((edge + 14.0) / 13.0));
             }
         }
         _ => {}

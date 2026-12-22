@@ -14,6 +14,7 @@ use crate::Vec2;
 
 mod acts;
 mod air;
+mod climb;
 mod coffee;
 mod draw;
 mod keys;
@@ -88,6 +89,10 @@ pub(crate) struct Pose {
     pub soot: f64,
     /// Above one half only the props are drawn.
     pub hidden: f64,
+    /// Turned to a wall: 1 is a narrow side view.
+    pub slim: f64,
+    /// Above one half the pet shows its back: no face.
+    pub back: f64,
 }
 
 impl Pose {
@@ -116,6 +121,8 @@ impl Pose {
         arm: [1.0; 2],
         soot: 0.0,
         hidden: 0.0,
+        slim: 0.0,
+        back: 0.0,
     };
 
     /// No change in any channel.
@@ -159,6 +166,8 @@ impl Pose {
             arm: std::array::from_fn(|i| f(self.arm[i], o.arm[i])),
             soot: f(self.soot, o.soot),
             hidden: f(self.hidden, o.hidden),
+            slim: f(self.slim, o.slim),
+            back: f(self.back, o.back),
         }
     }
 
@@ -196,7 +205,7 @@ pub(crate) struct Pin {
     pub at: Vec2,
     /// 0 is the free hand of the pose, 1 the pinned one.
     pub reach: f64,
-    /// Closed around something: drawn at the point itself, however far it is.
+    /// Closed around something: no arm is too short for it.
     pub firm: bool,
 }
 
@@ -208,6 +217,9 @@ pub(crate) struct Pins {
     pub feet: [Option<Vec2>; 4],
     /// Middle of the top of the head.
     pub head: Option<Vec2>,
+    /// The other hand at a wall, behind the body. With it both arms belong to
+    /// the wall side: `hands[0]` is the near one.
+    pub far: Option<Pin>,
 }
 
 impl Pins {
@@ -215,6 +227,7 @@ impl Pins {
         hands: [None; 2],
         feet: [None; 4],
         head: None,
+        far: None,
     };
 
     /// Put feet and head where they belong; the drawer places the hands.
@@ -311,6 +324,8 @@ struct HandOff {
     lead: Option<usize>,
     /// Out of a run into a stand.
     brake: bool,
+    /// Swung over the rim of a window: the weight comes down on top.
+    settle: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -333,12 +348,16 @@ struct Shown {
     x: f64,
     /// How far the gait has gone.
     distance: f64,
+    /// On the way over a rim.
+    rim: bool,
 }
 
 impl HandOff {
     fn length(&self, state: State) -> f64 {
         if self.brake {
             run::BRAKE
+        } else if self.settle {
+            0.34
         } else {
             handoff_time(state)
         }
@@ -373,6 +392,7 @@ impl Shown {
             clock: p.state_time,
             x: p.pos.x,
             distance: p.walk_distance,
+            rim: p.state == State::Ledge && p.corner_grip().is_some(),
         }
     }
 
@@ -473,6 +493,8 @@ pub(crate) fn owns(p: &Pet) -> bool {
         | State::Thrown
         | State::Land
         | State::Dizzy
+        | State::Climb
+        | State::Ledge
         | State::Hold => true,
         State::Activity => scenes::of(p).is_some(),
         _ => false,
@@ -498,6 +520,8 @@ fn target(p: &Pet) -> Pose {
         State::Jump | State::Fall => acts::flight(p),
         State::Thrown => air::thrown(p),
         State::Dizzy => air::dizzy(p),
+        State::Climb => climb::climb(p),
+        State::Ledge => climb::ledge(p),
         State::Land => acts::land(p),
         State::Hold => acts::hold(p),
         State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
@@ -579,6 +603,11 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
     let landed = matches!(p.state, State::Land | State::Dizzy);
+    if from.settle {
+        let sink = (std::f64::consts::PI * (u * 1.35).min(1.0)).sin();
+        pose.sq -= 0.12 * sink;
+        pose.y -= 4.0 * sink;
+    }
     if landed {
         // Touchdown compresses at once; only the limbs trail behind it.
         (pose.sq, pose.y) = (to.sq, to.y);
@@ -660,7 +689,7 @@ pub(crate) fn pose(p: &Pet) -> Pose {
 
 /// The pinned points, taken from the engine or the scene, never from the pose.
 pub(crate) fn pins(p: &Pet) -> Pins {
-    let mut pins = scenes::of(p).map_or(Pins::NONE, |s| (s.pins)(p.state_time));
+    let mut pins = scenes::of(p).map_or_else(|| climb::pins(p), |s| (s.pins)(p.state_time));
     if let Some((aim, reach, attached)) = p.cursor_arm_pose() {
         // One palm on each side of the pointer, which stays visible.
         let (aside, below) = if attached { (10.0, 0.0) } else { (12.0, 4.75) };
@@ -881,6 +910,7 @@ impl Memory {
             x: last.x,
             lead: None,
             brake: run::brakes(last.drawn.state, last.distance, next),
+            settle: last.rim && next == State::Idle,
         });
     }
 }

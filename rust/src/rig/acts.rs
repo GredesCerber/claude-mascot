@@ -406,7 +406,7 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
             pose.cheeks = 1.0;
             pose.hands = [Vec2::new(0.0, 15.0); 2];
         }
-        State::Sit | State::Peek | State::Ledge => pose.cheeks = 1.0,
+        State::Sit | State::Peek => pose.cheeks = 1.0,
         _ => {}
     }
     pose

@@ -81,7 +81,8 @@ impl Image {
 }
 
 /// Part of the desktop around the pet, placed as the application places it.
-fn view(frame: &Canvas, p: &Pet, camera: (i32, i32), size: (usize, usize), back: u32) -> Image {
+fn view(frame: &Canvas, p: &Pet, clip: &Clip, size: (usize, usize), back: u32) -> Image {
+    let camera = camera(clip, p);
     let mut out = Image::new(size.0, size.1, back);
     let (left, top) = (camera.0 - size.0 as i32 / 2, camera.1 - size.1 as i32);
     let line = if back == DARK { 0x3C424D } else { 0xD3CCBE };
@@ -96,6 +97,19 @@ fn view(frame: &Canvas, p: &Pet, camera: (i32, i32), size: (usize, usize), back:
                     && !(16..size.0 as i32 - 16).contains(&x))
             {
                 out.put(x, y, line);
+            }
+        }
+    }
+    if let Some(r) = clip.window {
+        let (fill, bar) = if back == DARK {
+            (0x333A47, 0x4A5466)
+        } else {
+            (0xFBF9F4, 0xC9D3DD)
+        };
+        for y in r.y as i32..r.bottom() as i32 {
+            for x in r.x as i32..r.right() as i32 {
+                let color = if y < r.y as i32 + 12 { bar } else { fill };
+                out.put(x - left, y - top, color);
             }
         }
     }
@@ -171,6 +185,8 @@ struct Clip {
     start: Vec2,
     /// Keep the pet in the middle; otherwise the camera stands still.
     follow: bool,
+    /// A window on the desktop to climb.
+    window: Option<Rect>,
     script: fn(usize, &mut Pet, &mut World),
 }
 
@@ -197,6 +213,18 @@ fn at(tick: usize, seconds: f64) -> bool {
     tick == (seconds * 240.0).round() as usize
 }
 
+fn desktop_window(rect: Rect) -> claude_mascot::WindowInfo {
+    claude_mascot::WindowInfo {
+        id: 7,
+        rect,
+        title: String::new(),
+        active: true,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
+    }
+}
+
 fn walking(p: &Pet) -> bool {
     p.state == State::Walk
 }
@@ -211,6 +239,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(960.0, FLOOR),
             follow: false,
+            window: None,
             script: |_, _, _| {},
         },
         Clip {
@@ -221,6 +250,7 @@ fn clips() -> Vec<Clip> {
             area: Rect::new(900.0, 0.0, 130.0, FLOOR),
             start: Vec2::new(935.0, FLOOR),
             follow: true,
+            window: None,
             script: |tick, p, w| {
                 let go = (0.4..5.2).contains(&(tick as f64 / 240.0))
                     || (6.2..7.4).contains(&(tick as f64 / 240.0));
@@ -239,6 +269,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(930.0, FLOOR),
             follow: false,
+            window: None,
             script: |tick, p, _| {
                 if at(tick, 0.7) {
                     p.jump();
@@ -252,6 +283,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(960.0, FLOOR - 340.0),
             follow: true,
+            window: None,
             script: |tick, p, _| {
                 if tick == 0 {
                     p.state = State::Fall;
@@ -266,6 +298,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(860.0, FLOOR),
             follow: false,
+            window: None,
             script: |tick, p, w| {
                 let t = tick as f64 / 240.0;
                 let ease = |a: f64, b: f64| {
@@ -292,6 +325,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(960.0, FLOOR),
             follow: false,
+            window: None,
             script: |tick, p, w| {
                 if at(tick, 0.5) {
                     p.command(Command::Activity(CATALOG[1].id), w);
@@ -306,6 +340,7 @@ fn clips() -> Vec<Clip> {
             area: Rect::new(500.0, 0.0, 600.0, FLOOR),
             start: Vec2::new(620.0, FLOOR),
             follow: true,
+            window: None,
             script: |tick, p, _| {
                 // Two runs with a stop, the second one the other way.
                 let t = tick as f64 / 240.0;
@@ -327,6 +362,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(620.0, FLOOR),
             follow: true,
+            window: None,
             script: |tick, p, w| {
                 // Runs after the pointer, turns on the spot, waits under it,
                 // then follows it in small steps.
@@ -351,6 +387,7 @@ fn clips() -> Vec<Clip> {
             area: wide,
             start: Vec2::new(900.0, FLOOR),
             follow: false,
+            window: None,
             script: |tick, p, _| {
                 // Picked up by the head, swung, held; then once more by the
                 // side; put down gently both times.
@@ -394,6 +431,7 @@ fn clips() -> Vec<Clip> {
             area: Rect::new(700.0, 0.0, 520.0, FLOOR),
             start: Vec2::new(800.0, FLOOR),
             follow: true,
+            window: None,
             script: |tick, p, _| {
                 // A toss, then a hard throw that rolls over and ends dizzy.
                 let t = tick as f64 / 240.0;
@@ -421,6 +459,38 @@ fn clips() -> Vec<Clip> {
                 }
             },
         },
+        Clip {
+            name: "climb",
+            seconds: 5.2,
+            size: (200, 270),
+            area: wide,
+            start: Vec2::new(1000.0, FLOOR),
+            follow: false,
+            window: Some(Rect::new(600.0, 850.0, 350.0, 190.0)),
+            script: |tick, p, w| {
+                if at(tick, 0.3) {
+                    p.command(Command::Climb, w);
+                }
+            },
+        },
+        Clip {
+            name: "face",
+            seconds: 5.0,
+            size: (200, 270),
+            area: wide,
+            start: Vec2::new(960.0, FLOOR),
+            follow: false,
+            window: Some(Rect::new(870.0, 850.0, 180.0, 190.0)),
+            script: |tick, p, _| {
+                if at(tick, 0.3) {
+                    // The face of a window is climbed on exploring routes only.
+                    p.surface = Some(0);
+                    p.climb_front = true;
+                    p.state = State::Climb;
+                    p.state_time = 0.0;
+                }
+            },
+        },
     ]
 }
 
@@ -429,6 +499,7 @@ fn play(clip: &Clip, id: u64, scale: f64, mut show: impl FnMut(&Pet) -> Result<(
     let mut world = World {
         work_areas: vec![clip.area],
         cursor: Vec2::new(-5000.0, -5000.0),
+        windows: clip.window.map(desktop_window).into_iter().collect(),
         ..World::default()
     };
     let mut pet = quiet_pet(id, clip.start);
@@ -470,8 +541,8 @@ fn compare(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) 
         for (i, renderer) in renderers.iter_mut().enumerate() {
             let left = i * panel.0;
             let frame = renderer.frame_scaled(p, false, 1.0);
-            let light = view(frame, p, camera(clip, p), clip.size, LIGHT);
-            let dark = view(frame, p, camera(clip, p), clip.size, DARK);
+            let light = view(frame, p, clip, clip.size, LIGHT);
+            let dark = view(frame, p, clip, clip.size, DARK);
             sheet.paste(&light, left, head, 3);
             sheet.paste(&light, left + w * 3, head, 1);
             sheet.paste(&dark, left + w * 3, head + h, 1);
@@ -511,8 +582,7 @@ fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -
                 let p = &run[n];
                 let frame = renderer.frame_scaled(p, false, p.display_scale);
                 let back = if column == 0 { LIGHT } else { DARK };
-                let camera = camera(clip, p);
-                let picture = view(frame, p, camera, size, back);
+                let picture = view(frame, p, clip, size, back);
                 let corner = (column * size.0, row * size.1);
                 sheet.paste(&picture, corner.0, corner.1, 1);
                 let title = format!(
@@ -556,7 +626,7 @@ fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Resul
                 let mut p = run[n].clone();
                 p.body_color = claude_mascot::palette::distinct_color([0, 7, 3, 4][column]);
                 let frame = renderer.frame_scaled(&p, false, 1.0);
-                let picture = view(frame, &p, camera(clip, &p), clip.size, LIGHT);
+                let picture = view(frame, &p, clip, clip.size, LIGHT);
                 sheet.paste(&picture, column * w * 2, row * h * 2, 2);
             }
         }

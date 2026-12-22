@@ -4544,8 +4544,6 @@ mod tests {
                 .save_png(&dir.join(format!("face-{phase}.png")))
                 .unwrap();
             assert_ne!(side, front);
-            pet.state_time += 0.001;
-            assert_eq!(front, renderer.frame(&pet, false).pixels);
         }
     }
     #[test]

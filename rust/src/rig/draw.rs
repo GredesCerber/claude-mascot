@@ -61,7 +61,8 @@ pub(super) struct Body {
 impl Body {
     fn of(pose: &Pose) -> Self {
         let sq = pose.sq.clamp(0.6, 1.4);
-        let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55));
+        let slim = 1.0 - 0.24 * pose.slim.clamp(0.0, 1.0);
+        let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55) * slim);
         // The belly may touch the soles, wherever they are, but not pass them.
         let soles = pose.feet.iter().fold(f64::MAX, |low, foot| low.min(foot.y));
         let hip = (LEG + pose.y).max(soles);
@@ -151,19 +152,33 @@ fn leg(b: &mut Brush<'_>, hip: (i32, i32), sole: (i32, i32), color: u32) {
     let foot = height.min(CELL);
     b.rect(sole.0, sole.1 - foot, CELL, foot, color);
     let rest = height - foot;
+    let dx = hip.0 - sole.0;
     if rest == 0 {
+        if dx.abs() > CELL {
+            // Pulled up to the belly far aside: a flat limb, not a loose foot.
+            b.rect(
+                hip.0.min(sole.0),
+                sole.1 - foot,
+                dx.abs() + CELL,
+                foot.min(4),
+                color,
+            );
+        }
         return;
     }
-    let dx = hip.0 - sole.0;
     let runs = ((rest + CELL - 1) / CELL).max((dx.abs() + 3) / 4).min(rest);
     // Short slanted runs reach into the one below: a limb, not a staircase.
     let thick = (4 - rest / runs).max(0);
     let mut bottom = sole.1 - foot;
+    let mut last = sole.0;
     for n in 1..=runs {
         let top = sole.1 - foot - rest * n / runs;
         let x = sole.0 + px(f64::from(dx * n) / f64::from(runs));
-        b.rect(x, top, CELL, bottom - top + thick, color);
-        bottom = top;
+        // A flat stride has fewer rows than cells: longer runs still touch.
+        let span = ((x - last).abs() - CELL + 1).max(0);
+        let from = if x < last { x } else { x - span };
+        b.rect(from, top, CELL + span, bottom - top + thick, color);
+        (bottom, last) = (top, x);
     }
 }
 
@@ -244,12 +259,16 @@ fn pinned_arm(
         f64::from(body.top + body.tilt(edge)) + 12.0,
     );
     let mut palm = Vec2::new(FEET_X + pin.at.x, FEET_Y + pin.at.y);
-    if !pin.firm {
+    if pin.reach < 1.0 {
         let (x, y, width) = hand(body, pose, side);
         let rest = Vec2::new(f64::from(x) + f64::from(width) / 2.0, f64::from(y) + 3.5);
         // Same reach as the real grab: never a longer arm on the way.
         let (dx, dy) = (palm.x - shoulder.x, palm.y - shoulder.y);
-        let short = (55.0 / dx.hypot(dy).max(1.0)).min(1.0);
+        let short = if pin.firm {
+            1.0
+        } else {
+            (55.0 / dx.hypot(dy).max(1.0)).min(1.0)
+        };
         palm = Vec2::new(
             mix(rest.x, shoulder.x + dx * short, pin.reach),
             mix(rest.y, shoulder.y + dy * short, pin.reach),
@@ -283,6 +302,48 @@ fn pinned_arm(
     if pin.firm {
         b.rect(x + 1, y, 6, 4, palette.highlight);
     }
+}
+
+/// An arm that holds on to a wall behind the pet, bent at the elbow.
+fn wall_arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, pin: &Pin, far: bool, color: [u32; 2]) {
+    let mix = |a: Vec2, b: Vec2, t: f64| Vec2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    let line = body.top + px(if far { 11.0 } else { 15.0 } * body.sq);
+    let edge = f64::from(body.left + body.slide(line));
+    let inside = if far { 9.0 } else { 4.0 };
+    let shoulder = Vec2::new(edge + inside, f64::from(line + body.tilt(body.left)));
+    let rest = if far {
+        shoulder
+    } else {
+        let (x, y, width) = hand(body, pose, 0);
+        Vec2::new(f64::from(x) + f64::from(width) / 2.0, f64::from(y) + 3.5)
+    };
+    let palm = mix(
+        rest,
+        Vec2::new(FEET_X + pin.at.x, FEET_Y + pin.at.y),
+        pin.reach,
+    );
+    // The elbow hangs down or gives way outwards, as the arm has slack.
+    let (dx, dy) = (palm.x - shoulder.x, palm.y - shoulder.y);
+    let far_off = dx.hypot(dy).max(1.0);
+    let slack = (17.0_f64.powi(2) - (far_off / 2.0).powi(2)).max(0.0).sqrt() * 0.7 * pin.reach;
+    let turn = if dx < 0.0 { 1.0 } else { -1.0 };
+    let elbow = Vec2::new(
+        shoulder.x + dx / 2.0 + turn * dy / far_off * slack,
+        shoulder.y + dy / 2.0 - turn * dx / far_off * slack,
+    );
+    let wrist = Vec2::new(palm.x, palm.y + 2.0);
+    for (from, to) in [(shoulder, elbow), (elbow, wrist)] {
+        let steps = ((to.x - from.x).abs().max((to.y - from.y).abs()) / 3.0)
+            .ceil()
+            .clamp(1.0, 40.0);
+        for n in 0..=steps as i32 {
+            let at = mix(from, to, f64::from(n) / steps);
+            b.rect(px(at.x - 3.5), px(at.y - 3.0), 7, 7, color[0]);
+        }
+    }
+    let (x, y) = (px(palm.x - 4.0), px(palm.y - 3.0));
+    b.rect(x, y, 8, 9, color[0]);
+    b.rect(x + 1, y, 6, 4, color[1]);
 }
 
 const HAPPY: [&str; 3] = ["..XX..", ".XXXX.", "XX..XX"];
@@ -345,7 +406,7 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
     let mut pose = pose(p);
     let standing = !matches!(
         p.state,
-        State::Jump | State::Fall | State::Thrown | State::Hold
+        State::Jump | State::Fall | State::Thrown | State::Hold | State::Climb
     );
     for foot in &mut pose.feet {
         if standing && foot.y.abs() < 0.3 {
@@ -424,6 +485,17 @@ fn figure(
         leg(b, (hip, top), sole, limbs.shadow);
     }
     let over = |side: usize| px(pose.over[side]) > 0;
+    if let Some(pin) = &pins.far {
+        wall_arm(b, body, pose, pin, true, [limbs.shadow, limbs.body]);
+    }
+    if pose.back > 0.5 {
+        // Seen from behind the hands are on the far side.
+        for side in [0, 1] {
+            if let Some(pin) = pins.hands[side].as_ref().filter(|_| !painted[side]) {
+                pinned_arm(b, body, pose, side, pin, &limbs);
+            }
+        }
+    }
     let free = |side: usize| {
         pins.hands[side].is_none() && !painted[side] && (side == 0 || pose.chin < 0.5)
     };
@@ -458,6 +530,13 @@ fn figure(
 
     for side in [0, 1] {
         if let Some(pin) = pins.hands[side].as_ref().filter(|_| !painted[side]) {
+            if pose.back > 0.5 {
+                continue;
+            }
+            if side == 0 && pose.slim > 0.0 {
+                wall_arm(b, body, pose, pin, false, [limbs.body, limbs.highlight]);
+                continue;
+            }
             pinned_arm(b, body, pose, side, pin, &limbs);
         }
     }
@@ -465,8 +544,10 @@ fn figure(
     if soot >= 0.5 {
         face.eyes = SOOT[2];
     }
-    eyes(b, body, pose, angry, &face);
-    if pose.cheeks > 0.02 {
+    if pose.back <= 0.5 {
+        eyes(b, body, pose, angry, &face);
+    }
+    if pose.cheeks > 0.02 && pose.back <= 0.5 {
         let color = (((170.0 * pose.cheeks.min(1.0)) as u32) << 24) | 0xFF8C96;
         for x in [left + 3, right - 10] {
             let y = body.top + px(23.0 * body.sq) + body.tilt(x + 3);

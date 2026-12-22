@@ -33,7 +33,7 @@ fn picture(p: &Pet) -> Canvas {
     c
 }
 
-const OWNED: [State; 13] = [
+const OWNED: [State; 15] = [
     State::Idle,
     State::Walk,
     State::Approach,
@@ -45,6 +45,8 @@ const OWNED: [State; 13] = [
     State::Thrown,
     State::Land,
     State::Dizzy,
+    State::Climb,
+    State::Ledge,
     State::Hold,
     State::Activity,
 ];
@@ -953,6 +955,7 @@ fn pinned_parts_stay_put_whatever_the_body_does() {
         hands: [None, hand(48.0, -52.0)],
         feet: [Some(Vec2::new(-30.0, -4.0)), None, None, None],
         head: Some(Vec2::new(3.0, -61.0)),
+        far: None,
     };
     for (sq, y, lean) in [(1.0, 0.0, 0.0), (0.85, -3.0, 0.0), (1.1, 6.0, 0.0)] {
         let pose = Pose {
@@ -1233,4 +1236,165 @@ fn a_tumble_follows_the_angle_of_the_engine() {
         angles.insert((angle * 1000.0) as i64);
     }
     assert!(angles.len() > 20, "{}", angles.len());
+}
+
+/// From the floor up a side of a window (or its face) and onto its top.
+fn ascent(scale: f64, side: f64, front: bool, mut see: impl FnMut(&Pet, &World, usize)) {
+    let mut w = world();
+    w.windows = vec![crate::WindowInfo {
+        rect: crate::Rect::new(700.0, 800.0, 500.0, 240.0),
+        ..window(0.0)
+    }];
+    let mut p = pet(State::Idle);
+    p.display_scale = scale;
+    p.facing = side;
+    if front {
+        p.pos.x = 950.0;
+        (p.surface, p.climb_front) = (Some(0), true);
+        p.set_state_for_test(State::Climb);
+    } else {
+        p.pos.x = if side < 0.0 { 620.0 } else { 1280.0 };
+        p.command(Command::Climb, &w);
+    }
+    let mut states = Vec::new();
+    for tick in 0..2200 {
+        if (300..360).contains(&tick) {
+            // The user drags the window meanwhile.
+            w.windows[0].rect.x += 1.0;
+            w.windows[0].rect.y -= f64::from(u8::from(tick % 2 == 0));
+        }
+        p.update(STEP, &w);
+        p.bubble = None;
+        see(&p, &w, tick);
+        if states.last() != Some(&p.state) {
+            states.push(p.state);
+        }
+    }
+    assert!(
+        states.ends_with(&[State::Climb, State::Ledge, State::Idle]),
+        "{states:?}"
+    );
+    assert_eq!(p.pos.y, w.windows[0].rect.y);
+}
+
+#[test]
+fn climbing_hands_and_soles_hold_points_of_the_window() {
+    let mut renderer = Renderer::new().unwrap();
+    renderer.in_window = true;
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for side in [-1.0, 1.0] {
+            // Held places from the corner of the window, and how often they changed.
+            let mut hands: [Option<Vec2>; 2] = [None; 2];
+            let mut feet: [Option<Vec2>; 4] = [None; 4];
+            let (mut grabs, mut steps, mut rim) = (0, 0, 0);
+            ascent(scale, side, false, |p, w, tick| {
+                let rect = w.windows[0].rect;
+                let corner = Vec2::new(if side < 0.0 { rect.x } else { rect.right() }, rect.y);
+                if p.state != State::Climb && !(p.state == State::Ledge && p.state_time < 0.1) {
+                    return;
+                }
+                // Forward is away from the window: x < 0 is over its edge.
+                let place = |at: Vec2| {
+                    Vec2::new(
+                        (p.pos.x - corner.x) * p.facing + at.x * scale,
+                        p.pos.y - corner.y + at.y * scale,
+                    )
+                };
+                let pins = pins(p);
+                for (hand, pin) in hands.iter_mut().zip([pins.hands[0], pins.far]) {
+                    let Some(pin) = pin.filter(|pin| pin.reach == 1.0) else {
+                        continue;
+                    };
+                    let at = place(pin.at);
+                    if at.x > 1e-6 {
+                        // Off the wall: it reaches for the next hold.
+                        grabs += usize::from(hand.take().is_some());
+                        continue;
+                    }
+                    if at.y.abs() < 1e-6 {
+                        rim += 1;
+                        *hand = None;
+                        continue;
+                    }
+                    assert!(at.y > 0.0 && at.x.abs() < 1e-6, "{scale} {tick}: {at:?}");
+                    let from = *hand.get_or_insert(at);
+                    assert!(
+                        (at.y - from.y).abs() < 1e-6,
+                        "{scale} {tick}: {from:?} {at:?}"
+                    );
+                }
+                if p.state == State::Climb && p.state_time > 0.25 {
+                    for (i, foot) in pose(p).feet.iter().enumerate() {
+                        let at = place(Vec2::new(TOES[i] + 2.5 + foot.x, -foot.y));
+                        if at.x > 3.0 * scale + 1e-6 || at.y < 20.0 * scale {
+                            steps += usize::from(feet[i].take().is_some());
+                            continue;
+                        }
+                        let from = *feet[i].get_or_insert(at);
+                        assert!((at.y - from.y).abs() < 1e-6, "{scale} {tick} sole {i}");
+                    }
+                }
+                if tick % 9 == 0 && pins.hands[0].is_some_and(|pin| pin.reach == 1.0) {
+                    let c = renderer.frame_scaled(p, false, scale);
+                    let left = (p.pos.x - FEET_X * scale).round();
+                    let top = (p.pos.y - FEET_Y * scale).round();
+                    let at = pins.hands[0].unwrap().at;
+                    let x = p.pos.x + at.x * p.facing * scale - left;
+                    // The knuckles reach from 3 px above the point to 1 below.
+                    let y = p.pos.y + (at.y - 1.0) * scale - top;
+                    let color = crate::palette::Palette::from_rgb(p.body_color).highlight;
+                    // The window and the sprite round once each.
+                    let seen = [-1.0, 0.0, 1.0]
+                        .iter()
+                        .any(|d| c.pixels[(y + d) as usize * c.width + x as usize] == color);
+                    assert!(seen, "{scale} {side} {tick} {:?} {at:?}", p.state);
+                }
+            });
+            assert!(
+                grabs >= 2 && steps >= 5 && rim > 60,
+                "{scale}: {grabs} {steps} {rim}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_way_over_the_rim_has_no_pop_and_ends_on_planted_feet() {
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for (side, front) in [(-1.0, false), (1.0, false), (1.0, true)] {
+            let mut before: Option<(Pose, f64)> = None;
+            let mut top: [Option<f64>; 4] = [None; 4];
+            let mut over = 0;
+            ascent(scale, side, front, |p, w, tick| {
+                let now = shown(p);
+                let rect = w.windows[0].rect;
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(
+                        far < 4.5,
+                        "{scale} {side} {front} {tick} {:?}: {far}",
+                        p.state
+                    );
+                }
+                if front || !matches!(p.state, State::Ledge) {
+                    return;
+                }
+                for (i, foot) in now.0.feet.iter().enumerate() {
+                    let x = p.pos.x + (TOES[i] + 2.5 + foot.x) * p.facing * scale;
+                    if (rect.x..rect.right()).contains(&x) {
+                        // Over the window a sole is above it or on it.
+                        assert!(foot.y > -0.6, "{scale} {tick} leg {i}: {foot:?}");
+                    }
+                    if foot.y.abs() > 1e-9 {
+                        top[i] = None;
+                        continue;
+                    }
+                    let slip = (x - *top[i].get_or_insert(x)).abs();
+                    assert!(slip <= 1.0, "{scale} {tick} leg {i}: {slip}");
+                    over += 1;
+                }
+            });
+            assert!(front || over > 20, "{over}");
+        }
+    }
 }
