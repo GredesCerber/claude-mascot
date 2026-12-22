@@ -1,6 +1,7 @@
 //! Scene 50, mushroom trampoline: higher, even higher... and where is it?
 use super::cast::{chance, Act, Mood, Tracks};
-use super::paint::{grid, life, Art};
+use super::doll::Doll;
+use super::paint::{grid, life};
 use super::{Scene, Stage};
 use crate::rig::draw::Brush;
 use crate::rig::keys::{bump, part, sample, Ease, Key};
@@ -87,36 +88,6 @@ const FLOOR: f64 = 216.0;
 const PLACE: f64 = 204.0;
 const CAP: [u32; 3] = [0xE0483E, 0xF4877C, 0xB02F34];
 const SPOT: u32 = 0xFFF3DC;
-/// The pet as a bitmap of 5 px cells, for what the rig cannot do: a somersault
-/// and a flight off the canvas.
-const SPIN: [&str; 12] = [
-    "..AHHHAAAAAAAA..",
-    "..AAAAAAAAAAAA..",
-    "..AAKAAAAAAKAA..",
-    "AAAAKAAAAAAKAAAA",
-    "AAAAAAAAAAAAAAAA",
-    "..AAAAAAAAAAAA..",
-    "..AAAAAAAAAAAA..",
-    "..AAAAAAAAAAAA..",
-    "..DDDDDDDDDDDD..",
-    "...D.D....D.D...",
-    "...D.D....D.D...",
-    "................",
-];
-const REACH: [&str; 12] = [
-    "AAAHHHAAAAAAAAAA",
-    "AAAAAAAAAAAAAAAA",
-    "..AAKAAAAAAKAA..",
-    "..AAKAAAAAAKAA..",
-    "..AAAAAAAAAAAA..",
-    "..AAAAAAAAAAAA..",
-    "..AAAAAAAAAAAA..",
-    "..AAAAAAAAAAAA..",
-    "..DDDDDDDDDDDD..",
-    "...D.D....D.D...",
-    "...D.D....D.D...",
-    "...D.D....D.D...",
-];
 
 fn height(t: f64) -> f64 {
     for (from, to, low, high, over) in HOPS {
@@ -149,31 +120,28 @@ fn pose(t: f64) -> Pose {
     act.pose()
 }
 
+/// What the rig cannot do: a somersault and a flight off the canvas.
 fn pet(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     if !away(t) {
         return;
     }
-    let rgb = |argb: u32| argb & 0xFF_FFFF;
-    let palette = stage.palette;
-    let colors = [
-        (b'A', rgb(palette.body)),
-        (b'H', rgb(palette.highlight)),
-        (b'D', rgb(palette.shadow)),
-        (b'K', rgb(palette.eyes)),
-    ];
+    let flip = t < FLIP.1;
     // Long and thin while it flies.
-    let sq = if t < GONE { sample(t, ACT.sq) } else { 1.25 };
-    let turn = -TAU * Both.at(part(t, FLIP.0, FLIP.1));
-    let art = if t < FLIP.1 {
-        Art::new(&SPIN, &colors).turn(turn)
-    } else {
-        Art::new(&REACH, &colors)
+    let sq = if flip { sample(t, ACT.sq) } else { 1.25 };
+    let doll = Doll {
+        at: Vec2::new(140.0 + sample(t, ACT.x), FLOOR - height(t) - 30.0 * sq),
+        turn: -TAU * Both.at(part(t, FLIP.0, FLIP.1)),
+        arms: f64::from(!flip),
+        reach: 6.0,
+        mood: match t {
+            _ if flip => Mood::Dot,
+            _ if t < 4.0 => Mood::Happy,
+            _ => Mood::Squeeze,
+        },
+        ..Doll::STANDING
     };
-    let x = 140.0 + sample(t, ACT.x);
-    let y = FLOOR - height(t) - 30.0 * sq;
-    let art = art.size(2.5 * sq.powf(-0.55), 2.5 * sq);
-    stage.brush.art(x, y, &art);
+    stage.doll(&doll.squash(sq));
 }
 
 /// Half a dome over the middle of its lower edge.

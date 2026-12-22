@@ -13,6 +13,7 @@ mod cast;
 mod code;
 mod confetti;
 mod detective;
+mod doll;
 mod duck;
 mod fire;
 mod game;
