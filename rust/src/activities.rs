@@ -628,12 +628,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         50,
         "nature-growth-mushrooms",
-        "Pixel mushrooms",
-        "Пиксельные грибочки",
+        "Mushroom trampoline",
+        "Гриб-батут",
         Nature,
-        "My mushrooms are growing!",
-        "Грибочки подрастают!",
-        4.1
+        "Higher! Even higher!",
+        "Выше! Ещё выше!",
+        6.9
     ),
     entry!(
         51,

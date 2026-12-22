@@ -352,10 +352,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // nature-growth-mushrooms
     &[
-        "Грибочки подрастают!",
-        "Только посмотри на грибочки",
-        "Маленький грибной лес",
-        "Какой у грибка зонтик",
+        "Выше! Ещё выше!",
+        "Какой оттуда вид!",
+        "Вернулся со шляпой.",
+        "У природы отличные пружины.",
     ],
     // planting-small-trees
     &[
@@ -897,10 +897,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // nature-growth-mushrooms
     &[
-        "The mushrooms are growing!",
-        "Just look at those mushrooms",
-        "A little mushroom forest",
-        "What a cap on that mushroom",
+        "Higher! Even higher!",
+        "What a view from up there.",
+        "I came back with a hat.",
+        "Nature has excellent springs.",
     ],
     // planting-small-trees
     &[

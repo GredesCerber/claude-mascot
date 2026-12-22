@@ -22,6 +22,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Server stack | 60 | As drafted; the units fall ill in the order in which they noticed the stroking. |
 | Pie | 19 | The whole pie is eaten as it stood, without the first slice; the empty dish flies up like the other props instead of sinking into the floor. |
 | Growing a plant | 34 | The can slides out from behind the back; the flower shrinks together with its stem. |
+| Mushroom trampoline | 50 | The somersault and the flight off the canvas are a drawn double of the pet, because the rig cannot turn over; the third jump is lower, so that the flip stays in the picture; stars go around the cap after the fall. |
 
 ## Replaced tests
 
