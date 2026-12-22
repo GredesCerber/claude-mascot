@@ -162,15 +162,24 @@ pub(super) fn turning(p: &Pet) -> bool {
 
 /// Body turn of the picture, clockwise, and how flat the impact presses it.
 /// Steps of 7.5 degrees keep the cells crisp; they follow the engine's angle
-/// at the moment of drawing.
-pub(crate) fn turn(p: &Pet) -> (f64, f64) {
+/// at the moment of drawing. The point to turn around, from the feet, if it is
+/// not the usual one.
+pub(crate) fn turn(p: &Pet) -> (f64, f64, Option<Vec2>) {
     use crate::engine::State;
+    if let Some((angle, middle)) = super::finish::turn(p) {
+        let side = facing(p);
+        return (
+            angle * side,
+            1.0,
+            Some(Vec2::new(middle.x * side, middle.y)),
+        );
+    }
     if p.dragging || !p.tilt.is_finite() {
-        return (0.0, 1.0);
+        return (0.0, 1.0, None);
     }
     match p.state {
         State::Thrown | State::Fall | State::Jump | State::Dizzy => {}
-        _ => return (0.0, 1.0),
+        _ => return (0.0, 1.0, None),
     }
     const STEP: f64 = PI / 24.0;
     let angle = (p.tilt / STEP).round() * STEP;
@@ -179,7 +188,7 @@ pub(crate) fn turn(p: &Pet) -> (f64, f64) {
     } else {
         1.0
     };
-    (angle, press)
+    (angle, press, None)
 }
 
 /// How much of the dizziness is left.

@@ -2219,6 +2219,9 @@ impl Pet {
                 }
                 self.pos.x += travel;
                 self.pos.y += dy;
+                if travel != 0.0 || dy != 0.0 {
+                    self.rig_shaken();
+                }
                 self.surface_prev = Some(current);
                 return;
             }
@@ -2404,6 +2407,8 @@ impl Pet {
         };
         let corner = !self.climb_front && !self.has_exploration_route() && !w.is_desktop_icon;
         let scale = self.display_scale.clamp(0.5, 3.0);
+        let above = w.rect.y - world.area_at(self.pos).y;
+        self.rig_room((!w.is_desktop_icon).then_some(above / scale));
         let gap = (self.pos.y - w.rect.y) / scale;
         let speed = if corner && gap < CORNER_REACH {
             // Nearly still as the paw takes the load; quicker once pulled

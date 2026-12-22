@@ -29,7 +29,7 @@ fn pet(state: State) -> Pet {
 
 fn picture(p: &Pet) -> Canvas {
     let mut c = Canvas::new(WIDTH, HEIGHT);
-    draw(&mut c, p, 0.0);
+    draw(&mut c, p, Vec2::default());
     c
 }
 
@@ -1231,7 +1231,7 @@ fn a_tumble_follows_the_angle_of_the_engine() {
     let mut angles = std::collections::BTreeSet::new();
     while p.state != State::Dizzy {
         p.update(STEP, &w);
-        let (angle, press) = turn(&p);
+        let (angle, press, _) = turn(&p);
         let off = (angle - p.tilt).rem_euclid(std::f64::consts::TAU);
         assert!(off.min(std::f64::consts::TAU - off) <= std::f64::consts::PI / 48.0 + 1e-9);
         assert!((0.6..=1.0).contains(&press));
@@ -1241,15 +1241,26 @@ fn a_tumble_follows_the_angle_of_the_engine() {
 }
 
 /// From the floor up a side of a window (or its face) and onto its top.
-fn ascent(scale: f64, side: f64, front: bool, mut see: impl FnMut(&Pet, &World, usize)) {
+fn ascent(scale: f64, side: f64, front: bool, see: impl FnMut(&Pet, &World, usize)) {
+    ascent_with(scale, side, front, None, see);
+}
+
+fn ascent_with(
+    scale: f64,
+    side: f64,
+    front: bool,
+    way: Option<usize>,
+    mut see: impl FnMut(&Pet, &World, usize),
+) {
     let mut w = world();
     w.windows = vec![crate::WindowInfo {
-        rect: crate::Rect::new(700.0, 800.0, 500.0, 240.0),
+        rect: crate::Rect::new(700.0, 500.0, 500.0, 540.0),
         ..window(0.0)
     }];
     let mut p = pet(State::Idle);
     p.display_scale = scale;
     p.facing = side;
+    p.show_variant(way);
     if front {
         p.pos.x = 950.0;
         (p.surface, p.climb_front) = (Some(0), true);
@@ -1259,7 +1270,7 @@ fn ascent(scale: f64, side: f64, front: bool, mut see: impl FnMut(&Pet, &World, 
         p.command(Command::Climb, &w);
     }
     let mut states = Vec::new();
-    for tick in 0..2200 {
+    for tick in 0..3300 {
         if (300..360).contains(&tick) {
             // The user drags the window meanwhile.
             w.windows[0].rect.x += 1.0;
@@ -1288,11 +1299,11 @@ fn climbing_hands_and_soles_hold_points_of_the_window() {
             // Held places from the corner of the window, and how often they changed.
             let mut hands: [Option<Vec2>; 2] = [None; 2];
             let mut feet: [Option<Vec2>; 4] = [None; 4];
-            let (mut grabs, mut steps, mut rim) = (0, 0, 0);
+            let (mut grabs, mut steps) = (0, 0);
             ascent(scale, side, false, |p, w, tick| {
                 let rect = w.windows[0].rect;
                 let corner = Vec2::new(if side < 0.0 { rect.x } else { rect.right() }, rect.y);
-                if p.state != State::Climb && !(p.state == State::Ledge && p.state_time < 0.1) {
+                if p.state != State::Climb || p.rig.finish.is_some() {
                     return;
                 }
                 // Forward is away from the window: x < 0 is over its edge.
@@ -1313,11 +1324,6 @@ fn climbing_hands_and_soles_hold_points_of_the_window() {
                         grabs += usize::from(hand.take().is_some());
                         continue;
                     }
-                    if at.y.abs() < 1e-6 {
-                        rim += 1;
-                        *hand = None;
-                        continue;
-                    }
                     assert!(at.y > 0.0 && at.x.abs() < 1e-6, "{scale} {tick}: {at:?}");
                     let from = *hand.get_or_insert(at);
                     assert!(
@@ -1325,7 +1331,7 @@ fn climbing_hands_and_soles_hold_points_of_the_window() {
                         "{scale} {tick}: {from:?} {at:?}"
                     );
                 }
-                if p.state == State::Climb && p.state_time > 0.25 {
+                if p.state == State::Climb && p.state_time > 0.6 {
                     for (i, foot) in pose(p).feet.iter().enumerate() {
                         let at = place(Vec2::new(TOES[i] + 2.5 + foot.x, -foot.y));
                         if at.x > 3.0 * scale + 1e-6 || at.y < 20.0 * scale {
@@ -1352,52 +1358,179 @@ fn climbing_hands_and_soles_hold_points_of_the_window() {
                     assert!(seen, "{scale} {side} {tick} {:?} {at:?}", p.state);
                 }
             });
-            assert!(
-                grabs >= 2 && steps >= 5 && rim > 60,
-                "{scale}: {grabs} {steps} {rim}"
-            );
+            assert!(grabs >= 2 && steps >= 5, "{scale}: {grabs} {steps}");
         }
     }
 }
 
 #[test]
-fn the_way_over_the_rim_has_no_pop_and_ends_on_planted_feet() {
-    for scale in [0.75, 1.0, 2.0, 3.0] {
-        for (side, front) in [(-1.0, false), (1.0, false), (1.0, true)] {
+fn every_way_over_the_rim_is_smooth_and_ends_on_planted_feet() {
+    for scale in [0.75, 1.0, 3.0] {
+        for (side, way) in [(-1.0, 0), (1.0, 0), (1.0, 1), (-1.0, 2), (1.0, 3)] {
             let mut before: Option<(Pose, f64)> = None;
-            let mut top: [Option<f64>; 4] = [None; 4];
-            let mut over = 0;
-            ascent(scale, side, front, |p, w, tick| {
+            let mut stood: [Option<Vec2>; 4] = [None; 4];
+            let (mut began, mut up) = (None, 0);
+            ascent_with(scale, side, false, Some(way), |p, w, tick| {
                 let now = shown(p);
-                let rect = w.windows[0].rect;
                 if let Some(before) = before.replace(now) {
+                    // Quick, but always on the way: about 1000 px a second.
                     let far = pop(before, now);
-                    assert!(
-                        far < 4.5,
-                        "{scale} {side} {front} {tick} {:?}: {far}",
-                        p.state
-                    );
+                    assert!(far < 5.5, "{scale} {side} {way} {tick}: {far}");
                 }
-                if front || !matches!(p.state, State::Ledge) {
+                if p.rig.finish.is_some() {
+                    began.get_or_insert(p.time);
+                }
+                let late = [0.9, 0.8, 1.0, 1.6][way];
+                let Some(from) = began.filter(|from| p.time > from + late) else {
                     return;
-                }
+                };
+                // On top long before the engine is, and it does not slide.
+                let rect = w.windows[0].rect;
                 for (i, foot) in now.0.feet.iter().enumerate() {
-                    let x = p.pos.x + (TOES[i] + 2.5 + foot.x) * p.facing * scale;
-                    if (rect.x..rect.right()).contains(&x) {
-                        // Over the window a sole is above it or on it.
-                        assert!(foot.y > -0.6, "{scale} {tick} leg {i}: {foot:?}");
-                    }
-                    if foot.y.abs() > 1e-9 {
-                        top[i] = None;
-                        continue;
-                    }
-                    let slip = (x - *top[i].get_or_insert(x)).abs();
-                    assert!(slip <= 1.0, "{scale} {tick} leg {i}: {slip}");
-                    over += 1;
+                    let at = Vec2::new(
+                        p.pos.x + (TOES[i] + 2.5 + foot.x) * p.facing * scale,
+                        p.pos.y - foot.y * scale - rect.y,
+                    );
+                    let first = *stood[i].get_or_insert(at);
+                    assert!(
+                        at.y.abs() < 0.01 && (at.x - first.x).abs() <= 1.0,
+                        "{scale} {way} {tick} leg {i}: {at:?} {first:?}"
+                    );
+                    assert!((rect.x..rect.right()).contains(&at.x));
+                }
+                up += 1;
+                if p.time > from + 3.5 {
+                    assert!(now.0.y.abs() < 2.0 && now.0.x.abs() < 5.0, "{:?}", now.0);
                 }
             });
-            assert!(front || over > 20, "{over}");
+            assert!(up > 240);
         }
+    }
+    ascent(1.0, 1.0, true, |p, _, _| assert!(p.rig.finish.is_none()));
+}
+
+#[test]
+fn hands_hold_the_rim_and_the_whole_turn_fits_the_canvas() {
+    let mut renderer = Renderer::new().unwrap();
+    renderer.in_window = true;
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for (side, way) in [
+            (-1.0, 0),
+            (1.0, 1),
+            (-1.0, 2),
+            (1.0, 3),
+            (1.0, 0),
+            (-1.0, 1),
+        ] {
+            let (mut held, mut turned) = (0, 0);
+            ascent_with(scale, side, false, Some(way), |p, w, tick| {
+                let Some(from) = finish::since(p).filter(|t| *t < 1.6 && tick % 3 == 0) else {
+                    return;
+                };
+                let color = crate::palette::Palette::from_rgb(p.body_color).highlight;
+                let c = renderer.frame_scaled(p, false, scale);
+                let (width, height) = (c.width, c.height);
+                for (y, row) in c.pixels.chunks_exact(width).enumerate() {
+                    let edge = y == 0 || y == height - 1;
+                    assert!(row[0] == 0 && row[width - 1] == 0, "{scale} {way} {from}");
+                    assert!(!edge || row.iter().all(|&v| v == 0), "{scale} {way} {from}");
+                }
+                turned += usize::from(finish::turn(p).is_some());
+                let Some(rim) = finish::hold(p).filter(|_| from > 0.11) else {
+                    return;
+                };
+                let rect = w.windows[0].rect;
+                let corner = if side < 0.0 { rect.x } else { rect.right() };
+                let left = (p.pos.x - FEET_X * scale).round();
+                let top = (p.pos.y - FEET_Y * scale).round();
+                let at = Vec2::new(corner + rim * side * scale - left, rect.y - top);
+                // Knuckles on the edge, within two sprite pixels.
+                let near = (2.0 * scale).ceil() as i32 + 1;
+                let seen = (-near..=near).any(|dy| {
+                    (-near..=near).any(|dx| {
+                        let (x, y) = (at.x as i32 + dx, at.y as i32 + dy);
+                        c.pixels[y as usize * width + x as usize] == color
+                    })
+                });
+                assert!(seen, "{scale} {side} {way} {from}");
+                held += 1;
+            });
+            assert!(held >= 6, "{way}: {held}");
+            assert!((turned > 10) == (way != 2), "{way}: {turned}");
+        }
+    }
+}
+
+#[test]
+fn ways_are_varied_repeatable_and_ask_for_room() {
+    use variants::{variant, Action, Cast};
+    let mut all = [0; 4];
+    for id in 1..=40 {
+        let mut p = pet(State::Climb);
+        p.id = id;
+        p.rig.room = Some(400.0);
+        let ways = finish::ways(&p);
+        let play = || {
+            let mut cast = Cast::default();
+            (0..60).map(move |_| {
+                cast.pick(id, Action::Climb, &ways);
+                let mut p = pet(State::Climb);
+                p.rig.cast = cast;
+                variant(&p, Action::Climb)
+            })
+        };
+        let seen: Vec<_> = play().collect();
+        assert!(seen.iter().copied().eq(play()), "a replay is the same");
+        assert!(seen.windows(2).all(|two| two[0] != two[1]));
+        for way in seen {
+            all[way] += 1;
+        }
+        // No room, or a window on the move: hands on the rim and up.
+        p.rig.room = Some(60.0);
+        assert_eq!(finish::ways(&p)[..2], [0, 0]);
+        p.rig.room = Some(400.0);
+        p.rig.shaken = Some(p.time);
+        let ways = finish::ways(&p);
+        assert!(ways[0] + ways[1] + ways[3] == 0 && ways[2] > 0);
+        for _ in 0..3 {
+            p.rig.cast.pick(id, Action::Climb, &ways);
+            assert_eq!(variant(&p, Action::Climb), 2);
+        }
+    }
+    let share = all.map(|n| f64::from(n) / 2400.0);
+    assert!((0.38..0.55).contains(&share[0]), "{share:?}");
+    assert!(share[1] > share[2] && share[2] > share[3], "{share:?}");
+    assert!((0.05..0.15).contains(&share[3]), "{share:?}");
+}
+
+#[test]
+fn a_finish_does_not_depend_on_the_frame_rate() {
+    let mut runs = Vec::new();
+    for fps in [30, 60, 144, 240] {
+        let mut w = world();
+        w.windows = vec![crate::WindowInfo {
+            rect: crate::Rect::new(700.0, 500.0, 500.0, 540.0),
+            ..window(0.0)
+        }];
+        let mut p = pet(State::Idle);
+        (p.pos.x, p.facing) = (1230.0, 1.0);
+        p.command(Command::Climb, &w);
+        let mut began = None;
+        for _ in 1..=fps * 12 {
+            p.update(1.0 / f64::from(fps), &w);
+            began = began.or(finish::since(&p).map(|t| p.time - t));
+        }
+        let way = variants::variant(&p, variants::Action::Climb);
+        runs.push((fps, way, began.unwrap(), p.pos));
+    }
+    let (_, way, began, end) = runs[3];
+    for (fps, other, at, pos) in runs {
+        assert_eq!((way, end), (other, pos));
+        // The engine gets off the ground on a frame of its own.
+        assert!(
+            (at - began).abs() < 1.5 / f64::from(fps),
+            "{fps}: {at} {began}"
+        );
     }
 }
 

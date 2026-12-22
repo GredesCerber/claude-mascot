@@ -40,7 +40,10 @@ impl Rest {
         let state = last.drawn.state;
         let rising = old.is_some_and(|rest| rest.depth > 0.0 && last.clock < 2.0 * RISE);
         let ground = !last.drawn.held && !super::airborne(state) && state != State::Climb;
-        let low = ground && !held && (rests(next) || rests(state) || rising);
+        // Some climbs end on the backside.
+        let low = !held
+            && (ground && (rests(next) || rests(state) || rising)
+                || last.finish && super::stands(next));
         Self {
             depth: if low {
                 (-last.pose.y).clamp(0.0, BENCH)

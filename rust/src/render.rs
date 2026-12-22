@@ -279,12 +279,15 @@ impl Renderer {
         self.canvas.clear();
         let animation_time = pose_time(pet.time);
         let old = self.old_drawing || !crate::rig::owns(pet);
-        let snap = if self.in_window && pet.pos.x.is_finite() {
+        let snap = if self.in_window && pet.pos.x.is_finite() && pet.pos.y.is_finite() {
             let scale = pet.display_scale.clamp(0.5, 3.0);
-            let left = pet.pos.x - FEET_X * scale;
-            (left - left.round()) / scale
+            let lost = |v: f64| (v - v.round()) / scale;
+            crate::Vec2::new(
+                lost(pet.pos.x - FEET_X * scale),
+                lost(pet.pos.y - FEET_Y * scale),
+            )
         } else {
-            0.0
+            crate::Vec2::default()
         };
         let draw_body = |c: &mut Canvas| {
             if old {
@@ -323,8 +326,8 @@ impl Renderer {
         }
         // Activities contribute only their props. Claude's recognizable body,
         // palette, eyes, and proportions always come from this renderer.
-        let (angle, press) = if old {
-            (body_angle(pet), 1.0)
+        let (angle, press, middle) = if old {
+            (body_angle(pet), 1.0, None)
         } else {
             crate::rig::turn(pet)
         };
@@ -335,7 +338,7 @@ impl Renderer {
             // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
             draw_body(&mut self.body);
-            blit_rotated(&self.body, &mut self.canvas, angle, press);
+            blit_rotated(&self.body, &mut self.canvas, angle, press, middle);
         }
         if old && pet.state == State::Activity && !pet.dragging {
             if let Some(activity) = pet.activity {
@@ -560,7 +563,15 @@ fn draw_bubble(
 /// rotated pixel stays on the feet line, so a rolled body never sinks into the
 /// floor or leaves the window bottom.
 /// `press` is the height left by an impact; the lowest pixel stays down.
-fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64, press: f64) {
+/// With `middle` (from the feet) the turn is around that point and nothing is
+/// lifted: the pet is in the air.
+fn blit_rotated(
+    src: &Canvas,
+    dst: &mut Canvas,
+    angle: f64,
+    press: f64,
+    middle: Option<crate::Vec2>,
+) {
     let (w, h) = (src.width, src.height);
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
     for (y, row) in src.pixels.chunks_exact(w.max(1)).enumerate().take(h) {
@@ -577,7 +588,9 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64, press: f64) {
         return;
     }
     let (sin, cos) = angle.sin_cos();
-    let pivot = (FEET_X, FEET_Y - BODY_PIVOT_Y);
+    let pivot = middle.map_or((FEET_X, FEET_Y - BODY_PIVOT_Y), |at| {
+        (FEET_X + at.x, FEET_Y + at.y)
+    });
     let corners = [
         (x0 as f64, y0 as f64),
         (x1 as f64 + 1.0, y0 as f64),
@@ -598,7 +611,11 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, angle: f64, press: f64) {
     (min_x, max_x) = (min_x * wide, max_x * wide);
     (min_y, max_y) = (min_y * press, max_y * press);
     let lift = max_y - (y1 as f64 + 1.0 - pivot.1);
-    let lift = if press < 1.0 { lift } else { lift.max(0.0) };
+    let lift = match middle {
+        Some(_) => 0.0,
+        None if press < 1.0 => lift,
+        None => lift.max(0.0),
+    };
     let target = (pivot.0, pivot.1 - lift);
     let bx0 = (target.0 + min_x).floor().max(0.0) as usize;
     let by0 = (target.1 + min_y).floor().max(0.0) as usize;
@@ -1112,7 +1129,7 @@ impl SleepToSit {
 #[cfg(test)]
 fn draw_claude(c: &mut Canvas, p: &Pet) {
     if crate::rig::owns(p) {
-        crate::rig::draw(c, p, 0.0);
+        crate::rig::draw(c, p, crate::Vec2::default());
     } else {
         draw_claude_old(c, p);
     }
@@ -4538,8 +4555,9 @@ mod tests {
                 max_x = max_x.max(x);
                 max_y = max_y.max(y);
             }
+            // The body hangs a little under the engine's point between two pulls.
             assert!(
-                min_x >= 90 && max_x < 190 && min_y >= 130 && max_y < 220,
+                min_x >= 90 && max_x < 190 && min_y >= 130 && max_y < 226,
                 "climbing frame escaped expected bounds: ({min_x},{min_y})..({max_x},{max_y})"
             );
             renderer

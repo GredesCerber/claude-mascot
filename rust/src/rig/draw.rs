@@ -405,19 +405,33 @@ fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Pale
 
 /// `snap` is what the window lost to whole pixels, in sprite pixels to the
 /// right. Soles on the ground take it back, so a planted foot does not shimmer.
-/// Everything else stays with the body it moves with.
-pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
+/// Everything else stays with the body it moves with. A pet that swings over a
+/// rim belongs to the window as a whole.
+pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     let mut pose = pose(p);
     let standing = !matches!(
         p.state,
         State::Jump | State::Fall | State::Thrown | State::Hold | State::Climb
-    );
+    ) && p.rig.finish.is_none();
     for foot in &mut pose.feet {
         if standing && foot.y.abs() < 0.3 {
-            foot.x += snap * facing(p);
+            foot.x += snap.x * facing(p);
         }
     }
-    let pins = pins(p);
+    let mut pins = pins(p);
+    if p.rig.finish.is_some() {
+        let snap = Vec2::new(snap.x * facing(p), snap.y);
+        pose.x += snap.x;
+        pose.y -= snap.y;
+        for foot in &mut pose.feet {
+            foot.x += snap.x;
+            foot.y -= snap.y;
+        }
+        for pin in pins.hands.iter_mut().chain([&mut pins.far]).flatten() {
+            pin.at.x += snap.x;
+            pin.at.y += snap.y;
+        }
+    }
     pins.hold(&mut pose);
     let palette = Palette::from_rgb(p.body_color);
     let mut b = Brush {

@@ -18,12 +18,14 @@ mod climb;
 mod coffee;
 mod draw;
 mod drop;
+mod finish;
 mod keys;
 mod rest;
 mod run;
 mod scenes;
 #[cfg(test)]
 mod tests;
+mod variants;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
@@ -304,6 +306,8 @@ impl Drawn {
     fn of(p: &Pet) -> Self {
         Self {
             state: match p.state {
+                // One movement, whatever the engine calls its halves.
+                State::Ledge if p.rig.finish.is_some() => State::Climb,
                 _ if creeping(p) => State::Walk,
                 state => drawn_as(state),
             },
@@ -358,6 +362,8 @@ struct Shown {
     distance: f64,
     /// On the way over a rim.
     rim: bool,
+    /// The same, drawn by `finish`: at its end the pet is on top.
+    finish: bool,
 }
 
 impl HandOff {
@@ -416,6 +422,7 @@ impl Shown {
             gaze: p.gaze,
             distance: p.walk_distance,
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
+            finish: p.rig.finish.is_some(),
         }
     }
 
@@ -423,7 +430,8 @@ impl Shown {
     fn outdated(&self, p: &Pet) -> bool {
         // A gait runs on distance and has no clock to restart.
         let now = Drawn::of(p);
-        let restarted = p.state_time < self.clock && !gait(now.state);
+        let one = self.finish && p.rig.finish.is_some();
+        let restarted = p.state_time < self.clock && !gait(now.state) && !one;
         self.drawn != now || restarted
     }
 }
@@ -455,6 +463,14 @@ pub(crate) struct Memory {
     /// How the present state began, for a rest and for getting up from one.
     /// None: the pet has no past, it is only shown.
     rest: Option<rest::Rest>,
+    /// Over the rim of a window, in one of several ways.
+    finish: Option<finish::Finish>,
+    /// Free height over that rim. None: a rim the pet does not swing over.
+    room: Option<f64>,
+    /// When the climbed window last moved.
+    shaken: Option<f64>,
+    /// Which way the pet does things.
+    cast: variants::Cast,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// `squash` at touchdown; the landing outlives the decaying value.
@@ -540,6 +556,9 @@ fn target(p: &Pet) -> Pose {
     }
     if p.dragging {
         return air::carried(p);
+    }
+    if let Some(pose) = finish::pose(p) {
+        return pose;
     }
     let mut pose = match p.state {
         State::Idle => acts::idle(p),
@@ -751,6 +770,9 @@ impl Pet {
         if creeping(self) && matches!(next, State::Idle | State::Chase) {
             return;
         }
+        if self.rig.finish.is_some() && (self.state, next) == (State::Climb, State::Ledge) {
+            return;
+        }
         if drawn_as(next) == drawn_as(self.state) && !self.dragging && gait(next) {
             return;
         }
@@ -776,6 +798,17 @@ impl Pet {
         self.rig.carry(dx);
         self.rig.carried.x += dx;
         self.rig.carried.y += dy;
+    }
+
+    /// Free height over the rim of the climbed window, if it has one to swing
+    /// over.
+    pub(crate) fn rig_room(&mut self, room: Option<f64>) {
+        self.rig.room = room;
+    }
+
+    /// The climbed window moved.
+    pub(crate) fn rig_shaken(&mut self) {
+        self.rig.shaken = Some(self.time);
     }
 
     /// The host shows the pet without simulating it, or does not show it.
@@ -899,6 +932,12 @@ impl Pet {
                 from.lead = Some(leading_pair(&from.from, &to));
             }
         }
+        let finish = finish::follow(self, dt, -moved.y);
+        if finish.is_some() && self.rig.finish.is_none() {
+            let ways = finish::ways(self);
+            self.rig.cast.pick(self.id, variants::Action::Climb, &ways);
+        }
+        self.rig.finish = finish;
         let mut shown = Shown::of(self);
         if let Some(before) = before.filter(|_| shown.clock == 0.0 && !shown.drawn.owned) {
             // A pair scene may replace this state before anybody sees it.
@@ -959,7 +998,7 @@ impl Memory {
             x: last.x,
             lead: None,
             brake: run::brakes(last.drawn.state, last.distance, next),
-            settle: last.rim && next == State::Idle,
+            settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
         });
     }

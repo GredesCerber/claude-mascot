@@ -7,6 +7,9 @@ Owner's decisions (2026-12-22):
   declined.
 - All animation is redone: weight, tilt, squash, legs, eyes, props with small stories.
 - The catalog shrinks from 78 scenes to about 40 strong ones; the rest are merged or dropped.
+- There are several ways of doing everything (owner, 2026-12-22): a base action has 2 to 4
+  variants that differ in idea or rhythm, not only in size. Quality before number. Walk and
+  run stay one gait per temperament.
 - Work happens on the `reforge` branch. After each batch the owner gets before/after GIFs.
   Nothing goes to `main` without the owner's approval; a release needs a separate "да".
 
@@ -113,6 +116,17 @@ their slugs keep working as aliases for `--activity`.
   every few steps; `Memory::creep` turns that into one walk on the distance really covered.
 - A carried pet is a pendulum (`Spring::tow`): the grabbed point of the trunk is pinned to
   the pointer in `air::hang`, after hand-off and springs. Its legs are a second, longer one.
+- `rig/variants.rs`: which way a pet does an action. `Cast::pick(id, action, weights)` when
+  the action starts, `variant(pet, action)` when it is drawn. It depends on the id and on how
+  often this pet has done it, never repeats itself twice in a row, and is 0 for a pet that is
+  only shown. `Pet::show_variant` fixes it for previews and tests.
+- `rig/finish.rs`: from the first grip on a rim to standing on top, four ways (somersault,
+  vault, pull-up, clumsy). Tracks are places of the window, not of the pet: the picture is on
+  top after about 0.6 s and waits there for the engine, which moves as before. The engine only
+  reports the free height over the rim (`rig_room`) and a window that moves (`rig_shaken`).
+  Hands are pins on the edge, also while the whole picture turns.
+- `rig/rest.rs`: sitting, sleeping, getting up. `Rest` remembers how deep the last picture
+  was, so nothing stands up between two rests.
 - Climbing limbs run on the climbed distance (`climb::grab`), so holds stay on the window
   whatever the engine's speed. `Pins::far` is the second hand at a wall, behind the body.
 - `Memory::lost` is the prop of an interrupted scene. A rig scene gives `loose` (where its

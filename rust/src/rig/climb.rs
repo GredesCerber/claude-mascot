@@ -17,6 +17,8 @@ const HOLD: f64 = 0.64;
 /// Middle of the wall-side hand's way over the feet.
 const HANDS: f64 = 52.0;
 const FEET: f64 = 3.0;
+/// How far the body gets ahead of the engine in a pull.
+const PULL_UP: f64 = 10.0;
 /// Rest distance from the edge to the middle of the pet.
 const ASIDE: f64 = 24.0;
 
@@ -55,7 +57,7 @@ fn wall(p: &Pet) -> Wall {
 
 /// Climbed sprite pixels per reach of both hands.
 fn cycle(p: &Pet) -> f64 {
-    44.0 * scale(p).powf(-0.25)
+    56.0 * scale(p).powf(-0.25)
 }
 
 /// Height over the feet of a limb that holds and reaches in turn, and how far
@@ -115,8 +117,26 @@ pub(super) fn climb(p: &Pet) -> Pose {
     pose.shine = 1.0;
     pose.arm[1] = 0.0;
     pose.x = 6.5 - 2.0 * press;
-    pose.y = 2.2 * heave * (1.0 - press) - 2.0 * load + 3.0 * press;
-    pose.sq = 1.05 + 0.045 * heave * (1.0 - press) + 0.10 * load - 0.06 * press;
+    // Rhythm on the even way of the engine: hang while a hand reaches, one
+    // strong pull with both, then glide.
+    let u = (2.0 * f).rem_euclid(1.0);
+    let jerk = PULL_UP
+        * sample(
+            u,
+            &[(0.0, -0.5, Both), (0.34, 0.5, Both), (1.0, -0.5, Both)],
+        );
+    let stretch = sample(
+        u,
+        &[
+            (0.0, -0.05, Both),
+            (0.17, 0.09, Both),
+            (0.40, 0.0, Both),
+            (0.75, 0.02, Both),
+            (1.0, -0.05, Both),
+        ],
+    );
+    pose.y = jerk * (1.0 - press) - 2.0 * load + 3.0 * press;
+    pose.sq = 1.04 + stretch * (1.0 - press) + 0.10 * load - 0.06 * press;
     let roll = -0.10 - 0.05 * (TAU * f).sin() * (1.0 - press) + 0.05 * load - 0.12 * press;
     pose.lean = roll;
     pose.skew = roll;
@@ -247,16 +267,32 @@ fn settle(p: &Pet) -> Pose {
     pose
 }
 
+fn pin(x: f64, h: f64, reach: f64) -> Option<Pin> {
+    (reach > 0.0).then_some(Pin {
+        at: Vec2::new(x, -h),
+        reach,
+        firm: true,
+    })
+}
+
+/// Holds of the near and the far hand on the side of a window.
+pub(super) fn holds(p: &Pet) -> [Option<Pin>; 2] {
+    let w = wall(p);
+    let reach = ease(p.state_time / 0.16);
+    let [near, far] = palms(p, &w);
+    [
+        pin(w.edge + 7.0 * near.1 - 5.0 * near.2, near.0, reach),
+        // Two hands on one corner: the far one lies on the top edge.
+        pin(w.edge + 7.0 * far.1 - 11.0 * far.2, far.0, reach),
+    ]
+}
+
 /// The points of the window the hands hold.
 pub(super) fn pins(p: &Pet) -> Pins {
+    if let Some(pins) = super::finish::pins(p) {
+        return pins;
+    }
     let mut pins = Pins::NONE;
-    let pin = |x: f64, h: f64, reach: f64| {
-        (reach > 0.0).then_some(Pin {
-            at: Vec2::new(x, -h),
-            reach,
-            firm: true,
-        })
-    };
     match p.state {
         State::Climb => {
             let w = wall(p);
@@ -268,9 +304,7 @@ pub(super) fn pins(p: &Pet) -> Pins {
                 pins.hands = [(-1.0, near), (1.0, far)]
                     .map(|(side, (h, off, _))| pin(side * (35.0 + 3.0 * off), h, reach));
             } else {
-                pins.hands[0] = pin(w.edge + 7.0 * near.1 - 5.0 * near.2, near.0, reach);
-                // Two hands on one corner: the far one lies on the top edge.
-                pins.far = pin(w.edge + 7.0 * far.1 - 11.0 * far.2, far.0, reach);
+                [pins.hands[0], pins.far] = holds(p);
             }
         }
         State::Ledge => {

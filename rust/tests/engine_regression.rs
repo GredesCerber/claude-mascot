@@ -1206,7 +1206,7 @@ fn corner_grip_releases_before_teleport_or_occlusion() {
 }
 
 #[test]
-fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
+fn a_paw_holds_the_visible_rim_and_then_the_pet_stands_on_it() {
     use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
     let mut renderer = Renderer::new().unwrap();
     for scale in [0.75, 1., 1.5, 3.] {
@@ -1217,7 +1217,7 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
             let mut p = Pet::new(
                 1,
                 Skin::Claude,
-                Vec2::new(475. + 200. * side, 300. + 58. * scale),
+                Vec2::new(475. + 200. * side, 300. + 90. * scale),
             );
             let settings = claude_mascot::settings::Settings {
                 quiet_mode: side < 0.,
@@ -1227,11 +1227,11 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
             p.display_scale = scale;
             p.squash = 1.;
             approach_manual_climb(&mut p, &mut w);
-            for gap in [55., 37., 18., 4.] {
+            for gap in [69., 37., 18., 4.] {
                 // Both a moving window and a moving right edge on resize.
                 w.windows[0].rect.x += 3.;
                 w.windows[0].rect.w += 2.;
-                for _ in 0..120 {
+                for _ in 0..240 {
                     step(&mut p, &w, 1);
                     assert_eq!(p.state, State::Climb);
                     if (p.pos.y - 300.) / scale <= gap {
@@ -1245,13 +1245,18 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
                     w.windows[0].rect.right()
                 };
                 let frame = renderer.frame_scaled(&p, false, scale);
-                let x = (FEET_X * scale + edge - p.pos.x - side * 8. * scale).round() as usize;
-                let y = (FEET_Y * scale + 300. - p.pos.y).round() as usize;
-                assert_ne!(
-                    frame.pixels[y * frame.width + x] >> 24,
-                    0,
-                    "no grip: scale {scale}, side {side}, gap {gap}"
-                );
+                let solid = |inwards: f64, up: f64| {
+                    let x = FEET_X * scale + edge - p.pos.x - side * inwards * scale;
+                    let y = FEET_Y * scale + 300. - p.pos.y - up * scale;
+                    frame.pixels[y.round() as usize * frame.width + x.round() as usize] >> 24 != 0
+                };
+                let place = format!("scale {scale}, side {side}, gap {gap}");
+                if gap > 60. {
+                    assert!(solid(5., 0.), "no grip: {place}");
+                } else {
+                    // The picture is on top before the engine is.
+                    assert!(solid(24., 30.) && !solid(-20., -20.), "{place}");
+                }
             }
             p.drag_to(Vec2::new(420., 440.));
             assert!(p.dragging);

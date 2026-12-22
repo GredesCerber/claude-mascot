@@ -201,6 +201,7 @@ fn batch(clip: &str) -> &'static str {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
         "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "look"
         | "peek" | "happy" => "b3",
+        "salto" | "vault" | "pull" | "clumsy" => "b2-climb",
         _ => "b2",
     }
 }
@@ -237,8 +238,24 @@ fn walking(p: &Pet) -> bool {
     p.state == State::Walk
 }
 
+fn climb_script(tick: usize, p: &mut Pet, w: &mut World) {
+    if at(tick, 0.3) {
+        p.command(Command::Climb, w);
+    }
+}
+
 fn clips() -> Vec<Clip> {
     let wide = Rect::new(0.0, 0.0, 1920.0, FLOOR);
+    let climb = Clip {
+        name: "climb",
+        seconds: 6.0,
+        size: (200, 310),
+        area: wide,
+        start: Vec2::new(1000.0, FLOOR),
+        follow: false,
+        window: Some(Rect::new(600.0, 850.0, 350.0, 190.0)),
+        script: climb_script,
+    };
     vec![
         Clip {
             name: "idle",
@@ -467,19 +484,38 @@ fn clips() -> Vec<Clip> {
                 }
             },
         },
+        climb.clone(),
         Clip {
-            name: "climb",
-            seconds: 5.2,
-            size: (200, 270),
-            area: wide,
-            start: Vec2::new(1000.0, FLOOR),
-            follow: false,
-            window: Some(Rect::new(600.0, 850.0, 350.0, 190.0)),
+            name: "salto",
             script: |tick, p, w| {
-                if at(tick, 0.3) {
-                    p.command(Command::Climb, w);
-                }
+                p.show_variant(Some(0));
+                climb_script(tick, p, w);
             },
+            ..climb.clone()
+        },
+        Clip {
+            name: "vault",
+            script: |tick, p, w| {
+                p.show_variant(Some(1));
+                climb_script(tick, p, w);
+            },
+            ..climb.clone()
+        },
+        Clip {
+            name: "pull",
+            script: |tick, p, w| {
+                p.show_variant(Some(2));
+                climb_script(tick, p, w);
+            },
+            ..climb.clone()
+        },
+        Clip {
+            name: "clumsy",
+            script: |tick, p, w| {
+                p.show_variant(Some(3));
+                climb_script(tick, p, w);
+            },
+            ..climb.clone()
         },
         Clip {
             name: "face",
