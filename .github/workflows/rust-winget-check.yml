@@ -62,7 +62,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust/claude-mascot.exe'
-          function Winget([string]$step, [string[]]$arguments) {
+          function Step([string]$step, [string[]]$arguments) {
             "::group::$step"
             winget @arguments --silent --accept-source-agreements --disable-interactivity
             $code = $LASTEXITCODE
@@ -83,16 +83,16 @@ jobs:
 
           winget settings --enable LocalManifestFiles
           if ($LASTEXITCODE) { throw 'Cannot allow local manifests' }
-          Winget 'clean install' @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          Step 'clean install' @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements')
           Launch $env:VERSION
-          Winget 'uninstall' @('uninstall', '--manifest', $env:MANIFEST)
+          Step 'uninstall' @('uninstall', '--manifest', $env:MANIFEST)
           Gone
 
-          Winget 'install previous' @('install', '--manifest', $env:PREVIOUS_MANIFEST, '--accept-package-agreements')
+          Step 'install previous' @('install', '--manifest', $env:PREVIOUS_MANIFEST, '--accept-package-agreements')
           Launch $env:PREVIOUS
-          Winget 'upgrade' @('upgrade', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          Step 'upgrade' @('upgrade', '--manifest', $env:MANIFEST, '--accept-package-agreements')
           Launch $env:VERSION
-          Winget 'uninstall upgraded' @('uninstall', '--manifest', $env:MANIFEST)
+          Step 'uninstall upgraded' @('uninstall', '--manifest', $env:MANIFEST)
           Gone
           'All steps passed'
       - uses: actions/upload-artifact@v4
