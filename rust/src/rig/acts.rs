@@ -396,6 +396,11 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
         State::Run | State::Chase if !p.dragging => {
             pose.feet = crate::render::run_feet(p).map(|(x, y)| Vec2::new(x, y));
         }
+        State::Idle if !p.dragging && p.social.is_none() && p.balance_pose().is_none() => {
+            if let Some(feet) = crate::render::plant_feet(p) {
+                pose.feet = feet.map(|(x, y)| Vec2::new(x, y));
+            }
+        }
         State::Happy => {
             (pose.happy, pose.cheeks) = (1.0, 1.0);
             pose.hands = [Vec2::new(0.0, 15.0); 2];

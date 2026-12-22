@@ -7,6 +7,7 @@
 //!
 //! Units are sprite pixels at 100%, x forward (the drawer mirrors), y up.
 //! Values stay fractional; only `draw` rounds.
+use crate::activities::ActivityId;
 use crate::engine::{corner_ease, Pet, State};
 use crate::social::SocialKind;
 use crate::Vec2;
@@ -27,6 +28,8 @@ pub(crate) const TOES: [f64; 4] = [-25.0, -15.0, 10.0, 20.0];
 const LEG: f64 = 15.0;
 const BODY_W: f64 = 60.0;
 const BODY_H: f64 = 40.0;
+/// The furthest a planted foot may trail its resting toe in a hand-off.
+const STRIDE: f64 = 18.0;
 
 /// Index of the redrawn coffee scene in the catalog.
 const COFFEE: usize = 1;
@@ -142,6 +145,25 @@ impl Spring {
     }
 }
 
+/// What a picture shows. A change of any part is a hand-off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Drawn {
+    state: State,
+    activity: Option<ActivityId>,
+    /// Drawn by the rig; the old drawing is only known roughly.
+    owned: bool,
+}
+
+impl Drawn {
+    fn of(p: &Pet) -> Self {
+        Self {
+            state: p.state,
+            activity: p.activity.filter(|_| p.state == State::Activity),
+            owned: owns(p),
+        }
+    }
+}
+
 /// The pose a pet is leaving, seen from `facing`.
 #[derive(Clone, Copy, Debug)]
 struct HandOff {
@@ -149,17 +171,44 @@ struct HandOff {
     facing: f64,
     turned: bool,
     at: f64,
-    /// World position at that moment: planted feet stay there, not with the body.
+    /// World position at that moment: planted feet stay there, not with the
+    /// body. Moves along with whatever carries the pet.
     x: f64,
 }
 
+/// The last picture of a finished step.
 #[derive(Clone, Copy, Debug)]
 struct Shown {
     pose: Pose,
-    state: State,
+    drawn: Drawn,
     facing: f64,
+    /// The pet has turned around since.
+    turned: bool,
     time: f64,
-    pos: Vec2,
+    /// The state's own clock: it runs backwards when a scene restarts.
+    clock: f64,
+    x: f64,
+}
+
+impl Shown {
+    fn of(p: &Pet) -> Self {
+        Self {
+            pose: pose(p),
+            drawn: Drawn::of(p),
+            facing: facing(p),
+            turned: false,
+            time: p.time,
+            clock: p.state_time,
+            x: p.pos.x,
+        }
+    }
+
+    /// Whether the pet now shows something this picture does not lead to.
+    fn outdated(&self, p: &Pet) -> bool {
+        // A walk runs on distance and has no clock to restart.
+        let restarted = p.state_time < self.clock && p.state != State::Walk;
+        self.drawn != Drawn::of(p) || self.turned || restarted
+    }
 }
 
 /// Presentation history of one pet. Never read by the simulation.
@@ -167,7 +216,13 @@ struct Shown {
 pub(crate) struct Memory {
     last: Option<Shown>,
     leaving: Option<HandOff>,
+    /// `leaving` was started from `last` by a state change in this step.
+    handed: bool,
+    /// Nothing moved by itself since the last step: the pet was paused.
+    paused: bool,
     pos: Option<Vec2>,
+    /// Part of this step's displacement that came from the support.
+    carried: Vec2,
     velocity: Option<Vec2>,
     /// Horizontal lag of the body behind its support, x forward.
     sway: Spring,
@@ -314,6 +369,8 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         // Feet that carried weight stay where they are in the world, then
         // step to the new stance one pair after the other. Never a slide.
         let drift = (from.x - p.pos.x) / scale(p) * facing(p);
+        // A foot left too far behind is dragged along by its leg.
+        let trail = |x: f64| (x + drift).clamp(x.min(-STRIDE), x.max(STRIDE));
         let lead = (0..4)
             .find(|&i| old.feet[i].y > 0.5)
             .or_else(|| (0..4).find(|&i| to.feet[i].y > 0.5))
@@ -326,7 +383,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             } else {
                 old.feet[i].y.max(0.0)
             };
-            let start = Vec2::new(old.feet[i].x + drift, height);
+            let start = Vec2::new(trail(old.feet[i].x), height);
             let goal = to.feet[i];
             let t = ((u - if i / 2 == lead { 0.0 } else { 0.42 }) / 0.58).clamp(0.0, 1.0);
             let e = corner_ease(t);
@@ -348,16 +405,25 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
 /// The free pose on screen: target, hand-off, inertia.
 pub(crate) fn pose(p: &Pet) -> Pose {
     let mut pose = target(p);
-    if let Some(from) = &p.rig.leaving {
+    if !owns(p) {
+        return pose;
+    }
+    let mut now = p.rig;
+    // Only for a change since the last step: a pet that is scrubbed by hand
+    // shows the target of any moment.
+    if now.last.is_some_and(|last| last.time == p.time) {
+        now.catch_up(p);
+    }
+    if let Some(from) = &now.leaving {
         let u = (p.time - from.at) / handoff_time(p.state);
         if (0.0..1.0).contains(&u) {
             pose = blend(from, pose, p, u);
         }
     }
-    if p.state == State::Idle && owns(p) {
+    if p.state == State::Idle {
         acts::get_up(p, &mut pose);
     }
-    pose.zip(inertia(p.state, &p.rig), |a, b| a + b)
+    pose.zip(inertia(p.state, &now), |a, b| a + b)
 }
 
 /// The pinned points, taken from the engine and never from the pose.
@@ -374,20 +440,46 @@ impl Pet {
     /// Called with the old state still in place.
     pub(crate) fn rig_leave(&mut self, next: State) {
         // Prefer the picture that was really shown: on a landing the engine has
-        // already stopped the fall when it changes the state.
-        let shown = self
+        // already stopped the fall when it changes the state, and a pair scene
+        // may have set another state since.
+        let mut last = self
             .rig
             .last
-            .filter(|last| last.state == self.state && last.time <= self.time);
-        let (pose, facing, pos) = shown.map_or_else(
-            || (pose(self), facing(self), self.pos),
-            |s| (s.pose, s.facing, s.pos),
-        );
-        let side = if self.facing < 0.0 { -1.0 } else { 1.0 };
-        self.rig.start((pose, facing), side, self.time, pos.x, next);
-        self.rig.last = None;
+            .filter(|last| last.time <= self.time)
+            .unwrap_or_else(|| Shown::of(self));
+        self.rig.turn(&mut last, facing(self));
+        self.rig.last = Some(last);
+        self.rig.start(&last, self.time, next);
+        self.rig.handed = true;
         if next == State::Land {
             self.rig.impact = self.squash;
+        }
+    }
+
+    /// The support moved under the pet and took it along, soles included.
+    pub(crate) fn rig_carry(&mut self, dx: f64, dy: f64) {
+        self.rig.carry(dx);
+        self.rig.carried.x += dx;
+        self.rig.carried.y += dy;
+    }
+
+    /// The host shows the pet without simulating it, or does not show it.
+    pub(crate) fn rig_pause(&mut self) {
+        self.rig.paused = true;
+    }
+
+    /// Start of a simulation step.
+    pub(crate) fn rig_resume(&mut self) {
+        self.rig.carried = Vec2::default();
+        if !std::mem::take(&mut self.rig.paused) {
+            return;
+        }
+        // Whatever moved the pet meanwhile was not a movement of its body.
+        if let Some(from) = self.rig.pos.replace(self.pos) {
+            if from != self.pos {
+                self.rig.carry(self.pos.x - from.x);
+                self.rig.velocity = None;
+            }
         }
     }
 
@@ -396,29 +488,16 @@ impl Pet {
         if dt <= 0.0 {
             return;
         }
-        let side = facing(self);
-        if let Some(last) = self.rig.last {
-            if last.facing != side {
-                self.rig.sway.offset *= -1.0;
-                self.rig.sway.speed *= -1.0;
-                if let Some(v) = &mut self.rig.velocity {
-                    v.x *= -1.0;
-                }
-            }
-            if last.state != self.state || last.facing != side {
-                self.rig.start(
-                    (last.pose, last.facing),
-                    side,
-                    last.time,
-                    last.pos.x,
-                    self.state,
-                );
-            }
-        }
+        let mut rig = self.rig;
+        rig.catch_up(self);
+        self.rig = rig;
+        let before = self.rig.last.take();
+        self.rig.handed = false;
         // Real displacement: walks and the cursor grip store no velocity.
         let from = self.rig.pos.replace(self.pos).unwrap_or(self.pos);
         let k = scale(self) * dt;
-        let now = Vec2::new((self.pos.x - from.x) * side / k, -(self.pos.y - from.y) / k);
+        let moved = Vec2::new(self.pos.x - from.x, self.pos.y - from.y);
+        let now = Vec2::new(moved.x * facing(self) / k, -moved.y / k);
         let jump = |v: f64| !v.is_finite() || v.abs() > 6000.0;
         if self.dragging {
             (self.rig.sway, self.rig.dip) = (Spring::REST, Spring::REST);
@@ -427,18 +506,25 @@ impl Pet {
             // Moved by the desktop rather than by itself: no push from that.
             let teleported = jump(now.x) || jump(now.y);
             let now = if teleported { Vec2::default() } else { now };
-            let was = self.rig.velocity.replace(now);
-            let was = was.filter(|_| !teleported).unwrap_or(now);
+            let old = self.rig.velocity.replace(now);
+            let old = old.filter(|_| !teleported).unwrap_or(now);
             let (omega, damping) = match self.state {
                 State::Hold => (6.4, 0.19),
                 State::Jump | State::Fall => (9.0, 0.5),
                 _ => (13.0, 0.40),
             };
-            self.rig.sway.step(dt, now.x - was.x, omega, damping);
+            self.rig.sway.step(dt, now.x - old.x, omega, damping);
             if self.state == State::Hold {
-                self.rig.dip.step(dt, now.y - was.y, 17.0, 0.28);
+                self.rig.dip.step(dt, now.y - old.y, 17.0, 0.28);
             } else {
                 self.rig.dip = Spring::REST;
+            }
+            // Its old soles are somewhere else. In the air there are none, and
+            // a quick pointer or a screen edge may move the pet as far.
+            let carried = self.rig.carried;
+            let airborne = matches!(self.state, State::Jump | State::Fall | State::Hold);
+            if !airborne && (jump((moved.x - carried.x) / k) || jump((moved.y - carried.y) / k)) {
+                self.rig.leaving = None;
             }
         }
         if self
@@ -448,28 +534,59 @@ impl Pet {
         {
             self.rig.leaving = None;
         }
-        self.rig.last = Some(Shown {
-            pose: pose(self),
-            state: self.state,
-            facing: side,
-            time: self.time,
-            pos: self.pos,
-        });
+        let mut shown = Shown::of(self);
+        if let Some(before) = before.filter(|_| shown.clock == 0.0 && !shown.drawn.owned) {
+            // A pair scene may replace this state before anybody sees it.
+            shown.pose = before.pose;
+        }
+        self.rig.last = Some(shown);
     }
 }
 
 impl Memory {
-    fn start(&mut self, old: (Pose, f64), facing: f64, at: f64, x: f64, next: State) {
-        let turned = old.1 != facing;
-        let pose = if turned { old.0.mirrored() } else { old.0 };
+    /// A state, scene or side that changed without `rig_leave`, for example by
+    /// a pair scene: leave the last picture now.
+    fn catch_up(&mut self, p: &Pet) {
+        let Some(mut last) = self.last else { return };
+        self.turn(&mut last, facing(p));
+        if !self.handed && last.outdated(p) {
+            self.start(&last, last.time, p.state);
+        }
+        self.last = Some(last);
+    }
+
+    fn turn(&mut self, last: &mut Shown, side: f64) {
+        if last.facing == side {
+            return;
+        }
+        last.pose = last.pose.mirrored();
+        last.facing = side;
+        last.turned = !last.turned;
+        self.sway.offset *= -1.0;
+        self.sway.speed *= -1.0;
+        if let Some(v) = &mut self.velocity {
+            v.x *= -1.0;
+        }
+    }
+
+    fn carry(&mut self, dx: f64) {
+        if let Some(from) = &mut self.leaving {
+            from.x += dx;
+        }
+        if let Some(last) = &mut self.last {
+            last.x += dx;
+        }
+    }
+
+    fn start(&mut self, last: &Shown, at: f64, next: State) {
         // The springs go on underneath: leave their share out of the old pose.
-        let from = pose.zip(inertia(next, self), |a, b| a - b);
+        let from = last.pose.zip(inertia(next, self), |a, b| a - b);
         self.leaving = Some(HandOff {
             from,
-            facing,
-            turned,
+            facing: last.facing,
+            turned: last.turned,
             at,
-            x,
+            x: last.x,
         });
     }
 }

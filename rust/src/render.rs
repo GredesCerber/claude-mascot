@@ -771,6 +771,16 @@ pub(crate) fn run_feet(p: &Pet) -> [(f64, f64); 4] {
     })
 }
 
+/// Toes of a pet that still closes its stance after a chase, as `run_feet`.
+pub(crate) fn plant_feet(p: &Pet) -> Option<[(f64, f64); 4]> {
+    let plant = p.chase_plant.filter(|plant| plant.active(p.time))?;
+    let frame = ChaseFootprint::of(p);
+    Some(std::array::from_fn(|i| {
+        let (x, y) = plant.foot(i, frame, (GAIT_TOES[i], 0.));
+        ((x - GAIT_TOES[i]) * UNIT, -y * UNIT)
+    }))
+}
+
 /// Brief presentation handoff. Physical facing and position remain authoritative.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ChasePlant {

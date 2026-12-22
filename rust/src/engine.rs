@@ -507,6 +507,7 @@ impl Pet {
         } else {
             0.0
         };
+        self.rig_resume();
         let gait = |p: &Pet| {
             !p.dragging
                 && matches!(
@@ -886,6 +887,7 @@ impl Pet {
     /// Only a pet previously presented on the desktop may greet a return.
     /// Hidden at startup is not a return. Repeated hidden ticks are idempotent.
     pub fn note_desktop_hidden(&mut self) {
+        self.rig_pause();
         self.counterbalance = None;
         self.window_motion_sample = None;
         if self.was_presented {
@@ -897,6 +899,9 @@ impl Pet {
     /// Called after a successful presentation, never by gallery previews.
     pub fn note_desktop_presented(&mut self, paused: bool) {
         self.was_presented = true;
+        if paused {
+            self.rig_pause();
+        }
         if std::mem::take(&mut self.awaiting_return) && !paused && self.can_nod() {
             self.return_nod_started = Some(self.time);
         }
@@ -1993,6 +1998,7 @@ impl Pet {
             {
                 self.pos.x += dx;
                 self.pos.y += dy;
+                self.rig_carry(dx, dy);
                 self.ui_surface = Some(current.clone());
                 self.yield_ui_surface_to_cursor(world);
                 return;
@@ -2211,6 +2217,7 @@ impl Pet {
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
                 self.pos.x += dx;
                 self.pos.y += dy;
+                self.rig_carry(dx, dy);
                 if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.

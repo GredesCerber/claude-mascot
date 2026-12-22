@@ -416,3 +416,267 @@ fn a_planted_sole_is_painted_on_the_same_screen_pixel() {
     }
     assert!(held > 1000);
 }
+
+fn window(x: f64) -> crate::WindowInfo {
+    crate::WindowInfo {
+        id: 7,
+        rect: crate::Rect::new(x, 700.0, 900.0, 300.0),
+        title: String::new(),
+        active: false,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
+    }
+}
+
+/// A pet that walks on a window, already caught in the middle of a step.
+fn walker_on_window(w: &mut World, scale: f64) -> Pet {
+    w.windows = vec![window(500.0)];
+    let mut p = pet(State::Fall);
+    p.display_scale = scale;
+    p.pos = Vec2::new(900.0, 690.0);
+    for _ in 0..200 {
+        p.update(STEP, w);
+    }
+    assert!(p.surface.is_some());
+    p.set_state_for_test(State::Walk);
+    for _ in 0..150 {
+        p.update(STEP, w);
+    }
+    assert_eq!((p.state, p.pos.y), (State::Walk, 700.0));
+    p
+}
+
+/// Largest offset of a foot from its resting toe.
+fn stretch(p: &Pet) -> f64 {
+    pose(p).feet.iter().fold(0.0, |far, f| f.x.abs().max(far))
+}
+
+/// Largest change of a visible channel between two pictures of one pet.
+fn pop(a: (Pose, f64), b: (Pose, f64)) -> f64 {
+    let old = if a.1 == b.1 { a.0 } else { a.0.mirrored() };
+    let d = old.zip(b.0, |a, b| (a - b).abs());
+    let mut worst = d.x.max(d.y).max(d.sq * BODY_H).max(d.lean * BODY_W / 2.0);
+    for v in d.feet.into_iter().chain(d.hands) {
+        worst = worst.max(v.x).max(v.y);
+    }
+    worst
+}
+
+fn shown(p: &Pet) -> (Pose, f64) {
+    (pose(p), facing(p))
+}
+
+#[test]
+fn a_moving_window_carries_the_feet() {
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        let mut w = world();
+        let mut still = walker_on_window(&mut w, scale);
+        still.set_state_for_test(State::Idle);
+        let mut moved = still.clone();
+        let mut far = w.clone();
+        for _ in 0..60 {
+            far.windows[0].rect.x += 5.0;
+            still.update(STEP, &w);
+            moved.update(STEP, &far);
+            assert_eq!((still.state, moved.state), (State::Idle, State::Idle));
+            assert!((moved.pos.x - far.windows[0].rect.x - still.pos.x + 500.0).abs() < 1e-6);
+            for (a, b) in pose(&still).feet.iter().zip(pose(&moved).feet) {
+                assert!((a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6);
+            }
+        }
+    }
+}
+
+#[test]
+fn legs_never_stretch_past_a_stride() {
+    let w = world();
+    // Pushed along the floor in small jumps while it closes its stance.
+    for shift in [-15.0, 15.0] {
+        let mut p = pet(State::Walk);
+        for _ in 0..150 {
+            p.update(STEP, &w);
+        }
+        p.set_state_for_test(State::Idle);
+        for _ in 0..8 {
+            p.pos.x += shift;
+            p.update(STEP, &w);
+            assert!(stretch(&p) <= STRIDE, "{}", stretch(&p));
+        }
+    }
+    // A fast landing slides over its own soles.
+    let mut p = pet(State::Fall);
+    p.pos.y -= 300.0;
+    p.vel.x = 1200.0;
+    let mut landed = 0;
+    for _ in 0..200 {
+        p.update(STEP, &w);
+        if p.state == State::Land {
+            landed += 1;
+            assert!(stretch(&p) <= STRIDE, "{landed}: {}", stretch(&p));
+        }
+    }
+    assert!(landed > 10);
+}
+
+#[test]
+fn a_teleport_drops_the_hand_off() {
+    let w = world();
+    let mut p = pet(State::Walk);
+    for _ in 0..150 {
+        p.update(STEP, &w);
+    }
+    p.set_state_for_test(State::Idle);
+    p.update(STEP, &w);
+    assert_ne!(pose(&p).feet, target(&p).feet);
+    p.pos.x += 400.0;
+    p.update(STEP, &w);
+    assert_eq!(pose(&p).feet, target(&p).feet);
+}
+
+#[test]
+fn activities_hand_over_and_a_restarted_scene_does_not_pop() {
+    let w = world();
+    let scene = CATALOG[COFFEE].id;
+    for next in [CATALOG[COFFEE].id, CATALOG[20].id] {
+        for facing in [-1.0, 1.0] {
+            let mut p = pet(State::Idle);
+            p.facing = facing;
+            p.command(Command::Activity(scene), &w);
+            for _ in 0..(2.42 / STEP) as usize {
+                p.update(STEP, &w);
+            }
+            // Mid hop, arms up.
+            assert!(pose(&p).hands[0].y > 15.0);
+            let before = shown(&p);
+            p.command(Command::Activity(next), &w);
+            assert_eq!(p.state, State::Activity);
+            if !owns(&p) {
+                continue;
+            }
+            assert!(p.state_time < STEP);
+            let mut last = before;
+            for n in 0..60 {
+                let now = shown(&p);
+                assert!(pop(last, now) < 4.0, "{n}: {}", pop(last, now));
+                last = now;
+                p.update(STEP, &w);
+            }
+            assert_eq!(pose(&p).hands, target(&p).hands);
+        }
+    }
+}
+
+#[test]
+fn a_change_of_the_drawing_inside_a_state_is_a_hand_off_too() {
+    let w = world();
+    let mut p = pet(State::Idle);
+    for _ in 0..600 {
+        p.update(STEP, &w);
+    }
+    // A pair scene takes the pet over and lets it go in the same state.
+    p.social = Some(crate::social::SocialActivity {
+        kind: SocialKind::Greeting,
+        role: crate::social::SocialRole::Partner,
+        partner_id: 2,
+        elapsed: 0.0,
+        partner_offset: Vec2::default(),
+    });
+    p.update(STEP, &w);
+    assert!(!owns(&p) && p.state == State::Idle);
+    let old = shown(&p);
+    p.social = None;
+    // The new pose is a glance to the side with a raised arm.
+    p.id = 4;
+    let ahead = |p: &Pet| {
+        let mut p = p.clone();
+        p.rig = Memory::default();
+        pop(old, (pose(&p), p.facing))
+    };
+    while ahead(&p) < 8.0 {
+        p.time += 0.05;
+    }
+    p.rig.last.as_mut().unwrap().time = p.time;
+    assert!(owns(&p));
+    let mut last = old;
+    for _ in 0..60 {
+        let now = shown(&p);
+        assert!(pop(last, now) < 1.5, "{}", pop(last, now));
+        last = now;
+        p.update(STEP, &w);
+    }
+}
+
+#[test]
+fn pair_scenes_never_show_a_pose_for_one_step() {
+    use crate::social::{SocialCoordinator, SocialKind};
+    for kind in [SocialKind::Tower, SocialKind::Leapfrog, SocialKind::Tag] {
+        let w = world();
+        let mut pets: Vec<Pet> = (0..2)
+            .map(|i| {
+                let mut p = pet(State::Idle);
+                p.id = i + 1;
+                p.pos.x += 82.0 * i as f64;
+                p
+            })
+            .collect();
+        let mut c = SocialCoordinator::new();
+        c.request_for(1, Some(kind));
+        c.update(0.0, pets.iter_mut(), &w);
+        let mut flights = 0;
+        let mut before: Vec<_> = pets.iter().map(|p| (shown(p), p.state, owns(p))).collect();
+        for tick in 0..12 * 240 {
+            for p in &mut pets {
+                p.update(STEP, &w);
+            }
+            c.update(STEP, pets.iter_mut(), &w);
+            for (p, before) in pets.iter().zip(&mut before) {
+                let now = (shown(p), p.state, owns(p));
+                flights += usize::from(before.1 != now.1 && now.1 == State::Jump);
+                // Old drawings still change on their own, coarser terms.
+                let changed = before.1 != now.1 || before.2 != now.2;
+                if changed && now.2 && now.1 != State::Land {
+                    let far = pop(before.0, now.0);
+                    assert!(
+                        far < 2.0,
+                        "{kind:?} {tick} {:?} -> {:?}: {far}",
+                        before.1,
+                        now.1
+                    );
+                }
+                *before = now;
+            }
+        }
+        assert_eq!(c.stats.completed, 1);
+        assert!(flights > 0 || kind == SocialKind::Tag);
+    }
+}
+
+#[test]
+fn moving_a_paused_or_hidden_pet_gives_it_no_kick() {
+    let w = world();
+    for hidden in [false, true] {
+        for shift in [-12.0, 12.0, 700.0] {
+            for state in [State::Idle, State::Walk] {
+                let mut p = pet(state);
+                for _ in 0..150 {
+                    p.update(STEP, &w);
+                }
+                p.set_state_for_test(State::Idle);
+                p.update(STEP, &w);
+                let mut free = p.clone();
+                if hidden {
+                    p.note_desktop_hidden();
+                } else {
+                    p.note_desktop_presented(true);
+                }
+                p.pos.x += shift;
+                for _ in 0..40 {
+                    p.update(STEP, &w);
+                    free.update(STEP, &w);
+                    assert!(pop(shown(&p), shown(&free)) < 0.8, "{hidden} {shift}");
+                }
+            }
+        }
+    }
+}
