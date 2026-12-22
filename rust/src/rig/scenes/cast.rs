@@ -108,6 +108,8 @@ pub(super) struct Act {
     pub soot: f64,
     pub breath: f64,
     pub hidden: bool,
+    /// Width of the body: 1.5 after a whole pie.
+    pub fat: f64,
 }
 
 /// One walk cycle inside a scene.
@@ -153,6 +155,7 @@ impl Act {
             soot: get(tracks.soot, 0.0),
             breath: get(tracks.breath, 1.0),
             hidden: false,
+            fat: 1.0,
         }
     }
 
@@ -219,6 +222,7 @@ impl Act {
             over: self.over,
             arm: self.arm,
             soot: self.soot,
+            slim: (1.0 - self.fat) / 0.24,
             hidden: f64::from(self.hidden),
             hands: std::array::from_fn(|i| Vec2::new(self.out[i], self.up[i])),
             eyes: std::array::from_fn(|i| {

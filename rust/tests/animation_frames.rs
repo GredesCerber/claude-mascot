@@ -48,6 +48,7 @@ fn sign(id: usize) -> Option<(usize, usize, usize, usize)> {
     match id {
         0 => Some((130, 174, 20, 32)),
         26 => Some((44, 82, 18, 46)),
+        34 => Some((160, 122, 36, 36)),
         62 => Some((168, 116, 20, 30)),
         74 => Some((192, 156, 32, 32)),
         _ => None,

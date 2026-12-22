@@ -318,12 +318,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         19,
         "baking-steaming-pie",
-        "Pixel pie",
-        "Пирог из пикселей",
+        "Pie",
+        "Пирог",
         Food,
-        "The pie is almost ready!",
-        "Пирог почти готов!",
-        4.2
+        "Only one slice. A small one.",
+        "Только один кусочек. Маленький.",
+        6.9
     ),
     entry!(
         20,

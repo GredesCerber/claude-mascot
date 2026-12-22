@@ -135,10 +135,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // baking-steaming-pie
     &[
-        "Пирог почти готов!",
-        "Чувствуешь, как пахнет?",
-        "Только не обжечь лапки",
-        "Кому кусочек пирога?",
+        "Только один кусочек. Маленький.",
+        "Пахнет хорошей идеей.",
+        "Остальному было одиноко.",
+        "Извините. Это пирог.",
     ],
     // broken-heart-sad
     &[
@@ -680,10 +680,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // baking-steaming-pie
     &[
-        "The pie's almost ready!",
-        "Can you smell it?",
-        "Careful not to burn my claws",
-        "Who wants a slice?",
+        "Only one slice. A small one.",
+        "It smells like a good idea.",
+        "The rest was lonely.",
+        "Pardon me. That was the pie.",
     ],
     // broken-heart-sad
     &[

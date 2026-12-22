@@ -23,6 +23,7 @@ mod laptop;
 mod ninja;
 #[allow(dead_code)]
 mod paint;
+mod pie;
 mod pipes;
 mod plug;
 mod rocket;
@@ -102,6 +103,7 @@ pub(super) const SCENES: &[Scene] = &[
     blocks::SCENE,
     pipes::SCENE,
     servers::SCENE,
+    pie::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

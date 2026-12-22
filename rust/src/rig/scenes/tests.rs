@@ -202,3 +202,15 @@ fn the_held_heart_leaves_both_eyes_visible() {
         }
     }
 }
+
+#[test]
+fn the_smell_of_the_pie_moves_and_the_pie_does_not() {
+    let scene = SCENES.iter().find(|scene| scene.id == 19).unwrap();
+    let [first, second] = [1.25, 1.4].map(|t| picture(scene, t, 1.0).0);
+    let same = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
+        ys.flat_map(|y| xs.clone().map(move |x| y * WIDTH + x))
+            .all(|i| first.pixels[i] == second.pixels[i])
+    };
+    assert!(!same(180..230, 120..176), "the smell stands still");
+    assert!(same(200..256, 186..216), "the pie moves");
+}

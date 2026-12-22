@@ -200,6 +200,34 @@ impl Brush<'_> {
         }
     }
 
+    /// A shape told point by point: `cell` gets the way to the right and up
+    /// from (x, y) and says the color. It reaches `r` px at most, is turned
+    /// counter-clockwise and cut by the floor.
+    pub(super) fn shape(
+        &mut self,
+        x: f64,
+        y: f64,
+        r: f64,
+        turn: f64,
+        cell: impl Fn(f64, f64) -> Option<u32>,
+    ) {
+        let (x, y) = (px(x), px(y));
+        let (cos, sin) = (turn.cos(), turn.sin());
+        let n = (r / 2.0) as i32 + 1;
+        for j in -n..n {
+            for i in -n..n {
+                let (u, v) = (f64::from(2 * i + 1), f64::from(2 * j + 1));
+                let bottom = y - 2 * j;
+                if bottom > GROUND {
+                    continue;
+                }
+                if let Some(rgb) = cell(u * cos + v * sin, v * cos - u * sin) {
+                    self.rect(x + 2 * i, bottom - 2, 2, 2, 0xFF00_0000 | rgb);
+                }
+            }
+        }
+    }
+
     pub(super) fn disc(&mut self, x: f64, y: f64, r: f64, rgb: u32) {
         let (x, y) = (px(x), px(y));
         let n = (r / 2.0) as i32 + 1;
@@ -281,6 +309,15 @@ impl Brush<'_> {
 
     /// Dust thrown to both sides of a landing on `floor`, `width` far.
     pub(super) fn kick(&mut self, x: f64, floor: f64, u: f64, width: f64, n: usize) {
+        self.scatter(x, floor, u, width, n, [0xB9AE9E, 0x9C9184]);
+    }
+
+    /// The same with earth: something came out of the ground or went back.
+    pub(super) fn soil(&mut self, x: f64, floor: f64, u: f64, width: f64, n: usize) {
+        self.scatter(x, floor, u, width, n, [0x8A5C3C, 0x6F4A30]);
+    }
+
+    fn scatter(&mut self, x: f64, floor: f64, u: f64, width: f64, n: usize, colors: [u32; 2]) {
         if u <= 0.0 || u >= 1.0 {
             return;
         }
@@ -293,7 +330,7 @@ impl Brush<'_> {
                 x + side * (6.0 + width * q * grown),
                 floor - (r + 2.0).max(2.0 + 7.0 * grown * chance(k, 3)),
                 r,
-                [0xB9AE9E, 0x9C9184][k % 2],
+                colors[k % 2],
             );
         }
     }

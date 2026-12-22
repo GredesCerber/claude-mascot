@@ -101,7 +101,7 @@ const FEDORA: [&str; 12] = [
 const FELT: Colors = &[(b'K', 0x4A3A33), (b'H', 0x7A6358), (b'R', 0xC99A4B)];
 const BUG: [&str; 4] = ["......X.X", ".GGLG.GG.", "GGGGGGGKG", "DGDGDGGG."];
 /// The same bug through the lens.
-const FACE: [&str; 10] = [
+pub(super) const FACE: [&str; 10] = [
     "..X.....X..",
     "...X...X...",
     "..GGGGGGL..",
@@ -116,7 +116,7 @@ const FACE: [&str; 10] = [
 const GREEN: u32 = 0x57B560;
 const GREEN_DARK: u32 = 0x2F7A45;
 
-fn green(eyes: [u32; 2]) -> [(u8, u32); 6] {
+pub(super) fn green(eyes: [u32; 2]) -> [(u8, u32); 6] {
     [
         (b'X', 0x3F8F4F),
         (b'G', GREEN),

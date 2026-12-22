@@ -20,6 +20,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Building blocks | 21 | The blocks come from behind the back; the tower leaves block by block, the roof first. |
 | Repair | 56 | The frame is 14 px narrower so that both hands reach the joints; the dropped wrench lies on the floor until the water takes it. |
 | Server stack | 60 | As drafted; the units fall ill in the order in which they noticed the stroking. |
+| Pie | 19 | The whole pie is eaten as it stood, without the first slice; the empty dish flies up like the other props instead of sinking into the floor. |
 
 ## Replaced tests
 
@@ -38,6 +39,10 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `pack_actions/mod.rs`, `artboard_motion_checks_scene_specific_preparation_and_recovery`: the tap of the old pixel game (8) is no longer measured.
 - `tests/animation_frames.rs`: the ticks of scenes 26 and 74 are listed as signs.
 - `pack_actions/advanced.rs`: `first_cube_placement_keeps_the_paw_above_the_support` measured the old drawing of scene 21 at a moment of its old duration; removed.
+- `activities.rs`: `animated_accents_change_without_moving_the_floor_anchor` compared the steam of
+  the old pie (19) at two moments; `rig::scenes::tests` now checks that the new smell moves and the
+  pie stands still. The part about other scenes stays as `back_layer_props_are_there_early`.
+- `tests/animation_frames.rs`: the question mark of scene 34 is listed as a sign.
 
 ## Checks
 
@@ -55,6 +60,11 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 ## Still weak
 
 - Nothing recorded yet.
+
+## Changes in files of the other session
+
+- `rig/draw.rs` (own commit): `Pose.slim` below zero makes the body fatter, down to -2.5 (1.6 times).
+  Values from 0 to 1 work as before.
 
 ## For the owner
 
