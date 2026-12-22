@@ -156,7 +156,7 @@ fn lying(t: f64) -> Doll {
         turn: -angle,
         size: (crouch, 1.0),
         lies: angle > 0.8,
-        arms: 0.6 * (part(t, FALLS, 4.1) - part(t, 4.4, 4.7)).max(0.0),
+        arms: [0.6 * (part(t, FALLS, 4.1) - part(t, 4.4, 4.7)).max(0.0); 2],
         swing: 5.0 * (t * 30.0).sin() * (part(t, 4.2, DOWN) - part(t, 4.4, 4.8)),
         mood: match t {
             _ if t < DOWN => Dot,

@@ -145,7 +145,7 @@ fn pet(stage: &mut Stage<'_, '_>) {
         ),
         turn,
         size: (1.0 - 0.05 * wind, 1.0 + 0.05 * wind),
-        arms: if t < 5.0 { 0.5 + 0.5 * k } else { k },
+        arms: [if t < 5.0 { 0.5 + 0.5 * k } else { k }; 2],
         reach,
         swing: 7.0 * wind * k * (t * 24.0).sin(),
         mood: if t < 5.36 { Squeeze } else { Dot },

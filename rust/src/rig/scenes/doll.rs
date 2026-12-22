@@ -11,8 +11,8 @@ pub(super) struct Doll {
     /// Counter-clockwise, around the middle.
     pub turn: f64,
     pub size: (f64, f64),
-    /// From the sides (0) to straight up (1).
-    pub arms: f64,
+    /// From the sides (0) to straight up (1), the back one first.
+    pub arms: [f64; 2],
     /// How far raised arms go over the head.
     pub reach: f64,
     /// The feet swing aside.
@@ -21,6 +21,8 @@ pub(super) struct Doll {
     pub look: Vec2,
     /// It lies on its front arm.
     pub lies: bool,
+    /// No face.
+    pub blank: bool,
 }
 
 impl Doll {
@@ -28,12 +30,13 @@ impl Doll {
         at: Vec2 { x: 140.0, y: 186.0 },
         turn: 0.0,
         size: (1.0, 1.0),
-        arms: 0.0,
+        arms: [0.0; 2],
         reach: 0.0,
         swing: 0.0,
         mood: Mood::Dot,
         look: Vec2 { x: 0.0, y: 0.0 },
         lies: false,
+        blank: false,
     };
 
     /// Squashed the way the rig squashes a body.
@@ -57,22 +60,23 @@ impl Doll {
     }
 
     /// 0 is the body, 1 its shadow, 2 the highlight, 3 the ink.
-    fn cell(&self, x: f64, up: f64) -> Option<usize> {
+    pub fn cell(&self, x: f64, up: f64) -> Option<usize> {
         let within = |v: f64, from: f64, to: f64| v >= from && v < to;
         let side = x.abs();
         if side < 30.0 && within(up, -15.0, 30.0) {
             let look = if x > 0.0 { self.look.x } else { -self.look.x };
             let eye = self.eye(17.5 - side + look, up - 15.0 + self.look.y);
             return Some(match () {
-                () if eye => 3,
+                () if eye && !self.blank => 3,
                 () if up < -10.0 => 1,
                 () if up >= 25.0 && within(x, -25.0, -10.0) => 2,
                 () => 0,
             });
         }
         // The shoulder travels up the side; then the arm gets longer.
-        let low = 5.0 + 15.0 * self.arms;
-        let high = low + 10.0 + self.reach * self.arms;
+        let raised = self.arms[usize::from(x > 0.0)];
+        let low = 5.0 + 15.0 * raised;
+        let high = low + 10.0 + self.reach * raised;
         let there = !self.lies || x < 0.0;
         if there && within(side, 30.0, 40.0) && within(up, low, high) {
             return Some(0);

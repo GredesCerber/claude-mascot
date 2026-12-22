@@ -265,7 +265,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         stage.doll(&Doll {
             at: Vec2::new(MIDDLE + x, FLOOR - up - 30.0),
             turn: TAU * Both.at(part(t, FLIGHT.0, 3.4)),
-            arms: 1.0,
+            arms: [1.0; 2],
             mood: Happy,
             ..Doll::STANDING
         });

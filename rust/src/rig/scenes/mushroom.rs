@@ -132,7 +132,7 @@ fn pet(stage: &mut Stage<'_, '_>) {
     let doll = Doll {
         at: Vec2::new(140.0 + sample(t, ACT.x), FLOOR - height(t) - 30.0 * sq),
         turn: -TAU * Both.at(part(t, FLIP.0, FLIP.1)),
-        arms: f64::from(!flip),
+        arms: [f64::from(!flip); 2],
         reach: 6.0,
         mood: match t {
             _ if flip => Mood::Dot,
