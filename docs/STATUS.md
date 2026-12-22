@@ -6,8 +6,12 @@ Updated: 2026-12-22
 
 All animation is redone for the same character, and 78 scenes become 41 (owner,
 2026-12-22). Decisions, scene list, design and batches: [reforge.md](reforge.md). State:
-batch 1 is on the branch, not pushed (rig, Idle, Walk, Crouch, Jump, Fall, Land, Hold,
-Coffee) and waits for the owner's look at the GIFs; batch 2 is next. The permission to merge
+batch 1 (rig, Idle, Walk, Crouch, Jump, Fall, Land, Hold, Coffee) is on the branch, reviewed
+and fixed; the owner has the before/after GIFs and has not answered yet. The 11 other main
+scenes exist as Python prototypes (`reforge/proto/scenes.py` in the work folder, GIFs
+`reforge/gif/s-*.gif`), also waiting for the owner's opinion. Next: batch 2 (run, chase,
+approach, climb, ledge, drag, thrown, dizzy), after the usage reset on 2026-12-24 21:00.
+The permission to merge
 green PRs does not cover this work: `main` only after the owner approves the GIFs, a
 release only with a separate "да".
 
