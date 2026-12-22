@@ -11,6 +11,7 @@ mod bulb;
 mod cast;
 mod detective;
 mod headphones;
+mod heart;
 mod ninja;
 #[allow(dead_code)]
 mod paint;
@@ -76,6 +77,7 @@ pub(super) const SCENES: &[Scene] = &[
     bulb::SCENE,
     ninja::SCENE,
     wizard::SCENE,
+    heart::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

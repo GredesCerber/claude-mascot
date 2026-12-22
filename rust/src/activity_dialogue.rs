@@ -142,10 +142,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // broken-heart-sad
     &[
-        "Обниму сердечко.",
-        "Сердечко, держись",
-        "Мне бы дружескую лапку",
-        "Ничего, и это пройдёт",
+        "Пластырь тоже помогает!",
+        "Сердечко… треснуло",
+        "Сейчас сложу половинки.",
+        "Как новое, только с пластырем!",
     ],
     // building-colorful-blocks
     &[
@@ -687,10 +687,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // broken-heart-sad
     &[
-        "I'll hug this little heart.",
-        "Hang in there, little heart",
-        "I could use a friendly claw",
-        "It's okay. This will pass",
+        "A bandage helps too!",
+        "My heart… it cracked",
+        "I'll put the halves together.",
+        "Good as new, only with a bandage!",
     ],
     // building-colorful-blocks
     &[

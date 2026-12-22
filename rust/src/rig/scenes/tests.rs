@@ -184,3 +184,21 @@ fn the_sad_eye_is_cut_away_from_the_nose_and_mirrors() {
         assert!(a.iter().eq(b.iter().rev()));
     }
 }
+
+#[test]
+fn the_held_heart_leaves_both_eyes_visible() {
+    let scene = SCENES.iter().find(|scene| scene.id == 20).unwrap();
+    let ink = crate::palette::Palette::from_rgb(DEFAULT_BODY_COLOR).eyes;
+    for t in [0.9, 1.45, 1.9, 4.2, 4.6, 5.02, 5.3, 5.8] {
+        for facing in [1.0, -1.0] {
+            let seen = picture(scene, t, facing).0;
+            let count = |side: usize| {
+                let inside = |x: usize| (x < FEET_X as usize) == (side == 0);
+                let dots = seen.pixels.iter().enumerate();
+                dots.filter(|(i, &v)| v == ink && inside(i % WIDTH)).count()
+            };
+            let eyes = [count(0), count(1)];
+            assert!(eyes[0].min(eyes[1]) >= 12, "at {t}, {facing}: {eyes:?}");
+        }
+    }
+}

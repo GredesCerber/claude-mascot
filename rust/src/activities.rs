@@ -328,12 +328,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         20,
         "broken-heart-sad",
-        "Sad heart",
-        "Грустное сердечко",
+        "Broken heart",
+        "Разбитое сердце",
         Mood,
-        "This heart needs a hug.",
-        "Обниму сердечко.",
-        3.7
+        "A bandage helps too!",
+        "Пластырь тоже помогает!",
+        7.0
     ),
     entry!(
         21,
