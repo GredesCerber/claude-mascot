@@ -281,6 +281,13 @@ pub(super) struct Props {
     shown: f64,
 }
 
+impl Props {
+    /// Whether this arm reaches to the mug at the mouth.
+    pub fn carries(&self, side: usize) -> bool {
+        self.shown > 0.0 && self.sip > [0.7, 0.12][side]
+    }
+}
+
 pub(super) fn props(t: f64) -> Props {
     Props {
         t,
@@ -315,14 +322,14 @@ pub(super) fn draw(b: &mut Brush<'_>, body: &Body, pose: &Pose, p: &Props, palet
     // Up in an arc: around the cheek, not through the eye.
     let arc = (std::f64::consts::PI * p.sip).sin() * 5.0;
     let x = px(mix(hx + hw - 5, body.center - 9));
-    let y = px(mix(hy - 5, body.top + px(19.0 * body.sq)) + arc - p.fly);
-    if p.sip > 0.12 {
+    let y = px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - p.fly);
+    if p.carries(1) {
         // Both arms come in front of the chest and carry the mug.
         let line = y + 4;
         let end = body.right() + px(8.0 - 4.0 * p.sip);
         b.rect(x + 15, line, end - x - 15, 10, palette.body);
         b.rect(x + 15, line + 8, end - x - 15, 2, palette.shadow);
-        if p.sip > 0.7 {
+        if p.carries(0) {
             let start = body.left - px(8.0 - 4.0 * p.sip);
             b.rect(start, line, x + 3 - start, 10, palette.body);
             b.rect(start, line + 8, x + 3 - start, 2, palette.shadow);

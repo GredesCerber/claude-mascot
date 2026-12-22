@@ -17,6 +17,8 @@ mod draw;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use acts::cycle;
 pub(crate) use draw::draw;
 
 /// Resting toes from the feet anchor, left to right.
@@ -132,8 +134,8 @@ impl Spring {
     fn step(&mut self, dt: f64, kick: f64, omega: f64, damping: f64) {
         let n = (dt * 240.0 - 1e-6).ceil().clamp(1.0, 24.0);
         let h = dt / n;
+        self.speed -= kick;
         for _ in 0..n as usize {
-            self.speed -= kick / n;
             self.speed -= (omega * omega * self.offset + 2.0 * damping * omega * self.speed) * h;
             self.offset += self.speed * h;
         }
@@ -257,9 +259,9 @@ fn inertia(state: State, m: &Memory) -> Pose {
             d.y = soft(m.dip.offset, 8.0);
             d.sq = -d.y * 0.012;
             for (i, foot) in d.feet.iter_mut().enumerate() {
-                let late = soft(m.sway.speed, 160.0) * 0.022;
+                let late = soft(m.sway.speed, 160.0) * 0.016;
                 *foot = Vec2::new(
-                    s * 1.35 - late * [1.0, 0.7, 1.0, 0.7][i],
+                    s * 1.22 - late * [1.0, 0.7, 1.0, 0.7][i],
                     d.y + s.abs() * 0.08,
                 );
             }
@@ -278,7 +280,7 @@ fn inertia(state: State, m: &Memory) -> Pose {
 
 fn handoff_time(state: State) -> f64 {
     match state {
-        State::Jump => 0.07,
+        State::Jump => 0.04,
         // A carried pet must be a plain falling one once its drape is gone.
         State::Fall | State::Crouch => 0.10,
         State::Land => 0.12,
@@ -312,15 +314,15 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             .find(|&i| old.feet[i].y > 0.5)
             .or_else(|| (0..4).find(|&i| to.feet[i].y > 0.5))
             .unwrap_or(0)
-            % 2;
+            / 2;
         for i in 0..4 {
             let start = Vec2::new(old.feet[i].x + drift, old.feet[i].y);
             let goal = to.feet[i];
-            let t = ((u - if i % 2 == lead { 0.0 } else { 0.42 }) / 0.58).clamp(0.0, 1.0);
+            let t = ((u - if i / 2 == lead { 0.0 } else { 0.42 }) / 0.58).clamp(0.0, 1.0);
             let e = corner_ease(t);
             let step = (goal.x - start.x).abs();
-            let hop = if step > 1.0 {
-                (step * 0.5).min(4.0) * (std::f64::consts::PI * t).sin()
+            let hop = if step > 0.5 {
+                (step * 0.6).min(4.0) * (std::f64::consts::PI * t).sin()
             } else {
                 0.0
             };
@@ -411,7 +413,7 @@ impl Pet {
         } else {
             let was = self.rig.velocity.replace(now).unwrap_or(now);
             let (omega, damping) = match self.state {
-                State::Hold => (6.4, 0.15),
+                State::Hold => (6.4, 0.19),
                 State::Jump | State::Fall => (9.0, 0.5),
                 _ => (13.0, 0.40),
             };

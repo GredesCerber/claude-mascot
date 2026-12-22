@@ -175,10 +175,12 @@ pub(super) fn idle(p: &Pet) -> Pose {
 }
 
 /// Part of the cycle a foot spends on the ground.
-const STANCE: f64 = 0.56;
+const STANCE: f64 = 0.60;
+/// Part of the cycle between the two legs of one side.
+const TRAIL: f64 = 0.06;
 
 /// World distance of a full step cycle. A big pet takes longer, slower steps.
-fn cycle(p: &Pet) -> f64 {
+pub(crate) fn cycle(p: &Pet) -> f64 {
     [36.0, 34.0, 42.0, 38.0][p.motion_profile()] * scale(p).powf(0.8)
 }
 
@@ -186,10 +188,12 @@ pub(super) fn walk(p: &Pet) -> Pose {
     let mut pose = Pose::NEUTRAL;
     let length = cycle(p);
     let reach = STANCE * length / scale(p) / 2.0;
-    // Start at mid-stance: one pair already stands right, the other is passing.
-    let f = (p.walk_distance / length + STANCE / 2.0).rem_euclid(1.0);
+    // Start at mid-stance: one side already stands right, the other is passing.
+    let f = (p.walk_distance / length + (STANCE + TRAIL) / 2.0).rem_euclid(1.0);
     for (i, foot) in pose.feet.iter_mut().enumerate() {
-        let f = (f + 0.5 * (i % 2) as f64).rem_euclid(1.0);
+        // The two legs of a side step together, the rear one just behind.
+        let late = if i % 2 == 0 { TRAIL } else { 0.0 };
+        let f = (f + 0.5 * (i / 2) as f64 - late).rem_euclid(1.0);
         *foot = if f < STANCE {
             // Exactly the ground's speed under the body.
             Vec2::new(reach * (1.0 - 2.0 * f / STANCE), 0.0)
@@ -285,14 +289,19 @@ pub(super) fn flight(p: &Pet) -> Pose {
         // as long as the legs can reach it, then they are pulled along.
         let start = vy - GRAVITY * t;
         let risen = (-(start * t + 0.5 * GRAVITY * t * t) / k).max(0.0);
-        let hold = 1.0 - ease((t - 0.022) / 0.075);
+        let ground = risen.min(22.0);
+        let hold = 1.0 - ease((risen - 16.0) / 26.0);
         if start < 0.0 && hold > 0.0 {
             for foot in &mut pose.feet {
                 foot.x *= 1.0 - hold;
-                foot.y += (-risen.min(11.0) - foot.y) * hold;
+                foot.y += (-ground - foot.y) * hold;
             }
-            pose.sq += (0.86 - pose.sq) * (1.0 - ease(t / 0.035));
-            pose.y -= 5.0 * (1.0 - ease(t / 0.035));
+            // The engine leaves at full speed. Seen from the floor the body
+            // first sinks onto its legs, then shoots after the real position.
+            let load = 1.0 - ease((risen - 7.0) / 19.0);
+            pose.sq += (0.80 - pose.sq) * load;
+            pose.y += (-ground - 7.0 - pose.y) * load;
+            pose.sq += 0.08 * hold * (1.0 - load);
         }
     }
     attend(p, &mut pose);

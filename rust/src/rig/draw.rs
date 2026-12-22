@@ -58,7 +58,9 @@ impl Body {
     fn of(pose: &Pose) -> Self {
         let sq = pose.sq.clamp(0.6, 1.4);
         let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55));
-        let hip = (LEG + pose.y).max(0.0);
+        // The belly may touch the soles, wherever they are, but not pass them.
+        let soles = pose.feet.iter().fold(f64::MAX, |low, foot| low.min(foot.y));
+        let hip = (LEG + pose.y).max(soles);
         let bottom = GROUND - px(hip);
         let top = GROUND - px(hip + BODY_H * sq);
         let center = CX + px(pose.x);
@@ -79,8 +81,12 @@ impl Body {
 
     /// Whole cells slide down or up: a stair-step tilt, as pixel art does it.
     pub fn tilt(&self, x: i32) -> i32 {
-        let cell = (x - self.center).div_euclid(CELL);
-        px(self.lean * 0.85 * (f64::from(cell * CELL) + 2.5))
+        let cell = f64::from(
+            ((x - self.left) * 12)
+                .div_euclid(self.width.max(1))
+                .clamp(0, 11),
+        );
+        px(self.lean * 0.85 * (cell - 5.5) * f64::from(self.width) / 12.0)
     }
 
     /// Paint a horizontal band of the body, tilted with it.
@@ -113,11 +119,13 @@ fn leg(b: &mut Brush<'_>, hip: (i32, i32), sole: (i32, i32), color: u32) {
     }
     let dx = hip.0 - sole.0;
     let runs = ((rest + CELL - 1) / CELL).max((dx.abs() + 3) / 4).min(rest);
+    // Short slanted runs reach into the one below: a limb, not a staircase.
+    let thick = (4 - rest / runs).max(0);
     let mut bottom = sole.1 - foot;
     for n in 1..=runs {
         let top = sole.1 - foot - rest * n / runs;
         let x = sole.0 + px(f64::from(dx * n) / f64::from(runs));
-        b.rect(x, top, CELL, bottom - top, color);
+        b.rect(x, top, CELL, bottom - top + thick, color);
         bottom = top;
     }
 }
@@ -279,7 +287,9 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet) {
     let grip = grip(p);
     if grip.is_none() {
         for side in [0, 1] {
-            if side == 0 || pose.chin < 0.5 {
+            // A hand in front of the chest is drawn there.
+            let free = props.as_ref().is_none_or(|props| !props.carries(side));
+            if free && (side == 0 || pose.chin < 0.5) {
                 arm(&mut b, &body, &pose, side, palette.body);
             }
         }

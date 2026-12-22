@@ -65,7 +65,8 @@ impl Image {
             let (m, coverage) = font.rasterize(ch, size);
             for yy in 0..m.height {
                 for xx in 0..m.width {
-                    let a = u32::from(coverage[yy * m.width + xx]);
+                    // Few shades: the picture shares one GIF palette.
+                    let a = u32::from(coverage[yy * m.width + xx]) / 43 * 51;
                     let part = |s: u32| ((color >> s) & 255) * a / 255;
                     self.over(
                         x as i32 + m.xmin + xx as i32,

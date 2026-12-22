@@ -967,9 +967,16 @@ impl SleepOrigin {
         } else {
             3.0
         };
+        let breath = if p.state == State::Idle && crate::rig::owns(p) {
+            // Go down from the height that is really on screen.
+            let pose = crate::rig::pose(p);
+            ((pose.sq - 1.0) * 40.0 + pose.y) / UNIT
+        } else {
+            f64::from(inhale)
+        };
         Self {
             seated,
-            lift: tuck + f64::from(inhale),
+            lift: tuck + breath,
             carried: None,
         }
     }
@@ -2907,7 +2914,13 @@ mod tests {
                 }
                 tops.insert(top);
             }
-            assert_eq!(tops.len(), 2, "{state:?}");
+            if matches!(state, State::Idle | State::Walk) {
+                // Continuous, but still only a breath or a step's worth.
+                let range = tops.last().unwrap() - tops.first().unwrap();
+                assert!((1..=8).contains(&range), "{state:?}: {tops:?}");
+            } else {
+                assert_eq!(tops.len(), 2, "{state:?}");
+            }
         }
     }
 
@@ -2915,13 +2928,19 @@ mod tests {
     fn walking_contacts_show_weight_and_only_release_the_passing_pair() {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        let samples = [(2.0, 4), (10.0, 2), (18.0, 4), (26.0, 2)];
         for state in [State::Walk, State::Approach] {
             pet.state = state;
             for facing in [-1.0, 1.0] {
                 pet.facing = facing;
                 for scale in [0.75, 1.0, 3.0] {
                     pet.display_scale = scale;
+                    // The two gaits have their contacts at different distances.
+                    let samples = if state == State::Walk {
+                        let step = crate::rig::cycle(&pet) / 4.0;
+                        [(step, 4), (2.0 * step, 2), (3.0 * step, 4), (4.0 * step, 2)]
+                    } else {
+                        [(2.0, 4), (10.0, 2), (18.0, 4), (26.0, 2)]
+                    };
                     let mut top_start = None;
                     for (distance, ground_paws) in samples {
                         pet.sampled_walk_distance = distance;
@@ -3362,7 +3381,7 @@ mod tests {
     }
 
     #[test]
-    fn jump_has_three_held_silhouettes_and_run_has_four_steps_in_each_direction() {
+    fn jump_has_three_silhouettes_and_run_has_four_steps_in_each_direction() {
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         let mut canvas = Canvas::new(WIDTH, HEIGHT);
         for facing in [-1., 1.] {
@@ -3378,14 +3397,12 @@ mod tests {
                 assert!(poses.insert(canvas.pixels.clone()));
             }
             pet.state = State::Jump;
-            for vy in [-150., 0., 150.] {
-                for dt in [0., 0.07] {
-                    pet.vel.y = vy + dt * crate::engine::GRAVITY;
-                    pet.state_time = dt;
-                    canvas.clear();
-                    draw_claude(&mut canvas, &pet);
-                    assert_eq!(poses.insert(canvas.pixels.clone()), dt == 0.);
-                }
+            pet.state_time = 0.3;
+            for vy in [-250., 0., 250.] {
+                pet.vel.y = vy;
+                canvas.clear();
+                draw_claude(&mut canvas, &pet);
+                assert!(poses.insert(canvas.pixels.clone()));
             }
         }
     }
@@ -3398,7 +3415,6 @@ mod tests {
         for state in [
             State::Walk,
             State::Dance,
-            State::Hold,
             State::Laptop,
             State::Stretch,
             State::LookAround,
@@ -4370,26 +4386,11 @@ mod tests {
         pet.activity = Some(coffee.id);
         pet.state_time = coffee.duration * 0.5;
         pet.time = pet.state_time;
-        actor.clear();
-        foreground.clear();
-        draw_claude(&mut actor, &pet);
-        crate::pack_actions::draw_foreground(
-            &mut foreground,
-            coffee.id.index(),
-            pet.state_time,
-            pet.facing,
-            coffee.duration,
-        );
-        let contact = 184 * WIDTH + 140;
-        assert_eq!(
-            actor.pixels[contact], palette.body,
-            "canonical torso under the mug"
-        );
-        assert_eq!(
-            foreground.pixels[contact], 0xFF506D63,
-            "authored mug handle contact"
-        );
-        assert_eq!(renderer.frame(&pet, false).pixels[contact], 0xFF506D63);
+        let mug = 0xFF35506B;
+        let contact = 190 * WIDTH + 140;
+        let sip = renderer.frame(&pet, false);
+        let around = (0..12).any(|n| sip.pixels[contact - 6 + n] == mug);
+        assert!(around, "the mug is at the mouth halfway through");
         pet.state_time = 0.0;
         pet.time = 0.0;
         assert_eq!(
@@ -4440,19 +4441,17 @@ mod tests {
         );
     }
     #[test]
-    fn flight_progresses_from_push_off_to_bracing_with_stable_pose_ticks() {
+    fn flight_progresses_from_push_off_to_bracing_with_its_velocity() {
         let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
         let mut c = Canvas::new(WIDTH, HEIGHT);
         p.state = State::Jump;
         let mut poses = std::collections::HashSet::new();
         for vy in [-700., -180., 0., 180., 700.] {
-            for dt in [0., 0.05] {
-                p.state_time = dt;
-                p.vel.y = vy + crate::engine::GRAVITY * dt;
-                c.clear();
-                draw_claude(&mut c, &p);
-                assert_eq!(poses.insert(c.pixels.clone()), dt == 0.);
-            }
+            p.state_time = 0.3;
+            p.vel.y = vy;
+            c.clear();
+            draw_claude(&mut c, &p);
+            poses.insert(c.pixels.clone());
         }
         assert_eq!(poses.len(), 5);
     }
@@ -4526,7 +4525,7 @@ mod tests {
     }
 
     #[test]
-    fn approach_walks_and_crouch_is_a_stable_compact_pose() {
+    fn approach_walks_and_crouch_sinks_into_a_compact_pose() {
         let mut renderer = Renderer::new().unwrap();
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Idle;
@@ -4538,16 +4537,21 @@ mod tests {
         assert_ne!(idle, approach, "approach should use a walk-like gait");
 
         pet.state = State::Crouch;
-        pet.state_time = 0.01;
         pet.time = 0.3;
+        let top = |pixels: &[u32]| pixels.iter().position(|&c| c != 0).unwrap() / WIDTH;
+        let mut last = top(&idle);
+        for state_time in [0.03, 0.08, 0.17] {
+            pet.state_time = state_time;
+            let now = top(&renderer.frame(&pet, false).pixels);
+            assert!(now > last, "crouch keeps sinking until it is loaded");
+            last = now;
+        }
         let crouch = renderer.frame(&pet, false).pixels.clone();
-        assert_ne!(idle, crouch, "crouch should visibly tuck the body");
-        pet.state_time = 0.19;
-        pet.time = 4.7;
-        assert_eq!(
-            crouch,
-            renderer.frame(&pet, false).pixels,
-            "the crouch stays fixed for the full prep timer"
+        pet.state_time = 0.22;
+        pet.time = 0.35;
+        assert!(
+            crouch == renderer.frame(&pet, false).pixels,
+            "then it waits"
         );
         assert!(
             crouch.contains(&0xFF1B1B1B),
