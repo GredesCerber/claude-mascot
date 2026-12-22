@@ -85,6 +85,46 @@ fn thrown_pet_crosses_adjacent_monitor_seam_without_bouncing() {
 }
 
 #[test]
+fn walking_across_a_seam_with_a_floor_step_ends_on_a_valid_floor() {
+    // (right floor, expected final side): a lower floor is stepped down to,
+    // a higher one acts as a wall.
+    for (right_floor, crosses) in [(850.0, true), (600.0, false)] {
+        let mut w = world();
+        w.work_areas = vec![
+            Rect::new(0.0, 0.0, 500.0, 700.0),
+            Rect::new(500.0, 0.0, 500.0, right_floor),
+        ];
+        let mut p = Pet::new(203, Skin::Claude, Vec2::new(400.0, 700.0));
+        p.activity_intensity = 0;
+        p.facing = 1.0;
+        let mut crossed = false;
+        let mut floating = 0;
+        for _ in 0..720 {
+            if p.state == State::Idle {
+                p.state = State::Walk;
+            }
+            p.update(1.0 / 240.0, &w);
+            crossed |= p.pos.x > 500.0;
+            let area = w.area_at(p.pos);
+            assert!(area.contains(p.pos) || p.pos.y == area.bottom());
+            assert!(p.pos.y <= area.bottom(), "below the floor: {:?}", p.pos);
+            // The step is noticed on the tick after the seam is crossed.
+            let unsupported =
+                p.pos.y < area.bottom() && !matches!(p.state, State::Fall | State::Land);
+            floating = if unsupported { floating + 1 } else { 0 };
+            assert!(floating <= 1, "floating in {:?} at {:?}", p.state, p.pos);
+        }
+        assert_eq!(crossed, crosses, "right floor {right_floor}");
+        for _ in 0..720 {
+            p.update(1.0 / 240.0, &w);
+        }
+        let area = w.area_at(p.pos);
+        assert_eq!(p.pos.y, area.bottom(), "not settled: {:?}", p.state);
+        assert!(p.pos.x >= 0.0 && p.pos.x <= 1000.0);
+    }
+}
+
+#[test]
 fn horizontal_floor_throw_rebounds_during_landing_slide() {
     let w = world();
     let mut p = Pet::new(221, Skin::Claude, Vec2::new(950.0, 700.0));

@@ -1,18 +1,52 @@
 # Status
 
-Updated: 2026-12-21
+Updated: 2026-12-22
 
 ## Current goal
 
-0.17.0 is released. Next: pick from the follow-ups below or the open issues; release
-again only when a large batch is ready (owner, 2026-12-20).
+Portfolio push until 2026-12-25 (owner, 2026-12-22): move the open issues as far as
+possible and give the README demos and screenshots. 0.17.0 is the latest release; what
+follows accumulates for 0.18.0 (draft notes: `rust/docs/releases/0.18.0.md`, PR #30).
+No version bump yet.
 
-Optional follow-ups (Fable review of PR #27): derive held-prop windows from `contacts()`
-instead of the hand-written table; count clipping in `over_premultiplied` blits too.
+## Pull requests of this batch (2026-12-22)
 
-Open: #18 signing (needs a paid certificate, owner's call), #19 winget (after
-the large release), #20 mixed-DPI check on the owner's hardware. The owner uploads
-`docs/images/social-preview.png` in the repository settings (GitHub has no API for it).
+They do not depend on each other. Suggested order:
+
+1. #30 `fix/hold-cursor-rate`: a pet hanging from the cursor moved at 30 Hz because the
+   pointer was read only with the window snapshot. It is now read every frame, and
+   shake-off throws use pointer speed over 33 ms.
+2. #31 `docs/readme-demos`: three GIFs (`readme_demos`) and two Settings screenshots
+   (`settings_screenshot`) in both READMEs. After #30 is merged, export the GIFs again:
+   the cursor demo contains a shake-off, so its throw may change.
+3. #32 `feat/display-report`: `--desktop-probe` reports monitors, seams and window
+   placement for issue #20.
+4. #33 `feat/winget-manifest`: script that builds and validates the winget manifest.
+5. `docs/signing-status`: this file and `rust/docs/signing.md`.
+
+## Open issues, all waiting for the owner
+
+- #18 signing: options and recommendation in `rust/docs/signing.md`. The owner decides
+  and applies (SignPath first). No signing step goes into the release workflow untested.
+- #19 winget: the 0.17.0 manifest passes `winget validate`. Submitting it to
+  `microsoft/winget-pkgs` and creating a token need the owner's separate "да".
+- #20 mixed DPI: needs a machine with two differently scaled monitors, and a build with
+  #32. Run the command in `rust/README.md` ("Display report"), then look at sharpness,
+  walking and dragging across the seam, and standing on each taskbar.
+
+## Agreements
+
+- Merging: the owner merges, or says "да" for the PR. Tags, releases, submissions to
+  other repositories and new repositories always need a separate "да".
+- Settings screenshots are the one exception to "images come from the renderer": they
+  capture only the app's own window with sample data.
+
+Optional follow-ups: derive held-prop windows from `contacts()` instead of the
+hand-written table; count clipping in `over_premultiplied` blits; the Settings window
+shows a light system scrollbar on its dark background.
+
+The owner uploads `docs/images/social-preview.png` in the repository settings (GitHub
+has no API for it).
 
 ## Releases
 
