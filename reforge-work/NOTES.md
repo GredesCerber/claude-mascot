@@ -86,8 +86,7 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 
 ## Still weak
 
-- Quick small steps cross the feet for a frame or two (leaf 37, costume 12, dash 7): a stride of the
-  rig is wider than the gap between two feet.
+- Quick small steps cross the feet for a frame or two (leaf 37, costume 12, dash 7).
 - The drawn double (7, 12, 28, 50, 73, 75) has no soft lean or squash of single parts; it is only
   shown in fast moments and in the mirror.
 - The commits a400f39 to 2d53bf2 have one failing test, `animated_accents_change_without_moving_the_floor_anchor`;
@@ -105,8 +104,8 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
   to leave the perch instead of the 60 allowed (it was awake and busy, not stuck). I left the test
   alone and gave scene 21 7.1 s instead of 6.9, with which it passed. After the last five scenes it
   failed again: the pet came home after 1780 s instead of the 1600 allowed. With scene 21 at 7.0 s
-  (anything from 6.7 to 7.0 works) it is home after 865 s. Of about 100 other changes of single
-  lengths I tried, only a handful passed. That is choosing a length by the dice, not a proof that
+  (anything from 6.7 to 7.0 works) it is home after 865 s. Of more than 200 other changes
+  of lengths I tried, only a handful passed. That is choosing a length by the dice, not a proof that
   the walk is fine. A steadier test (several seeds, or without scenes)
   belongs to whoever owns the engine.
 
