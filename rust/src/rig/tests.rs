@@ -1773,6 +1773,41 @@ fn a_dropped_mug_goes_along_with_a_dragged_window() {
     }
 }
 
+#[test]
+fn a_kept_mug_and_braking_dust_stay_on_their_side_when_the_pet_turns() {
+    let w = world();
+    let mut p = pet(State::Idle);
+    p.command(Command::Activity(CATALOG[coffee::SCENE.id].id), &w);
+    for _ in 0..(0.8 / STEP) as usize {
+        p.update(STEP, &w);
+    }
+    p.jump();
+    for _ in 0..4 {
+        p.update(STEP, &w);
+    }
+    let mug = |p: &Pet| middle_of(|c| fallen(c, p)).expect("a mug");
+    let before = mug(&p);
+    assert!(before.abs() > 5.0, "{before}");
+    p.facing = -p.facing;
+    assert_eq!(mug(&p), before);
+
+    let mut p = pet(State::Run);
+    for _ in 0..240 {
+        p.update(STEP, &w);
+    }
+    p.set_state_for_test(State::Idle);
+    for _ in 0..30 {
+        p.update(STEP, &w);
+    }
+    let dust = |p: &Pet| {
+        middle_of(|c| run::dust(&mut super::draw::Brush::new(c, facing(p) < 0.0), p)).expect("dust")
+    };
+    let before = dust(&p);
+    assert!(before > 20.0, "{before}");
+    p.facing = -p.facing;
+    assert_eq!(dust(&p), before);
+}
+
 /// Commands at fixed ticks, `see` after every step.
 fn rehearse(
     p: &mut Pet,
