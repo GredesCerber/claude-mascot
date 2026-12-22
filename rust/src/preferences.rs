@@ -3198,7 +3198,7 @@ mod tests {
                 ID_PET as usize | ((CBN_SELCHANGE as usize) << 16),
                 combo as LPARAM,
             );
-            filter_activities(&mut panel.state, "green orb");
+            filter_activities(&mut panel.state, "globe");
             let second = panel.state.gallery.as_ref().unwrap().selected().unwrap();
             SendMessageW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), BM_CLICK, 0, 0);
             assert_eq!(

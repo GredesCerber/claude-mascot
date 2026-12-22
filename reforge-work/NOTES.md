@@ -68,7 +68,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `tests/animation_frames.rs`: the arrows of 18 and the question marks of 64 and 68 are listed as signs.
 - `pack_actions/travel.rs`: the exceptions of scene 7 are gone, and with them the list is empty.
 - `tests/animation_frames.rs`: the question mark of 7 is listed as a sign.
-- `preferences.rs`, Gallery search: "Welcome sign" replaces "Blue suit" as the title in which "es" only spans a space, because scene 12 has a new title.
+- `preferences.rs`, Gallery search: "Welcome sign" replaces "Blue suit" as the title in which "es" only spans a space, because scene 12 has a new title. `gallery_replay_precedes_a_pet_switch_in_the_same_frame` looks for "globe" instead of "green orb", the old title of scene 30. That test only runs on Windows, so 497a24e failed there; the next commit repairs it.
 
 ## Checks
 
