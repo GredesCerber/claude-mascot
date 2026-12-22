@@ -39,6 +39,7 @@ mod rocket;
 mod scales;
 mod servers;
 mod shield;
+mod sleep;
 #[cfg(test)]
 mod tests;
 mod wizard;
@@ -125,6 +126,7 @@ pub(super) const SCENES: &[Scene] = &[
     book::SCENE,
     map::SCENE,
     hourglass::SCENE,
+    sleep::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

@@ -429,10 +429,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // sleeping-soundly
     &[
-        "Тихо сплю...",
-        "Снюсь сам себе крабиком",
-        "Тс-с, крабьи сны",
-        "Лапки тоже отдыхают",
+        "Разбудите меня. Попробуйте.",
+        "Будильник сдался первым.",
+        "Он ушёл в моём колпаке.",
+        "Ещё пять минуточек.",
     ],
     // stealth-ninja-security
     &[
@@ -974,10 +974,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // sleeping-soundly
     &[
-        "Sleeping quietly...",
-        "I'm a crab in my own dream",
-        "Shh, crab dreams",
-        "My claws are resting too",
+        "Wake me up. Try it.",
+        "The alarm clock gave up first.",
+        "It went away in my cap.",
+        "Five more minutes.",
     ],
     // stealth-ninja-security
     &[

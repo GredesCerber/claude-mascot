@@ -741,9 +741,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Deep sleep",
         "Крепкий сон",
         Mood,
-        "Sleeping quietly...",
-        "Тихо сплю...",
-        4.2
+        "Wake me up. Try it.",
+        "Разбудите меня. Попробуйте.",
+        7.0
     ),
     entry!(
         62,
