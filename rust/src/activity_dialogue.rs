@@ -261,10 +261,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // holding-green-leaf
     &[
-        "Бережно держу листочек.",
-        "Листочек почти как зонтик",
-        "Какой зелёный друг",
-        "Держу за самый краешек",
+        "Иди сюда, листик!",
+        "Перестал ловить, и он прилетел.",
+        "Посидел у меня на голове.",
+        "Ветер забрал его обратно.",
     ],
     // idea-lightbulb-pixel
     &[
@@ -806,10 +806,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // holding-green-leaf
     &[
-        "Holding the leaf gently.",
-        "This leaf is almost an umbrella",
-        "Hello, little green friend",
-        "Holding it by the very edge",
+        "Come here, little leaf!",
+        "I stopped chasing it, and it came.",
+        "It sat on my head for a while.",
+        "The wind wants it back.",
     ],
     // idea-lightbulb-pixel
     &[

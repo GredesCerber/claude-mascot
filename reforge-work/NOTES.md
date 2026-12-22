@@ -37,6 +37,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Error window | 64 | The button has eyes instead of a check mark: a mark would be mirrored with the pet, and so it is alive. |
 | Green check mark | 73 | The somersault is done by the drawn double. |
 | Dash | 7 | The run off and on the canvas is the drawn double; one eye flies past the head, is caught by the hand and pushed back in. |
+| Green leaf | 37 | Green instead of red, so that the catalog title stays true; from the head it slips into the hand, and the wind takes it out of there. |
 
 ## Replaced tests
 

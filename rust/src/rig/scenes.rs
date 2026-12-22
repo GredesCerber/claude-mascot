@@ -29,6 +29,7 @@ mod heart;
 mod hourglass;
 mod lab;
 mod laptop;
+mod leaf;
 mod lock;
 mod map;
 mod mushroom;
@@ -137,6 +138,7 @@ pub(super) const SCENES: &[Scene] = &[
     error::SCENE,
     check::SCENE,
     dash::SCENE,
+    leaf::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

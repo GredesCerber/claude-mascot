@@ -501,9 +501,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Green leaf",
         "Зелёный лист",
         Nature,
-        "Holding this leaf gently.",
-        "Бережно держу листочек.",
-        3.7
+        "Come here, little leaf!",
+        "Иди сюда, листик!",
+        7.0
     ),
     entry!(
         38,
