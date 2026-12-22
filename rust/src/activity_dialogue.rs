@@ -408,10 +408,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // rocket-launch-success
     &[
-        "Три, два, один, полёт!",
-        "Крабья ракета на старте!",
-        "Обратный отсчёт пошёл",
-        "Летим к пиксельным звёздам",
+        "Три лампочки — и держись!",
+        "Зажигание… я не смотрю!",
+        "Уже? Можно подглядеть?",
+        "Пока-пока, ракета!",
     ],
     // secure-access-padlock
     &[
@@ -953,10 +953,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // rocket-launch-success
     &[
-        "Three, two, one, liftoff!",
-        "Crab rocket ready to launch!",
-        "The countdown's started",
-        "Off to the pixel stars",
+        "Three lamps, and hold on tight!",
+        "Ignition… I'm not looking!",
+        "Is it off yet? May I peek?",
+        "Bye, little rocket!",
     ],
     // secure-access-padlock
     &[

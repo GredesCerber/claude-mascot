@@ -9,6 +9,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Light bulb | 38 | The falling bulb tumbles around its middle and lands in the hand; the hand dips before the toss, and the bulb goes to the head in one arc, without the stop of 0.15 s. |
 | Broken heart | 20 | The crack is dark instead of a view of the body, the broken halves are plum, the arms reach out for them, the plaster is held by its end. |
 | Confetti party | 76 | The string ends in a toggle for the fist, runs behind the eyes and flies off after the shot; the heap lifts the hat off the head instead of swallowing it. |
+| Rocket launch | 58 | Twice the size: a pocket rocket that grows on the pad in a kick of dust; the pet staggers back in the gust instead of sliding. |
 
 ## Replaced tests
 
@@ -18,6 +19,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `preferences.rs`, Gallery search: "lightbulb" now finds "Light bulb idea".
 - `pack_actions/simple.rs`: `held_heart_keeps_both_eyes_visible` measured the old drawing at times of the old duration; the same promise is now checked on the new one in `rig::scenes::tests`.
 - `pack_actions/travel.rs`: the exception of scene 76 is gone; `showcase.rs`: `confetti_begins_on_each_planted_impact_then_clears_before_the_long_rest` described the old stomp and is removed.
+- `engine_exploration.rs`, `life_cycle_roams_rests_naps_and_roams_again` (own commit): the budget of simulated time is an hour. The walk home is random and took 29 minutes with the new lengths; it had been allowed 27.
 
 ## Checks
 
@@ -36,5 +38,5 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 
 ## Next
 
-Rocket (58), calm in the fire (33), angry laptop (0), then
+Calm in the fire (33), angry laptop (0), then
 the scenes of `proto/scenes2.py` in the order of the table in `docs/reforge.md`.

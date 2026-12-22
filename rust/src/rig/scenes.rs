@@ -16,6 +16,7 @@ mod heart;
 mod ninja;
 #[allow(dead_code)]
 mod paint;
+mod rocket;
 #[cfg(test)]
 mod tests;
 mod wizard;
@@ -80,6 +81,7 @@ pub(super) const SCENES: &[Scene] = &[
     wizard::SCENE,
     heart::SCENE,
     confetti::SCENE,
+    rocket::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

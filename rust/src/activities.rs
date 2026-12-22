@@ -708,12 +708,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         58,
         "rocket-launch-success",
-        "Pixel rocket",
-        "Пиксельная ракета",
+        "Rocket launch",
+        "Запуск ракеты",
         Celebration,
-        "Three, two, one, lift off!",
-        "Три, два, один, полёт!",
-        4.1
+        "Three lamps, and hold on tight!",
+        "Три лампочки — и держись!",
+        7.2
     ),
     entry!(
         59,
