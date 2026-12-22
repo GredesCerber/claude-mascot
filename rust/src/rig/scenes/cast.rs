@@ -170,6 +170,25 @@ impl Act {
         self.up[side] += (f64::from(top) + 5.0 - y) * reach;
     }
 
+    /// Put the palm of a side hand on a point: height and length of the arm
+    /// follow. It reaches 24 px from the body and no further.
+    pub fn touch(&mut self, side: usize, at: Vec2, reach: f64) {
+        if reach <= 0.0 {
+            return;
+        }
+        let body = Body::of(&self.pose());
+        let away = if side == 0 {
+            f64::from(body.left) - at.x
+        } else {
+            at.x - f64::from(body.right())
+        };
+        let width = (away + 5.0).clamp(6.0, 24.0);
+        let out = (width - 10.0).clamp(-4.0, 6.0);
+        self.out[side] += (out - self.out[side]) * reach;
+        self.arm[side] += (width / (10.0 + out) - self.arm[side]) * reach;
+        self.grip(side, at.y, reach);
+    }
+
     pub fn pose(&self) -> Pose {
         if self.t <= 0.0 || self.t >= self.end {
             return Pose::NEUTRAL;

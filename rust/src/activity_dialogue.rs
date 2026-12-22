@@ -191,10 +191,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // disconnected-plug-pixel
     &[
-        "Проверю соединение на рисунке!",
-        "Куда же делась розетка?",
-        "Вилка ищет свой домик",
-        "Шнурочек, не путайся",
+        "Ещё чуть-чуть... всего шаг!",
+        "Опять провод короткий.",
+        "Ой. Я же на нём стою.",
+        "И стал свет.",
     ],
     // dizzy-failed-state
     &[
@@ -736,10 +736,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // disconnected-plug-pixel
     &[
-        "I'll check the plug in the picture!",
-        "Where did the outlet go?",
-        "The plug's looking for its home",
-        "Don't get tangled, little cord",
+        "One more step... just one!",
+        "The cord is too short. Again.",
+        "Oh. I am standing on it.",
+        "And there was light.",
     ],
     // dizzy-failed-state
     &[

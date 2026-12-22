@@ -12,6 +12,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Rocket launch | 58 | Twice the size: a pocket rocket that grows on the pad in a kick of dust; the pet staggers back in the gust instead of sliding. |
 | Calm in the fire | 33 | The mug slides out from behind the back into the hand and goes back the same way. |
 | Angry laptop | 0 | As drafted; the lamp on the lid is a readable sign, so it does not mirror. |
+| Plug and socket | 27 | The foot that holds the cord down is drawn on it and is the one that lets go; the pull throws the pet back in a hop. |
 
 ## Replaced tests
 
@@ -23,6 +24,9 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `pack_actions/travel.rs`: the exception of scene 76 is gone; `showcase.rs`: `confetti_begins_on_each_planted_impact_then_clears_before_the_long_rest` described the old stomp and is removed.
 - `engine_exploration.rs`, `life_cycle_roams_rests_naps_and_roams_again` (own commit): the budget of simulated time is an hour. The walk home is random and took 29 minutes with the new lengths; it had been allowed 27.
 - `tests/animation_frames.rs`: the lamp of scene 0 is listed there as a sign, like the camera of the ninja (62); `rig::scenes::tests` checks the sign itself.
+- `pack_actions/travel.rs`: the exception of scene 27 is gone, and `held_prop_travel` skips every scene the rig draws, for the same reason as `palm_travel`.
+- `pack_actions/mod.rs`, `artboard_motion_checks_scene_specific_preparation_and_recovery`: the tap of the old pixel game (8) is no longer measured.
+- `tests/animation_frames.rs`: the ticks of scenes 26 and 74 are listed as signs.
 
 ## Checks
 

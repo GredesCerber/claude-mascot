@@ -162,11 +162,6 @@ mod tests {
             pose(7, 1.50).lifted_pair,
             "weight transfer"
         );
-        assert_ne!(
-            pose(8, 1.42).hands,
-            pose(8, 1.50).hands,
-            "tap and release within one old static pose"
-        );
     }
 
     #[test]

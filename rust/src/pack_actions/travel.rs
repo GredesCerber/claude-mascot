@@ -22,11 +22,6 @@ const EXCEPTIONS: &[(usize, (usize, usize), &str)] = &[
     (7, (20, 21), "Quick upstroke on the faster dash stride"),
     (7, (23, 24), "Both arms reverse on the next footfall"),
     (7, (27, 28), "Final raised pump as the stride slows"),
-    (
-        27,
-        (24, 25),
-        "Free hand flicks back while plug stays seated",
-    ),
 ];
 
 // Record independent prop anchors in the same feet-relative grid. Props drawn
@@ -125,6 +120,9 @@ fn held_prop_travel() {
         (74, 1, 36..=41), // laptop lid
     ];
     for (id, slot, ticks) in holds {
+        if redrawn(CATALOG[id].id) {
+            continue;
+        }
         let hand = |tick| palms(id, tick as f64 / 12., CATALOG[id].duration)[slot];
         for tick in ticks.skip(1) {
             let (a, b) = (hand(tick - 1), hand(tick));

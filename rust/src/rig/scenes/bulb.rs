@@ -2,7 +2,7 @@
 use super::cast::{palm, Act, Mood, Tracks};
 use super::paint::{life, Art, Colors, Puff};
 use super::{Scene, Stage};
-use crate::rig::draw::{Body, Brush};
+use crate::rig::draw::Body;
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
@@ -195,21 +195,6 @@ fn bulb(stage: &mut Stage<'_, '_>) {
     stage.brush.art(at.x, at.y - 2.0 * middle * size, &art);
 }
 
-/// Rays around a point, `u` is their life.
-fn rays(b: &mut Brush<'_>, at: Vec2, u: f64, near: f64, n: usize) {
-    if u <= 0.0 || u >= 1.0 {
-        return;
-    }
-    for k in 0..n {
-        let angle = PI * (k as f64 / (n - 1) as f64 * 1.2 - 0.1);
-        let from = near + 12.0 * Ease::Out3.at(u);
-        let long = 10.0 * (1.0 - u) * (u * 5.0).min(1.0) + 2.0;
-        let on = |r: f64| Vec2::new(at.x + r * angle.cos(), at.y - r * angle.sin());
-        let w = if u < 0.6 { 4 } else { 2 };
-        b.line(on(from), on(from + long), w, 0xF6B23C);
-    }
-}
-
 fn front(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     // Thoughts lead up to the bulb.
@@ -247,23 +232,18 @@ fn front(stage: &mut Stage<'_, '_>) {
     if (KNOCK..5.12).contains(&t) {
         let at = place(stage);
         for from in [KNOCK, 4.5, 4.78] {
-            rays(
-                stage.brush,
-                Vec2::new(at.x, at.y - 18.0),
-                (t - from) / 0.34,
-                20.0,
-                9,
-            );
+            stage
+                .brush
+                .rays(Vec2::new(at.x, at.y - 18.0), (t - from) / 0.34, 20.0, 9);
         }
     }
     let head = stage.head();
     let b = &mut *stage.brush;
     for (from, length) in [(2.12, 0.25), (2.36, 0.2)] {
-        rays(b, Vec2::new(178.0, 114.0), (t - from) / length, 20.0, 5);
+        b.rays(Vec2::new(178.0, 114.0), (t - from) / length, 20.0, 5);
     }
     for from in [ABSORBED, 5.42] {
-        rays(
-            b,
+        b.rays(
             Vec2::new(head.x, head.y + 10.0),
             (t - from) / 0.45,
             40.0,

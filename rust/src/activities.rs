@@ -401,9 +401,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Plug and socket",
         "Вилка и розетка",
         Coding,
-        "Checking my pixel plug!",
-        "Проверю соединение на рисунке!",
-        3.1
+        "One more step... just one!",
+        "Ещё чуть-чуть... всего шаг!",
+        7.0
     ),
     entry!(
         28,

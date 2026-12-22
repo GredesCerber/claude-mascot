@@ -18,6 +18,7 @@ mod laptop;
 mod ninja;
 #[allow(dead_code)]
 mod paint;
+mod plug;
 mod rocket;
 #[cfg(test)]
 mod tests;
@@ -86,6 +87,7 @@ pub(super) const SCENES: &[Scene] = &[
     rocket::SCENE,
     fire::SCENE,
     laptop::SCENE,
+    plug::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

@@ -131,6 +131,14 @@ pub(super) fn life(t: f64, from: f64, length: f64) -> Option<f64> {
     (u > 0.0 && u < 1.0).then_some(u)
 }
 
+/// A thing that pops up at `from` and is gone at `to`: its size.
+pub(super) fn pop(t: f64, from: f64, to: f64) -> f64 {
+    if !(from..to).contains(&t) {
+        return 0.0;
+    }
+    Ease::Over.at(part(t, from, from + 0.14)) * (1.0 - Ease::In.at(part(t, to - 0.14, to)))
+}
+
 impl Brush<'_> {
     /// An opaque rectangle.
     pub(super) fn bar(&mut self, x: f64, y: f64, w: i32, h: i32, rgb: u32) {
@@ -253,6 +261,21 @@ impl Brush<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// `n` rays that leave a shining thing, over its upper half.
+    pub(super) fn rays(&mut self, at: Vec2, u: f64, near: f64, n: usize) {
+        if u <= 0.0 || u >= 1.0 {
+            return;
+        }
+        for k in 0..n {
+            let angle = PI * (k as f64 / (n - 1) as f64 * 1.2 - 0.1);
+            let from = near + 12.0 * Ease::Out3.at(u);
+            let long = 10.0 * (1.0 - u) * (u * 5.0).min(1.0) + 2.0;
+            let on = |r: f64| Vec2::new(at.x + r * angle.cos(), at.y - r * angle.sin());
+            let w = if u < 0.6 { 4 } else { 2 };
+            self.line(on(from), on(from + long), w, 0xF6B23C);
         }
     }
 
