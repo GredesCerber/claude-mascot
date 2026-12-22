@@ -15,6 +15,7 @@ mod cast;
 mod code;
 mod confetti;
 mod detective;
+mod dizzy;
 mod doll;
 mod duck;
 mod fire;
@@ -129,6 +130,7 @@ pub(super) const SCENES: &[Scene] = &[
     hourglass::SCENE,
     sleep::SCENE,
     tangle::SCENE,
+    dizzy::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

@@ -408,12 +408,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         28,
         "dizzy-failed-state",
-        "Dizzy glitch",
-        "Головокружительный сбой",
+        "Pirouette",
+        "Пируэт",
         Error,
-        "Catching my breath!",
-        "Нужно отдышаться!",
-        3.7
+        "Perfect! Floor, stand still.",
+        "Идеально! Пол, стой смирно.",
+        6.9
     ),
     entry!(
         29,

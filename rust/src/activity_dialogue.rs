@@ -198,10 +198,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // dizzy-failed-state
     &[
-        "Нужно отдышаться!",
-        "Всё немного кружится",
-        "Постойте, где тут верх?",
-        "Передышка для головы",
+        "Идеально! Пол, стой смирно.",
+        "Кто наклонил комнату?",
+        "Пять оборотов и четыре звезды.",
+        "Одна звезда теперь моя.",
     ],
     // error-state-pixel
     &[
@@ -743,10 +743,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // dizzy-failed-state
     &[
-        "I need to catch my breath!",
-        "Everything's spinning a bit",
-        "Wait, which way is up?",
-        "A little break for my head",
+        "Perfect! Floor, stand still.",
+        "Who tipped the room over?",
+        "I counted five turns and four stars.",
+        "One star is mine now.",
     ],
     // error-state-pixel
     &[
