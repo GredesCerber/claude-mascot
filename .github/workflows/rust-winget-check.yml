@@ -1,7 +1,7 @@
 name: Winget manifest check
 
-# Generates the winget manifest of a published release, then installs, launches and
-# removes the app through winget on a disposable GitHub-hosted Windows runner. Run it
+# Generates the winget manifest of a published release, then installs, launches,
+# upgrades from the release before it and removes the app through winget on a disposable GitHub-hosted Windows runner. Run it
 # before submitting a version to microsoft/winget-pkgs. It submits nothing; the
 # manifest is attached to the run.
 
@@ -46,33 +46,55 @@ jobs:
             if ($LASTEXITCODE) { throw 'Cannot read the latest release' }
             $version = $tag -replace '^rust-v', ''
           }
+          $previous = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' |
+            Where-Object { $_ -match '^rust-v\d+\.\d+\.\d+$' } | ForEach-Object { [version]($_ -replace '^rust-v', '') } |
+            Where-Object { $_ -lt [version]$version } | Sort-Object -Descending | Select-Object -First 1
+          if (!$previous) { throw 'No earlier release to upgrade from' }
           winget --version
+          ./rust/tools/New-WingetManifest.ps1 -Version $previous -OutputDirectory "$env:RUNNER_TEMP/winget-previous"
+          "PREVIOUS=$previous" >> $env:GITHUB_ENV
+          "PREVIOUS_MANIFEST=$env:RUNNER_TEMP/winget-previous/manifests/g/GredesCerber/ClaudeMascot/$previous" >> $env:GITHUB_ENV
           ./rust/tools/New-WingetManifest.ps1 -Version $version -OutputDirectory "$env:RUNNER_TEMP/winget"
           "VERSION=$version" >> $env:GITHUB_ENV
           "MANIFEST=$env:RUNNER_TEMP/winget/manifests/g/GredesCerber/ClaudeMascot/$version" >> $env:GITHUB_ENV
-      - name: Install, launch and uninstall through winget
+      - name: Install, launch, upgrade and uninstall through winget
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust/claude-mascot.exe'
+          function Winget([string]$step, [string[]]$arguments) {
+            "::group::$step"
+            winget @arguments --silent --accept-source-agreements --disable-interactivity
+            $code = $LASTEXITCODE
+            '::endgroup::'
+            if ($code) { throw "$step failed ($code)" }
+          }
+          function Launch([string]$version) {
+            if (!(Test-Path -LiteralPath $exe)) { throw 'The app is not where the per-user MSI installs it' }
+            $trace = Join-Path $env:RUNNER_TEMP "smoke-$version.json"
+            $config = Join-Path $env:RUNNER_TEMP 'settings.json'
+            $p = Start-Process $exe -ArgumentList "--smoke-test 4 --skip-update-check --config `"$config`" --trace `"$trace`"" -PassThru
+            if (!$p.WaitForExit(30000)) { $p.Kill(); throw 'The app did not exit after its smoke test' }
+            $r = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
+            if ($r.version -ne $version -or $r.exit -ne 'clean' -or $r.presented_frames -lt 1) { throw "Expected a clean run of $version, got $($r.version)" }
+            "Launched $($r.version): $($r.presented_frames) frames"
+          }
+          function Gone { if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the app behind' } }
+
           winget settings --enable LocalManifestFiles
           if ($LASTEXITCODE) { throw 'Cannot allow local manifests' }
-          winget install --manifest $env:MANIFEST --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-          if ($LASTEXITCODE) { throw "winget install failed ($LASTEXITCODE)" }
-          if (!(Test-Path -LiteralPath $exe)) { throw 'The app is not where the per-user MSI installs it' }
+          Winget 'clean install' @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          Launch $env:VERSION
+          Winget 'uninstall' @('uninstall', '--manifest', $env:MANIFEST)
+          Gone
 
-          $trace = Join-Path $env:RUNNER_TEMP 'smoke.json'
-          $config = Join-Path $env:RUNNER_TEMP 'settings.json'
-          $p = Start-Process $exe -ArgumentList "--smoke-test 4 --skip-update-check --config `"$config`" --trace `"$trace`"" -PassThru
-          if (!$p.WaitForExit(30000)) { $p.Kill(); throw 'The app did not exit after its smoke test' }
-          $r = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
-          if ($r.version -ne $env:VERSION -or $r.exit -ne 'clean' -or $r.presented_frames -lt 1) { throw 'The installed app did not run cleanly' }
-          "Launched $($r.version): $($r.presented_frames) frames"
-
-          winget uninstall --manifest $env:MANIFEST --silent --accept-source-agreements --disable-interactivity
-          if ($LASTEXITCODE) { throw "winget uninstall failed ($LASTEXITCODE)" }
-          if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the app behind' }
-          'Uninstalled'
+          Winget 'install previous' @('install', '--manifest', $env:PREVIOUS_MANIFEST, '--accept-package-agreements')
+          Launch $env:PREVIOUS
+          Winget 'upgrade' @('upgrade', '--manifest', $env:MANIFEST, '--accept-package-agreements')
+          Launch $env:VERSION
+          Winget 'uninstall upgraded' @('uninstall', '--manifest', $env:MANIFEST)
+          Gone
+          'All steps passed'
       - uses: actions/upload-artifact@v4
         with:
           name: winget-manifest

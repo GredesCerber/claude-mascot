@@ -22,7 +22,7 @@ and runs `winget validate`. It installs and submits nothing.
 
 1. Generate the manifest for the latest release.
 2. Test it on a clean machine: run the **Winget manifest check** workflow (Actions). It
-   installs, launches and uninstalls the release through winget and attaches the
+   installs, launches, upgrades and uninstalls the release through winget and attaches the
    manifest to the run. Testing on a computer that already has the app would touch that
    copy.
 3. Open a pull request in
