@@ -823,7 +823,7 @@ impl Pet {
 
     /// The support moved under the pet and took it along, soles included.
     pub(crate) fn rig_carry(&mut self, dx: f64, dy: f64) {
-        self.rig.carry(dx);
+        self.rig.carry(dx, dy);
         self.rig.carried.x += dx;
         self.rig.carried.y += dy;
     }
@@ -862,7 +862,7 @@ impl Pet {
         // Whatever moved the pet meanwhile was not a movement of its body.
         if let Some(from) = self.rig.pos.replace(self.pos) {
             if from != self.pos {
-                self.rig.carry(self.pos.x - from.x);
+                self.rig.carry(self.pos.x - from.x, self.pos.y - from.y);
                 self.rig.velocity = None;
             }
         }
@@ -1029,7 +1029,10 @@ impl Memory {
         }
     }
 
-    fn carry(&mut self, dx: f64) {
+    fn carry(&mut self, dx: f64, dy: f64) {
+        if let Some(lost) = &mut self.lost {
+            lost.carry(dx, dy);
+        }
         if let Some(from) = &mut self.leaving {
             from.x += dx;
         }

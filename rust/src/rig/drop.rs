@@ -2,7 +2,7 @@
 //! ground, the props of an old scene are tucked away behind the pet.
 use super::draw::{px, Body, Brush, GROUND};
 use super::scenes::{Stage, SCENES};
-use super::{facing, scale, Shown};
+use super::{scale, Shown};
 use crate::activities::ActivityId;
 use crate::engine::{corner_ease as ease, Pet, State};
 use crate::palette::Palette;
@@ -35,6 +35,12 @@ pub(super) struct Lost {
 }
 
 impl Lost {
+    /// Whatever carries the pet carries what lies next to it.
+    pub fn carry(&mut self, dx: f64, dy: f64) {
+        self.pos.x += dx;
+        self.pos.y += dy;
+    }
+
     pub fn over(&self, now: f64) -> bool {
         let falls = self.from.is_some() && !self.kept;
         let length = if falls { LIE } else { TUCK };
@@ -132,7 +138,7 @@ pub(crate) fn fallen(canvas: &mut Canvas, p: &Pet) {
     if lost.kept {
         // Hugged on the way up, gone before anybody counts its hands.
         let u = ease(t / TUCK);
-        let mut brush = Brush::new(canvas, facing(p) < 0.0);
+        let mut brush = Brush::new(canvas, lost.facing < 0.0);
         let to = |from: i32, to: f64| px(f64::from(from) + (to - f64::from(from)) * u);
         let at = (to(x, FEET_X - 9.0), to(y, FEET_Y - 38.0));
         (scene.fallen)(&mut brush, at, false, 1.0 - u * u);
