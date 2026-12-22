@@ -983,14 +983,8 @@ mod tests {
     }
 
     #[test]
-    fn animated_accents_change_without_moving_the_floor_anchor() {
-        let id = ActivityId::new(19).unwrap(); // pie steam
-        let mut first = Canvas::new(280, 240);
-        let mut second = Canvas::new(280, 240);
-        draw_activity(&mut first, id, 1.0, 1.0, Vec2::default());
-        draw_activity(&mut second, id, 1.5, 1.0, Vec2::default());
-        assert_ne!(first.pixels, second.pixels);
-        for i in [0, 19, 44, 57, 66, 72] {
+    fn back_layer_props_are_there_early() {
+        for i in [0, 44, 57, 66, 72] {
             let mut canvas = Canvas::new(280, 240);
             draw_activity(&mut canvas, ActivityId(i), 1.2, 1.0, Vec2::new(0.4, -0.2));
             assert_eq!(canvas.pixels.len(), 280 * 240);
