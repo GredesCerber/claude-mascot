@@ -1907,3 +1907,40 @@ fn a_bounce_is_seen_on_the_ground_and_flattened() {
         assert!(bounces >= 1, "{scale}: {bounces}");
     }
 }
+
+#[test]
+fn the_middle_of_a_landing_tumbler_never_jumps_aside() {
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        // Where the middle was in the last five steps, one picture.
+        let mut before = Vec::new();
+        let (mut worst, mut landed): (f64, f64) = (0.0, 0.0);
+        toss(State::Thrown, scale, |p, _| {
+            let tumbling = p.is_tumbling() || p.state == State::Dizzy;
+            if !tumbling || p.tilt.abs() < 0.3 {
+                before.clear();
+                return;
+            }
+            // Middle of the painted mass.
+            let c = renderer.frame(p, false);
+            let (mut sum, mut n) = (0.0, 0.0);
+            for (i, pixel) in c.pixels.iter().enumerate() {
+                if pixel >> 24 == 255 {
+                    sum += (i % c.width) as f64;
+                    n += 1.0;
+                }
+            }
+            // Without the way of the engine, which is smooth.
+            before.push(sum / n);
+            if before.len() > 6 {
+                before.remove(0);
+            }
+            if p.state == State::Dizzy {
+                landed = landed.max(p.tilt.abs());
+                worst = worst.max((before[before.len() - 1] - before[0]).abs());
+            }
+        });
+        assert!(landed > 1.0, "{scale}: lands on its feet at {landed}");
+        assert!(worst < 5.0, "{scale}: {worst} px aside in one picture");
+    }
+}

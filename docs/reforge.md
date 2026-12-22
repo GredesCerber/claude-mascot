@@ -115,6 +115,9 @@ their slugs keep working as aliases for `--activity`.
 - The engine turns a hard fall into a bounce within one step and reports it with `rig_bounce`;
   `air::contact` keeps the picture on the ground for about 40 ms. A small pet that hits hard
   leaves earlier: the canvas has only 22 px below the feet anchor.
+- A body that lands on its side is flattened towards the ground by `Turn::press`; the lower hip
+  of the pose comes in as the engine sets it upright (`air::upright`), otherwise height would
+  become a shift to the side.
 - Approach is drawn as Walk and Chase as Run (`drawn_as`), so changes between them are no
   hand-off. After a pointer slower than a run the engine alternates between Chase and Idle
   every few steps; `Memory::creep` turns that into one walk on the distance really covered.
@@ -205,8 +208,7 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
      exploration route must still pass through `Approach` after `Ledge`.
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
    - Done: bounce of a thrown pet above the ground.
-   - Sideways jump of a thrown pet: `blend` applies the landing height at once while the body
-     still lies on its side (`tilt`), so height becomes a shift.
+   - Done: sideways jump of a thrown pet that lands on its feet.
    - Jump: soles 3 px under the floor before the touch (`flight` puts feet at `-2 * down`), and
      the whole landing squash in one picture.
    - Walk and chase: all feet in the air during a turn. A mirrored gait is the same gait
