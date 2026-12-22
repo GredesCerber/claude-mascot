@@ -1231,7 +1231,9 @@ pub struct PlacedWindow {
     pub dpi: u32,
 }
 
-pub fn placed_window(hwnd: HWND) -> Result<PlacedWindow, String> {
+/// Where `host` really is on the desktop.
+pub fn placed_window(host: &NativeHost) -> Result<PlacedWindow, String> {
+    let hwnd = host.hwnd();
     let rect = |r: RECT| {
         Rect::new(
             r.left as f64,
@@ -1240,8 +1242,8 @@ pub fn placed_window(hwnd: HWND) -> Result<PlacedWindow, String> {
             (r.bottom - r.top) as f64,
         )
     };
-    // SAFETY: Windows validates `hwnd`; the output structures are live and
-    // their sizes are passed.
+    // SAFETY: the window is alive while `host` is borrowed; the output
+    // structures are live and their sizes are passed.
     unsafe {
         let mut frame: RECT = zeroed();
         if DwmGetWindowAttribute(

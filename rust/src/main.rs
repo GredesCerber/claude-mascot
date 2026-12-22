@@ -413,7 +413,7 @@ fn placement_checks(monitors: &[claude_mascot::displays::Monitor]) -> Vec<serde_
                 .present(&blank, p.expected.x as i32, p.expected.y as i32)
                 .and_then(|()| {
                     NativeHost::pump();
-                    placed_window(host.hwnd())
+                    placed_window(&host)
                 });
             let (mut check, monitor) = match p.target {
                 Target::Monitor(monitor) => (serde_json::json!({"monitor":monitor}), monitor),
