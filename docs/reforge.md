@@ -152,15 +152,67 @@ What the scenes prototype (`reforge/proto/scenes.py`) uses, and where it is:
 | `crouch`, `spread`, `f0`..`f3`, `tuck` | `y` and `feet`; no channel of their own |
 | `soot`, `hide` | `soot`, `hidden` |
 
-Not there yet, to be added with the first scene that needs it:
+| `brow` (low, sullen lid) | `eyes[side].sad` |
 
-- `brow`: the low, sullen lid of the angry laptop (the brows of an unhappy pet exist, but
-  hang on `satisfaction`);
-- a walk cycle inside a scene (`feet`, `gait`, `step`): `acts::walk` runs on engine distance;
-- `Brush`: sprites that turn, scale or flip, discs and thick lines, clouds, dust and stars
-  shared by scenes;
-- eases `lin`, `st` (step), `el` (rings), `bo` (bounces) and the cubic ones in `keys.rs`;
-- props between the body and the hands that lie over it (`mid`).
+## Porting a scene
+
+One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
+
+- `scenes/cast.rs`: `Tracks` is the acting table, one track per channel, `..Tracks::REST` for
+  the rest. `Act::at(t, &TRACKS)` samples it; the scene may add `hop`, `shake`, `gait` (a walk
+  cycle driven by `x`, soles planted) or `grip` (a hand closed on a height), then `pose()`.
+  Before the start and after the end it is exactly neutral.
+- Units differ from the prototype: hands `up = (h + .55) * 15` and `out = (|h| - .62) * 9` px,
+  `look` = `(5 * lookx, -4 * looky)` px. `reforge/proto/totable.py` in the work folder writes
+  the Rust table from a prototype scene.
+- `scenes/paint.rs`: `Art` (a bitmap with its colors that can turn, stretch, flip, ride on the
+  tilt of the body), `disc`, `line`, `bar`, `puff` (clouds), `kick` (dust), `star`, `bang`,
+  `drop`; on the stage `palm`, `eye`, `head`, `hat`, and `arm`, which paints an arm again over
+  the prop it holds. `life(t, from, length)` is the clock of a particle, `chance` its fixed dice.
+- `!` is symmetric; every other sign is `Art::sign()` and never mirrors.
+- Layers: `behind` the body, `mid` over the body but under a hand laid on it, `front`.
+- Within 14 px of the canvas edge a scene fades out, so props may come and go there. The pet
+  itself must stay out of that rim.
+- One version per scene for now. The moment where another ending could take over is a named
+  constant, so a variant can branch there later.
+- `scenes/tests.rs` checks every entry of the table: neutral ends, border, floor, mirror, no jumps or
+  sliding soles, and the prop in the hand while `holds` says so.
+- Pictures: `activity_frames OUTPUT --fps 25 SLUG`.
+
+## Open work after the merge of the scene branch
+
+1. **Verify the merge.** It was made without compiling. By hand: `rig/draw.rs` (conflict),
+   `rig/drop.rs` and `render.rs` (`tucked(pet, canvas)` now also tucks away the props of rig
+   scenes without `loose`), the test of tucked props, the clip `drop`.
+2. **The engine follows the finish of a climb.** The picture is on top about a second before
+   the engine, so clicks and commands use the old place. Intended design, nothing written yet:
+   - When the hands take the rim (`finish::GRIP`), the engine picks the way and keeps its start
+     time and two times per way: `up` (feet at the height of the rim) and `land`. Proposed
+     seconds: somersault 0.22/0.54, vault 0.22/0.44, pull 0.36/0.62, clumsy 0.50/1.20.
+   - Until `up` the state stays `Climb`, with x fixed at the side; then `Ledge` at the height
+     of the rim, with x going inwards until `land`; about 0.12 s later `Idle`. The arc above
+     the rim stays a matter of the picture, so a cancelled climb never leaves the pet in the
+     air. Positions are functions of the time, not sums of steps.
+   - The flourish after the landing goes on in `Idle` as long as the pet stands there. Then
+     `finish::follow` must run before `Memory::catch_up`, or its end is a pop.
+   - The support check that lets go of a window shorter than the reach must keep its exception
+     for a climb from below.
+   - Engine tests that contain the old timing: `corner_load_and_transfer_use_a_weighted_arc_on_both_sides`,
+     `corner_grip_manual_climb_shifts_weight_onto_the_window`,
+     `approach_climb_and_rollover_have_no_position_snap_at_any_scale` (speed limits); the
+     exploration route must still pass through `Approach` after `Ledge`.
+3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
+   - Bounce of a thrown pet above the ground: the engine reverses within one step, no picture
+     shows the contact; `blit_rotated` also lifts by the box around the body, not its outline.
+   - Sideways jump of a thrown pet: `blend` applies the landing height at once while the body
+     still lies on its side (`tilt`), so height becomes a shift.
+   - Jump: soles 3 px under the floor before the touch (`flight` puts feet at `-2 * down`), and
+     the whole landing squash in one picture.
+   - Walk and chase: all feet in the air during a turn. A mirrored gait is the same gait
+     backwards with the pairs swapped, so a shift of its phase keeps the planted pair.
+4. Variants for Dance, Wave, Laptop, waking up, Stretch, LookAround, Peek, Happy, then landing
+   and idle fidgets; sitting down and falling asleep have one way each so far. Only then can
+   `RestExit`, `SleepOrigin`, `SleepToSit` and `sit_from_dance` go.
 
 ## Batches
 

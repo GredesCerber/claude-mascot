@@ -311,16 +311,8 @@ impl Renderer {
         }
         if !self.old_drawing {
             // An interrupted scene does not lose its prop in one frame.
-            if let Some((activity, time, facing, gaze, size)) = crate::rig::tucked(pet) {
-                self.body.clear();
-                crate::activities::draw_activity(&mut self.body, activity, time, facing, gaze);
-                crate::pack_actions::draw_foreground(
-                    &mut self.body,
-                    activity.index(),
-                    time,
-                    facing,
-                    activity.duration(),
-                );
+            self.body.clear();
+            if let Some(size) = crate::rig::tucked(pet, &mut self.body) {
                 blit_shrunk(&self.body, &mut self.canvas, size);
             }
         }
@@ -4362,6 +4354,9 @@ mod tests {
         ];
         for (index, spec) in crate::activities::CATALOG.iter().enumerate() {
             pet.activity = Some(spec.id);
+            if crate::rig::owns(&pet) {
+                continue; // Props lie over the body; see rig::scenes::tests.
+            }
             let mut unobscured_face = false;
             for phase in [0.0, 0.2, 0.45, 0.5, 0.65, 0.85] {
                 pet.state_time = spec.duration * phase;

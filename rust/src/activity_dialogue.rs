@@ -16,10 +16,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // angry-powerful-lightning
     &[
-        "Вот это заряд!",
-        "Искра проскочила!",
-        "Меня сегодня не остановить",
-        "Лапки заряжены",
+        "А сейчас будет фокус!",
+        "Абра... кадабра?",
+        "Почти получилось",
+        "Та-дам! Цветочек!",
     ],
     // api-success-pixel
     &[
@@ -177,10 +177,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // debugging-system-bugs
     &[
-        "Ищу жучка в рисунке!",
-        "Где спрятался жучок?",
-        "Этот баг только на картинке",
-        "Жучок, выходи знакомиться",
+        "Где-то здесь жучок...",
+        "Ага, вот ты где!",
+        "Под шляпу его!",
+        "Эй, моя шляпа!",
     ],
     // developer-pair-programming-scene
     &[
@@ -275,10 +275,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // in-constant-loop
     &[
-        "Пиксель за пикселем!",
-        "И снова тот же кружок",
-        "Кругом, ещё кругом",
-        "Дежавю у крабика",
+        "Лапка сама отбивает ритм!",
+        "В наушниках моя любимая песня!",
+        "Раз, два, три, прыжок!",
+        "Ой, ещё одна нотка!",
     ],
     // in-glowing-aura
     &[
@@ -310,10 +310,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // lifting-heavy-barbell
     &[
-        "Подниму на счёт три!",
+        "Раз... два... взяли!",
         "Ух, тяжёлая штука!",
-        "Раз, два... поднимаю!",
-        "Лапки станут сильнее",
+        "Не идёт... а теперь идёт!",
+        "Лапки становятся сильнее",
     ],
     // love-cloud-pixel
     &[
@@ -436,10 +436,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // stealth-ninja-security
     &[
-        "Тихо ступаю по пикселям!",
+        "Замри... и исчезни!",
         "Меня почти не видно",
         "Тихо-тихо, на лапочках",
-        "Тень маленького крабика",
+        "Тук-тук. Угадай, кто?",
     ],
     // success-achievement-milestone
     &[
@@ -561,10 +561,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // angry-powerful-lightning
     &[
-        "What a jolt!",
-        "There goes a spark!",
-        "Nothing can stop me today",
-        "Claws all charged",
+        "And now, a trick!",
+        "Abra... cadabra?",
+        "It almost worked",
+        "Ta-da! A flower!",
     ],
     // api-success-pixel
     &[
@@ -722,10 +722,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // debugging-system-bugs
     &[
-        "Looking for a bug in the picture!",
-        "Where's that little bug hiding?",
-        "This bug's just in the picture",
-        "Come on out, little bug",
+        "Somewhere here there's a bug...",
+        "Aha, there you are!",
+        "Under the hat with you!",
+        "Hey, my hat!",
     ],
     // developer-pair-programming-scene
     &[
@@ -820,10 +820,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // in-constant-loop
     &[
-        "One pixel at a time!",
-        "Here goes that same circle again",
-        "Round and round we go",
-        "Crab déjà vu",
+        "My foot's tapping along!",
+        "My favorite song is on!",
+        "One, two, three, jump!",
+        "Oops, one more note!",
     ],
     // in-glowing-aura
     &[
@@ -855,9 +855,9 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // lifting-heavy-barbell
     &[
-        "I'll lift on three!",
+        "One... two... and lift!",
         "Whew, that's heavy!",
-        "One, two... lift!",
+        "It won't budge... now it does!",
         "My claws are getting stronger",
     ],
     // love-cloud-pixel
@@ -981,10 +981,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // stealth-ninja-security
     &[
-        "Stepping softly on the pixels!",
+        "Freeze... and vanish!",
         "You can barely see me",
         "Very quiet, on little feet",
-        "The shadow of a little crab",
+        "Tap-tap. Guess who?",
     ],
     // success-achievement-milestone
     &[

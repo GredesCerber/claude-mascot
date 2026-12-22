@@ -4,6 +4,19 @@ use super::{coffee, Pins, Pose};
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
+// The scenes are ported one by one; the last one uses the last helper.
+mod barbell;
+#[allow(dead_code)]
+mod cast;
+mod detective;
+mod headphones;
+mod ninja;
+#[allow(dead_code)]
+mod paint;
+#[cfg(test)]
+mod tests;
+mod wizard;
+
 /// What a prop drawer works with. Coordinates are those of the forward-facing
 /// sprite; the brush mirrors.
 pub(super) struct Stage<'a, 'b> {
@@ -23,7 +36,12 @@ pub(super) struct Scene {
     pub pins: fn(f64) -> Pins,
     /// Arms the scene paints itself.
     pub hides: fn(f64) -> [bool; 2],
+    /// Hands that carry a prop; the shared tests look for it there.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub holds: fn(f64) -> [bool; 2],
     pub behind: fn(&mut Stage<'_, '_>),
+    /// Over the body and the face, under a hand laid on them.
+    pub mid: fn(&mut Stage<'_, '_>),
     pub front: fn(&mut Stage<'_, '_>),
     /// The loose prop at this moment, drawn or not: where its picture is on
     /// the canvas. None if an interruption leaves nothing to drop.
@@ -39,7 +57,9 @@ impl Scene {
         pose: |_| Pose::NEUTRAL,
         pins: |_| Pins::NONE,
         hides: |_| [false; 2],
+        holds: |_| [false; 2],
         behind: |_| {},
+        mid: |_| {},
         front: |_| {},
         loose: |_, _, _| None,
         fallen: |_, _, _, _| {},
@@ -47,7 +67,14 @@ impl Scene {
 }
 
 /// Add a scene here and nowhere else.
-pub(super) const SCENES: &[Scene] = &[coffee::SCENE];
+pub(super) const SCENES: &[Scene] = &[
+    coffee::SCENE,
+    detective::SCENE,
+    headphones::SCENE,
+    barbell::SCENE,
+    ninja::SCENE,
+    wizard::SCENE,
+];
 
 /// The scene the rig plays for this pet, if any.
 pub(super) fn of(p: &Pet) -> Option<&'static Scene> {

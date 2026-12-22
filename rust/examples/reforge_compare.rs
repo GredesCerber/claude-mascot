@@ -656,7 +656,7 @@ fn clips() -> Vec<Clip> {
                 } else if at(tick, 1.6) {
                     p.command(Command::Wander, w);
                 } else if at(tick, 3.2) {
-                    p.command(Command::Activity(CATALOG[25].id), w);
+                    p.command(Command::Activity(CATALOG[21].id), w);
                 } else if at(tick, 4.2) {
                     p.command(Command::Wander, w);
                 }

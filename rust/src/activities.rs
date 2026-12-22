@@ -148,12 +148,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         2,
         "angry-powerful-lightning",
-        "Lightning boost",
-        "Молния энергии",
+        "Wizard",
+        "Волшебник",
         Mood,
-        "What a jolt!",
-        "Вот это заряд!",
-        3.4
+        "And now, a trick!",
+        "А сейчас будет фокус!",
+        7.4
     ),
     entry!(
         3,
@@ -378,12 +378,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         25,
         "debugging-system-bugs",
-        "Pixel debugging",
-        "Пиксельная отладка",
+        "Detective",
+        "Сыщик",
         Coding,
-        "Spot the bug in my drawing!",
-        "Ищу жучка в рисунке!",
-        4.0
+        "Somewhere here there's a bug...",
+        "Где-то здесь жучок...",
+        6.6
     ),
     entry!(
         26,
@@ -518,12 +518,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         39,
         "in-constant-loop",
-        "Ring of pixels",
-        "Кольцо пикселей",
-        Coding,
-        "Pixel by pixel!",
-        "Пиксель за пикселем!",
-        3.8
+        "Headphones",
+        "Наушники",
+        Mood,
+        "My foot's tapping along!",
+        "Лапка сама отбивает ритм!",
+        7.2
     ),
     entry!(
         40,
@@ -568,12 +568,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         44,
         "lifting-heavy-barbell",
-        "Pixel barbell",
-        "Пиксельная штанга",
+        "Barbell",
+        "Штанга",
         Strength,
-        "Lifting on three!",
-        "Подниму на счёт три!",
-        4.1
+        "One... two... and lift!",
+        "Раз... два... взяли!",
+        7.6
     ),
     entry!(
         45,
@@ -748,12 +748,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         62,
         "stealth-ninja-security",
-        "Silent ninja",
-        "Тихий ниндзя",
+        "Ninja",
+        "Ниндзя",
         Security,
-        "Tiptoeing across pixels!",
-        "Тихо ступаю по пикселям!",
-        3.9
+        "Freeze... and vanish!",
+        "Замри... и исчезни!",
+        7.0
     ),
     entry!(
         63,

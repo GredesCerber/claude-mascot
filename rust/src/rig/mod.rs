@@ -56,6 +56,8 @@ pub(crate) struct Eye {
     pub angry: f64,
     /// Half closed: unimpressed, focused.
     pub flat: f64,
+    /// Cut away from the nose, under a low lid.
+    pub sad: f64,
     /// This eye alone, off its place: x forward, y down.
     pub roll: Vec2,
 }
@@ -118,6 +120,7 @@ impl Pose {
             squeeze: 0.0,
             angry: 0.0,
             flat: 0.0,
+            sad: 0.0,
             roll: Vec2 { x: 0.0, y: 0.0 },
         }; 2],
         cheeks: 0.0,
@@ -152,6 +155,7 @@ impl Pose {
             squeeze: f(a.squeeze, b.squeeze),
             angry: f(a.angry, b.angry),
             flat: f(a.flat, b.flat),
+            sad: f(a.sad, b.sad),
             roll: v(a.roll, b.roll),
         };
         Self {

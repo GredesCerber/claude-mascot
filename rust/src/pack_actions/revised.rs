@@ -372,6 +372,7 @@ mod tests {
         }
         let spec = &CATALOG[12];
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
         pet.body_color = 0x609BD5;
         pet.state = State::Activity;

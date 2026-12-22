@@ -1655,30 +1655,31 @@ fn an_interrupted_scene_drops_its_mug_where_it_was() {
 #[test]
 fn old_props_are_tucked_away_and_a_finished_scene_leaves_nothing() {
     let w = world();
-    let old = CATALOG[25];
-    let ink = |p: &Pet| {
+    // One with its old drawing, one of the rig.
+    let ids = [21, 25].map(|n: usize| CATALOG[n].id);
+    let ink = |c: &Canvas| c.pixels.iter().filter(|&&v| v != 0).count();
+    for id in ids {
         let mut renderer = Renderer::new().unwrap();
-        let count = |c: &Canvas| c.pixels.iter().filter(|&&v| v != 0).count();
-        count(renderer.frame(p, false))
-    };
-    let mut p = pet(State::Idle);
-    p.command(Command::Activity(old.id), &w);
-    for _ in 0..240 {
+        let mut p = pet(State::Idle);
+        p.command(Command::Activity(id), &w);
+        for _ in 0..480 {
+            p.update(STEP, &w);
+        }
+        let before = ink(renderer.frame(&p, false));
+        p.command(Command::Wander, &w);
         p.update(STEP, &w);
+        let mut props = Canvas::new(WIDTH, HEIGHT);
+        let size = tucked(&p, &mut props).expect("a prop on its way");
+        assert!(size > 0.9 && ink(&props) > 100, "{id:?}");
+        let after = ink(renderer.frame(&p, false));
+        assert!(after as f64 > before as f64 * 0.75, "gone in one frame");
+        for _ in 0..60 {
+            p.update(STEP, &w);
+        }
+        assert!(tucked(&p, &mut props).is_none() && p.rig.lost.is_none());
     }
-    let before = ink(&p);
-    p.command(Command::Wander, &w);
-    p.update(STEP, &w);
-    let (activity, time, ..) = tucked(&p).expect("a prop on its way");
-    assert_eq!(activity, old.id);
-    assert!((time - 1.0).abs() < 0.02);
-    assert!(ink(&p) as f64 > before as f64 * 0.75, "gone in one frame");
-    for _ in 0..60 {
-        p.update(STEP, &w);
-    }
-    assert!(tucked(&p).is_none() && p.rig.lost.is_none());
 
-    for id in [old.id, CATALOG[coffee::SCENE.id].id] {
+    for id in [ids[0], CATALOG[coffee::SCENE.id].id] {
         let mut p = pet(State::Idle);
         p.command(Command::Activity(id), &w);
         for _ in 0..2000 {

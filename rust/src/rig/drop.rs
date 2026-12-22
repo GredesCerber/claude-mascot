@@ -1,10 +1,11 @@
 //! What an interrupted scene leaves behind: a prop of a rig scene falls to the
 //! ground, the props of an old scene are tucked away behind the pet.
 use super::draw::{px, Body, Brush, GROUND};
-use super::scenes::SCENES;
+use super::scenes::{Stage, SCENES};
 use super::{facing, scale, Shown};
 use crate::activities::ActivityId;
 use crate::engine::{corner_ease as ease, Pet, State};
+use crate::palette::Palette;
 use crate::render::{Canvas, FEET_X, FEET_Y};
 use crate::Vec2;
 
@@ -51,18 +52,11 @@ pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
     if last.clock > activity.duration() - 0.1 || last.clock < 0.05 {
         return None;
     }
-    let scene = SCENES.iter().find(|scene| scene.id == activity.index());
-    let from = match scene {
-        Some(scene) => {
-            // An own scene that shows nothing has nothing to lose.
-            Some((scene.loose)(
-                &Body::of(&last.pose),
-                &last.pose,
-                last.clock,
-            )?)
-        }
-        None => None,
-    };
+    // What cannot fall is tucked away, whoever draws it.
+    let from = SCENES
+        .iter()
+        .find(|scene| scene.id == activity.index())
+        .and_then(|scene| (scene.loose)(&Body::of(&last.pose), &last.pose, last.clock));
     Some(Lost {
         activity,
         clock: last.clock,
@@ -83,15 +77,33 @@ pub(super) fn gone(lost: &Lost, p: &Pet) -> bool {
     !lost.kept && lost.from.is_some() && away > 110.0
 }
 
-/// Props of an old scene on their way behind the pet: what to draw and how
-/// large.
-pub(crate) fn tucked(p: &Pet) -> Option<(ActivityId, f64, f64, Vec2, f64)> {
+/// Draws the props that are on their way behind the pet, on an empty canvas and
+/// at full size, and tells how large they are by now.
+pub(crate) fn tucked(p: &Pet, canvas: &mut Canvas) -> Option<f64> {
     let lost = p.rig.lost.filter(|lost| lost.from.is_none())?;
     let u = (p.time - lost.at) / TUCK;
-    (0.0..1.0).contains(&u).then(|| {
-        let size = 1.0 - 0.9 * ease(u);
-        (lost.activity, lost.clock, lost.facing, lost.gaze, size)
-    })
+    if !(0.0..1.0).contains(&u) {
+        return None;
+    }
+    let (t, index) = (lost.clock, lost.activity.index());
+    if let Some(scene) = SCENES.iter().find(|scene| scene.id == index) {
+        let pose = (scene.pose)(t);
+        let mut stage = Stage {
+            brush: &mut Brush::new(canvas, lost.facing < 0.0),
+            body: &Body::of(&pose),
+            pose: &pose,
+            t,
+            palette: &Palette::from_rgb(p.body_color),
+        };
+        for part in [scene.behind, scene.mid, scene.front] {
+            part(&mut stage);
+        }
+    } else {
+        crate::activities::draw_activity(canvas, lost.activity, t, lost.facing, lost.gaze);
+        let length = lost.activity.duration();
+        crate::pack_actions::draw_foreground(canvas, index, t, lost.facing, length);
+    }
+    Some(1.0 - 0.9 * ease(u))
 }
 
 /// Height over the ground and whether it already lies, after a free fall from

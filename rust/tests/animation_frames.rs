@@ -42,6 +42,15 @@ fn lettering(id: usize, n: usize) -> Option<(usize, usize, usize, &'static str)>
     }
 }
 
+// Where a scene drawn by the rig shows a readable sign: x, y, width, height.
+// `rig::scenes::tests` checks the sign itself.
+fn sign(id: usize) -> Option<(usize, usize, usize, usize)> {
+    match id {
+        62 => Some((168, 116, 20, 30)),
+        _ => None,
+    }
+}
+
 fn glyph(text: &str, x: usize, y: usize) -> bool {
     let rows = match text.as_bytes()[x / 20] as char {
         'A' => [2, 5, 7, 5, 5],
@@ -107,6 +116,11 @@ fn every_catalog_tick_mirrors_with_readable_letters() {
                         }
                         continue;
                     }
+                }
+                if sign(id).is_some_and(|(x0, y0, w, h)| {
+                    (x0..x0 + w).contains(&x) && (y0..y0 + h).contains(&y)
+                }) {
+                    continue;
                 }
                 assert_eq!(v, other, "scene {id}/{n} at {x},{y}");
             }
