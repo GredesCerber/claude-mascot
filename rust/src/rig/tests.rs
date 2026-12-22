@@ -436,7 +436,7 @@ fn states_hand_over_without_a_pop_and_limbs_stay_attached() {
 }
 
 #[test]
-fn a_landing_compresses_at_once_rebounds_and_settles() {
+fn a_landing_compresses_rebounds_and_settles() {
     let w = world();
     let mut heights = Vec::new();
     for drop in [30.0, 330.0] {
@@ -446,13 +446,20 @@ fn a_landing_compresses_at_once_rebounds_and_settles() {
             p.update(STEP, &w);
         }
         let first = pose(&p).sq;
-        let (mut low, mut high) = (first, first);
-        for _ in 0..120 {
+        let (mut low, mut high, mut lowest) = (first, 0.0_f64, 0);
+        for tick in 1..=120 {
             p.update(STEP, &w);
             let sq = pose(&p).sq;
-            (low, high) = (low.min(sq), high.max(sq));
+            if sq < low {
+                (low, lowest) = (sq, tick);
+            }
+            if tick > 30 {
+                high = high.max(sq);
+            }
         }
-        assert!(first < 1.0 && low < first && high > 1.0);
+        // Down in about three pictures of 20 ms: neither at once nor late.
+        assert!((10..=18).contains(&lowest), "{lowest}");
+        assert!(low < 1.0 && high > 1.0);
         assert!((pose(&p).sq - 1.0).abs() < 0.01);
         heights.push(low);
     }
@@ -1942,5 +1949,63 @@ fn the_middle_of_a_landing_tumbler_never_jumps_aside() {
         });
         assert!(landed > 1.0, "{scale}: lands on its feet at {landed}");
         assert!(worst < 5.0, "{scale}: {worst} px aside in one picture");
+    }
+}
+
+#[test]
+fn a_jump_lands_on_the_floor_and_sinks_over_several_pictures() {
+    let w = world();
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for fall in [None, Some(330.0)] {
+            // The pictures of the comparison clips, at every possible phase.
+            for phase in 0..5 {
+                let mut p = pet(State::Idle);
+                p.display_scale = scale;
+                match fall {
+                    None => p.jump(),
+                    Some(height) => {
+                        p.state = State::Fall;
+                        p.pos.y -= height;
+                    }
+                }
+                let mut before: Option<f64> = None;
+                let (mut landed, mut speed) = (0, 0.0_f64);
+                for tick in 0..400 {
+                    p.update(STEP, &w);
+                    speed = speed.max(p.vel.y);
+                    if !airborne(p.state) {
+                        landed += 1;
+                    }
+                    if tick % 5 != phase || landed > 60 {
+                        continue;
+                    }
+                    let c = renderer.frame(&p, false);
+                    let (top, bottom) = rows(c);
+                    let floor = (FLOOR - p.pos.y) / scale + FEET_Y;
+                    assert!(
+                        bottom as f64 <= floor + 0.6,
+                        "{scale} {tick} {:?}: soles {} under the floor",
+                        p.state,
+                        bottom as f64 - floor
+                    );
+                    let top = floor - top as f64;
+                    // The push at the start is another matter.
+                    let falls = p.vel.y > 100.0 || landed > 0;
+                    if let Some(old) = before.replace(top).filter(|_| falls) {
+                        // As fast as the fall itself; a big pet falls slowly
+                        // for its size and is allowed to sink faster.
+                        let fallen = (speed * 5.0 * STEP / scale + 5.0).max(18.0);
+                        assert!(
+                            old - top < fallen,
+                            "{scale} {tick} {:?}: {} px in one picture",
+                            p.state,
+                            old - top
+                        );
+                    }
+                }
+                assert!(landed > 60);
+            }
+        }
     }
 }

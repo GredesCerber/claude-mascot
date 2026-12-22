@@ -559,8 +559,17 @@ fn short_drop_compresses_less_than_full_jump_and_both_keep_ground_contact() {
                 assert!((bottom as f64 - (FEET_Y * scale - 1.)).abs() <= 1.);
                 bottom - top
             };
-            let slight = bounds(&mut render, &fallen);
-            let full = bounds(&mut render, &jumper);
+            // The landing sinks over a few pictures: compare the lowest ones.
+            let mut lowest = |p: &mut Pet| {
+                let mut low = bounds(&mut render, p);
+                for _ in 0..30 {
+                    p.update(1. / 240., &w);
+                    low = low.min(bounds(&mut render, p));
+                }
+                low
+            };
+            let slight = lowest(&mut fallen);
+            let full = lowest(&mut jumper);
             assert!(slight >= full + (6. * scale).round() as usize,
                 "a tiny drop has the same crushed silhouette as a jump: {scale}/{facing}: {slight}, {full}");
         }

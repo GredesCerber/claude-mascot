@@ -118,6 +118,8 @@ their slugs keep working as aliases for `--activity`.
 - A body that lands on its side is flattened towards the ground by `Turn::press`; the lower hip
   of the pose comes in as the engine sets it upright (`air::upright`), otherwise height would
   become a shift to the side.
+- A landing starts from the last picture of the fall and presses the body down within
+  `acts::sink`, 60 ms at 100%. The legs reach for the floor only on the way up of a jump.
 - Approach is drawn as Walk and Chase as Run (`drawn_as`), so changes between them are no
   hand-off. After a pointer slower than a run the engine alternates between Chase and Idle
   every few steps; `Memory::creep` turns that into one walk on the distance really covered.
@@ -209,8 +211,7 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
    - Done: bounce of a thrown pet above the ground.
    - Done: sideways jump of a thrown pet that lands on its feet.
-   - Jump: soles 3 px under the floor before the touch (`flight` puts feet at `-2 * down`), and
-     the whole landing squash in one picture.
+   - Done: soles under the floor before a landing, and its squash in one picture.
    - Walk and chase: all feet in the air during a turn. A mirrored gait is the same gait
      backwards with the pairs swapped, so a shift of its phase keeps the planted pair.
 4. Variants for Dance, Wave, Laptop, waking up, Stretch, LookAround, Peek, Happy, then landing

@@ -672,12 +672,16 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         pose.y -= 4.0 * sink;
     }
     if landed {
-        // Touchdown compresses at once; only the limbs trail behind it.
-        (pose.sq, pose.y) = (to.sq, to.y);
+        // The way the body came in goes on into the compression of the landing;
+        // only the limbs trail behind it.
+        let left = (1.0 - (p.time - from.at) / acts::sink(p)).max(0.0).powi(2);
+        pose.sq = to.sq + (old.sq - 1.0) * left;
+        pose.y = to.y + old.y * left;
         pose.eyes = to.eyes;
-        for hand in &mut pose.hands {
+        for (side, hand) in pose.hands.iter_mut().enumerate() {
             // Raised hands come down with the head they are next to.
-            hand.y = hand.y.min(14.0 * pose.sq);
+            let above = (old.hands[side].y - 14.0 * old.sq).max(0.0);
+            hand.y = hand.y.min(14.0 * pose.sq + above * left);
         }
     }
     if grounded || landed {

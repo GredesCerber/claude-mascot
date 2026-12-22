@@ -1,5 +1,8 @@
 //! Target poses of the base states. Pure functions of the pet.
-use super::keys::{sample, Ease::Both};
+use super::keys::{
+    sample,
+    Ease::{Both, Out},
+};
 use super::{facing, scale, Pose};
 pub(super) use crate::engine::corner_ease as ease;
 use crate::engine::{BalancePace, Pet, State, GRAVITY};
@@ -291,14 +294,16 @@ pub(super) fn flight(p: &Pet) -> Pose {
     let jumping = p.state == State::Jump;
 
     pose.sq = 1.0 + 0.17 * up.min(1.0) + 0.11 * down.min(1.0) - 0.05 * apex;
-    pose.y = 2.0 * apex;
+    // Falling, the body draws the legs out from above: the soles are never
+    // lower than the point that is going to touch the ground.
+    pose.y = 2.0 * apex + 2.0 * down;
     let tuck = Vec2::new(4.0, 5.0);
     for (i, foot) in pose.feet.iter_mut().enumerate() {
         let out = [-1.0, -0.35, 0.35, 1.0][i];
         let uneven = [1.0, 0.45, 0.75, 0.2][i];
         *foot = Vec2::new(
             out * (tuck.x * apex + 3.0 * down) - vx.clamp(-300.0, 300.0) * 0.012 * up,
-            (tuck.y * apex + 2.0 * (up + down).min(1.0)) * uneven - 2.0 * down,
+            (tuck.y * apex + 2.0 * (up + down).min(1.0)) * uneven,
         );
     }
     // The arc's own direction: nose up while rising, down while falling.
@@ -321,11 +326,13 @@ pub(super) fn flight(p: &Pet) -> Pose {
 
     if jumping {
         // Push off: the body leaves first and the soles stay on the floor for
-        // as long as the legs can reach it, then they are pulled along.
+        // as long as the legs can reach it, then they are pulled along. Only on
+        // the way up: coming down the floor is reached by falling.
+        let rising = ease(-vy / 260.0);
         let start = vy - GRAVITY * t;
         let risen = (-(start * t + 0.5 * GRAVITY * t * t) / k).max(0.0);
         let ground = risen.min(22.0);
-        let hold = 1.0 - ease((risen - 16.0) / 26.0);
+        let hold = rising * (1.0 - ease((risen - 16.0) / 26.0));
         if start < 0.0 && hold > 0.0 {
             for foot in &mut pose.feet {
                 foot.x *= 1.0 - hold;
@@ -333,7 +340,7 @@ pub(super) fn flight(p: &Pet) -> Pose {
             }
             // The engine leaves at full speed. Seen from the floor the body
             // first sinks onto its legs, then shoots after the real position.
-            let load = 1.0 - ease((risen - 7.0) / 19.0);
+            let load = rising * (1.0 - ease((risen - 7.0) / 19.0));
             pose.sq += (0.80 - pose.sq) * load;
             pose.y += (-ground - 7.0 - pose.y) * load;
             pose.sq += 0.08 * hold * (1.0 - load);
@@ -342,6 +349,12 @@ pub(super) fn flight(p: &Pet) -> Pose {
     attend(p, &mut pose);
     bump(p, &mut pose);
     pose
+}
+
+/// Seconds a landing takes to press the body down. A big pet falls slowly for
+/// its size, so it also sinks slower.
+pub(super) fn sink(p: &Pet) -> f64 {
+    0.06 * scale(p).powf(0.35)
 }
 
 pub(super) fn land(p: &Pet) -> Pose {
@@ -355,13 +368,15 @@ pub(super) fn land(p: &Pet) -> Pose {
         0.0
     };
     let hit = (p.rig.impact.max(seen).clamp(0.0, 1.0) / 0.85).min(1.0);
-    // Compress, hold the weight for a moment, overshoot, settle.
+    // Compress as fast as the fall was, over three pictures; hold the weight
+    // for a moment, overshoot, settle.
+    let down = sink(p);
     let c = sample(
         t,
         &[
-            (0.0, 0.78, Both),
-            (0.04, 1.0, Both),
-            (0.085, 0.94, Both),
+            (0.0, 0.0, Both),
+            (down, 1.0, Out),
+            (down + 0.035, 0.94, Both),
             (0.21, -0.42, Both),
             (0.33, 0.14, Both),
             (0.45, 0.0, Both),
