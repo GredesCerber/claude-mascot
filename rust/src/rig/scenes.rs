@@ -4,6 +4,14 @@ use super::{coffee, Pins, Pose};
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
+// The scenes are ported one by one; the last one uses the last helper.
+#[allow(dead_code)]
+mod cast;
+#[allow(dead_code)]
+mod paint;
+#[cfg(test)]
+mod tests;
+
 /// What a prop drawer works with. Coordinates are those of the forward-facing
 /// sprite; the brush mirrors.
 pub(super) struct Stage<'a, 'b> {
@@ -23,7 +31,12 @@ pub(super) struct Scene {
     pub pins: fn(f64) -> Pins,
     /// Arms the scene paints itself.
     pub hides: fn(f64) -> [bool; 2],
+    /// Hands that carry a prop; the shared tests look for it there.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub holds: fn(f64) -> [bool; 2],
     pub behind: fn(&mut Stage<'_, '_>),
+    /// Over the body and the face, under a hand laid on them.
+    pub mid: fn(&mut Stage<'_, '_>),
     pub front: fn(&mut Stage<'_, '_>),
 }
 
@@ -34,7 +47,9 @@ impl Scene {
         pose: |_| Pose::NEUTRAL,
         pins: |_| Pins::NONE,
         hides: |_| [false; 2],
+        holds: |_| [false; 2],
         behind: |_| {},
+        mid: |_| {},
         front: |_| {},
     };
 }

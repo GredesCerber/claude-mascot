@@ -17,6 +17,10 @@ pub(super) const SCENE: Scene = Scene {
         let props = props(t);
         [props.carries(0), props.carries(1)]
     },
+    holds: |t| {
+        let mouth = props(t).carries(1);
+        [false, !mouth && ((0.45..TOSS).contains(&t))]
+    },
     front: draw,
     ..Scene::BARE
 };

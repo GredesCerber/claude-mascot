@@ -3,14 +3,14 @@ use super::scenes::{self, Stage};
 use super::{facing, pins, pose, Pin, Pins, Pose, BODY_H, BODY_W, LEG, TOES};
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
-use crate::render::{Canvas, FEET_X, FEET_Y};
+use crate::render::{Canvas, FEET_X, FEET_Y, HEIGHT, WIDTH};
 use crate::Vec2;
 
 pub(super) const CX: i32 = FEET_X as i32;
 pub(super) const GROUND: i32 = FEET_Y as i32;
 const CELL: i32 = 5;
 /// Body, dark strip and eyes under soot.
-const SOOT: [u32; 3] = [0xFF675D63, 0xFF4C444A, 0xFFF3EDE4];
+pub(super) const SOOT: [u32; 3] = [0xFF675D63, 0xFF4C444A, 0xFFF3EDE4];
 
 pub(super) fn px(v: f64) -> i32 {
     (v + 0.5).floor() as i32
@@ -19,8 +19,14 @@ pub(super) fn px(v: f64) -> i32 {
 /// Whole-pixel painter that mirrors exactly around the feet anchor.
 pub(super) struct Brush<'a> {
     canvas: &'a mut Canvas,
-    flip: bool,
+    pub(super) flip: bool,
+    /// Whatever comes close to the edge of the canvas fades out: props of a
+    /// scene come and go there without a cut.
+    melt: bool,
 }
+
+/// Width of the fading rim.
+pub(super) const RIM: i32 = 14;
 
 impl Brush<'_> {
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
@@ -28,7 +34,19 @@ impl Brush<'_> {
             return;
         }
         let x = if self.flip { 2 * CX - x - w } else { x };
-        self.canvas.fill(x, y, w, h, color);
+        let (width, height) = (WIDTH as i32, HEIGHT as i32);
+        let inside = x >= RIM && y >= RIM && x + w <= width - RIM && y + h < height;
+        if inside || !self.melt {
+            self.canvas.fill(x, y, w, h, color);
+            return;
+        }
+        for y in y.max(0)..(y + h).min(height - 1) {
+            for x in x.max(0)..(x + w).min(width) {
+                let near = x.min(width - 1 - x).min(y).min(RIM) as u32;
+                let alpha = (color >> 24) * near / RIM as u32;
+                self.canvas.pixel(x, y, alpha << 24 | color & 0xFF_FFFF);
+            }
+        }
     }
 
     /// Bitmap on the 2 px prop grid; `slope` slides its columns for a tilt.
@@ -59,7 +77,7 @@ pub(super) struct Body {
 }
 
 impl Body {
-    fn of(pose: &Pose) -> Self {
+    pub fn of(pose: &Pose) -> Self {
         let sq = pose.sq.clamp(0.6, 1.4);
         let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55));
         // The belly may touch the soles, wherever they are, but not pass them.
@@ -92,6 +110,12 @@ impl Body {
                 .clamp(0, 11),
         );
         px(self.lean * 0.85 * (cell - 5.5) * f64::from(self.width) / 12.0)
+    }
+
+    /// The same tilt, going on beyond the sides: for a hat brim.
+    pub fn slope(&self, x: i32) -> i32 {
+        let cell = f64::from((x - self.center).div_euclid(CELL) * CELL) + 2.5;
+        px(self.lean * 0.85 * cell)
     }
 
     /// How far a row of the body is moved forward by the shear.
@@ -199,7 +223,13 @@ pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
 }
 
 /// An arm in front of the body, outlined against it.
-fn arm_over(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, palette: &Palette) {
+pub(super) fn arm_over(
+    b: &mut Brush<'_>,
+    body: &Body,
+    pose: &Pose,
+    side: usize,
+    palette: &Palette,
+) {
     let (x, y, width) = hand(body, pose, side);
     b.rect(x, y, width, 10, palette.body);
     b.rect(x, y + 10, width, 2, palette.shadow);
@@ -207,7 +237,7 @@ fn arm_over(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, palette: &
     b.rect(tip, y, 2, 12, palette.shadow);
 }
 
-fn arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, color: u32) {
+pub(super) fn arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, color: u32) {
     let (x, y, width) = hand(body, pose, side);
     if width <= 0 {
         return;
@@ -285,6 +315,19 @@ fn pinned_arm(
     }
 }
 
+/// Top left corner of an open eye, without its own roll.
+pub(super) fn eye(body: &Body, pose: &Pose, side: usize) -> (i32, i32) {
+    let inset = px(10.0 * f64::from(body.width) / BODY_W);
+    let home = if side == 0 {
+        body.left + inset
+    } else {
+        body.right() - inset - CELL
+    };
+    let line = body.top + px(10.0 * body.sq);
+    let x = home + body.slide(line + 5) + px(pose.look.x);
+    (x, line + px(pose.look.y) + body.tilt(x + 2))
+}
+
 const HAPPY: [&str; 3] = ["..XX..", ".XXXX.", "XX..XX"];
 /// Shut tight, pointing at the nose.
 const SQUEEZE: [[&str; 5]; 2] = [
@@ -325,6 +368,11 @@ fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Pale
             b.rect(x, y + 4, CELL, 6, palette.eyes);
             b.rect(x + 2 * s, y + 2, 3, 2, palette.eyes);
             b.rect(x + 4 * s, y, 1, 2, palette.eyes);
+        } else if eye.sad > 0.5 {
+            // Steps down away from the nose.
+            let h = if open > 0.8 { 6 } else { 5 };
+            b.rect(x, y + 11 - h, CELL, h - 1, palette.eyes);
+            b.rect(x + 2 * (1 - side as i32), y + 9 - h, 3, 2, palette.eyes);
         } else if eye.flat > 0.5 {
             b.rect(x - 1, y + 3, 7, 4, palette.eyes);
         } else {
@@ -358,9 +406,11 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
     let mut b = Brush {
         canvas,
         flip: facing(p) < 0.0,
+        melt: false,
     };
     let body = Body::of(&pose);
     let scene = scenes::of(p);
+    b.melt = scene.is_some();
     let t = p.state_time;
     if let Some(scene) = scene {
         (scene.behind)(&mut Stage {
@@ -376,10 +426,22 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
         super::air::stars(&mut b, &body, p, false);
     }
     super::run::dust(&mut b, p);
+    let painted = scene.map_or([false; 2], |scene| (scene.hides)(t));
     if pose.hidden <= 0.5 {
-        let painted = scene.map_or([false; 2], |scene| (scene.hides)(t));
         let angry = p.satisfaction < 30.0;
         figure(&mut b, &body, &pose, &pins, painted, angry, &palette);
+    }
+    if let Some(scene) = scene {
+        (scene.mid)(&mut Stage {
+            brush: &mut b,
+            body: &body,
+            pose: &pose,
+            t,
+            palette: &palette,
+        });
+    }
+    if pose.hidden <= 0.5 {
+        sleeves(&mut b, &body, &pose, &pins, painted, &palette);
     }
     if dazed {
         super::air::stars(&mut b, &body, p, true);
@@ -395,7 +457,41 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
     }
 }
 
-/// Legs, arms, body and face. `painted` arms belong to the scene.
+/// The palette of arms and legs. The soot climbs: they are inside the cloud
+/// only at the end.
+pub(super) fn limbs(pose: &Pose, palette: &Palette) -> Palette {
+    let mut limbs = *palette;
+    if pose.soot >= 0.7 {
+        (limbs.body, limbs.highlight) = (SOOT[0], SOOT[0]);
+    }
+    if pose.soot >= 0.9 {
+        limbs.shadow = SOOT[1];
+    }
+    limbs
+}
+
+/// An arm that is neither pinned nor painted by the scene nor at the chin.
+fn free(pose: &Pose, pins: &Pins, painted: [bool; 2], side: usize) -> bool {
+    pins.hands[side].is_none() && !painted[side] && (side == 0 || pose.chin < 0.5)
+}
+
+/// Arms laid over the body, in front of whatever is held against it.
+fn sleeves(
+    b: &mut Brush<'_>,
+    body: &Body,
+    pose: &Pose,
+    pins: &Pins,
+    painted: [bool; 2],
+    palette: &Palette,
+) {
+    for side in [0, 1] {
+        if free(pose, pins, painted, side) && px(pose.over[side]) > 0 {
+            arm_over(b, body, pose, side, &limbs(pose, palette));
+        }
+    }
+}
+
+/// Legs, arms at the sides, body and face. `painted` arms belong to the scene.
 fn figure(
     b: &mut Brush<'_>,
     body: &Body,
@@ -406,14 +502,7 @@ fn figure(
     palette: &Palette,
 ) {
     let soot = pose.soot.clamp(0.0, 1.0);
-    // The soot climbs: legs and arms are inside the cloud only at the end.
-    let mut limbs = *palette;
-    if soot >= 0.7 {
-        (limbs.body, limbs.highlight) = (SOOT[0], SOOT[0]);
-    }
-    if soot >= 0.9 {
-        limbs.shadow = SOOT[1];
-    }
+    let limbs = limbs(pose, palette);
     for (i, toe) in TOES.into_iter().enumerate() {
         let hip = body.center + px(toe * f64::from(body.width) / BODY_W);
         let drop = body.tilt(hip + 2);
@@ -423,12 +512,8 @@ fn figure(
         let top = (body.bottom + drop - 2).min(sole.1 - 2);
         leg(b, (hip, top), sole, limbs.shadow);
     }
-    let over = |side: usize| px(pose.over[side]) > 0;
-    let free = |side: usize| {
-        pins.hands[side].is_none() && !painted[side] && (side == 0 || pose.chin < 0.5)
-    };
     for side in [0, 1] {
-        if free(side) && !over(side) {
+        if free(pose, pins, painted, side) && px(pose.over[side]) <= 0 {
             arm(b, body, pose, side, limbs.body);
         }
     }
@@ -480,11 +565,6 @@ fn figure(
         b.rect(x, y, 10, 4, limbs.highlight);
         b.rect(x, y + 8, 14, 2, limbs.shadow);
     }
-    for side in [0, 1] {
-        if free(side) && over(side) {
-            arm_over(b, body, pose, side, &limbs);
-        }
-    }
 }
 
 /// A pose and pins without a pet.
@@ -494,7 +574,12 @@ pub(super) fn paint_for_test(canvas: &mut Canvas, mut pose: Pose, pins: &Pins, f
     let palette = Palette::from_rgb(crate::palette::DEFAULT_BODY_COLOR);
     let body = Body::of(&pose);
     if pose.hidden <= 0.5 {
-        let b = &mut Brush { canvas, flip };
+        let b = &mut Brush {
+            canvas,
+            flip,
+            melt: false,
+        };
         figure(b, &body, &pose, pins, [false; 2], false, &palette);
+        sleeves(b, &body, &pose, pins, [false; 2], &palette);
     }
 }

@@ -122,15 +122,30 @@ What the scenes prototype (`reforge/proto/scenes.py`) uses, and where it is:
 | `crouch`, `spread`, `f0`..`f3`, `tuck` | `y` and `feet`; no channel of their own |
 | `soot`, `hide` | `soot`, `hidden` |
 
-Not there yet, to be added with the first scene that needs it:
+| `brow` (low, sullen lid) | `eyes[side].sad` |
 
-- `brow`: the low, sullen lid of the angry laptop (the brows of an unhappy pet exist, but
-  hang on `satisfaction`);
-- a walk cycle inside a scene (`feet`, `gait`, `step`): `acts::walk` runs on engine distance;
-- `Brush`: sprites that turn, scale or flip, discs and thick lines, clouds, dust and stars
-  shared by scenes;
-- eases `lin`, `st` (step), `el` (rings), `bo` (bounces) and the cubic ones in `keys.rs`;
-- props between the body and the hands that lie over it (`mid`).
+## Porting a scene
+
+One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
+
+- `scenes/cast.rs`: `Tracks` is the acting table, one track per channel, `..Tracks::REST` for
+  the rest. `Act::at(t, &TRACKS)` samples it; the scene may add `hop`, `shake`, `gait` (a walk
+  cycle driven by `x`, soles planted) or `grip` (a hand closed on a height), then `pose()`.
+  Before the start and after the end it is exactly neutral.
+- Units differ from the prototype: hands `up = (h + .55) * 15` and `out = (|h| - .62) * 9` px,
+  `look` = `(5 * lookx, -4 * looky)` px. `reforge/proto/totable.py` in the work folder writes
+  the Rust table from a prototype scene.
+- `scenes/paint.rs`: `Art` (a bitmap with its colors that can turn, stretch, flip, ride on the
+  tilt of the body), `disc`, `line`, `bar`, `puff` (clouds), `kick` (dust), `star`, `bang`,
+  `drop`; on the stage `palm`, `eye`, `head`, `hat`, and `arm`, which paints an arm again over
+  the prop it holds. `life(t, from, length)` is the clock of a particle, `chance` its fixed dice.
+- `!` is symmetric; every other sign is `Art::sign()` and never mirrors.
+- Layers: `behind` the body, `mid` over the body but under a hand laid on it, `front`.
+- Within 14 px of the canvas edge a scene fades out, so props may come and go there. The pet
+  itself must stay out of that rim.
+- `scenes/tests.rs` checks every entry of the table: neutral ends, border, mirror, no jumps or
+  sliding soles, and the prop in the hand while `holds` says so.
+- Pictures: `activity_frames OUTPUT --fps 25 SLUG`.
 
 ## Batches
 
