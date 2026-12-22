@@ -311,9 +311,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Hourglass",
         "Песочные часы",
         Reflection,
-        "Just one more moment!",
-        "Подожду ещё миг!",
-        3.9
+        "Stop. Once more, without the crash.",
+        "Стоп. Ещё раз, но без вазы на полу.",
+        7.0
     ),
     entry!(
         19,

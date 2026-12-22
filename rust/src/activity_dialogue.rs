@@ -128,10 +128,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-4cla3
     &[
-        "Подожду ещё миг!",
-        "Песочек пересыпается",
-        "Минутка терпения",
-        "Часы, ну не спешите",
+        "Стоп. Ещё раз, но без вазы на полу.",
+        "Вазу лучше отодвинуть.",
+        "Отмотал назад.",
+        "Никто ничего не видел.",
     ],
     // baking-steaming-pie
     &[
@@ -673,10 +673,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-4cla3
     &[
-        "I'll wait one more moment!",
-        "The sand's trickling down",
-        "A little patience",
-        "No rush, little clock",
+        "Stop. Once more, without the crash.",
+        "Now the vase stands further away.",
+        "I took it back.",
+        "Nobody saw anything.",
     ],
     // baking-steaming-pie
     &[

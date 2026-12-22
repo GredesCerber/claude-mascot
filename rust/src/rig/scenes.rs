@@ -22,6 +22,7 @@ mod flag;
 mod game;
 mod headphones;
 mod heart;
+mod hourglass;
 mod lab;
 mod laptop;
 mod lock;
@@ -123,6 +124,7 @@ pub(super) const SCENES: &[Scene] = &[
     scales::SCENE,
     book::SCENE,
     map::SCENE,
+    hourglass::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.
