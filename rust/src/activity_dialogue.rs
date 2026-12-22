@@ -526,10 +526,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
         "Лучший код тот, что я удалил.",
     ],
     &[
-        "Поднимаю наш флаг!",
-        "Ветер в пикселях",
-        "Маленький флаг, большое настроение",
-        "Всем видно?",
+        "Мне бы немного ветра.",
+        "Хватит! Хватит ветра!",
+        "Я просил ветерок.",
+        "Флаг из меня вышел лучше.",
     ],
     &[
         "Праздник накрыл с головой!",
@@ -1071,10 +1071,10 @@ const ENGLISH: [&[&str]; 78] = [
         "The best code is the code I removed.",
     ],
     &[
-        "Raising our flag!",
-        "Wind in the pixels",
-        "Little flag, big cheer",
-        "Can everyone see?",
+        "A little wind, please.",
+        "Enough! Enough wind!",
+        "I asked for a breeze.",
+        "I was the better flag.",
     ],
     &[
         "The party buried me!",

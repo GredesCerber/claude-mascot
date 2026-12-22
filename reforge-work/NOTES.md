@@ -25,6 +25,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Mushroom trampoline | 50 | The somersault and the flight off the canvas are a drawn double of the pet, because the rig cannot turn over; the third jump is lower, so that the flip stays in the picture; stars go around the cap after the fall. |
 | Padlock and key | 59 | The key is thrown out over the head and off the canvas instead of vanishing in the air. |
 | Green shield | 6 | Green instead of blue, so that the catalog title stays true; the hand is on the shield; every snowball throws the pet back in a small hop; the flattened shield springs off instead of sinking. |
+| Flag | 75 | In the wind the pet is the drawn double, with both hands on the pole; the flag flies up at the end instead of sinking. |
 
 ## Replaced tests
 

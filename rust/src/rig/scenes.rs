@@ -16,6 +16,7 @@ mod detective;
 mod doll;
 mod duck;
 mod fire;
+mod flag;
 mod game;
 mod headphones;
 mod heart;
@@ -113,6 +114,7 @@ pub(super) const SCENES: &[Scene] = &[
     mushroom::SCENE,
     lock::SCENE,
     shield::SCENE,
+    flag::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

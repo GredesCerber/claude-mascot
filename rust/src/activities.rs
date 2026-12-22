@@ -878,12 +878,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         75,
         "pixel-flag-waver",
-        "Flag wave",
-        "Махать флагом",
+        "Flag",
+        "Флаг",
         Celebration,
-        "Raising our flag!",
-        "Поднимаю наш флаг!",
-        6.0
+        "A little wind, please.",
+        "Мне бы немного ветра.",
+        7.0
     ),
     entry!(
         76,
