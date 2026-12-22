@@ -23,8 +23,12 @@ possible and give the README demos and screenshots. 0.17.1 releases this batch
 
 - #18 signing: options and recommendation in `rust/docs/signing.md`. The owner decides
   and applies (SignPath first). No signing step goes into the release workflow untested.
-- #19 winget: the 0.17.0 manifest passes `winget validate`. Submitting it to
-  `microsoft/winget-pkgs` and creating a token need the owner's separate "да".
+- #19 winget: 0.17.1 submitted on 2026-12-22 (owner's yes) as
+  https://github.com/microsoft/winget-pkgs/pull/514210 from the fork
+  `GredesCerber/winget-pkgs`. Next: the owner signs Microsoft's CLA with a comment there,
+  then answer the moderators. After it is accepted, close #19 or decide on automatic
+  updates (needs a token). Before each submission run the "Winget manifest check"
+  workflow (PR #36). Do not add `Scope: user`: it would block `winget upgrade`.
 - #20 mixed DPI: needs a machine with two differently scaled monitors, and a build
   from `main` or a release after 0.17.0. Run the command in `rust/README.md` ("Display report"), then look at sharpness,
   walking and dragging across the seam, and standing on each taskbar.
