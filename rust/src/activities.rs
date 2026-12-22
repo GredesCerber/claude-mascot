@@ -808,12 +808,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         68,
         "tracking-multiple-locations",
-        "Map markers",
-        "Точки на карте",
+        "Treasure map",
+        "Карта сокровищ",
         Reflection,
-        "Marking the map!",
-        "Поставлю точки на карту!",
-        3.9
+        "The treasure must be near.",
+        "Клад где-то рядом.",
+        7.0
     ),
     entry!(
         69,

@@ -25,6 +25,7 @@ mod heart;
 mod lab;
 mod laptop;
 mod lock;
+mod map;
 mod mushroom;
 mod ninja;
 #[allow(dead_code)]
@@ -121,6 +122,7 @@ pub(super) const SCENES: &[Scene] = &[
     banner::SCENE,
     scales::SCENE,
     book::SCENE,
+    map::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

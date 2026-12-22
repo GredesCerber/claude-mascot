@@ -478,10 +478,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // tracking-multiple-locations
     &[
-        "Поставлю точки на карту!",
-        "Здесь точка, и ещё вот здесь",
-        "Составляю пиксельный маршрут",
-        "Карта для крабьих прогулок",
+        "Клад где-то рядом.",
+        "Искал везде. Почти.",
+        "Карта была вверх ногами.",
+        "Крестик был там, где я стоял.",
     ],
     // trending-up-pixel
     &[
@@ -1023,10 +1023,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // tracking-multiple-locations
     &[
-        "I'll mark some spots on the map!",
-        "One dot here, another over here",
-        "Plotting a pixel route",
-        "A map for little crab walks",
+        "The treasure must be near.",
+        "I looked everywhere. Almost.",
+        "The map was upside down.",
+        "X marks the place where I stood.",
     ],
     // trending-up-pixel
     &[

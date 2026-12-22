@@ -29,6 +29,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Welcome sign | 72 | The palm on the sign bends row by row when it waves, so that the fingers stay apart; the pet steps up to the post to plant it. |
 | It depends | 42 | The hand holds the end of the beam itself, not the string under it. |
 | Pop-up book | 54 | The hand cannot reach as far as in the prototype: the pet walks backwards to the book and turns the page behind its back. |
+| Treasure map | 68 | The map unfolds from the right hand and is folded back into it; the cross is drawn stroke by stroke; it spins free when it is turned the right way up. |
 
 ## Replaced tests
 
