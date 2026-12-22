@@ -148,12 +148,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         2,
         "angry-powerful-lightning",
-        "Lightning boost",
-        "Молния энергии",
+        "Wizard",
+        "Волшебник",
         Mood,
-        "What a jolt!",
-        "Вот это заряд!",
-        3.4
+        "And now, a trick!",
+        "А сейчас будет фокус!",
+        7.4
     ),
     entry!(
         3,

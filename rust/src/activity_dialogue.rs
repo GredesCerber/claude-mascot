@@ -16,10 +16,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // angry-powerful-lightning
     &[
-        "Вот это заряд!",
-        "Искра проскочила!",
-        "Меня сегодня не остановить",
-        "Лапки заряжены",
+        "А сейчас будет фокус!",
+        "Абра... кадабра?",
+        "Почти получилось",
+        "Та-дам! Цветочек!",
     ],
     // api-success-pixel
     &[
@@ -561,10 +561,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // angry-powerful-lightning
     &[
-        "What a jolt!",
-        "There goes a spark!",
-        "Nothing can stop me today",
-        "Claws all charged",
+        "And now, a trick!",
+        "Abra... cadabra?",
+        "It almost worked",
+        "Ta-da! A flower!",
     ],
     // api-success-pixel
     &[

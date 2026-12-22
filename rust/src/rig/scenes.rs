@@ -14,6 +14,7 @@ mod ninja;
 mod paint;
 #[cfg(test)]
 mod tests;
+mod wizard;
 
 /// What a prop drawer works with. Coordinates are those of the forward-facing
 /// sprite; the brush mirrors.
@@ -63,6 +64,7 @@ pub(super) const SCENES: &[Scene] = &[
     detective::SCENE,
     barbell::SCENE,
     ninja::SCENE,
+    wizard::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

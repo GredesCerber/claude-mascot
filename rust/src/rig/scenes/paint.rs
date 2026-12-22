@@ -238,7 +238,8 @@ impl Brush<'_> {
         }
     }
 
-    /// An explosion with `rays` points, three colors from the outside in.
+    /// An explosion with `rays` points, three colors from the outside in,
+    /// cut by the floor.
     pub(super) fn burst(&mut self, x: f64, y: f64, r: f64, rays: f64, colors: [u32; 3]) {
         for (rgb, size) in colors.into_iter().zip([1.0, 0.7, 0.4]) {
             let n = (r * size / 2.0) as i32 + 1;
@@ -246,8 +247,8 @@ impl Brush<'_> {
                 for i in -n..n {
                     let (u, v) = (f64::from(2 * i + 1), f64::from(2 * j + 1));
                     let edge = 0.62 + 0.38 * (v.atan2(u) * rays / 2.0).cos().abs().powi(3);
-                    if u.hypot(v) < r * size * edge {
-                        let (x, y) = (px(x) + 2 * i, px(y) + 2 * j);
+                    let (x, y) = (px(x) + 2 * i, px(y) + 2 * j);
+                    if u.hypot(v) < r * size * edge && y + 2 <= GROUND {
                         self.rect(x, y, 2, 2, 0xFF00_0000 | rgb);
                     }
                 }
