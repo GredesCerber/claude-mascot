@@ -10,6 +10,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Broken heart | 20 | The crack is dark instead of a view of the body, the broken halves are plum, the arms reach out for them, the plaster is held by its end. |
 | Confetti party | 76 | The string ends in a toggle for the fist, runs behind the eyes and flies off after the shot; the heap lifts the hat off the head instead of swallowing it. |
 | Rocket launch | 58 | Twice the size: a pocket rocket that grows on the pad in a kick of dust; the pet staggers back in the gust instead of sliding. |
+| Calm in the fire | 33 | The mug slides out from behind the back into the hand and goes back the same way. |
 
 ## Replaced tests
 
@@ -38,5 +39,5 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 
 ## Next
 
-Calm in the fire (33), angry laptop (0), then
+Angry laptop (0), then
 the scenes of `proto/scenes2.py` in the order of the table in `docs/reforge.md`.

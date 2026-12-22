@@ -233,10 +233,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // fine-under-pressure
     &[
-        "Дышу ровно и спокойно.",
-        "Я спокоен. Почти",
-        "Главное, не суетиться",
-        "Вдох, выдох, лапки на месте",
+        "Всё нормально.",
+        "Всё горит. Зато чай удался.",
+        "Один взгляд, и огонь передумал.",
+        "Спокойствие тоже огнетушитель.",
     ],
     // growing-pixel-nature
     &[
@@ -778,10 +778,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // fine-under-pressure
     &[
-        "Breathing slow and steady.",
-        "I'm calm. Mostly",
-        "No need to rush",
-        "In, out, claws steady",
+        "This is fine.",
+        "It all burns. But the tea is good.",
+        "One look. The fire thinks better of it.",
+        "Calm is a kind of fire extinguisher.",
     ],
     // growing-pixel-nature
     &[

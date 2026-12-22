@@ -461,9 +461,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Calm in the flames",
         "Спокойствие в огне",
         Mood,
-        "Slow, steady breaths.",
-        "Дышу ровно и спокойно.",
-        4.0
+        "This is fine.",
+        "Всё нормально.",
+        7.2
     ),
     entry!(
         34,
