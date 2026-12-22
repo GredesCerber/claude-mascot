@@ -508,12 +508,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         38,
         "idea-lightbulb-pixel",
-        "Light bulb moment",
-        "Лампочка идеи",
+        "A bright idea",
+        "Идея",
         Reflection,
-        "I think I've got it!",
-        "Кажется, придумал!",
-        4.0
+        "One tap and it lights up!",
+        "Стукнул разок — и горит!",
+        6.6
     ),
     entry!(
         39,

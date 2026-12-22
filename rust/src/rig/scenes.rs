@@ -6,6 +6,7 @@ use crate::palette::Palette;
 
 // The scenes are ported one by one; the last one uses the last helper.
 mod barbell;
+mod bulb;
 #[allow(dead_code)]
 mod cast;
 mod detective;
@@ -65,6 +66,7 @@ pub(super) const SCENES: &[Scene] = &[
     detective::SCENE,
     headphones::SCENE,
     barbell::SCENE,
+    bulb::SCENE,
     ninja::SCENE,
     wizard::SCENE,
 ];
