@@ -2,10 +2,10 @@
 pub const ACTIVITY_LINES: [&[&str]; 78] = [
     // angry-at-laptop
     &[
-        "Печатаю сердитый код!",
-        "Код сердится вместе со мной",
-        "Ну что за строчка такая!",
-        "Сейчас договоримся, ноутбук",
+        "Почему ты не работаешь?!",
+        "Печатать сильнее не помогло.",
+        "Стоило отвернуться, и всё прошло.",
+        "Мы помирились. На сегодня.",
     ],
     // angry-pixel-coffee
     &[
@@ -547,10 +547,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
 const ENGLISH: [&[&str]; 78] = [
     // angry-at-laptop
     &[
-        "Typing angry code!",
-        "My code is grumpy too",
-        "What kind of line is that?",
-        "Let's talk, laptop",
+        "Why won't you work?!",
+        "Typing harder did not help.",
+        "I looked away, and it passed.",
+        "We made up. For today.",
     ],
     // angry-pixel-coffee
     &[

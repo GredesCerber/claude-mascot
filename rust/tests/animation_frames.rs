@@ -46,6 +46,7 @@ fn lettering(id: usize, n: usize) -> Option<(usize, usize, usize, &'static str)>
 // `rig::scenes::tests` checks the sign itself.
 fn sign(id: usize) -> Option<(usize, usize, usize, usize)> {
     match id {
+        0 => Some((130, 174, 20, 32)),
         62 => Some((168, 116, 20, 30)),
         _ => None,
     }

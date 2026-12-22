@@ -11,6 +11,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Confetti party | 76 | The string ends in a toggle for the fist, runs behind the eyes and flies off after the shot; the heap lifts the hat off the head instead of swallowing it. |
 | Rocket launch | 58 | Twice the size: a pocket rocket that grows on the pad in a kick of dust; the pet staggers back in the gust instead of sliding. |
 | Calm in the fire | 33 | The mug slides out from behind the back into the hand and goes back the same way. |
+| Angry laptop | 0 | As drafted; the lamp on the lid is a readable sign, so it does not mirror. |
 
 ## Replaced tests
 
@@ -21,6 +22,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `pack_actions/simple.rs`: `held_heart_keeps_both_eyes_visible` measured the old drawing at times of the old duration; the same promise is now checked on the new one in `rig::scenes::tests`.
 - `pack_actions/travel.rs`: the exception of scene 76 is gone; `showcase.rs`: `confetti_begins_on_each_planted_impact_then_clears_before_the_long_rest` described the old stomp and is removed.
 - `engine_exploration.rs`, `life_cycle_roams_rests_naps_and_roams_again` (own commit): the budget of simulated time is an hour. The walk home is random and took 29 minutes with the new lengths; it had been allowed 27.
+- `tests/animation_frames.rs`: the lamp of scene 0 is listed there as a sign, like the camera of the ninja (62); `rig::scenes::tests` checks the sign itself.
 
 ## Checks
 
@@ -28,6 +30,7 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 `cargo test --locked` and `cargo run --locked -- --headless`. Results are listed below.
 
 - After confetti (scene 3 of this branch): 517 tests passed, none failed; `--headless` ends well.
+- After the angry laptop (scene 6): 517 tests passed, none failed; `--headless` ends well.
 - On Linux `cargo clippy --all-targets -D warnings` stops at an unused import of `Settings` in
   `main.rs`, which only the Windows code uses. It was there before. The check that counts is
   `cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings`; it runs
@@ -39,5 +42,4 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 
 ## Next
 
-Angry laptop (0), then
-the scenes of `proto/scenes2.py` in the order of the table in `docs/reforge.md`.
+The scenes of `proto/scenes2.py` in the order of the table in `docs/reforge.md`.

@@ -14,6 +14,7 @@ mod detective;
 mod fire;
 mod headphones;
 mod heart;
+mod laptop;
 mod ninja;
 #[allow(dead_code)]
 mod paint;
@@ -84,6 +85,7 @@ pub(super) const SCENES: &[Scene] = &[
     confetti::SCENE,
     rocket::SCENE,
     fire::SCENE,
+    laptop::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

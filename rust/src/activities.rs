@@ -131,9 +131,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Angry laptop",
         "Сердитый ноутбук",
         Coding,
-        "Typing furious code!",
-        "Печатаю сердитый код!",
-        3.8
+        "Why won't you work?!",
+        "Почему ты не работаешь?!",
+        7.4
     ),
     entry!(
         1,
