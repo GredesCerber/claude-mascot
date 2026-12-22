@@ -222,24 +222,51 @@ pub(crate) fn cycle(p: &Pet) -> f64 {
     [33.0, 31.0, 38.0, 35.0][p.motion_profile()] * scale(p).powf(0.8)
 }
 
-pub(super) fn walk(p: &Pet, distance: f64) -> Pose {
-    let mut pose = Pose::NEUTRAL;
-    let length = cycle(p);
-    let reach = STANCE * length / scale(p) / 2.0;
+/// Cycles of the walk after this distance, before any shift.
+pub(super) fn cycles(p: &Pet, distance: f64) -> f64 {
     // Start at mid-stance: one side already stands right, the other is passing.
-    let f = (distance / length + (STANCE + TRAIL) / 2.0).rem_euclid(1.0);
-    for (i, foot) in pose.feet.iter_mut().enumerate() {
+    distance / cycle(p) + (STANCE + TRAIL) / 2.0
+}
+
+/// Half the way of a sole under the body.
+fn reach(p: &Pet) -> f64 {
+    STANCE * cycle(p) / scale(p) / 2.0
+}
+
+/// The four feet at one moment of the cycle.
+fn steps(f: f64, reach: f64) -> [Vec2; 4] {
+    std::array::from_fn(|i| {
         // The two legs of a side step together, the rear one just behind.
         let late = if i % 2 == 0 { TRAIL } else { 0.0 };
         let f = (f + 0.5 * (i / 2) as f64 - late).rem_euclid(1.0);
-        *foot = if f < STANCE {
+        if f < STANCE {
             // Exactly the ground's speed under the body.
             Vec2::new(reach * (1.0 - 2.0 * f / STANCE), 0.0)
         } else {
             let v = (f - STANCE) / (1.0 - STANCE);
             Vec2::new(reach * (2.0 * ease(v) - 1.0), 6.5 * (PI * v).sin())
-        };
-    }
+        }
+    })
+}
+
+/// Where a walk goes on after turning round, and whether `old`, the last
+/// picture seen from the new side, really was a step of it. A mirrored step is
+/// the same step backwards with the pairs swapped, so every sole has its place
+/// in the new cycle too, the planted ones on the spot.
+pub(super) fn reversed(p: &Pet, cycles: f64, old: &Pose) -> (f64, bool) {
+    let begin = STANCE + TRAIL - 0.5 - cycles;
+    let same = steps(begin, reach(p))
+        .iter()
+        .zip(&old.feet)
+        .all(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < 0.5);
+    (begin, same)
+}
+
+pub(super) fn walk(p: &Pet, distance: f64) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let length = cycle(p);
+    let f = (cycles(p, distance) + p.rig.phase).rem_euclid(1.0);
+    pose.feet = steps(f, reach(p));
     let bounce = [1.0, 1.35, 0.8, 1.05][p.motion_profile()];
     // Two weight transfers per cycle: sink on the contact, rise on passing.
     let step = 2.0 * TAU * f;

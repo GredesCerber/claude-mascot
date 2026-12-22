@@ -2009,3 +2009,130 @@ fn a_jump_lands_on_the_floor_and_sinks_over_several_pictures() {
         }
     }
 }
+
+/// Both soles of a side on the ground.
+fn planted(pose: &Pose) -> bool {
+    [0, 2]
+        .iter()
+        .any(|&i| pose.feet[i].y < 0.3 && pose.feet[i + 1].y < 0.3)
+}
+
+#[test]
+fn a_walk_turns_on_a_planted_pair() {
+    let w = world();
+    for (id, scale) in (1..=4).flat_map(|id| [0.75, 1.0, 2.0, 3.0].map(|scale| (id, scale))) {
+        // A turn at any moment of the cycle.
+        for n in 0..12 {
+            let mut p = pet(State::Walk);
+            (p.id, p.display_scale, p.facing) = (id, scale, 1.0);
+            // No decision of its own to stop.
+            p.state_duration = 1000.0;
+            let begin = cycle(&p) * (1.0 + f64::from(n) / 12.0);
+            let mut before = None;
+            let mut since = 0;
+            for tick in 0..1000 {
+                p.state = State::Walk;
+                if p.walk_distance >= begin {
+                    p.facing = -1.0;
+                    since += 1;
+                }
+                p.update(STEP, &w);
+                let now = shown(&p);
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(far < 2.0, "{id} {scale} {n} {tick}: {far}");
+                }
+                if (1..=60).contains(&since) {
+                    assert!(
+                        planted(&now.0),
+                        "{id} {scale} {n} +{since}: {:?}",
+                        now.0.feet
+                    );
+                }
+            }
+            assert!(since > 60);
+        }
+    }
+}
+
+/// Room between the hind and the front pair of soles.
+fn gap(pose: &Pose) -> f64 {
+    let at = |i: usize| TOES[i] + pose.feet[i].x;
+    at(2).min(at(3)) - at(0).max(at(1))
+}
+
+#[test]
+fn a_run_turns_with_a_push_from_the_ground() {
+    let w = world();
+    let mut faults = Vec::new();
+    for (id, scale) in (1..=4).flat_map(|id| [0.75, 1.0, 2.0, 3.0].map(|scale| (id, scale))) {
+        for n in 0..12 {
+            let mut p = pet(State::Run);
+            (p.id, p.display_scale, p.facing) = (id, scale, 1.0);
+            // No decision of its own to stop.
+            p.state_duration = 1000.0;
+            p.pos.x = 600.0;
+            let begin = run_cycle(&p) * (1.0 + f64::from(n) / 12.0);
+            // In full run the pairs may pass each other by a pixel or two.
+            let usual = (0..100).fold(99.0_f64, |least, n| {
+                let mut p = p.clone();
+                p.walk_distance = run_cycle(&p) * f64::from(n) / 100.0;
+                least.min(gap(&target(&p)))
+            });
+            let mut before: Option<(Pose, f64)> = None;
+            let mut spot: [Option<f64>; 4] = [None; 4];
+            let (mut since, mut low) = (0, 1.0_f64);
+            for tick in 0..700 {
+                p.state = State::Run;
+                if p.walk_distance >= begin {
+                    p.facing = -1.0;
+                    since += 1;
+                }
+                p.update(STEP, &w);
+                let now = shown(&p);
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(far < 4.5, "{id} {scale} {n} {tick} +{since}: {far}");
+                }
+                for (i, spot) in spot.iter_mut().enumerate() {
+                    let i = if p.facing < 0.0 { 3 - i } else { i };
+                    if now.0.feet[i].y > 0.3 {
+                        *spot = None;
+                        continue;
+                    }
+                    let x = p.pos.x + (TOES[i] + 2.5 + now.0.feet[i].x) * p.facing * scale;
+                    let slip = (x - *spot.get_or_insert(x)).abs();
+                    assert!(
+                        slip <= 1.0_f64.max(0.7 * scale),
+                        "{id} {scale} {n} +{since}: {slip}"
+                    );
+                }
+                // One pair stands from the first picture on until the run goes
+                // on, and the pairs do not meet under the belly.
+                if (1..=62).contains(&since) {
+                    // It may turn in the middle of such a step: then the legs
+                    // are apart after two pictures.
+                    let apart = (12..=45).contains(&since);
+                    let least = if apart { 0.0 } else { usual - 0.1 };
+                    let gap = gap(&now.0);
+                    if gap <= least {
+                        faults.push(format!(
+                            "{id} {scale} {n} +{since}: gap {gap:.1} {least:.1}"
+                        ));
+                    }
+                    low = low.min(now.0.sq);
+                }
+                if (6..=36).contains(&since) && !planted(&now.0) {
+                    faults.push(format!("{id} {scale} {n} +{since}: in the air"));
+                }
+            }
+            assert!(low < 0.94, "{id} {scale} {n}: {low}");
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{}: {:#?}",
+        faults.len(),
+        &faults[..faults.len().min(40)]
+    );
+}

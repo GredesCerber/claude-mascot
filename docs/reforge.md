@@ -120,6 +120,10 @@ their slugs keep working as aliases for `--activity`.
   become a shift to the side.
 - A landing starts from the last picture of the fall and presses the body down within
   `acts::sink`, 60 ms at 100%. The legs reach for the floor only on the way up of a jump.
+- Turning round inside a gait: `Memory::phase` shifts its cycle. A mirrored walk is the same
+  walk backwards with the pairs swapped, so all soles stay (`acts::reversed`). In a run
+  (`run::turn`) the hind pair, seen from the new side, holds until the front pair has landed
+  ahead, so one pair always stands and they never cross.
 - Approach is drawn as Walk and Chase as Run (`drawn_as`), so changes between them are no
   hand-off. After a pointer slower than a run the engine alternates between Chase and Idle
   every few steps; `Memory::creep` turns that into one walk on the distance really covered.
@@ -212,8 +216,8 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
    - Done: bounce of a thrown pet above the ground.
    - Done: sideways jump of a thrown pet that lands on its feet.
    - Done: soles under the floor before a landing, and its squash in one picture.
-   - Walk and chase: all feet in the air during a turn. A mirrored gait is the same gait
-     backwards with the pairs swapped, so a shift of its phase keeps the planted pair.
+   - Done: all feet in the air while turning round.
+   - Still weak: a jump that is not commanded by a crouch has little anticipation.
 4. Variants for Dance, Wave, Laptop, waking up, Stretch, LookAround, Peek, Happy, then landing
    and idle fidgets; sitting down and falling asleep have one way each so far. Only then can
    `RestExit`, `SleepOrigin`, `SleepToSit` and `sit_from_dance` go.

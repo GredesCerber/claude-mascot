@@ -334,6 +334,8 @@ struct HandOff {
     x: f64,
     /// The pair of legs that steps first; settled by the first step.
     lead: Option<usize>,
+    /// Turned round within this gait, which goes on.
+    about: Option<State>,
     /// Out of a run into a stand.
     brake: bool,
     /// Swung over the rim of a window: the weight comes down on top.
@@ -362,8 +364,9 @@ struct Shown {
     x: f64,
     y: f64,
     gaze: Vec2,
-    /// How far the gait has gone.
+    /// How far the gait has gone, and how many of its cycles that is.
     distance: f64,
+    cycles: f64,
     /// On the way over a rim.
     rim: bool,
     /// The same, drawn by `finish`: at its end the pet is on top.
@@ -374,6 +377,8 @@ impl HandOff {
     fn length(&self, state: State) -> f64 {
         if self.brake {
             run::BRAKE
+        } else if self.about == Some(State::Run) {
+            run::TURN
         } else if self.settle {
             0.34
         } else {
@@ -425,6 +430,11 @@ impl Shown {
             y: p.pos.y,
             gaze: p.gaze,
             distance: p.walk_distance,
+            cycles: match drawn_as(p.state) {
+                _ if creeping(p) => acts::cycles(p, p.rig.crept),
+                State::Run => run::cycles(p),
+                _ => acts::cycles(p, p.walk_distance),
+            },
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
             finish: p.rig.finish.is_some(),
         }
@@ -477,6 +487,8 @@ pub(crate) struct Memory {
     cast: variants::Cast,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
+    /// Shift of the gait in cycles, so that a turn goes on from the same soles.
+    phase: f64,
     /// When and at what height the ground threw the falling body back up.
     bounce: Option<(f64, f64)>,
     /// `squash` at touchdown; the landing outlives the decaying value.
@@ -658,6 +670,9 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     if from.brake {
         return run::brake(from, &old, to, p, p.time - from.at);
     }
+    if from.about == Some(State::Run) {
+        return run::turn(from, &old, to, p, p.time - from.at);
+    }
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
     let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
@@ -684,7 +699,10 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             hand.y = hand.y.min(14.0 * pose.sq + above * left);
         }
     }
-    if grounded || landed {
+    if from.about.is_some() {
+        // The gait itself goes on from these soles, see `acts::reversed`.
+        pose.feet = if u > 0.0 { to.feet } else { old.feet };
+    } else if grounded || landed {
         // Feet that carried weight stay where they are in the world, then
         // step to the new stance one pair after the other. Never a slide.
         let drift = (from.x - p.pos.x) / scale(p) * facing(p);
@@ -969,9 +987,30 @@ impl Memory {
         let Some(mut last) = self.last else { return };
         self.turn(&mut last, facing(p));
         if !self.handed && (last.turned || last.outdated(p)) {
+            let phase = self.phase;
             self.start(&last, last.time, p.state, p.dragging);
+            self.turn_gait(&last, phase, p);
         }
         self.last = Some(last);
+    }
+
+    /// A pet that turns round while it walks or runs keeps a pair of soles on
+    /// the ground: its new gait starts at the step the old one was in.
+    fn turn_gait(&mut self, last: &Shown, phase: f64, p: &Pet) {
+        let gait = last.drawn.state;
+        let Some(from) = self.leaving.as_mut() else {
+            return;
+        };
+        if !last.turned || from.brake || Drawn::of(p) != last.drawn {
+            return;
+        }
+        let (begin, goes_on) = match gait {
+            State::Walk => acts::reversed(p, last.cycles + phase, &from.from),
+            State::Run => (run::reversed(p, &from.from), true),
+            _ => return,
+        };
+        self.phase = begin - last.cycles;
+        from.about = goes_on.then_some(gait);
     }
 
     fn turn(&mut self, last: &mut Shown, side: f64) {
@@ -1002,6 +1041,7 @@ impl Memory {
     fn start(&mut self, last: &Shown, at: f64, next: State, held: bool) {
         let leaves = held || airborne(next) || next == State::Climb;
         self.rest = Some(rest::Rest::after(last, self.rest, next, held));
+        self.phase = 0.0;
         self.lost = drop::lost(last, at, leaves).or(self.lost);
         // The springs go on underneath: leave their share out of the old pose.
         let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
@@ -1012,6 +1052,7 @@ impl Memory {
             at,
             x: last.x,
             lead: None,
+            about: None,
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
