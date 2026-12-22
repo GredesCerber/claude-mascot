@@ -40,6 +40,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Green leaf | 37 | Green instead of red, so that the catalog title stays true; from the head it slips into the hand, and the wind takes it out of there. |
 | Chatterbox | 13 | Rid of the load the pet springs up and knocks the leaking bubble away with its head. |
 | Ghost costume | 12 | The pet in the mirror is the drawn double; the cloth flies up at the end instead of sinking into the floor. |
+| Globe | 30 | The pet turns its back while the ground spins it; the ground is drawn above the floor line. |
 
 ## Replaced tests
 

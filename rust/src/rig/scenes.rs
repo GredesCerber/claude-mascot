@@ -25,6 +25,7 @@ mod error;
 mod fire;
 mod flag;
 mod game;
+mod globe;
 mod headphones;
 mod heart;
 mod hourglass;
@@ -143,6 +144,7 @@ pub(super) const SCENES: &[Scene] = &[
     leaf::SCENE,
     talk::SCENE,
     costume::SCENE,
+    globe::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

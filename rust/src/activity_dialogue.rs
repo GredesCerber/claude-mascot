@@ -212,10 +212,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // examining-green-globe
     &[
-        "Рассмотрю шар поближе!",
-        "Какой круглый и зелёный",
-        "Поверну другой стороной",
-        "Хочу рассмотреть поближе",
+        "Крутись, планетка!",
+        "Там кто-то живёт.",
+        "А кто крутит нашу?",
+        "Эй, там, наверху!",
     ],
     // failed-process-error
     &[
@@ -757,10 +757,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // examining-green-globe
     &[
-        "Let's look at this ball up close!",
-        "So round and green",
-        "I'll turn it around",
-        "I want a closer look",
+        "Spin, little planet!",
+        "Somebody lives up there.",
+        "And who is spinning ours?",
+        "Hello up there!",
     ],
     // failed-process-error
     &[

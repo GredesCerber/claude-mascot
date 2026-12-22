@@ -343,7 +343,7 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         Building,
         "Nobody breathe. The roof is next.",
         "Не дышать. Осталась крыша.",
-        7.1
+        7.0
     ),
     entry!(
         22,
@@ -428,12 +428,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         30,
         "examining-green-globe",
-        "Green orb",
-        "Зелёный шар",
+        "Globe",
+        "Глобус",
         Reflection,
-        "Taking a closer look!",
-        "Рассмотрю шар поближе!",
-        3.7
+        "Spin, little planet!",
+        "Крутись, планетка!",
+        7.0
     ),
     entry!(
         31,
