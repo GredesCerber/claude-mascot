@@ -137,7 +137,7 @@ fn horizontal_floor_throw_rebounds_during_landing_slide() {
 }
 
 #[test]
-fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
+fn running_and_grounded_chase_plant_one_pair_at_a_time_and_fly_between() {
     use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
     let mut renderer = Renderer::new().unwrap();
     for kind in [State::Run, State::Chase] {
@@ -157,17 +157,16 @@ fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
                     p.state = State::Run;
                 }
                 let mut start = None;
-                for frame in 0..23 {
-                    for _ in 0..2 {
-                        p.update(1. / 240., &w);
-                    }
+                let (mut contacts, mut flights) = (0, 0);
+                for frame in 0..160 {
+                    p.update(1. / 240., &w);
                     assert_eq!((p.state, p.pos.y), (kind, 700.));
-                    if frame % 4 != 3 {
+                    // The first step still grows out of standing.
+                    if frame < 60 {
                         continue;
                     }
                     let f = renderer.frame_scaled(&p, false, scale);
-                    let floor = f.pixels.iter().rposition(|&c| c != 0).unwrap() / f.width;
-                    assert!((floor as f64 - (FEET_Y * scale - 1.0)).abs() <= 1.0);
+                    let floor = (FEET_Y * scale).ceil() as usize - 1;
                     let row = &f.pixels[floor * f.width..(floor + 1) * f.width];
                     let paws: Vec<_> = row
                         .iter()
@@ -175,11 +174,16 @@ fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
                         .filter(|&(i, c)| *c != 0 && (i == 0 || row[i - 1] == 0))
                         .map(|(i, _)| p.pos.x + i as f64 - FEET_X * scale)
                         .collect();
-                    assert_eq!(
-                        paws.len(),
-                        2,
+                    assert!(
+                        paws.len() <= 2,
                         "only one pair carries weight through the middle of the stride"
                     );
+                    if paws.len() < 2 {
+                        flights += usize::from(paws.is_empty());
+                        start = None;
+                        continue;
+                    }
+                    contacts += 1;
                     let prior = *start.get_or_insert(paws[0]);
                     assert!(
                         (prior - paws[0]).abs() <= scale + 0.65,
@@ -187,6 +191,7 @@ fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
                         paws[0]
                     );
                 }
+                assert!(contacts > 20 && flights > 5, "{contacts} {flights}");
             }
         }
     }

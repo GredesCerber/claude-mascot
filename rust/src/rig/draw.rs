@@ -6,8 +6,8 @@ use crate::palette::Palette;
 use crate::render::{Canvas, FEET_X, FEET_Y};
 use crate::Vec2;
 
-const CX: i32 = FEET_X as i32;
-const GROUND: i32 = FEET_Y as i32;
+pub(super) const CX: i32 = FEET_X as i32;
+pub(super) const GROUND: i32 = FEET_Y as i32;
 const CELL: i32 = 5;
 /// Body, dark strip and eyes under soot.
 const SOOT: [u32; 3] = [0xFF675D63, 0xFF4C444A, 0xFFF3EDE4];
@@ -335,6 +335,7 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: f64) {
             palette: &palette,
         });
     }
+    super::run::dust(&mut b, p);
     if pose.hidden <= 0.5 {
         let painted = scene.map_or([false; 2], |scene| (scene.hides)(t));
         let angry = p.satisfaction < 30.0;

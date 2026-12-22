@@ -1,0 +1,150 @@
+//! Running and stopping. Same pet, other gait: it leaves the ground twice per
+//! cycle, leans into the way and lets its arms trail.
+use super::acts::{attend, bump, courtesy, ease};
+use super::draw::{px, Brush, CX, GROUND};
+use super::{facing, scale, HandOff, Pose};
+use crate::engine::{Pet, State};
+use crate::Vec2;
+use std::f64::consts::{PI, TAU};
+
+/// Part of the cycle a foot spends on the ground: less than half, so nothing
+/// touches the floor between two steps.
+const STANCE: f64 = 0.34;
+/// Part of the cycle between the two legs of one side.
+const TRAIL: f64 = 0.05;
+/// A run shorter than this has no speed to brake.
+pub(super) const RUN_UP: f64 = 24.0;
+/// Length of a stop: plant, lean against it, close the stance.
+pub(super) const BRAKE: f64 = 0.46;
+
+/// World distance of a full cycle of two strides.
+pub(crate) fn cycle(p: &Pet) -> f64 {
+    [64.0, 59.0, 71.0, 66.0][p.motion_profile()] * scale(p).powf(0.65)
+}
+
+pub(super) fn run(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let length = cycle(p);
+    let reach = STANCE * length / scale(p) / 2.0;
+    let middle = (STANCE + TRAIL) / 2.0;
+    let f = (p.walk_distance / length + middle).rem_euclid(1.0);
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        let late = if i % 2 == 0 { TRAIL } else { 0.0 };
+        let f = (f + 0.5 * (i / 2) as f64 - late).rem_euclid(1.0);
+        *foot = if f < STANCE {
+            // Exactly the ground's speed under the body.
+            Vec2::new(reach * (1.0 - 2.0 * f / STANCE), 0.0)
+        } else {
+            // Kicked up behind, then thrown forward and already moving back
+            // with the ground when it meets it.
+            let v = (f - STANCE) / (1.0 - STANCE);
+            let with_ground = -2.0 * (1.0 - STANCE) / STANCE;
+            let bend = v * (1.0 - v) * (1.0 - 2.0 * v);
+            Vec2::new(
+                reach * (2.0 * ease(v) - 1.0 + with_ground * bend),
+                10.0 * (PI * v.powf(0.8)).sin(),
+            )
+        };
+    }
+    let bounce = [1.0, 1.2, 0.85, 1.05][p.motion_profile()];
+    // 1 on the loaded leg, -1 in the middle of the flight.
+    let step = 2.0 * TAU * (f - middle);
+    pose.y = bounce * (1.4 - 4.4 * step.cos());
+    pose.sq = 1.0 - 0.065 * bounce * (step - 0.35).cos();
+    pose.lean = 0.165 + 0.035 * (step - 1.2).sin();
+    pose.x = 4.0 + 1.2 * step.sin();
+    // The arms are left behind: the rear one streams, the front one is pressed
+    // back against the body. Both come up when the body drops.
+    let late = (step - 0.9).cos();
+    pose.hands = [
+        Vec2::new(3.5 - 1.0 * late, 6.0 + 3.5 * late),
+        Vec2::new(-3.5, -2.5 + 2.5 * late),
+    ];
+    pose.look.x = 3.5;
+    if p.state == State::Chase {
+        pose.open += 0.12;
+    }
+    attend(p, &mut pose);
+    courtesy(p, &mut pose);
+    bump(p, &mut pose);
+    pose
+}
+
+/// Whether leaving a run for `next` takes a braking step.
+pub(super) fn brakes(from: State, distance: f64, next: State) -> bool {
+    from == State::Run && next == State::Idle && distance > RUN_UP
+}
+
+/// The engine stops at once. The feet are thrown ahead and hold, the body
+/// comes down behind them, then both pairs step back under it.
+pub(super) fn brake(from: &HandOff, old: &Pose, to: Pose, p: &Pet, t: f64) -> Pose {
+    let drift = (from.x - p.pos.x) / scale(p) * facing(p);
+    let w = ease(t / 0.13);
+    let mut pose = old.zip(to, |a, b| a + (b - a) * w);
+    let hold = ease(t / 0.12) * (1.0 - ease((t - 0.19) / 0.20));
+    pose.sq -= 0.13 * hold;
+    pose.y -= 4.5 * hold;
+    pose.lean -= 0.20 * hold;
+    pose.x -= 3.0 * hold;
+    pose.hands[0].y += 3.0 * hold;
+    pose.hands[1].x += 3.0 * hold;
+    pose.hands[1].y += 9.0 * hold;
+    let lead = from.lead.unwrap_or(1);
+    for i in 0..4 {
+        let first = i / 2 == lead;
+        let limit = super::STRIDE;
+        let x = old.feet[i].x + drift;
+        let start = Vec2::new(
+            x.clamp(old.feet[i].x.min(-limit), old.feet[i].x.max(limit)),
+            old.feet[i].y.max(0.0),
+        );
+        let braced = [5.0, 6.0, 10.0, 11.0][i];
+        let step = |from: Vec2, to: Vec2, at: f64, len: f64, height: f64| {
+            let u = ((t - at) / len).clamp(0.0, 1.0);
+            let e = ease(u);
+            Vec2::new(
+                from.x + (to.x - from.x) * e,
+                from.y + (to.y - from.y) * e + height * (PI * u).sin(),
+            )
+        };
+        let plant = Vec2::new(braced, 0.0);
+        pose.feet[i] = if t < 0.24 {
+            step(start, plant, if first { 0.0 } else { 0.06 }, 0.10, 2.0)
+        } else {
+            let at = if i / 2 == 1 { 0.24 } else { 0.33 };
+            step(plant, to.feet[i], at, 0.12, 3.0)
+        };
+    }
+    pose
+}
+
+/// What the braking soles push ahead of them.
+pub(super) fn dust(b: &mut Brush<'_>, p: &Pet) {
+    let Some(from) = p.rig.leaving.filter(|from| from.brake) else {
+        return;
+    };
+    if p.state != State::Idle || p.dragging {
+        return;
+    }
+    let t = p.time - from.at;
+    for (at, x, far, high) in [
+        (0.05, 27.0, 12.0, 5.0),
+        (0.08, 33.0, 15.0, 9.0),
+        (0.13, 24.0, 8.0, 3.0),
+    ] {
+        let u = (t - at) / 0.27;
+        if !(0.0..1.0).contains(&u) {
+            continue;
+        }
+        let out = 1.0 - (1.0 - u) * (1.0 - u);
+        let size = if u < 0.2 || u > 0.75 { 2 } else { 4 };
+        let fade = (150.0 * (1.0 - u * u)) as u32;
+        b.rect(
+            CX + px(x + far * out),
+            GROUND - size - px(high * out),
+            size,
+            size,
+            fade << 24 | 0xA59C8E,
+        );
+    }
+}

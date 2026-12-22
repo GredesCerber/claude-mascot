@@ -1,7 +1,8 @@
 //! Target poses of the base states. Pure functions of the pet.
 use super::keys::{sample, Ease::Both};
 use super::{facing, scale, Pose};
-use crate::engine::{corner_ease as ease, Pet, State, GRAVITY};
+pub(super) use crate::engine::corner_ease as ease;
+use crate::engine::{Pet, State, GRAVITY};
 use crate::social::{SocialRole, SIGN_OFF_DURATION};
 use crate::Vec2;
 use std::f64::consts::{PI, TAU};
@@ -37,7 +38,7 @@ fn gaze(p: &Pet) -> Vec2 {
 }
 
 /// Eyes and head follow the engine's gaze in every state.
-fn attend(p: &Pet, pose: &mut Pose) {
+pub(super) fn attend(p: &Pet, pose: &mut Pose) {
     let g = gaze(p);
     pose.look.x = (pose.look.x + g.x * 4.0).clamp(-6.0, 6.0);
     pose.look.y = (pose.look.y + g.y * 3.0).clamp(-4.0, 5.0);
@@ -45,7 +46,7 @@ fn attend(p: &Pet, pose: &mut Pose) {
 }
 
 /// The palm or nod that ends a pair scene, and the nod on returning.
-fn courtesy(p: &Pet, pose: &mut Pose) {
+pub(super) fn courtesy(p: &Pet, pose: &mut Pose) {
     let mut nod = 0.0;
     if let Some(age) = p.returning_nod_age() {
         nod = 0.35 + 0.65 * (PI * age / (2.0 / 12.0)).sin();
@@ -73,7 +74,7 @@ fn courtesy(p: &Pet, pose: &mut Pose) {
 }
 
 /// Compression left over from bumps and strokes, outside of a landing.
-fn bump(p: &Pet, pose: &mut Pose) {
+pub(super) fn bump(p: &Pet, pose: &mut Pose) {
     let s = p.squash.clamp(0.0, 1.0);
     pose.sq *= 1.0 - 0.24 * s;
     pose.y -= 5.0 * s;
@@ -172,12 +173,12 @@ pub(crate) fn cycle(p: &Pet) -> f64 {
     [33.0, 31.0, 38.0, 35.0][p.motion_profile()] * scale(p).powf(0.8)
 }
 
-pub(super) fn walk(p: &Pet) -> Pose {
+pub(super) fn walk(p: &Pet, distance: f64) -> Pose {
     let mut pose = Pose::NEUTRAL;
     let length = cycle(p);
     let reach = STANCE * length / scale(p) / 2.0;
     // Start at mid-stance: one side already stands right, the other is passing.
-    let f = (p.walk_distance / length + (STANCE + TRAIL) / 2.0).rem_euclid(1.0);
+    let f = (distance / length + (STANCE + TRAIL) / 2.0).rem_euclid(1.0);
     for (i, foot) in pose.feet.iter_mut().enumerate() {
         // The two legs of a side step together, the rear one just behind.
         let late = if i % 2 == 0 { TRAIL } else { 0.0 };
@@ -204,7 +205,7 @@ pub(super) fn walk(p: &Pet) -> Pose {
     ];
     pose.look.x = 3.0;
     if p.motion_profile() == 3 {
-        pose.look.x += 1.5 * (TAU * p.walk_distance / length / 3.0).sin();
+        pose.look.x += 1.5 * (TAU * distance / length / 3.0).sin();
     }
     attend(p, &mut pose);
     courtesy(p, &mut pose);

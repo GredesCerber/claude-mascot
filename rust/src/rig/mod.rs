@@ -16,6 +16,7 @@ mod acts;
 mod coffee;
 mod draw;
 mod keys;
+mod run;
 mod scenes;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,8 @@ mod tests;
 #[cfg(test)]
 pub(crate) use acts::cycle;
 pub(crate) use draw::draw;
+#[cfg(test)]
+pub(crate) use run::cycle as run_cycle;
 
 /// Resting toes from the feet anchor, left to right.
 pub(crate) const TOES: [f64; 4] = [-25.0, -15.0, 10.0, 20.0];
@@ -244,7 +247,10 @@ impl Drawn {
             && p.social.is_none()
             && p.pointer_drag_appearance().is_some();
         Self {
-            state: p.state,
+            state: match p.state {
+                _ if creeping(p) => State::Walk,
+                state => drawn_as(state),
+            },
             activity: p.activity.filter(|_| p.state == State::Activity),
             owned: owns(p) || draped,
         }
@@ -263,6 +269,8 @@ struct HandOff {
     x: f64,
     /// The pair of legs that steps first; settled by the first step.
     lead: Option<usize>,
+    /// Out of a run into a stand.
+    brake: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -283,6 +291,35 @@ struct Shown {
     /// The state's own clock: it runs backwards when a scene restarts.
     clock: f64,
     x: f64,
+    /// How far the gait has gone.
+    distance: f64,
+}
+
+impl HandOff {
+    fn length(&self, state: State) -> f64 {
+        if self.brake {
+            run::BRAKE
+        } else {
+            handoff_time(state)
+        }
+    }
+}
+
+/// States with one and the same drawing.
+fn drawn_as(state: State) -> State {
+    match state {
+        State::Approach => State::Walk,
+        State::Chase => State::Run,
+        other => other,
+    }
+}
+
+/// States that run on distance.
+fn gait(state: State) -> bool {
+    matches!(
+        state,
+        State::Walk | State::Approach | State::Run | State::Chase
+    )
 }
 
 impl Shown {
@@ -295,14 +332,16 @@ impl Shown {
             time: p.time,
             clock: p.state_time,
             x: p.pos.x,
+            distance: p.walk_distance,
         }
     }
 
     /// Whether the pet now shows something this picture does not lead to.
     fn outdated(&self, p: &Pet) -> bool {
-        // A walk runs on distance and has no clock to restart.
-        let restarted = p.state_time < self.clock && p.state != State::Walk;
-        self.drawn != Drawn::of(p) || restarted
+        // A gait runs on distance and has no clock to restart.
+        let now = Drawn::of(p);
+        let restarted = p.state_time < self.clock && !gait(now.state);
+        self.drawn != now || restarted
     }
 }
 
@@ -323,6 +362,9 @@ pub(crate) struct Memory {
     sway: Spring,
     /// Vertical lag under the cursor, y up.
     dip: Spring,
+    /// The chase only follows a slow pointer: until when, and how far it went.
+    creep: Option<f64>,
+    crept: f64,
     /// `squash` at touchdown; the landing outlives the decaying value.
     pub(crate) impact: f64,
 }
@@ -349,6 +391,18 @@ fn scale(p: &Pet) -> f64 {
     }
 }
 
+/// After a pointer that moves slower than a run the engine alternates between
+/// a step of the chase and standing. That is one slow walk, not a hundred runs.
+fn creeping(p: &Pet) -> bool {
+    p.rig.creep.is_some_and(|until| p.time < until)
+        && !p.dragging
+        && match p.state {
+            State::Idle => p.chase,
+            State::Chase => p.walk_distance < run::RUN_UP,
+            _ => false,
+        }
+}
+
 /// Whether the rig draws this pet. Everything else keeps its old drawing.
 pub(crate) fn owns(p: &Pet) -> bool {
     if p.dragging {
@@ -364,12 +418,17 @@ pub(crate) fn owns(p: &Pet) -> bool {
         }
     }
     match p.state {
-        State::Idle => {
-            p.balance_pose().is_none() && !p.chase_plant.is_some_and(|plant| plant.active(p.time))
-        }
+        State::Idle => p.balance_pose().is_none(),
         // The first moments after a carry still show the draped body.
         State::Fall => p.pointer_drag_appearance().is_none(),
-        State::Walk | State::Crouch | State::Jump | State::Land | State::Hold => true,
+        State::Walk
+        | State::Approach
+        | State::Run
+        | State::Chase
+        | State::Crouch
+        | State::Jump
+        | State::Land
+        | State::Hold => true,
         State::Activity => scenes::of(p).is_some(),
         _ => false,
     }
@@ -379,9 +438,13 @@ fn target(p: &Pet) -> Pose {
     if !owns(p) {
         return acts::outgoing(p);
     }
+    if creeping(p) {
+        return acts::walk(p, p.rig.crept);
+    }
     match p.state {
         State::Idle => acts::idle(p),
-        State::Walk => acts::walk(p),
+        State::Walk | State::Approach => acts::walk(p, p.walk_distance),
+        State::Run | State::Chase => run::run(p),
         State::Crouch => acts::crouch(p),
         State::Jump | State::Fall => acts::flight(p),
         State::Land => acts::land(p),
@@ -411,7 +474,13 @@ fn inertia(state: State, m: &Memory) -> Pose {
                 );
             }
         }
-        State::Idle | State::Walk | State::Crouch | State::Land => {
+        State::Idle
+        | State::Walk
+        | State::Approach
+        | State::Run
+        | State::Chase
+        | State::Crouch
+        | State::Land => {
             // Standing: the feet hold and the weight carries on.
             let s = soft(m.sway.offset, 8.0);
             d.x = s;
@@ -440,9 +509,13 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     } else {
         from.from
     };
+    if from.brake {
+        return run::brake(from, &old, to, p, p.time - from.at);
+    }
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
-    let grounded = matches!(p.state, State::Idle | State::Walk | State::Crouch);
+    let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
+    let grounded = gait(p.state) || matches!(p.state, State::Idle | State::Crouch);
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
@@ -460,7 +533,13 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
         // step to the new stance one pair after the other. Never a slide.
         let drift = (from.x - p.pos.x) / scale(p) * facing(p);
         // A foot left too far behind is dragged along by its leg.
-        let trail = |x: f64| (x + drift).clamp(x.min(-STRIDE), x.max(STRIDE));
+        // A runner leaves the ground under it too fast to wait for its turn.
+        let (limit, wait) = if running {
+            (24.0, 0.12)
+        } else {
+            (STRIDE, 0.42)
+        };
+        let trail = |x: f64| (x + drift).clamp(x.min(-limit), x.max(limit));
         for i in 0..4 {
             // Touching down means touching: no sole above or under the floor.
             let height = if p.state == State::Land {
@@ -473,8 +552,8 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             let t = ((u - if i / 2 == from.lead.unwrap_or(0) {
                 0.0
             } else {
-                0.42
-            }) / 0.58)
+                wait
+            }) / (1.0 - wait))
                 .clamp(0.0, 1.0);
             let e = corner_ease(t);
             let step = (goal.x - start.x).abs();
@@ -508,7 +587,7 @@ pub(crate) fn pose(p: &Pet) -> Pose {
         now.catch_up(p);
     }
     if let Some(from) = &now.leaving {
-        let u = (p.time - from.at) / handoff_time(p.state);
+        let u = (p.time - from.at) / from.length(p.state);
         if (0.0..1.0).contains(&u) {
             pose = blend(from, pose, p, u);
         }
@@ -539,6 +618,12 @@ pub(crate) fn pins(p: &Pet) -> Pins {
 impl Pet {
     /// Called with the old state still in place.
     pub(crate) fn rig_leave(&mut self, next: State) {
+        if creeping(self) && matches!(next, State::Idle | State::Chase) {
+            return;
+        }
+        if drawn_as(next) == drawn_as(self.state) && !self.dragging && gait(next) {
+            return;
+        }
         // Prefer the picture that was really shown: on a landing the engine has
         // already stopped the fall when it changes the state, and a pair scene
         // may have set another state since.
@@ -571,6 +656,10 @@ impl Pet {
     /// Start of a simulation step.
     pub(crate) fn rig_resume(&mut self) {
         self.rig.carried = Vec2::default();
+        if self.rig.last.is_none() {
+            // The very first step may already change the state.
+            self.rig.last = Some(Shown::of(self));
+        }
         if !std::mem::take(&mut self.rig.paused) {
             return;
         }
@@ -589,6 +678,22 @@ impl Pet {
             return;
         }
         let mut rig = self.rig;
+        let stopped =
+            |last: Shown| last.drawn.state == State::Run && self.state == State::Idle && self.chase;
+        if creeping(self)
+            || rig
+                .last
+                .is_some_and(|l| stopped(l) && l.distance < run::RUN_UP)
+        {
+            if !creeping(self) {
+                rig.crept = 0.0;
+            }
+            // Renewed by every step of the chase.
+            if !creeping(self) || self.state == State::Chase {
+                rig.creep = Some(self.time + 0.25);
+            }
+        }
+        self.rig.creep = rig.creep;
         rig.catch_up(self);
         self.rig = rig;
         let before = self.rig.last.take();
@@ -597,6 +702,9 @@ impl Pet {
         let from = self.rig.pos.replace(self.pos).unwrap_or(self.pos);
         let k = scale(self) * dt;
         let moved = Vec2::new(self.pos.x - from.x, self.pos.y - from.y);
+        if creeping(self) {
+            self.rig.crept += moved.x.abs().min(400.0 * dt);
+        }
         let now = Vec2::new(moved.x * facing(self) / k, -moved.y / k);
         let jump = |v: f64| !v.is_finite() || v.abs() > 6000.0;
         if self.dragging {
@@ -630,7 +738,7 @@ impl Pet {
         if self
             .rig
             .leaving
-            .is_some_and(|from| self.time - from.at > 0.25)
+            .is_some_and(|from| self.time - from.at > from.length(self.state) + 0.05)
         {
             self.rig.leaving = None;
         }
@@ -694,6 +802,7 @@ impl Memory {
             at,
             x: last.x,
             lead: None,
+            brake: run::brakes(last.drawn.state, last.distance, next),
         });
     }
 }

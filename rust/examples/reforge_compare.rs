@@ -174,6 +174,13 @@ struct Clip {
     script: fn(usize, &mut Pet, &mut World),
 }
 
+fn batch(clip: &str) -> &'static str {
+    match clip {
+        "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
+        _ => "b2",
+    }
+}
+
 fn quiet_pet(id: u64, at: Vec2) -> Pet {
     let mut p = Pet::new(id, Skin::Claude, at);
     p.state = State::Idle;
@@ -292,6 +299,51 @@ fn clips() -> Vec<Clip> {
                 }
             },
         },
+        Clip {
+            name: "run",
+            seconds: 5.0,
+            size: (180, 100),
+            area: Rect::new(500.0, 0.0, 600.0, FLOOR),
+            start: Vec2::new(620.0, FLOOR),
+            follow: true,
+            script: |tick, p, _| {
+                // Two runs with a stop, the second one the other way.
+                let t = tick as f64 / 240.0;
+                let go = (0.4..2.0).contains(&t) || (3.0..4.1).contains(&t);
+                if go && p.state != State::Run {
+                    p.facing = if t < 2.5 { 1.0 } else { -1.0 };
+                    p.state = State::Run;
+                    p.state_time = 0.0;
+                } else if !go && p.state == State::Run {
+                    p.state = State::Idle;
+                    p.state_time = 0.0;
+                }
+            },
+        },
+        Clip {
+            name: "chase",
+            seconds: 6.0,
+            size: (180, 110),
+            area: wide,
+            start: Vec2::new(620.0, FLOOR),
+            follow: true,
+            script: |tick, p, w| {
+                // Runs after the pointer, turns on the spot, waits under it,
+                // then follows it in small steps.
+                let t = tick as f64 / 240.0;
+                w.cursor = Vec2::new(
+                    match t {
+                        t if t < 1.6 => 900.0,
+                        t if t < 3.0 => 640.0,
+                        t => 640.0 + 40.0 * (t - 4.2).clamp(0.0, 1.0),
+                    },
+                    if t < 0.4 { -5000.0 } else { FLOOR - 12.0 },
+                );
+                if at(tick, 0.4) {
+                    p.command(Command::Chase, w);
+                }
+            },
+        },
     ]
 }
 
@@ -333,7 +385,7 @@ fn compare(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) 
     let head = 56;
     let panel = (w * 3 + w, head + (h * 3).max(h * 2 + 40));
     let mut gif = Gif::new(
-        &out.join(format!("b1-{}.gif", clip.name)),
+        &out.join(format!("{}-{}.gif", batch(clip.name), clip.name)),
         (panel.0 * 2, panel.1),
     )?;
     play(clip, 1, 1.0, |p| {
@@ -372,7 +424,7 @@ fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -
     }
     let size = (clip.size.0 * 2, clip.size.1 * 2);
     let mut gif = Gif::new(
-        &out.join(format!("b1-scales-{}.gif", clip.name)),
+        &out.join(format!("{}-scales-{}.gif", batch(clip.name), clip.name)),
         (size.0 * 2, size.1 * 2),
     )?;
     for n in 0..runs[0].len() {
@@ -441,6 +493,7 @@ fn cost(renderers: &mut [Renderer; 2]) {
     for (name, state) in [
         ("idle", State::Idle),
         ("walk", State::Walk),
+        ("run", State::Run),
         ("coffee", State::Activity),
     ] {
         let mut p = quiet_pet(1, Vec2::new(960.0, FLOOR));
@@ -458,7 +511,7 @@ fn cost(renderers: &mut [Renderer; 2]) {
                 let mut check = 0;
                 let count = 800;
                 for n in 0..count {
-                    if state == State::Walk {
+                    if matches!(state, State::Walk | State::Run) {
                         // Its phase is private: let the pet really walk.
                         pet.state = state;
                         pet.update(1.0 / 60.0, &world);
@@ -514,7 +567,7 @@ fn main() -> Result<()> {
         temperaments(&clips[0], out, &mut renderers)?;
     }
     if want("scales") {
-        for name in ["walk", "jump"] {
+        for name in ["walk", "jump", "run"] {
             let clip = clips.iter().find(|clip| clip.name == name).unwrap();
             scales(clip, out, &font, &mut renderers)?;
         }

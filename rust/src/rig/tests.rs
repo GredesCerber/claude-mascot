@@ -33,9 +33,12 @@ fn picture(p: &Pet) -> Canvas {
     c
 }
 
-const OWNED: [State; 8] = [
+const OWNED: [State; 11] = [
     State::Idle,
     State::Walk,
+    State::Approach,
+    State::Run,
+    State::Chase,
     State::Crouch,
     State::Jump,
     State::Fall,
@@ -324,13 +327,19 @@ fn a_planted_foot_does_not_move_in_the_world() {
 
 #[test]
 fn a_foot_holds_its_place_through_a_whole_contact() {
-    for scale in [0.75, 1.0, 2.0, 3.0] {
-        let mut p = pet(State::Walk);
+    for (scale, gait) in [0.75, 1.0, 2.0, 3.0]
+        .into_iter()
+        .flat_map(|scale| [(scale, State::Walk), (scale, State::Run)])
+    {
+        let mut p = pet(gait);
+        p.pos.x = 300.0;
         p.display_scale = scale;
         let w = world();
         let mut planted = [None; 4];
         let mut contacts = 0;
         for _ in 0..960 {
+            // Neither a decision to stop nor to turn.
+            (p.state, p.facing) = (gait, 1.0);
             p.update(STEP, &w);
             let pose = pose(&p);
             for (i, start) in planted.iter_mut().enumerate() {
@@ -776,7 +785,10 @@ fn pair_scenes_never_show_a_pose_for_one_step() {
                         now.1
                     );
                 }
-                *before = now;
+                // A tag passes through a state that lasts a single step.
+                if now.2 || p.state_time > STEP {
+                    *before = now;
+                }
             }
         }
         assert_eq!(c.stats.completed, 1);
@@ -944,5 +956,116 @@ fn pinned_parts_stay_put_whatever_the_body_does() {
         assert_eq!(ink(&c, -30.0, -4.0), 0);
         assert_ne!(ink(&c, 3.0, -61.0), 0);
         assert_eq!(ink(&c, 3.0, -62.0), 0);
+    }
+}
+
+#[test]
+fn a_run_flies_leans_and_is_not_a_fast_walk() {
+    let w = world();
+    let mut seen = Vec::new();
+    for gait in [State::Walk, State::Run] {
+        let mut p = pet(gait);
+        p.pos.x = 300.0;
+        let (mut flight, mut lean) = (0, 0.0);
+        for _ in 0..720 {
+            (p.state, p.facing) = (gait, 1.0);
+            p.update(STEP, &w);
+            if p.state != gait {
+                continue;
+            }
+            let pose = pose(&p);
+            flight += usize::from(pose.feet.iter().all(|foot| foot.y > 1.0));
+            lean += pose.lean / 720.0;
+        }
+        seen.push((flight, lean));
+    }
+    // The step out of a stop may lift both pairs for a moment.
+    assert!(seen[0].0 < 10, "{seen:?}");
+    assert!(seen[1].0 > 60, "{seen:?}");
+    assert!(seen[1].1 > 1.8 * seen[0].1, "{seen:?}");
+}
+
+/// A chase after a pointer on the floor; `at` moves it, `see` gets every step.
+fn chase(scale: f64, at: impl Fn(usize) -> f64, mut see: impl FnMut(&Pet, usize)) {
+    let mut w = world();
+    let mut p = pet(State::Idle);
+    p.display_scale = scale;
+    p.pos.x = 600.0;
+    w.cursor = Vec2::new(at(0), FLOOR - 12.0);
+    p.command(Command::Chase, &w);
+    for tick in 0..960 {
+        w.cursor.x = at(tick);
+        p.update(STEP, &w);
+        see(&p, tick);
+    }
+}
+
+#[test]
+fn a_chase_turns_and_stops_without_a_pop_or_a_slide() {
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        let mut before: Option<(Pose, f64)> = None;
+        let mut planted: [Option<f64>; 4] = [None; 4];
+        let mut stops = 0;
+        let turn = |tick| if tick < 400 { 1000.0 } else { 700.0 };
+        chase(scale, turn, |p, tick| {
+            let now = shown(p);
+            if let Some(before) = before.replace(now) {
+                assert!(
+                    pop(before, now) < 4.5,
+                    "{scale} {tick}: {}",
+                    pop(before, now)
+                );
+            }
+            stops += usize::from(p.rig.leaving.is_some_and(|from| from.brake));
+            for (n, start) in planted.iter_mut().enumerate() {
+                let i = if p.facing < 0.0 { 3 - n } else { n };
+                if now.0.feet[i].y > 0.3 {
+                    *start = None;
+                    continue;
+                }
+                let x = p.pos.x + (TOES[i] + 2.5 + now.0.feet[i].x) * p.facing * scale;
+                let slip = (x - *start.get_or_insert(x)).abs();
+                assert!(
+                    slip <= 1.0_f64.max(0.7 * scale),
+                    "{scale} {tick} leg {i}: {slip}"
+                );
+            }
+        });
+        assert!(stops > 60, "{stops}");
+    }
+}
+
+#[test]
+fn a_slow_pointer_is_followed_by_a_walk() {
+    for speed in [12.0, 40.0, 90.0] {
+        let mut before: Option<(Pose, f64)> = None;
+        let mut steps = 0;
+        let mut lifted = false;
+        chase(
+            1.0,
+            |tick| 600.0 + speed * tick as f64 / 240.0,
+            |p, tick| {
+                let now = shown(p);
+                if let Some(before) = before.replace(now) {
+                    assert!(
+                        pop(before, now) < 3.0,
+                        "{speed} {tick}: {}",
+                        pop(before, now)
+                    );
+                }
+                for foot in now.0.feet {
+                    assert!(foot.x.abs() <= STRIDE && (-0.01..12.0).contains(&foot.y));
+                }
+                let up = now.0.feet[0].y > 1.0;
+                steps += usize::from(up && !lifted);
+                lifted = up;
+            },
+        );
+        // Four seconds of travel, one step of this foot per cycle.
+        let cycles = (speed * 4.0 / cycle(&pet(State::Walk))) as usize;
+        assert!(
+            (cycles..=cycles + 3).contains(&steps),
+            "{speed}: {steps} {cycles}"
+        );
     }
 }

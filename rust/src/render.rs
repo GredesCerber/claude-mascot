@@ -2857,8 +2857,12 @@ mod tests {
                 p.update(0.05, &world);
             }
         }
-        assert!(tops[1] < tops[0]);
-        assert_eq!(tops[2], tops[0]);
+        // The first picture still shows the run it stops from.
+        let mut c = Canvas::new(WIDTH, HEIGHT);
+        draw_claude(&mut c, &Pet::new(1, Skin::Claude, p.pos));
+        let standing = c.pixels.iter().position(|&v| v != 0).unwrap() / WIDTH;
+        assert!(tops[1] < standing);
+        assert_eq!(tops[2], standing);
     }
 
     #[test]
@@ -2939,7 +2943,12 @@ mod tests {
                 let canvas = renderer.frame(&pet, false);
                 let top = canvas.pixels.iter().position(|&c| c != 0).unwrap() / WIDTH;
                 let bottom = canvas.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
-                assert_eq!(bottom, FEET_Y as usize - 1, "{state:?} at {t}");
+                if state == State::Run {
+                    // It leaves the ground, but not by much.
+                    assert!((FEET_Y as usize - 7..FEET_Y as usize).contains(&bottom));
+                } else {
+                    assert_eq!(bottom, FEET_Y as usize - 1, "{state:?} at {t}");
+                }
                 for y in top..=bottom {
                     assert!(
                         canvas.pixels[y * WIDTH..(y + 1) * WIDTH]
@@ -2954,6 +2963,9 @@ mod tests {
                 // Continuous, but still only a breath or a step's worth.
                 let range = tops.last().unwrap() - tops.first().unwrap();
                 assert!((1..=8).contains(&range), "{state:?}: {tops:?}");
+            } else if state == State::Run {
+                let range = tops.last().unwrap() - tops.first().unwrap();
+                assert!((8..=20).contains(&range), "{state:?}: {tops:?}");
             } else {
                 assert_eq!(tops.len(), 2, "{state:?}");
             }
@@ -2970,13 +2982,8 @@ mod tests {
                 pet.facing = facing;
                 for scale in [0.75, 1.0, 3.0] {
                     pet.display_scale = scale;
-                    // The two gaits have their contacts at different distances.
-                    let samples = if state == State::Walk {
-                        let step = crate::rig::cycle(&pet) / 4.0;
-                        [(step, 4), (2.0 * step, 2), (3.0 * step, 4), (4.0 * step, 2)]
-                    } else {
-                        [(2.0, 4), (10.0, 2), (18.0, 4), (26.0, 2)]
-                    };
+                    let step = crate::rig::cycle(&pet) / 4.0;
+                    let samples = [(step, 4), (2.0 * step, 2), (3.0 * step, 4), (4.0 * step, 2)];
                     let mut top_start = None;
                     for (distance, ground_paws) in samples {
                         pet.sampled_walk_distance = distance;
@@ -3085,8 +3092,9 @@ mod tests {
         pet.command(crate::engine::Command::Chase, &world);
         pet.state = State::Chase;
         pet.facing = direction;
-        pet.walk_distance = 10.;
-        pet.sampled_walk_distance = 10.;
+        // One loaded pair, after a full cycle.
+        pet.walk_distance = crate::rig::run_cycle(&pet) + 4.;
+        pet.sampled_walk_distance = pet.walk_distance;
         (pet, world)
     }
 
@@ -3102,7 +3110,7 @@ mod tests {
             pet.update(1. / 240., &world);
             assert_eq!((pet.state, pet.pos), (State::Idle, position));
             assert_eq!(chase_floor_centers(&mut renderer, &pet), before);
-            for _ in 0..49 {
+            for _ in 0..120 {
                 pet.update(1. / 240., &world);
             }
             assert_eq!((pet.state, pet.pos), (State::Idle, position));
