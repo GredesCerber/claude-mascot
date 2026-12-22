@@ -1,6 +1,6 @@
 # Working files of the reforge
 
-Only on the branch `reforge-cloud`; this folder is removed before the branch is merged.
+Only on the reforge branches; this folder is removed before anything is merged into `main`.
 
 - `proto/scenes.py`, `proto/scenes2.py`: the approved prototypes of the scenes
   (`python3 scenes.py heart` writes a GIF and a sheet of frames to `gif/`; needs numpy, Pillow
@@ -11,3 +11,6 @@ Only on the branch `reforge-cloud`; this folder is removed before the branch is 
 - `NOTES.md`: progress, decisions, what still looks weak.
 - `port.py`: turns exported frames into `gif/p-<name>.gif` and its sheet; `proto/totable.py`
   writes the Rust acting table from a prototype scene.
+- `proto/social.py`: prototypes of what two pets do together, three greetings and three
+  high-fives (`python3 social.py list`, `python3 social.py five-miss`); `rig.py` and `cur.py`
+  belong to it.

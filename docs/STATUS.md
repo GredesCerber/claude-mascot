@@ -7,15 +7,17 @@ Updated: 2026-12-23
 All animation is redone for the same character, and 78 scenes become 41 (owner,
 2026-12-22). Decisions, scene list, design, batches and open work: [reforge.md](reforge.md).
 
-- On `reforge`, green on Windows and Linux (CI on 31fc43a): batches 1 and 2, sitting,
-  sleeping, four ways over the rim of a window, and the scenes Coffee, Detective,
-  Headphones, Barbell, Ninja and Wizard. The owner has the GIFs of all of it except
-  Headphones and has not commented on the new climbs yet.
-- Next on `reforge`: faults of batches 1 and 2, the engine follows the finish of a climb,
-  then Dance, Wave, Laptop, Stretch, LookAround, Peek and Happy with variants.
-- The remaining scenes are ported on `reforge-cloud` (prototypes, drafts and notes in its
-  `reforge-work/`, removed before the merge). That branch owns `rust/src/rig/scenes*`,
-  `activities.rs` and `activity_dialogue.rs`.
+- On `reforge`: batches 1 and 2 with their faults fixed, sitting, sleeping, four ways over
+  the rim of a window, and all 41 scenes (merged from `reforge-cloud`). The owner accepted
+  the climbs, sitting and sleeping on 2026-12-23 and has the GIFs of everything else.
+- In work on `reforge`: the engine follows the finish of a climb, then Dance, Wave, Laptop,
+  Stretch, LookAround, Peek and Happy with variants.
+- In work on `reforge-social` (cloud session, owner's request of 2026-12-23): batch 4, what
+  the pets do together, and the tower. It owns `rust/src/rig/social*`.
+- `reforge-work/` holds prototypes, notes and GIFs (26 MB). Remove it and squash the merge
+  before anything goes to `main`, so that they stay out of its history.
+- `life_cycle_roams_rests_naps_and_roams_again` depends on luck: any new length of a scene can
+  break it. It needs several seeds or a walk without scenes (`reforge-work/NOTES.md`).
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
