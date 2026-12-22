@@ -1,24 +1,26 @@
 # Status
 
-Updated: 2026-12-22
+Updated: 2026-12-23
 
 ## Current goal: reforge (branch `reforge`)
 
-Scene 39 (Headphones, 7.2 s) is ported locally on `reforge-scenes-astra`. Its slug remains `in-constant-loop`.
-The local merge from `reforge-scenes` keeps its shared tools and registers Coffee,
-Detective, Headphones, Barbell, Ninja and Wizard. The conflict in `rust/src/rig/scenes.rs`
-is resolved in the working tree and still needs staging.
-
 All animation is redone for the same character, and 78 scenes become 41 (owner,
-2026-12-22). Decisions, scene list, design and batches: [reforge.md](reforge.md). State:
-batch 1 (rig, Idle, Walk, Crouch, Jump, Fall, Land, Hold, Coffee) is on the branch, reviewed
-and fixed; the owner has the before/after GIFs and has not answered yet. The 11 other main
-scenes exist as Python prototypes (`reforge/proto/scenes.py` in the work folder, GIFs
-`reforge/gif/s-*.gif`), also waiting for the owner's opinion. Next: batch 2 (run, chase,
-approach, climb, ledge, drag, thrown, dizzy), after the usage reset on 2026-12-24 21:00.
-The permission to merge
-green PRs does not cover this work: `main` only after the owner approves the GIFs, a
-release only with a separate "да".
+2026-12-22). Decisions, scene list, design, batches and open work: [reforge.md](reforge.md).
+
+- On `reforge`, green on Windows and Linux (CI on 31fc43a): batches 1 and 2, sitting,
+  sleeping, four ways over the rim of a window, and the scenes Coffee, Detective,
+  Headphones, Barbell, Ninja and Wizard. The owner has the GIFs of all of it except
+  Headphones and has not commented on the new climbs yet.
+- Next on `reforge`: faults of batches 1 and 2, the engine follows the finish of a climb,
+  then Dance, Wave, Laptop, Stretch, LookAround, Peek and Happy with variants.
+- The remaining scenes are ported on `reforge-cloud` (prototypes, drafts and notes in its
+  `reforge-work/`, removed before the merge). That branch owns `rust/src/rig/scenes*`,
+  `activities.rs` and `activity_dialogue.rs`.
+- Linux builds and tests everything except the Win32 host, so CI on a push is the full check
+  when the local machine is short of memory.
+
+The permission to merge green PRs does not cover this work: `main` only after the owner
+approves the GIFs, a release only with a separate "да".
 
 ## Portfolio batch (done except the open issues)
 

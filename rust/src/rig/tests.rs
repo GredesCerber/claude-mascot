@@ -436,7 +436,7 @@ fn states_hand_over_without_a_pop_and_limbs_stay_attached() {
 }
 
 #[test]
-fn a_landing_compresses_at_once_rebounds_and_settles() {
+fn a_landing_compresses_rebounds_and_settles() {
     let w = world();
     let mut heights = Vec::new();
     for drop in [30.0, 330.0] {
@@ -446,13 +446,20 @@ fn a_landing_compresses_at_once_rebounds_and_settles() {
             p.update(STEP, &w);
         }
         let first = pose(&p).sq;
-        let (mut low, mut high) = (first, first);
-        for _ in 0..120 {
+        let (mut low, mut high, mut lowest) = (first, 0.0_f64, 0);
+        for tick in 1..=120 {
             p.update(STEP, &w);
             let sq = pose(&p).sq;
-            (low, high) = (low.min(sq), high.max(sq));
+            if sq < low {
+                (low, lowest) = (sq, tick);
+            }
+            if tick > 30 {
+                high = high.max(sq);
+            }
         }
-        assert!(first < 1.0 && low < first && high > 1.0);
+        // Down in about three pictures of 20 ms: neither at once nor late.
+        assert!((10..=18).contains(&lowest), "{lowest}");
+        assert!(low < 1.0 && high > 1.0);
         assert!((pose(&p).sq - 1.0).abs() < 0.01);
         heights.push(low);
     }
@@ -1231,7 +1238,7 @@ fn a_tumble_follows_the_angle_of_the_engine() {
     let mut angles = std::collections::BTreeSet::new();
     while p.state != State::Dizzy {
         p.update(STEP, &w);
-        let (angle, press, _) = turn(&p);
+        let Turn { angle, press, .. } = turn(&p);
         let off = (angle - p.tilt).rem_euclid(std::f64::consts::TAU);
         assert!(off.min(std::f64::consts::TAU - off) <= std::f64::consts::PI / 48.0 + 1e-9);
         assert!((0.6..=1.0).contains(&press));
@@ -1823,4 +1830,329 @@ fn legs_hang_over_a_rim_and_come_back_up() {
     });
     assert!(swing > 4.0);
     assert!(last.0.feet.iter().all(|foot| foot.y.abs() < 0.01));
+}
+
+/// Rows of the painted body: first, and one past the last.
+fn rows(c: &Canvas) -> (usize, usize) {
+    let full = |row: &[u32]| row.iter().any(|pixel| pixel >> 24 == 255);
+    let seen = || c.pixels.chunks(c.width).map(full);
+    (
+        seen().position(|row| row).unwrap(),
+        c.height - seen().rev().position(|row| row).unwrap(),
+    )
+}
+
+/// A hard fall: a thrown pet rolls over on the ground, one that only falls
+/// (`State::Fall`) bounces off it upright first.
+fn toss(from: State, scale: f64, mut see: impl FnMut(&Pet, usize)) {
+    let w = world();
+    let mut p = pet(from);
+    p.display_scale = scale;
+    p.pos.y = FLOOR - 200.0;
+    p.vel = Vec2::new(-420.0, -1500.0);
+    for tick in 0..900 {
+        p.update(STEP, &w);
+        see(&p, tick);
+        if p.state == State::Idle {
+            return;
+        }
+    }
+}
+
+#[test]
+fn a_bounce_is_seen_on_the_ground_and_flattened() {
+    let mut renderer = Renderer::new().unwrap();
+    for (from, scale) in [State::Thrown, State::Fall]
+        .into_iter()
+        .flat_map(|from| [0.75, 1.0, 2.0, 3.0].map(|scale| (from, scale)))
+    {
+        // Tick of the last contact, height and stretch of the body before it.
+        let mut hit = None;
+        let (mut bounces, mut falling) = (0, 0.0);
+        let mut before = (0.0, 0.0, 1.0);
+        toss(from, scale, |p, tick| {
+            let c = renderer.frame(p, false);
+            let (top, bottom) = rows(c);
+            // From the ground, in sprite pixels.
+            let low = (FLOOR - p.pos.y) / scale + FEET_Y - bottom as f64;
+            let tall = (bottom - top) as f64;
+            if p.state == State::Thrown && falling > 200.0 && p.vel.y < 0.0 {
+                hit = Some((tick, before.1, before.2));
+                bounces += 1;
+            }
+            falling = p.vel.y;
+            assert!(low > -1.6, "{scale} {tick}: {low} under the ground");
+            if let Some((at, height, sq)) = hit.filter(|_| p.state == State::Thrown) {
+                let age = tick - at;
+                if age <= 8 {
+                    // As long as the window has room below: a small pet
+                    // that hits hard is off a little earlier.
+                    let late = ((FLOOR - p.pos.y) / scale - 22.0).max(0.0);
+                    assert!(
+                        (low - late).abs() < 1.6,
+                        "{scale} {tick} +{age}: {low} {late}"
+                    );
+                    assert!(age > 4 || late == 0.0, "{scale} +{age}: {late}");
+                    // A turned body is taller again, however flat.
+                    if age <= 2 {
+                        assert!(tall < 0.95 * height, "{scale} +{age}: {tall} {height}");
+                    }
+                    let flat = turn(p).press * pose(p).sq;
+                    assert!(flat < 0.9 * sq, "{scale} +{age}: {flat} {sq}");
+                } else if age <= 30 {
+                    // Then up, without a jump.
+                    let up: f64 = low - before.0;
+                    assert!(up.abs() < 6.5, "{scale} {tick} +{age}: {up}");
+                }
+                let real = (FLOOR - p.pos.y) / scale;
+                if age == 24 && real > 8.0 {
+                    assert!(low > 0.5 * real, "{scale} +{age}: {low} {real}");
+                }
+            }
+            before = (low, tall, pose(p).sq);
+        });
+        assert!(bounces >= 1, "{scale}: {bounces}");
+    }
+}
+
+#[test]
+fn the_middle_of_a_landing_tumbler_never_jumps_aside() {
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        // Where the middle was in the last five steps, one picture.
+        let mut before = Vec::new();
+        let (mut worst, mut landed): (f64, f64) = (0.0, 0.0);
+        toss(State::Thrown, scale, |p, _| {
+            let tumbling = p.is_tumbling() || p.state == State::Dizzy;
+            if !tumbling || p.tilt.abs() < 0.3 {
+                before.clear();
+                return;
+            }
+            // Middle of the painted mass.
+            let c = renderer.frame(p, false);
+            let (mut sum, mut n) = (0.0, 0.0);
+            for (i, pixel) in c.pixels.iter().enumerate() {
+                if pixel >> 24 == 255 {
+                    sum += (i % c.width) as f64;
+                    n += 1.0;
+                }
+            }
+            // Without the way of the engine, which is smooth.
+            before.push(sum / n);
+            if before.len() > 6 {
+                before.remove(0);
+            }
+            if p.state == State::Dizzy {
+                landed = landed.max(p.tilt.abs());
+                worst = worst.max((before[before.len() - 1] - before[0]).abs());
+            }
+        });
+        assert!(landed > 1.0, "{scale}: lands on its feet at {landed}");
+        assert!(worst < 5.0, "{scale}: {worst} px aside in one picture");
+    }
+}
+
+#[test]
+fn a_jump_lands_on_the_floor_and_sinks_over_several_pictures() {
+    let w = world();
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 2.0, 3.0] {
+        for fall in [None, Some(330.0)] {
+            // The pictures of the comparison clips, at every possible phase.
+            for phase in 0..5 {
+                let mut p = pet(State::Idle);
+                p.display_scale = scale;
+                match fall {
+                    None => p.jump(),
+                    Some(height) => {
+                        p.state = State::Fall;
+                        p.pos.y -= height;
+                    }
+                }
+                let mut before: Option<f64> = None;
+                let (mut landed, mut speed) = (0, 0.0_f64);
+                for tick in 0..400 {
+                    p.update(STEP, &w);
+                    speed = speed.max(p.vel.y);
+                    if !airborne(p.state) {
+                        landed += 1;
+                    }
+                    if tick % 5 != phase || landed > 60 {
+                        continue;
+                    }
+                    let c = renderer.frame(&p, false);
+                    let (top, bottom) = rows(c);
+                    let floor = (FLOOR - p.pos.y) / scale + FEET_Y;
+                    assert!(
+                        bottom as f64 <= floor + 0.6,
+                        "{scale} {tick} {:?}: soles {} under the floor",
+                        p.state,
+                        bottom as f64 - floor
+                    );
+                    let top = floor - top as f64;
+                    // The push at the start is another matter.
+                    let falls = p.vel.y > 100.0 || landed > 0;
+                    if let Some(old) = before.replace(top).filter(|_| falls) {
+                        // As fast as the fall itself; a big pet falls slowly
+                        // for its size and is allowed to sink faster.
+                        let fallen = (speed * 5.0 * STEP / scale + 5.0).max(18.0);
+                        assert!(
+                            old - top < fallen,
+                            "{scale} {tick} {:?}: {} px in one picture",
+                            p.state,
+                            old - top
+                        );
+                    }
+                }
+                assert!(landed > 60);
+            }
+        }
+    }
+}
+
+/// Both soles of a side on the ground.
+fn planted(pose: &Pose) -> bool {
+    [0, 2]
+        .iter()
+        .any(|&i| pose.feet[i].y < 0.3 && pose.feet[i + 1].y < 0.3)
+}
+
+#[test]
+fn a_walk_turns_on_a_planted_pair() {
+    let w = world();
+    for (id, scale) in (1..=4).flat_map(|id| [0.75, 1.0, 2.0, 3.0].map(|scale| (id, scale))) {
+        // A turn at any moment of the cycle.
+        for n in 0..12 {
+            let mut p = pet(State::Walk);
+            (p.id, p.display_scale, p.facing) = (id, scale, 1.0);
+            // No decision of its own to stop.
+            p.state_duration = 1000.0;
+            let begin = cycle(&p) * (1.0 + f64::from(n) / 12.0);
+            let mut before = None;
+            let mut since = 0;
+            for tick in 0..1000 {
+                p.state = State::Walk;
+                if p.walk_distance >= begin {
+                    p.facing = -1.0;
+                    since += 1;
+                }
+                p.update(STEP, &w);
+                let now = shown(&p);
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(far < 2.0, "{id} {scale} {n} {tick}: {far}");
+                }
+                if (1..=60).contains(&since) {
+                    assert!(
+                        planted(&now.0),
+                        "{id} {scale} {n} +{since}: {:?}",
+                        now.0.feet
+                    );
+                }
+            }
+            assert!(since > 60);
+        }
+    }
+}
+
+/// Room between the hind and the front pair of soles.
+fn gap(pose: &Pose) -> f64 {
+    let at = |i: usize| TOES[i] + pose.feet[i].x;
+    at(2).min(at(3)) - at(0).max(at(1))
+}
+
+#[test]
+fn a_run_turns_with_a_push_from_the_ground() {
+    let w = world();
+    let mut faults = Vec::new();
+    for (id, scale) in (1..=4).flat_map(|id| [0.75, 1.0, 2.0, 3.0].map(|scale| (id, scale))) {
+        for n in 0..12 {
+            let mut p = pet(State::Run);
+            (p.id, p.display_scale, p.facing) = (id, scale, 1.0);
+            // No decision of its own to stop.
+            p.state_duration = 1000.0;
+            p.pos.x = 600.0;
+            let begin = run_cycle(&p) * (1.0 + f64::from(n) / 12.0);
+            // In full run the pairs may pass each other by a pixel or two.
+            let usual = (0..100).fold(99.0_f64, |least, n| {
+                let mut p = p.clone();
+                p.walk_distance = run_cycle(&p) * f64::from(n) / 100.0;
+                least.min(gap(&target(&p)))
+            });
+            let mut before: Option<(Pose, f64)> = None;
+            let mut spot: [Option<f64>; 4] = [None; 4];
+            let (mut since, mut low) = (0, 1.0_f64);
+            for tick in 0..700 {
+                p.state = State::Run;
+                if p.walk_distance >= begin {
+                    p.facing = -1.0;
+                    since += 1;
+                }
+                p.update(STEP, &w);
+                let now = shown(&p);
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(far < 4.5, "{id} {scale} {n} {tick} +{since}: {far}");
+                }
+                for (i, spot) in spot.iter_mut().enumerate() {
+                    let i = if p.facing < 0.0 { 3 - i } else { i };
+                    if now.0.feet[i].y > 0.3 {
+                        *spot = None;
+                        continue;
+                    }
+                    let x = p.pos.x + (TOES[i] + 2.5 + now.0.feet[i].x) * p.facing * scale;
+                    let slip = (x - *spot.get_or_insert(x)).abs();
+                    assert!(
+                        slip <= 1.0_f64.max(0.7 * scale),
+                        "{id} {scale} {n} +{since}: {slip}"
+                    );
+                }
+                // One pair stands from the first picture on until the run goes
+                // on, and the pairs do not meet under the belly.
+                if (1..=62).contains(&since) {
+                    // It may turn in the middle of such a step: then the legs
+                    // are apart after two pictures.
+                    let apart = (12..=45).contains(&since);
+                    let least = if apart { 0.0 } else { usual - 0.1 };
+                    let gap = gap(&now.0);
+                    if gap <= least {
+                        faults.push(format!(
+                            "{id} {scale} {n} +{since}: gap {gap:.1} {least:.1}"
+                        ));
+                    }
+                    low = low.min(now.0.sq);
+                }
+                if (6..=36).contains(&since) && !planted(&now.0) {
+                    faults.push(format!("{id} {scale} {n} +{since}: in the air"));
+                }
+            }
+            assert!(low < 0.94, "{id} {scale} {n}: {low}");
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{}: {:#?}",
+        faults.len(),
+        &faults[..faults.len().min(40)]
+    );
+}
+
+#[test]
+fn a_run_clears_the_ground_and_keeps_its_front_paws_in_sight() {
+    for id in 1..=4 {
+        let mut p = pet(State::Run);
+        p.id = id;
+        let length = run_cycle(&p);
+        let mut clear: f64 = 0.0;
+        for n in 0..200 {
+            p.walk_distance = length * f64::from(n) / 200.0;
+            let pose = pose(&p);
+            clear = clear.max(pose.feet.iter().fold(99.0, |low, foot| foot.y.min(low)));
+            for (foot, toe) in pose.feet.iter().zip(TOES).skip(2) {
+                let belly = LEG + pose.y - 0.85 * pose.lean * (toe + 2.5);
+                assert!(belly - foot.y > 4.9, "{id} {n}: {} {belly}", foot.y);
+            }
+        }
+        assert!((4.5..9.0).contains(&clear), "{id}: {clear}");
+    }
 }

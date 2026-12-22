@@ -1,5 +1,8 @@
 //! Target poses of the base states. Pure functions of the pet.
-use super::keys::{sample, Ease::Both};
+use super::keys::{
+    sample,
+    Ease::{Both, Out},
+};
 use super::{facing, scale, Pose};
 pub(super) use crate::engine::corner_ease as ease;
 use crate::engine::{BalancePace, Pet, State, GRAVITY};
@@ -219,24 +222,51 @@ pub(crate) fn cycle(p: &Pet) -> f64 {
     [33.0, 31.0, 38.0, 35.0][p.motion_profile()] * scale(p).powf(0.8)
 }
 
-pub(super) fn walk(p: &Pet, distance: f64) -> Pose {
-    let mut pose = Pose::NEUTRAL;
-    let length = cycle(p);
-    let reach = STANCE * length / scale(p) / 2.0;
+/// Cycles of the walk after this distance, before any shift.
+pub(super) fn cycles(p: &Pet, distance: f64) -> f64 {
     // Start at mid-stance: one side already stands right, the other is passing.
-    let f = (distance / length + (STANCE + TRAIL) / 2.0).rem_euclid(1.0);
-    for (i, foot) in pose.feet.iter_mut().enumerate() {
+    distance / cycle(p) + (STANCE + TRAIL) / 2.0
+}
+
+/// Half the way of a sole under the body.
+fn reach(p: &Pet) -> f64 {
+    STANCE * cycle(p) / scale(p) / 2.0
+}
+
+/// The four feet at one moment of the cycle.
+fn steps(f: f64, reach: f64) -> [Vec2; 4] {
+    std::array::from_fn(|i| {
         // The two legs of a side step together, the rear one just behind.
         let late = if i % 2 == 0 { TRAIL } else { 0.0 };
         let f = (f + 0.5 * (i / 2) as f64 - late).rem_euclid(1.0);
-        *foot = if f < STANCE {
+        if f < STANCE {
             // Exactly the ground's speed under the body.
             Vec2::new(reach * (1.0 - 2.0 * f / STANCE), 0.0)
         } else {
             let v = (f - STANCE) / (1.0 - STANCE);
             Vec2::new(reach * (2.0 * ease(v) - 1.0), 6.5 * (PI * v).sin())
-        };
-    }
+        }
+    })
+}
+
+/// Where a walk goes on after turning round, and whether `old`, the last
+/// picture seen from the new side, really was a step of it. A mirrored step is
+/// the same step backwards with the pairs swapped, so every sole has its place
+/// in the new cycle too, the planted ones on the spot.
+pub(super) fn reversed(p: &Pet, cycles: f64, old: &Pose) -> (f64, bool) {
+    let begin = STANCE + TRAIL - 0.5 - cycles;
+    let same = steps(begin, reach(p))
+        .iter()
+        .zip(&old.feet)
+        .all(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < 0.5);
+    (begin, same)
+}
+
+pub(super) fn walk(p: &Pet, distance: f64) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let length = cycle(p);
+    let f = (cycles(p, distance) + p.rig.phase).rem_euclid(1.0);
+    pose.feet = steps(f, reach(p));
     let bounce = [1.0, 1.35, 0.8, 1.05][p.motion_profile()];
     // Two weight transfers per cycle: sink on the contact, rise on passing.
     let step = 2.0 * TAU * f;
@@ -291,14 +321,16 @@ pub(super) fn flight(p: &Pet) -> Pose {
     let jumping = p.state == State::Jump;
 
     pose.sq = 1.0 + 0.17 * up.min(1.0) + 0.11 * down.min(1.0) - 0.05 * apex;
-    pose.y = 2.0 * apex;
+    // Falling, the body draws the legs out from above: the soles are never
+    // lower than the point that is going to touch the ground.
+    pose.y = 2.0 * apex + 2.0 * down;
     let tuck = Vec2::new(4.0, 5.0);
     for (i, foot) in pose.feet.iter_mut().enumerate() {
         let out = [-1.0, -0.35, 0.35, 1.0][i];
         let uneven = [1.0, 0.45, 0.75, 0.2][i];
         *foot = Vec2::new(
             out * (tuck.x * apex + 3.0 * down) - vx.clamp(-300.0, 300.0) * 0.012 * up,
-            (tuck.y * apex + 2.0 * (up + down).min(1.0)) * uneven - 2.0 * down,
+            (tuck.y * apex + 2.0 * (up + down).min(1.0)) * uneven,
         );
     }
     // The arc's own direction: nose up while rising, down while falling.
@@ -321,11 +353,13 @@ pub(super) fn flight(p: &Pet) -> Pose {
 
     if jumping {
         // Push off: the body leaves first and the soles stay on the floor for
-        // as long as the legs can reach it, then they are pulled along.
+        // as long as the legs can reach it, then they are pulled along. Only on
+        // the way up: coming down the floor is reached by falling.
+        let rising = ease(-vy / 260.0);
         let start = vy - GRAVITY * t;
         let risen = (-(start * t + 0.5 * GRAVITY * t * t) / k).max(0.0);
         let ground = risen.min(22.0);
-        let hold = 1.0 - ease((risen - 16.0) / 26.0);
+        let hold = rising * (1.0 - ease((risen - 16.0) / 26.0));
         if start < 0.0 && hold > 0.0 {
             for foot in &mut pose.feet {
                 foot.x *= 1.0 - hold;
@@ -333,7 +367,7 @@ pub(super) fn flight(p: &Pet) -> Pose {
             }
             // The engine leaves at full speed. Seen from the floor the body
             // first sinks onto its legs, then shoots after the real position.
-            let load = 1.0 - ease((risen - 7.0) / 19.0);
+            let load = rising * (1.0 - ease((risen - 7.0) / 19.0));
             pose.sq += (0.80 - pose.sq) * load;
             pose.y += (-ground - 7.0 - pose.y) * load;
             pose.sq += 0.08 * hold * (1.0 - load);
@@ -342,6 +376,12 @@ pub(super) fn flight(p: &Pet) -> Pose {
     attend(p, &mut pose);
     bump(p, &mut pose);
     pose
+}
+
+/// Seconds a landing takes to press the body down. A big pet falls slowly for
+/// its size, so it also sinks slower.
+pub(super) fn sink(p: &Pet) -> f64 {
+    0.06 * scale(p).powf(0.35)
 }
 
 pub(super) fn land(p: &Pet) -> Pose {
@@ -355,13 +395,15 @@ pub(super) fn land(p: &Pet) -> Pose {
         0.0
     };
     let hit = (p.rig.impact.max(seen).clamp(0.0, 1.0) / 0.85).min(1.0);
-    // Compress, hold the weight for a moment, overshoot, settle.
+    // Compress as fast as the fall was, over three pictures; hold the weight
+    // for a moment, overshoot, settle.
+    let down = sink(p);
     let c = sample(
         t,
         &[
-            (0.0, 0.78, Both),
-            (0.04, 1.0, Both),
-            (0.085, 0.94, Both),
+            (0.0, 0.0, Both),
+            (down, 1.0, Out),
+            (down + 0.035, 0.94, Both),
             (0.21, -0.42, Both),
             (0.33, 0.14, Both),
             (0.45, 0.0, Both),

@@ -110,7 +110,20 @@ their slugs keep working as aliases for `--activity`.
   is one file plus one line in `SCENES`; `rig/coffee.rs` is the pattern.
 - `Pose::lean` and `Pose::skew` together turn the body by up to about 25 degrees without
   resampling. A full turn (tumble) is `rig::turn`: the engine's own `tilt`, in steps of 7.5
-  degrees, blitted by `render.rs`, with the height that an impact leaves.
+  degrees, blitted by `render.rs`, with the height that an impact leaves and the ground on
+  which the lowest point of the outline (not of a box around it) stays.
+- The engine turns a hard fall into a bounce within one step and reports it with `rig_bounce`;
+  `air::contact` keeps the picture on the ground for about 40 ms. A small pet that hits hard
+  leaves earlier: the canvas has only 22 px below the feet anchor.
+- A body that lands on its side is flattened towards the ground by `Turn::press`; the lower hip
+  of the pose comes in as the engine sets it upright (`air::upright`), otherwise height would
+  become a shift to the side.
+- A landing starts from the last picture of the fall and presses the body down within
+  `acts::sink`, 60 ms at 100%. The legs reach for the floor only on the way up of a jump.
+- Turning round inside a gait: `Memory::phase` shifts its cycle. A mirrored walk is the same
+  walk backwards with the pairs swapped, so all soles stay (`acts::reversed`). In a run
+  (`run::turn`) the hind pair, seen from the new side, holds until the front pair has landed
+  ahead, so one pair always stands and they never cross.
 - Approach is drawn as Walk and Chase as Run (`drawn_as`), so changes between them are no
   hand-off. After a pointer slower than a run the engine alternates between Chase and Idle
   every few steps; `Memory::creep` turns that into one walk on the distance really covered.
@@ -181,9 +194,7 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 
 ## Open work after the merge of the scene branch
 
-1. **Verify the merge.** It was made without compiling. By hand: `rig/draw.rs` (conflict),
-   `rig/drop.rs` and `render.rs` (`tucked(pet, canvas)` now also tucks away the props of rig
-   scenes without `loose`), the test of tucked props, the clip `drop`.
+1. The merge is verified: fmt, clippy and all tests on Windows and Linux (31fc43a).
 2. **The engine follows the finish of a climb.** The picture is on top about a second before
    the engine, so clicks and commands use the old place. Intended design, nothing written yet:
    - When the hands take the rim (`finish::GRIP`), the engine picks the way and keeps its start
@@ -202,14 +213,11 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
      `approach_climb_and_rollover_have_no_position_snap_at_any_scale` (speed limits); the
      exploration route must still pass through `Approach` after `Ledge`.
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
-   - Bounce of a thrown pet above the ground: the engine reverses within one step, no picture
-     shows the contact; `blit_rotated` also lifts by the box around the body, not its outline.
-   - Sideways jump of a thrown pet: `blend` applies the landing height at once while the body
-     still lies on its side (`tilt`), so height becomes a shift.
-   - Jump: soles 3 px under the floor before the touch (`flight` puts feet at `-2 * down`), and
-     the whole landing squash in one picture.
-   - Walk and chase: all feet in the air during a turn. A mirrored gait is the same gait
-     backwards with the pairs swapped, so a shift of its phase keeps the planted pair.
+   - Done: bounce of a thrown pet above the ground.
+   - Done: sideways jump of a thrown pet that lands on its feet.
+   - Done: soles under the floor before a landing, and its squash in one picture.
+   - Done: all feet in the air while turning round.
+   - Still weak: a jump that is not commanded by a crouch has little anticipation.
 4. Variants for Dance, Wave, Laptop, waking up, Stretch, LookAround, Peek, Happy, then landing
    and idle fidgets; sitting down and falling asleep have one way each so far. Only then can
    `RestExit`, `SleepOrigin`, `SleepToSit` and `sit_from_dance` go.

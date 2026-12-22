@@ -2,7 +2,10 @@
 //! tumbling, and the dizzy spell afterwards.
 use super::acts::{attend, bump, ease};
 use super::draw::{px, Body, Brush};
-use super::keys::{sample, Ease::Both};
+use super::keys::{
+    sample,
+    Ease::{Both, Out},
+};
 use super::{facing, soft, Pose, Spring, BODY_H, BODY_W, LEG};
 use crate::engine::Pet;
 use crate::Vec2;
@@ -160,35 +163,89 @@ pub(super) fn turning(p: &Pet) -> bool {
     p.is_tumbling() || p.tilt.abs() > 0.05
 }
 
-/// Body turn of the picture, clockwise, and how flat the impact presses it.
+/// How the finished picture is turned and set down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Turn {
+    /// Clockwise.
+    pub angle: f64,
+    /// Height left by an impact.
+    pub press: f64,
+    /// The point to turn around, from the feet, if it is not the usual one.
+    pub middle: Option<Vec2>,
+    /// The ground under the picture: how far below the feet anchor, and how
+    /// firmly (0 to 1) the lowest point of the outline stays on it.
+    pub ground: Option<(f64, f64)>,
+}
+
+impl Turn {
+    pub const NONE: Self = Self {
+        angle: 0.0,
+        press: 1.0,
+        middle: None,
+        ground: None,
+    };
+}
+
 /// Steps of 7.5 degrees keep the cells crisp; they follow the engine's angle
-/// at the moment of drawing. The point to turn around, from the feet, if it is
-/// not the usual one.
-pub(crate) fn turn(p: &Pet) -> (f64, f64, Option<Vec2>) {
+/// at the moment of drawing.
+pub(crate) fn turn(p: &Pet) -> Turn {
     use crate::engine::State;
     if let Some((angle, middle)) = super::finish::turn(p) {
         let side = facing(p);
-        return (
-            angle * side,
-            1.0,
-            Some(Vec2::new(middle.x * side, middle.y)),
-        );
+        return Turn {
+            angle: angle * side,
+            middle: Some(Vec2::new(middle.x * side, middle.y)),
+            ..Turn::NONE
+        };
     }
     if p.dragging || !p.tilt.is_finite() {
-        return (0.0, 1.0, None);
+        return Turn::NONE;
     }
     match p.state {
         State::Thrown | State::Fall | State::Jump | State::Dizzy => {}
-        _ => return (0.0, 1.0, None),
+        _ => return Turn::NONE,
     }
     const STEP: f64 = PI / 24.0;
     let angle = (p.tilt / STEP).round() * STEP;
-    let press = if p.state != State::Dizzy && turning(p) {
+    if p.state == State::Dizzy {
+        // Flattened towards the ground, whichever side is down.
+        return Turn {
+            angle,
+            press: 1.0 - 0.26 * blow(p) * (1.0 - upright(p)),
+            ground: (angle != 0.0).then_some((0.0, 1.0)),
+            middle: None,
+        };
+    }
+    let press = if turning(p) {
         1.0 - 0.5 * p.squash.clamp(0.0, 0.6)
     } else {
-        1.0
+        touch(p).map_or(1.0, |(t, _)| 0.8 + 0.2 * ease((t - 0.03) / 0.08))
     };
-    (angle, press, None)
+    Turn {
+        angle,
+        press,
+        middle: None,
+        ground: contact(p),
+    }
+}
+
+/// Seconds since the ground threw the falling body back up, and its height.
+fn touch(p: &Pet) -> Option<(f64, f64)> {
+    let (at, ground) = p.rig.bounce.filter(|_| super::airborne(p.state))?;
+    let t = p.time - at;
+    (0.0..0.2).contains(&t).then_some((t, ground))
+}
+
+/// The engine turns a fall into a bounce within one step, so no picture would
+/// show the touch. The outline stays on the ground for two of them, flattened,
+/// and then goes after the real position.
+fn contact(p: &Pet) -> Option<(f64, f64)> {
+    /// Rows of the canvas under the feet anchor.
+    const ROOM: f64 = 22.0;
+    let (t, ground) = touch(p)?;
+    let below = ((ground - p.pos.y) / super::scale(p)).max(0.0);
+    let firm = 1.0 - ease((t - 0.035) / 0.06);
+    Some((below, firm * (ROOM / below.max(ROOM))))
 }
 
 /// How much of the dizziness is left.
@@ -201,25 +258,38 @@ fn daze(p: &Pet) -> f64 {
     1.0 - ease((p.state_time - total * 0.35) / (total * 0.55))
 }
 
+/// The last landing of a tumble: over three pictures down, then slowly up.
+fn blow(p: &Pet) -> f64 {
+    let hit = sample(
+        p.state_time,
+        &[
+            (0.0, 0.0, Both),
+            (0.055, 1.0, Out),
+            (0.12, 0.85, Both),
+            (0.30, 0.0, Both),
+        ],
+    );
+    hit * (p.rig.impact / 0.6).clamp(0.0, 1.0)
+}
+
+/// How far the engine has set the body back on its feet. On its side a lower
+/// hip would be a jump to the side.
+fn upright(p: &Pet) -> f64 {
+    1.0 - ease((p.tilt.abs() - 0.15) / 0.95)
+}
+
 /// Legs apart, the weight goes round in circles, then a shake of the head.
 pub(super) fn dizzy(p: &Pet) -> Pose {
     let mut pose = Pose::NEUTRAL;
     let t = p.state_time;
     let k = daze(p);
-    let hit = sample(
-        t,
-        &[
-            (0.0, 0.85, Both),
-            (0.05, 1.0, Both),
-            (0.12, 0.85, Both),
-            (0.30, 0.0, Both),
-        ],
-    ) * (p.rig.impact / 0.6).clamp(0.0, 1.0);
+    let up = upright(p);
+    let hit = blow(p) * up;
     let round = t * 6.2;
     pose.x = k * 6.5 * round.sin();
     pose.lean = k * 0.12 * (round - 0.5).sin();
     pose.skew = k * 0.12 * (round + 0.4).sin();
-    pose.y = k * (-4.0 + 1.2 * (2.0 * round).cos()) - 7.0 * hit;
+    pose.y = up * k * (-4.0 + 1.2 * (2.0 * round).cos()) - 7.0 * hit;
     pose.sq = 1.0 - 0.20 * hit + 0.03 * k * (2.0 * round + 0.8).cos();
     pose.feet = [-9.0, -4.0, 4.0, 9.0].map(|x| Vec2::new(x * k, 0.0));
     pose.hands = [0.0, PI]
@@ -228,7 +298,7 @@ pub(super) fn dizzy(p: &Pet) -> Pose {
     for (side, eye) in pose.eyes.iter_mut().enumerate() {
         let a = t * 9.0 + side as f64 * 2.4;
         eye.roll = Vec2::new(3.5 * k * a.cos(), 3.0 * k * a.sin());
-        eye.squeeze = f64::from(hit > 0.75);
+        eye.squeeze = f64::from(p.rig.impact > 0.45 && t < 0.17);
     }
     // Shaken off at the end.
     let left = (p.state_duration - t).max(0.0);
@@ -245,7 +315,8 @@ pub(super) fn dizzy(p: &Pet) -> Pose {
 
 /// Three stars on a flat orbit around the head; the far half is behind it.
 pub(super) fn stars(b: &mut Brush<'_>, body: &Body, p: &Pet, near: bool) {
-    let k = ease(p.state_time / 0.15) * ease(daze(p) / 0.35);
+    // They circle over the head, not beside or under a body that still rolls.
+    let k = ease(p.state_time / 0.15) * ease(daze(p) / 0.35) * upright(p);
     if k < 0.1 {
         return;
     }

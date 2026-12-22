@@ -1659,6 +1659,9 @@ impl Pet {
                         self.squash = (impact / 900.0).clamp(0.10, 0.85);
                         self.set_state(State::Land, 0.55);
                     }
+                    if self.vel.y < 0.0 {
+                        self.rig_bounce(ground_y);
+                    }
                 }
             }
             self.facing = if self.vel.x < -1.0 {
