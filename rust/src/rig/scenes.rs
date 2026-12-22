@@ -8,6 +8,7 @@ use crate::palette::Palette;
 #[allow(dead_code)]
 mod cast;
 mod detective;
+mod headphones;
 #[allow(dead_code)]
 mod paint;
 #[cfg(test)]
@@ -56,7 +57,7 @@ impl Scene {
 }
 
 /// Add a scene here and nowhere else.
-pub(super) const SCENES: &[Scene] = &[coffee::SCENE, detective::SCENE];
+pub(super) const SCENES: &[Scene] = &[coffee::SCENE, detective::SCENE, headphones::SCENE];
 
 /// The scene the rig plays for this pet, if any.
 pub(super) fn of(p: &Pet) -> Option<&'static Scene> {

@@ -518,12 +518,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         39,
         "in-constant-loop",
-        "Ring of pixels",
-        "Кольцо пикселей",
-        Coding,
-        "Pixel by pixel!",
-        "Пиксель за пикселем!",
-        3.8
+        "Headphones",
+        "Наушники",
+        Mood,
+        "My foot's tapping along!",
+        "Лапка сама отбивает ритм!",
+        7.2
     ),
     entry!(
         40,

@@ -275,10 +275,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // in-constant-loop
     &[
-        "Пиксель за пикселем!",
-        "И снова тот же кружок",
-        "Кругом, ещё кругом",
-        "Дежавю у крабика",
+        "Лапка сама отбивает ритм!",
+        "В наушниках моя любимая песня!",
+        "Раз, два, три, прыжок!",
+        "Ой, ещё одна нотка!",
     ],
     // in-glowing-aura
     &[
@@ -820,10 +820,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // in-constant-loop
     &[
-        "One pixel at a time!",
-        "Here goes that same circle again",
-        "Round and round we go",
-        "Crab déjà vu",
+        "My foot's tapping along!",
+        "My favorite song is on!",
+        "One, two, three, jump!",
+        "Oops, one more note!",
     ],
     // in-glowing-aura
     &[

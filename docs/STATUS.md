@@ -4,6 +4,8 @@ Updated: 2026-12-22
 
 ## Current goal: reforge (branch `reforge`)
 
+Scene 39 (Headphones, 7.2 s) is ported locally on `reforge-scenes-astra`. Its slug remains `in-constant-loop`.
+
 All animation is redone for the same character, and 78 scenes become 41 (owner,
 2026-12-22). Decisions, scene list, design and batches: [reforge.md](reforge.md). State:
 batch 1 (rig, Idle, Walk, Crouch, Jump, Fall, Land, Hold, Coffee) is on the branch, reviewed
