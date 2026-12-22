@@ -39,6 +39,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Dash | 7 | The run off and on the canvas is the drawn double; one eye flies past the head, is caught by the hand and pushed back in. |
 | Green leaf | 37 | Green instead of red, so that the catalog title stays true; from the head it slips into the hand, and the wind takes it out of there. |
 | Chatterbox | 13 | Rid of the load the pet springs up and knocks the leaking bubble away with its head. |
+| Ghost costume | 12 | The pet in the mirror is the drawn double; the cloth flies up at the end instead of sinking into the floor. |
 
 ## Replaced tests
 

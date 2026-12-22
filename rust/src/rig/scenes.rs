@@ -15,6 +15,7 @@ mod cast;
 mod check;
 mod code;
 mod confetti;
+mod costume;
 mod dash;
 mod detective;
 mod dizzy;
@@ -141,6 +142,7 @@ pub(super) const SCENES: &[Scene] = &[
     dash::SCENE,
     leaf::SCENE,
     talk::SCENE,
+    costume::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

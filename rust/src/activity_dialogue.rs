@@ -86,10 +86,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-2cla3
     &[
-        "Сегодня новый образ!",
-        "Как вам мой костюм?",
-        "Сегодня я нарядный",
-        "Синий мне идёт?",
+        "Бу! Страшно?",
+        "Напугал сам себя.",
+        "Кто это был в зеркале?",
+        "Это же я. Привет, я.",
     ],
     // artboard-3cla
     &[
@@ -631,10 +631,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-2cla3
     &[
-        "A new look today!",
-        "How do you like my outfit?",
-        "I'm all dressed up today",
-        "Does blue suit me?",
+        "Boo! Is it scary?",
+        "I scared myself.",
+        "Who was that in the mirror?",
+        "It is just me. Hello, me.",
     ],
     // artboard-3cla
     &[

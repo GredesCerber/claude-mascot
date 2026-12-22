@@ -248,12 +248,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         12,
         "artboard-2cla3",
-        "Blue suit",
-        "Синий костюм",
+        "Ghost costume",
+        "Костюм привидения",
         Mood,
-        "Trying a new look!",
-        "Сегодня новый образ!",
-        3.9
+        "Boo! Is it scary?",
+        "Бу! Страшно?",
+        6.9
     ),
     entry!(
         13,
