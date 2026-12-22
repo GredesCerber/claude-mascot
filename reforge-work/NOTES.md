@@ -19,6 +19,7 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Laboratory | 43 | The flask slides out from behind the side of the body, never over the head; the hand reaches the tube by itself. |
 | Building blocks | 21 | The blocks come from behind the back; the tower leaves block by block, the roof first. |
 | Repair | 56 | The frame is 14 px narrower so that both hands reach the joints; the dropped wrench lies on the floor until the water takes it. |
+| Server stack | 60 | As drafted; the units fall ill in the order in which they noticed the stroking. |
 
 ## Replaced tests
 

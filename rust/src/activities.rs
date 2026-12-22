@@ -729,11 +729,11 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         60,
         "server-stack-pixel",
         "Server stack",
-        "Стопка серверов",
+        "Стойка серверов",
         Security,
-        "Counting my blocks!",
-        "Считаю стопку кубиков!",
-        3.9
+        "There, there. All green again.",
+        "Ну-ну. Опять зелёный.",
+        7.0
     ),
     entry!(
         61,

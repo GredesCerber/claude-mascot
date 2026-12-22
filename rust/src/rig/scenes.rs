@@ -26,6 +26,7 @@ mod paint;
 mod pipes;
 mod plug;
 mod rocket;
+mod servers;
 #[cfg(test)]
 mod tests;
 mod wizard;
@@ -100,6 +101,7 @@ pub(super) const SCENES: &[Scene] = &[
     lab::SCENE,
     blocks::SCENE,
     pipes::SCENE,
+    servers::SCENE,
 ];
 
 /// The scene the rig plays for this pet, if any.

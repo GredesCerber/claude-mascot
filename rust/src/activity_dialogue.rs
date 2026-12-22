@@ -422,10 +422,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // server-stack-pixel
     &[
-        "Считаю стопку кубиков!",
-        "Один кубик, два кубика",
-        "Не собьюсь со счёта",
-        "Какая ровная стопка",
+        "Ну-ну. Опять зелёный.",
+        "Теперь все хотят на ручки.",
+        "Идите сюда, все сразу.",
+        "Главное для сервера: ласка.",
     ],
     // sleeping-soundly
     &[
@@ -967,10 +967,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // server-stack-pixel
     &[
-        "Counting a stack of blocks!",
-        "One block, two blocks",
-        "Hope I don't lose count",
-        "That's a tidy stack",
+        "There, there. All green again.",
+        "Now they all want a hug.",
+        "Come here, all of you.",
+        "Uptime is mostly hugs.",
     ],
     // sleeping-soundly
     &[
