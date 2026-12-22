@@ -162,6 +162,26 @@ impl Canvas {
             }
         }
     }
+    /// Whole-pixel rectangle; opaque colors skip the blending.
+    pub(crate) fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        let (right, bottom) = (x + w, y + h);
+        #[cfg(test)]
+        if x < 0 || y < 0 || right > self.width as i32 || bottom > self.height as i32 {
+            CLIPPED.set(CLIPPED.get() + 1);
+        }
+        let x0 = x.clamp(0, self.width as i32);
+        let x1 = right.clamp(x0, self.width as i32);
+        for py in y.max(0)..bottom.min(self.height as i32) {
+            if color >> 24 == 255 {
+                let row = py as usize * self.width;
+                self.pixels[row + x0 as usize..row + x1 as usize].fill(color);
+            } else {
+                for px in x0..x1 {
+                    self.pixel(px, py, color);
+                }
+            }
+        }
+    }
     pub fn line(&mut self, mut x: i32, mut y: i32, x1: i32, y1: i32, color: u32) {
         let dx = (x1 - x).abs();
         let sx = if x < x1 { 1 } else { -1 };
@@ -220,6 +240,9 @@ impl Canvas {
 
 pub struct Renderer {
     pub canvas: Canvas,
+    /// Draw every state the old way; for before/after comparisons only.
+    #[doc(hidden)]
+    pub old_drawing: bool,
     scaled_canvas: Canvas,
     /// Reused scratch layer for the body while it is rotated by a tumble.
     body: Canvas,
@@ -240,6 +263,7 @@ impl Renderer {
         });
         Ok(Self {
             canvas: Canvas::new(WIDTH, HEIGHT),
+            old_drawing: false,
             scaled_canvas: Canvas::new(WIDTH, HEIGHT),
             body: Canvas::new(WIDTH, HEIGHT),
             font,
@@ -249,8 +273,11 @@ impl Renderer {
     pub fn frame(&mut self, pet: &Pet, show_bubbles: bool) -> &Canvas {
         self.canvas.clear();
         let animation_time = pose_time(pet.time);
+        let old = self.old_drawing || !crate::rig::owns(pet);
+        let draw_body = if old { draw_claude_old } else { draw_claude };
         draw_motion_trails(&mut self.canvas, pet);
-        if pet.state == State::Activity && !pet.dragging {
+        // The rig draws the props of its own scenes.
+        if old && pet.state == State::Activity && !pet.dragging {
             if let Some(activity) = pet.activity {
                 crate::activities::draw_activity(
                     &mut self.canvas,
@@ -265,15 +292,15 @@ impl Renderer {
         // palette, eyes, and proportions always come from this renderer.
         let angle = body_angle(pet);
         if angle == 0.0 {
-            draw_claude(&mut self.canvas, pet);
+            draw_body(&mut self.canvas, pet);
         } else {
             // The same canonical sprite is drawn once, then rotated with
             // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
-            draw_claude(&mut self.body, pet);
+            draw_body(&mut self.body, pet);
             blit_rotated(&self.body, &mut self.canvas, angle);
         }
-        if pet.state == State::Activity && !pet.dragging {
+        if old && pet.state == State::Activity && !pet.dragging {
             if let Some(activity) = pet.activity {
                 crate::pack_actions::draw_foreground(
                     &mut self.canvas,
@@ -603,7 +630,7 @@ fn draw_motion_trails(c: &mut Canvas, p: &Pet) {
 
 // Separate clocks keep little gestures independent of the simulation RNG.
 // Uneven intervals include a single quick double blink in each 22s cycle.
-fn blinks(id: u64, tick: u64) -> bool {
+pub(crate) fn blinks(id: u64, tick: u64) -> bool {
     let offset = id.wrapping_sub(1) % 264 * 37;
     matches!((tick % 264 + offset) % 264, 59 | 94 | 98 | 161 | 203 | 247)
 }
@@ -713,6 +740,17 @@ fn run_foot(i: usize, cell: f64, quarter: f64, swing: usize, progress: f64) -> (
     let clearance = ((2.0 * quarter + 2.5 - 4.0 * cell) / (2.0 * cell)).max(0.0);
     let spread = if i < 2 { -clearance } else { clearance };
     (GAIT_TOES[i] + spread + travel / cell, -lift)
+}
+
+/// Visible toes of a running pet in sprite pixels from rest, height upwards.
+pub(crate) fn run_feet(p: &Pet) -> [(f64, f64); 4] {
+    let cell = UNIT * p.display_scale.clamp(0.5, 3.0);
+    let quarter = RUN_QUARTERS[p.motion_profile()];
+    let (swing, progress) = run_phase(p.walk_distance, quarter);
+    std::array::from_fn(|i| {
+        let (x, y) = run_foot(i, cell, quarter, swing, progress);
+        ((x - GAIT_TOES[i]) * UNIT, -y * UNIT)
+    })
 }
 
 /// Brief presentation handoff. Physical facing and position remain authoritative.
@@ -843,6 +881,11 @@ pub(crate) struct RestExit {
 }
 
 impl RestExit {
+    /// Outgoing seat depth in cells, and whether the eyes were closed.
+    pub(crate) fn shape(self) -> (f64, bool) {
+        (self.depth, self.closed)
+    }
+
     pub(crate) fn capture(p: &Pet, next: State) -> Option<Self> {
         if p.dragging
             || !matches!(
@@ -986,6 +1029,15 @@ impl SleepToSit {
 }
 
 fn draw_claude(c: &mut Canvas, p: &Pet) {
+    if crate::rig::owns(p) {
+        crate::rig::draw(c, p);
+    } else {
+        draw_claude_old(c, p);
+    }
+}
+
+/// The 0.17.1 drawing. States move from here to `rig` batch by batch.
+fn draw_claude_old(c: &mut Canvas, p: &Pet) {
     let animation_time = pose_time(p.time);
     let state_time = pose_time(p.state_time);
     let tick = (animation_time * 12.0).round() as u64;

@@ -1,0 +1,374 @@
+//! Scene 1, strong coffee: half asleep, catches a mug, sips, wide awake.
+//!
+//! The acting is a keyframe table; nothing here keeps state, so the Gallery can
+//! scrub it. The first and the last key of every track are the neutral pose.
+use super::draw::{hand, px, Body, Brush};
+use super::Pose;
+use crate::palette::Palette;
+use crate::Vec2;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Ease {
+    /// Accelerates into the key.
+    In,
+    /// Arrives early and slows down.
+    Out,
+    Both,
+    /// Goes past the key and comes back.
+    Over,
+}
+
+impl Ease {
+    fn at(self, t: f64) -> f64 {
+        match self {
+            Self::In => t * t,
+            Self::Out => 1.0 - (1.0 - t) * (1.0 - t),
+            Self::Both => t * t * (3.0 - 2.0 * t),
+            Self::Over => {
+                let u = t - 1.0;
+                1.0 + 2.7 * u * u * u + 1.7 * u * u
+            }
+        }
+    }
+}
+
+/// Time, value and how the value is reached.
+type Key = (f64, f64, Ease);
+
+fn sample(t: f64, keys: &[Key]) -> f64 {
+    let mut last = keys[0];
+    for &next in keys {
+        if t < next.0 {
+            let u = ((t - last.0) / (next.0 - last.0)).clamp(0.0, 1.0);
+            return last.1 + (next.1 - last.1) * next.2.at(u);
+        }
+        last = next;
+    }
+    last.1
+}
+
+use Ease::{Both, In, Out, Over};
+
+/// The mug lands in the hand at this moment.
+const CATCH: f64 = 0.40;
+const TOSS: f64 = 2.93;
+
+const SQ: &[Key] = &[
+    (0.0, 1.0, Both),
+    (0.30, 0.955, Both),
+    (CATCH, 0.965, Both),
+    (0.46, 0.87, Out),
+    (0.60, 0.97, Both),
+    // The head sinks, then jerks up again.
+    (0.93, 0.89, Both),
+    (1.02, 1.05, Out),
+    (1.16, 0.98, Both),
+    (1.42, 1.02, Both),
+    // Three gulps.
+    (1.52, 0.97, Both),
+    (1.62, 1.035, Both),
+    (1.72, 0.97, Both),
+    (1.82, 1.04, Both),
+    (1.92, 0.975, Both),
+    (2.06, 0.93, Both),
+    // It works.
+    (2.16, 0.84, Both),
+    (2.25, 1.17, Out),
+    (2.42, 1.03, Both),
+    (2.55, 1.08, Both),
+    (2.60, 0.82, Out),
+    (2.74, 1.06, Both),
+    (2.84, 0.99, Both),
+    (2.91, 0.93, Both),
+    (3.01, 1.06, Out),
+    (3.20, 0.985, Both),
+    (3.34, 1.0, Both),
+];
+const LEAN: &[Key] = &[
+    (0.0, 0.0, Both),
+    (0.30, 0.03, Both),
+    (0.46, 0.055, Out),
+    (0.62, 0.025, Both),
+    (0.93, 0.075, Both),
+    (1.02, -0.03, Out),
+    (1.18, 0.0, Both),
+    (1.45, -0.075, Both),
+    (1.92, -0.095, Both),
+    (2.12, 0.03, Both),
+    (2.30, 0.0, Both),
+    (3.40, 0.0, Both),
+];
+/// Hop height of the whole pet.
+const HOP: &[Key] = &[
+    (0.0, 0.0, Both),
+    (2.18, 0.0, Both),
+    (2.38, 13.0, Out),
+    (2.58, 0.0, In),
+    (3.40, 0.0, Both),
+];
+const LEFT_X: &[Key] = &[
+    (0.0, 0.0, Both),
+    (2.18, 0.0, Both),
+    (2.32, 3.0, Out),
+    (2.60, 2.0, Both),
+    (2.90, 0.0, Both),
+];
+const LEFT_Y: &[Key] = &[
+    (0.0, 0.0, Both),
+    (0.32, -3.0, Both),
+    (0.46, -5.0, Out),
+    (0.62, -3.0, Both),
+    (0.93, -5.0, Both),
+    (1.02, 2.0, Out),
+    (1.20, 0.0, Both),
+    (2.10, -2.0, Both),
+    (2.18, -5.0, Both),
+    (2.34, 21.0, Over),
+    (2.52, 23.0, Both),
+    (2.66, 11.0, Both),
+    (2.76, 15.0, Both),
+    (2.86, 11.0, Both),
+    (3.10, -2.0, Both),
+    (3.30, 0.0, Both),
+];
+const RIGHT_X: &[Key] = &[
+    (0.0, 0.0, Both),
+    (0.26, 3.0, Both),
+    (0.60, 2.0, Both),
+    (2.90, 2.0, Both),
+    (3.20, 0.0, Both),
+];
+const RIGHT_Y: &[Key] = &[
+    (0.0, 0.0, Both),
+    // Reaches for the mug and gives way under it.
+    (0.30, 6.0, Both),
+    (CATCH, 6.0, Both),
+    (0.47, -3.0, Out),
+    (0.62, 2.0, Both),
+    (0.93, -2.0, Both),
+    (1.02, 4.0, Out),
+    (1.18, 2.0, Both),
+    (2.18, -1.0, Both),
+    (2.36, 13.0, Over),
+    (2.54, 14.0, Both),
+    (2.64, 1.0, Out),
+    (2.80, 4.0, Both),
+    (2.88, -3.0, Both),
+    (2.98, 15.0, Out),
+    (3.12, 6.0, Both),
+    (3.32, 0.0, Both),
+];
+const LOOK_X: &[Key] = &[
+    (0.0, 0.0, Both),
+    (0.14, 0.0, Both),
+    (0.24, 4.0, Out),
+    (1.20, 4.0, Both),
+    (1.34, 0.0, Both),
+    (2.72, 0.0, Both),
+    (2.84, 3.0, Out),
+    (3.10, 3.0, Both),
+    (3.28, 0.0, Both),
+];
+const LOOK_Y: &[Key] = &[
+    (0.0, 0.0, Both),
+    (0.14, 0.0, Both),
+    (0.22, -4.0, Out),
+    (CATCH, 2.0, In),
+    (1.20, 3.0, Both),
+    (1.34, 0.0, Both),
+    (2.20, 0.0, Both),
+    (2.30, -2.0, Out),
+    (2.62, 0.0, Both),
+    (2.90, 1.0, Both),
+    (3.02, -4.0, Out),
+    (3.28, 0.0, Both),
+];
+const OPEN: &[Key] = &[
+    (0.0, 1.0, Both),
+    (0.12, 0.55, Both),
+    (CATCH, 0.65, Both),
+    (0.47, 0.35, Out),
+    (0.62, 0.55, Both),
+    (0.84, 0.2, Both),
+    (0.96, 0.0, Both),
+    (1.02, 1.1, Out),
+    (1.16, 0.6, Both),
+    (1.36, 0.45, Both),
+    (1.44, 0.0, Both),
+    (2.06, 0.0, Both),
+    (2.17, 0.4, In),
+    (2.24, 1.35, Out),
+    (2.58, 1.35, Both),
+    (2.86, 1.1, Both),
+    (3.28, 1.0, Both),
+];
+/// The mug's way from the hand at the side to the mouth.
+const SIP: &[Key] = &[
+    (0.0, 0.0, Both),
+    (1.14, 0.0, Both),
+    (1.40, 1.0, Both),
+    (1.94, 1.0, Both),
+    (2.14, 0.0, Both),
+];
+const TILT: &[Key] = &[
+    (0.0, 0.0, Both),
+    (1.36, 0.0, Both),
+    (1.52, 0.16, Both),
+    (1.92, 0.34, Both),
+    (2.04, 0.0, Both),
+];
+/// Height of the mug over its place: thrown in from above, thrown out again.
+const FLY: &[Key] = &[
+    (0.0, 92.0, Both),
+    (0.12, 92.0, Both),
+    (CATCH, 0.0, In),
+    (TOSS, 0.0, Both),
+    (3.22, 74.0, Out),
+];
+const SHOWN: &[Key] = &[
+    (0.0, 0.0, Both),
+    (0.12, 0.0, Both),
+    (0.20, 1.0, Both),
+    (3.08, 1.0, Both),
+    (3.22, 0.0, Both),
+];
+
+pub(super) fn pose(t: f64) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let hop = sample(t, HOP);
+    pose.sq = sample(t, SQ);
+    // The legs take part of every compression.
+    pose.y = hop + (pose.sq - 1.0).min(0.0) * 26.0;
+    pose.lean = sample(t, LEAN);
+    pose.x = pose.lean * 22.0;
+    // Too much energy for standing still.
+    let buzz = sample(
+        t,
+        &[(2.60, 0.0, Both), (2.68, 1.0, Both), (2.88, 0.0, Both)],
+    );
+    pose.x += 1.6 * buzz * (t * 75.0).sin();
+    let tuck = (hop / 13.0).clamp(0.0, 1.0);
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        *foot = Vec2::new(
+            [-4.0, -1.0, 1.0, 4.0][i] * tuck,
+            hop + [3.0, 0.0, 1.5, 0.0][i] * tuck,
+        );
+    }
+    pose.hands = [
+        Vec2::new(sample(t, LEFT_X), sample(t, LEFT_Y)),
+        Vec2::new(sample(t, RIGHT_X), sample(t, RIGHT_Y)),
+    ];
+    pose.look = Vec2::new(sample(t, LOOK_X), sample(t, LOOK_Y));
+    pose.open = sample(t, OPEN);
+    pose.happy = f64::from((2.62..2.90).contains(&t));
+    pose.cheeks = sample(
+        t,
+        &[
+            (2.05, 0.0, Both),
+            (2.35, 1.0, Both),
+            (2.95, 1.0, Both),
+            (3.30, 0.0, Both),
+        ],
+    );
+    pose
+}
+
+pub(super) struct Props {
+    t: f64,
+    sip: f64,
+    tilt: f64,
+    fly: f64,
+    shown: f64,
+}
+
+pub(super) fn props(t: f64) -> Props {
+    Props {
+        t,
+        sip: sample(t, SIP),
+        tilt: sample(t, TILT),
+        fly: sample(t, FLY),
+        shown: sample(t, SHOWN),
+    }
+}
+
+const MUG: [&str; 8] = [
+    "DBBBBBBD...",
+    "DDDDDDDDDD.",
+    "DHDDDDDD.DD",
+    "DHDWWWDD.DD",
+    "DHDWWWDD.DD",
+    "DHDDDDDDDD.",
+    "DDDDDDDD...",
+    ".DDDDDD....",
+];
+
+fn faded(rgb: u32, alpha: f64) -> u32 {
+    ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | rgb
+}
+
+pub(super) fn draw(b: &mut Brush<'_>, body: &Body, pose: &Pose, p: &Props, palette: &Palette) {
+    if p.shown <= 0.0 {
+        return;
+    }
+    let (hx, hy, hw) = hand(body, pose, 1);
+    let mix = |a: i32, b: i32| f64::from(a) + f64::from(b - a) * p.sip;
+    // Up in an arc: around the cheek, not through the eye.
+    let arc = (std::f64::consts::PI * p.sip).sin() * 5.0;
+    let x = px(mix(hx + hw - 5, body.center - 9));
+    let y = px(mix(hy - 5, body.top + px(19.0 * body.sq)) + arc - p.fly);
+    if p.sip > 0.12 {
+        // Both arms come in front of the chest and carry the mug.
+        let line = y + 4;
+        let end = body.right() + px(8.0 - 4.0 * p.sip);
+        b.rect(x + 15, line, end - x - 15, 10, palette.body);
+        b.rect(x + 15, line + 8, end - x - 15, 2, palette.shadow);
+        if p.sip > 0.7 {
+            let start = body.left - px(8.0 - 4.0 * p.sip);
+            b.rect(start, line, x + 3 - start, 10, palette.body);
+            b.rect(start, line + 8, x + 3 - start, 2, palette.shadow);
+        }
+    }
+    let ink = |rgb| faded(rgb, p.shown);
+    b.sprite(
+        (x, y),
+        &MUG,
+        &[
+            (b'D', ink(0x35506B)),
+            (b'H', ink(0x6F93B3)),
+            (b'B', ink(0x4A2A1B)),
+            (b'W', ink(0xF6F1E7)),
+        ],
+        p.tilt,
+    );
+    // Steam only while the mug is calm.
+    let hot = p.shown * (1.0 - p.sip * 2.0).max(0.0) * (1.0 - p.fly / 12.0).max(0.0);
+    if hot > 0.05 {
+        for i in 0..3 {
+            let rise = (p.t * 0.9 + f64::from(i) / 3.0).fract();
+            let drift = px((rise * 7.0 + f64::from(i)).sin() * 1.5) * 2;
+            let h = if rise < 0.6 { 6 } else { 4 };
+            b.rect(
+                x + 3 + 4 * i + drift,
+                y - 6 - px(rise * 9.0) * 2,
+                2,
+                h,
+                faded(0xB9B2A8, 0.85 * hot * (1.0 - rise)),
+            );
+        }
+    }
+    // The jolt.
+    let jolt = (p.t - 2.22) / 0.30;
+    if (0.0..1.0).contains(&jolt) {
+        let far = px(6.0 + 14.0 * (1.0 - (1.0 - jolt) * (1.0 - jolt)));
+        let long = px(10.0 * (1.0 - jolt)).max(3);
+        let color = faded(0xF2BC4B, 1.4 - jolt);
+        let (top, center) = (body.top - far, body.center);
+        b.rect(center - 2, top - long, 4, long, color);
+        for side in [-1, 1] {
+            for n in 0..long / 3 + 1 {
+                let dx = side * (22 + far / 2 + 3 * n);
+                b.rect(center + dx - 2, top + 3 - 3 * n, 4, 4, color);
+            }
+        }
+    }
+}

@@ -1,0 +1,403 @@
+//! Target poses of the base states. Pure functions of the pet.
+use super::{facing, scale, Pose};
+use crate::engine::{corner_ease as ease, Pet, State, GRAVITY};
+use crate::social::{SocialRole, SIGN_OFF_DURATION};
+use crate::Vec2;
+use std::f64::consts::{PI, TAU};
+
+/// Smooth 0-1-0: rises from `from`, holds for `len`, then falls.
+fn pulse(t: f64, from: f64, len: f64, ramp: f64) -> f64 {
+    ease((t - from) / ramp) * (1.0 - ease((t - from - len) / ramp))
+}
+
+/// Piecewise curve through `keys`, eased between neighbours.
+pub(super) fn curve(t: f64, keys: &[(f64, f64)]) -> f64 {
+    let mut last = keys[0];
+    for &next in keys {
+        if t < next.0 {
+            return last.1 + (next.1 - last.1) * ease((t - last.0) / (next.0 - last.0));
+        }
+        last = next;
+    }
+    last.1
+}
+
+/// Eyelids: the pet's own blink schedule, closing and opening within a beat.
+fn lids(p: &Pet) -> f64 {
+    let t = if p.time.is_finite() {
+        p.time.max(0.0) * 12.0 + 1e-8
+    } else {
+        0.0
+    };
+    if !crate::render::blinks(p.id, t.floor() as u64) {
+        return 1.0;
+    }
+    let phase = t.fract();
+    1.0 - ease(phase / 0.25) * (1.0 - ease((phase - 0.72) / 0.28))
+}
+
+fn gaze(p: &Pet) -> Vec2 {
+    let axis = |v: f64| {
+        if v.is_finite() {
+            v.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    Vec2::new(axis(p.gaze.x) * facing(p), axis(p.gaze.y))
+}
+
+/// Eyes and head follow the engine's gaze in every state.
+fn attend(p: &Pet, pose: &mut Pose) {
+    let g = gaze(p);
+    pose.look.x = (pose.look.x + g.x * 4.0).clamp(-6.0, 6.0);
+    pose.look.y = (pose.look.y + g.y * 3.0).clamp(-4.0, 5.0);
+    pose.open *= lids(p);
+}
+
+/// The palm or nod that ends a pair scene, and the nod on returning.
+fn courtesy(p: &Pet, pose: &mut Pose) {
+    let mut nod = 0.0;
+    if let Some(age) = p.returning_nod_age() {
+        nod = 0.35 + 0.65 * (PI * age / (2.0 / 12.0)).sin();
+    }
+    if let Some(cue) = p.sign_off.filter(|_| p.social.is_none()) {
+        let t = p.time - cue.started;
+        if (0.0..SIGN_OFF_DURATION).contains(&t) {
+            if cue.role == SocialRole::Partner {
+                let u = (t - 2.0 / 12.0) / (SIGN_OFF_DURATION - 2.0 / 12.0);
+                if u >= 0.0 {
+                    nod = (PI * u).sin().max(0.2);
+                    pose.happy = 1.0;
+                }
+            } else {
+                let up = (PI * t / SIGN_OFF_DURATION).sin();
+                let front = usize::from(cue.direction * facing(p) >= 0.0);
+                pose.hands[front].y += 24.0 * up;
+                pose.hands[front].x += 2.0 * up;
+                pose.look.x += if front == 1 { 3.0 } else { -3.0 } * up;
+            }
+        }
+    }
+    pose.sq -= 0.11 * nod;
+    pose.y -= 1.5 * nod;
+}
+
+/// Compression left over from bumps and strokes, outside of a landing.
+fn bump(p: &Pet, pose: &mut Pose) {
+    let s = p.squash.clamp(0.0, 1.0);
+    pose.sq *= 1.0 - 0.24 * s;
+    pose.y -= 5.0 * s;
+}
+
+pub(super) fn idle(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let t = p.state_time;
+    let profile = p.motion_profile();
+    // Everything ambient fades in after the neutral pose has been shown.
+    let calm = if p.social.is_none() {
+        ease((t - 0.5) / 0.7)
+    } else {
+        0.0
+    };
+    let clock = p.time * 12.0 + (p.id.wrapping_sub(1) % 120 * 17) as f64;
+    let period = [40.0, 29.0, 51.0, 34.0][profile];
+    let phase = clock / period * TAU;
+    let mut breath = calm * (0.5 - 0.5 * phase.cos());
+    let mut arms = calm * (0.5 - 0.5 * (phase - 0.8).cos());
+    if p.catching_breath() {
+        let gasp = pulse(t, 0.12, 0.16, 0.11);
+        breath += 1.9 * gasp;
+        arms += 2.0 * gasp;
+    }
+    pose.sq += 0.042 * breath;
+    for hand in &mut pose.hands {
+        hand.y += 2.2 * arms;
+    }
+    // The weight never rests quite in the middle.
+    let shift = calm * (clock / (period * 2.7) * TAU).sin();
+    pose.x += 1.4 * shift;
+    pose.lean += 0.014 * shift;
+
+    let g = gaze(p);
+    let free = calm * (1.0 - (g.x.hypot(g.y) / 0.25).min(1.0));
+    let span = [111.0, 85.0, 144.0, 67.0][profile];
+    let beat = clock.rem_euclid(span);
+    let ahead = free * pulse(beat, 9.0, [8.0, 5.0, 13.0, 9.0][profile], 1.9);
+    let back = free * pulse(beat, span / 2.0, [6.0, 7.0, 9.0, 11.0][profile], 1.9);
+    let side = ahead - back;
+    // Eyes go first, the body follows and settles later.
+    let follow = free
+        * (pulse(beat, 10.2, [8.0, 5.0, 13.0, 9.0][profile], 3.0)
+            - pulse(beat, span / 2.0 + 1.2, [6.0, 7.0, 9.0, 11.0][profile], 3.0));
+    let (tilt, travel) = [(0.055, 3.0), (0.045, 2.5), (0.035, 2.0), (0.085, 4.0)][profile];
+    pose.look.x += 4.5 * side;
+    pose.lean += tilt * follow;
+    pose.x += travel * follow;
+    match profile {
+        0 => pose.look.y -= 2.0 * back,
+        1 => {
+            // Two quick bounces on the spot while looking behind.
+            let hop = back * (beat * PI / 3.0).sin().powi(2);
+            pose.sq += 0.075 * hop - 0.03 * back;
+            pose.y += 1.5 * hop;
+            for hand in &mut pose.hands {
+                hand.y += 7.0 * hop;
+            }
+        }
+        2 => {
+            pose.chin = pulse(beat, 9.0, 13.0, 1.9) * free;
+            pose.look.y -= 3.0 * ahead;
+        }
+        _ => {
+            let front = usize::from(side > 0.0);
+            pose.hands[front].y += 15.0 * follow.abs();
+            pose.sq += 0.04 * follow.abs();
+            pose.open += 0.12 * side.abs();
+        }
+    }
+    // A body that wants to see leans after its eyes.
+    pose.lean += 0.022 * g.x * calm;
+    pose.x += 1.5 * g.x * calm;
+    pose.sq -= 0.02 * g.y * calm;
+
+    if let Some((depth, closed)) = p.rest_exit.map(|last| last.shape()) {
+        let up = ease(t / 0.25);
+        pose.y -= 15.0 / 3.0 * depth * (1.0 - up);
+        if closed {
+            pose.open *= ease((t - 0.03) / 0.16);
+        }
+    }
+    attend(p, &mut pose);
+    courtesy(p, &mut pose);
+    bump(p, &mut pose);
+    pose
+}
+
+/// Part of the cycle a foot spends on the ground.
+const STANCE: f64 = 0.56;
+
+/// World distance of a full step cycle. A big pet takes longer, slower steps.
+fn cycle(p: &Pet) -> f64 {
+    [36.0, 34.0, 42.0, 38.0][p.motion_profile()] * scale(p).powf(0.8)
+}
+
+pub(super) fn walk(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let length = cycle(p);
+    let reach = STANCE * length / scale(p) / 2.0;
+    // Start at mid-stance: one pair already stands right, the other is passing.
+    let f = (p.walk_distance / length + STANCE / 2.0).rem_euclid(1.0);
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        let f = (f + 0.5 * (i % 2) as f64).rem_euclid(1.0);
+        *foot = if f < STANCE {
+            // Exactly the ground's speed under the body.
+            Vec2::new(reach * (1.0 - 2.0 * f / STANCE), 0.0)
+        } else {
+            let v = (f - STANCE) / (1.0 - STANCE);
+            Vec2::new(reach * (2.0 * ease(v) - 1.0), 6.5 * (PI * v).sin())
+        };
+    }
+    let bounce = [1.0, 1.35, 0.8, 1.05][p.motion_profile()];
+    // Two weight transfers per cycle: sink on the contact, rise on passing.
+    let step = 2.0 * TAU * f;
+    pose.y = bounce * (0.4 - 1.7 * (step - 0.55).cos());
+    pose.sq = 1.0 - 0.032 * bounce * (step - 0.25).cos();
+    pose.lean = 0.075 + 0.022 * (step - 0.9).sin();
+    pose.x = 1.5 + 0.8 * (step + 0.6).sin();
+    let swing = (TAU * f).cos();
+    pose.hands = [
+        Vec2::new(-3.5 * swing, 1.0 + 3.0 * swing),
+        Vec2::new(-3.5 * swing, 1.0 - 3.0 * swing),
+    ];
+    pose.look.x = 3.0;
+    if p.motion_profile() == 3 {
+        pose.look.x += 1.5 * (TAU * p.walk_distance / length / 3.0).sin();
+    }
+    attend(p, &mut pose);
+    courtesy(p, &mut pose);
+    bump(p, &mut pose);
+    pose
+}
+
+/// Anticipation: sink over the feet, arms back, eyes on the target.
+pub(super) fn crouch(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let k = ease(p.state_time / 0.17);
+    pose.sq = 1.0 - 0.19 * k;
+    pose.y = -7.0 * k;
+    pose.lean = 0.045 * k;
+    pose.x = -1.5 * k;
+    pose.hands = [Vec2::new(1.0 * k, -5.0 * k); 2];
+    pose.look = Vec2::new(2.0 * k, -3.0 * k);
+    pose.feet = std::array::from_fn(|i| Vec2::new([-2.0, -1.0, 1.0, 2.0][i] * k, 0.0));
+    attend(p, &mut pose);
+    pose
+}
+
+pub(super) fn flight(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let t = p.state_time;
+    let k = scale(p);
+    let vy = if p.vel.y.is_finite() { p.vel.y } else { 0.0 };
+    let vx = if p.vel.x.is_finite() {
+        p.vel.x * facing(p)
+    } else {
+        0.0
+    };
+    let up = (-vy / 720.0).clamp(0.0, 1.25);
+    let down = (vy / 900.0).clamp(0.0, 1.3);
+    // Weightless for a moment around the apex: the legs gather up.
+    let apex = 1.0 - ease(vy.abs() / 420.0);
+    let jumping = p.state == State::Jump;
+
+    pose.sq = 1.0 + 0.17 * up.min(1.0) + 0.11 * down.min(1.0) - 0.05 * apex;
+    pose.y = 2.0 * apex;
+    let tuck = Vec2::new(4.0, 5.0);
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        let out = [-1.0, -0.35, 0.35, 1.0][i];
+        let uneven = [1.0, 0.45, 0.75, 0.2][i];
+        *foot = Vec2::new(
+            out * (tuck.x * apex + 3.0 * down) - vx.clamp(-300.0, 300.0) * 0.012 * up,
+            (tuck.y * apex + 2.0 * (up + down).min(1.0)) * uneven - 2.0 * down,
+        );
+    }
+    // The arc's own direction: nose up while rising, down while falling.
+    let run = (vx / 100.0).clamp(-1.0, 1.0);
+    pose.lean = 0.07 * run * (vy / 620.0).clamp(-1.0, 1.0);
+
+    let flutter = down.min(1.0) * (t * 26.0).sin();
+    let raise = if jumping {
+        // Thrown up by the push, still up when the fall takes over.
+        21.0 * ease(t / 0.11) * (0.55 + 0.45 * (up + apex + down).min(1.0))
+    } else {
+        24.0 * ease((vy - 60.0) / 700.0)
+    };
+    pose.hands = [
+        Vec2::new(1.5 + 1.5 * apex, raise + 2.5 * flutter),
+        Vec2::new(1.5 + 1.5 * apex, raise - 2.5 * flutter),
+    ];
+    pose.look = Vec2::new(1.5 * run, -3.5 * up.min(1.0) + 3.5 * down.min(1.0));
+    pose.open = 1.0 + 0.1 * up.min(1.0) + 0.25 * ease((vy - 350.0) / 700.0);
+
+    if jumping {
+        // Push off: the body leaves first and the soles stay on the floor for
+        // as long as the legs can reach it, then they are pulled along.
+        let start = vy - GRAVITY * t;
+        let risen = (-(start * t + 0.5 * GRAVITY * t * t) / k).max(0.0);
+        let hold = 1.0 - ease((t - 0.022) / 0.075);
+        if start < 0.0 && hold > 0.0 {
+            for foot in &mut pose.feet {
+                foot.x *= 1.0 - hold;
+                foot.y += (-risen.min(11.0) - foot.y) * hold;
+            }
+            pose.sq += (0.86 - pose.sq) * (1.0 - ease(t / 0.035));
+            pose.y -= 5.0 * (1.0 - ease(t / 0.035));
+        }
+    }
+    attend(p, &mut pose);
+    bump(p, &mut pose);
+    pose
+}
+
+pub(super) fn land(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let t = p.state_time;
+    // `squash` drains at 2/s from the touchdown value; the memory keeps it
+    // for the rebound. A scrubbed pet only has the draining value.
+    let seen = if p.squash > 0.0 {
+        p.squash + 2.0 * t.min(0.45)
+    } else {
+        0.0
+    };
+    let hit = (p.rig.impact.max(seen).clamp(0.0, 1.0) / 0.85).min(1.0);
+    // Compress, hold the weight for a moment, overshoot, settle.
+    let c = curve(
+        t,
+        &[
+            (0.0, 0.62),
+            (0.04, 1.0),
+            (0.085, 0.94),
+            (0.21, -0.42),
+            (0.33, 0.14),
+            (0.45, 0.0),
+        ],
+    );
+    let press = c.max(0.0);
+    pose.sq = 1.0 - hit * if c > 0.0 { 0.23 } else { 0.20 } * c;
+    pose.y = hit * (-9.5 * press + 1.5 * (-c).max(0.0));
+    pose.feet = std::array::from_fn(|i| Vec2::new([-5.0, -2.0, 2.0, 5.0][i] * hit * press, 0.0));
+    let vx = if p.vel.x.is_finite() {
+        p.vel.x * facing(p)
+    } else {
+        0.0
+    };
+    pose.lean = 0.05 * (vx / 100.0).clamp(-1.0, 1.0) * hit * press;
+    // Arms arrive last: still up at the touch, slapped down, then a small lift.
+    let arm = curve(
+        t,
+        &[
+            (0.0, 0.9),
+            (0.10, -0.42),
+            (0.17, -0.38),
+            (0.29, 0.42),
+            (0.42, 0.0),
+        ],
+    );
+    let wide = 4.0 * press;
+    pose.hands = [Vec2::new(wide * hit, 13.0 * arm * hit); 2];
+    pose.squeeze = if hit > 0.55 && t < 0.15 { 1.0 } else { 0.0 };
+    pose.look.y = hit * curve(t, &[(0.0, 3.0), (0.12, 3.0), (0.26, -2.0), (0.42, 0.0)]);
+    pose.open = 1.0 - 0.5 * hit * pulse(t, -0.05, 0.12, 0.05);
+    attend(p, &mut pose);
+    pose
+}
+
+/// Hanging from the cursor. The hands are pinned by `grip`, not by the pose.
+pub(super) fn hold(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let t = p.state_time;
+    let hang = ease(t / 0.25);
+    let calm = ease((t - 0.3) / 0.8);
+    let clock = p.time + p.id as f64 * 0.7;
+    // Never quite still on two hands.
+    let sway = calm * (clock * 2.1).sin();
+    pose.x = 1.6 * sway;
+    pose.lean = -0.022 * sway;
+    pose.sq = 1.0 + 0.055 * hang + 0.012 * calm * (clock * 3.4).sin();
+    pose.y = -hang;
+    let kick = calm * (0.35 + 0.65 * (clock * 0.9).sin().powi(2));
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        let turn = clock * 6.0 + [0.0, 2.6, 1.2, 3.9][i];
+        *foot = Vec2::new(
+            2.4 * sway + 2.0 * kick * turn.sin(),
+            -2.0 * hang + 1.6 * kick * turn.cos(),
+        );
+    }
+    pose.look.y = -2.0 * hang;
+    pose.open = 1.0 + 0.12 * (1.0 - calm) * hang;
+    attend(p, &mut pose);
+    pose
+}
+
+/// Rough shape of a state that still has its old drawing, so that the first
+/// new pose can grow out of it.
+pub(super) fn outgoing(p: &Pet) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    match p.state {
+        State::Run | State::Chase if !p.dragging => {
+            pose.feet = crate::render::run_feet(p).map(|(x, y)| Vec2::new(x, y));
+        }
+        State::Happy => {
+            (pose.happy, pose.cheeks) = (1.0, 1.0);
+            pose.hands = [Vec2::new(0.0, 15.0); 2];
+        }
+        State::Thrown => {
+            let lift = if p.dragging { -5.0 } else { 15.0 };
+            pose.hands = [Vec2::new(0.0, lift); 2];
+        }
+        State::Sit | State::Peek | State::Ledge => pose.cheeks = 1.0,
+        _ => {}
+    }
+    pose
+}

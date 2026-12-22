@@ -1,0 +1,343 @@
+//! The drawer: 0.17.1's character, cell for cell in the neutral pose.
+use super::{coffee, facing, grip, pose, Grip, Pose, BODY_H, BODY_W, LEG, TOES};
+use crate::engine::{Pet, State};
+use crate::palette::Palette;
+use crate::render::{Canvas, FEET_X, FEET_Y};
+use crate::Vec2;
+
+const CX: i32 = FEET_X as i32;
+const GROUND: i32 = FEET_Y as i32;
+const CELL: i32 = 5;
+
+pub(super) fn px(v: f64) -> i32 {
+    (v + 0.5).floor() as i32
+}
+
+/// Whole-pixel painter that mirrors exactly around the feet anchor.
+pub(super) struct Brush<'a> {
+    canvas: &'a mut Canvas,
+    flip: bool,
+}
+
+impl Brush<'_> {
+    pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let x = if self.flip { 2 * CX - x - w } else { x };
+        self.canvas.fill(x, y, w, h, color);
+    }
+
+    /// Bitmap on the 2 px prop grid; `slope` slides its columns for a tilt.
+    pub fn sprite(&mut self, (x, y): (i32, i32), rows: &[&str], colors: &[(u8, u32)], slope: f64) {
+        for (j, row) in rows.iter().enumerate() {
+            for (i, key) in row.bytes().enumerate() {
+                if let Some(&(_, color)) = colors.iter().find(|(k, _)| *k == key) {
+                    let i = i as i32;
+                    let y = y + 2 * j as i32 + px(slope * f64::from(2 * i));
+                    self.rect(x + 2 * i, y, 2, 2, color);
+                }
+            }
+        }
+    }
+}
+
+/// Resolved body box, for the parts and props attached to it.
+pub(super) struct Body {
+    pub left: i32,
+    pub width: i32,
+    pub top: i32,
+    pub bottom: i32,
+    /// Center line the tilt turns around.
+    pub center: i32,
+    lean: f64,
+    pub sq: f64,
+}
+
+impl Body {
+    fn of(pose: &Pose) -> Self {
+        let sq = pose.sq.clamp(0.6, 1.4);
+        let width = 2 * px(BODY_W / 2.0 * sq.powf(-0.55));
+        let hip = (LEG + pose.y).max(0.0);
+        let bottom = GROUND - px(hip);
+        let top = GROUND - px(hip + BODY_H * sq);
+        let center = CX + px(pose.x);
+        Self {
+            left: center - width / 2,
+            width,
+            top,
+            bottom,
+            center,
+            lean: pose.lean.clamp(-0.3, 0.3),
+            sq,
+        }
+    }
+
+    pub fn right(&self) -> i32 {
+        self.left + self.width
+    }
+
+    /// Whole cells slide down or up: a stair-step tilt, as pixel art does it.
+    pub fn tilt(&self, x: i32) -> i32 {
+        let cell = (x - self.center).div_euclid(CELL);
+        px(self.lean * 0.85 * (f64::from(cell * CELL) + 2.5))
+    }
+
+    /// Paint a horizontal band of the body, tilted with it.
+    fn band(&self, b: &mut Brush<'_>, x0: i32, x1: i32, y: i32, h: i32, color: u32) {
+        let mut x = x0;
+        while x < x1 {
+            let drop = self.tilt(x);
+            let mut end = x + 1;
+            while end < x1 && self.tilt(end) == drop {
+                end += 1;
+            }
+            b.rect(x, y + drop, end - x, h, color);
+            x = end;
+        }
+    }
+}
+
+/// A leg from hip to sole. The foot is always a whole cell; the rest steps
+/// back to the hip in runs that overlap, so it can never come apart.
+fn leg(b: &mut Brush<'_>, hip: (i32, i32), sole: (i32, i32), color: u32) {
+    let height = sole.1 - hip.1;
+    if height <= 0 {
+        return;
+    }
+    let foot = height.min(CELL);
+    b.rect(sole.0, sole.1 - foot, CELL, foot, color);
+    let rest = height - foot;
+    if rest == 0 {
+        return;
+    }
+    let dx = hip.0 - sole.0;
+    let runs = ((rest + CELL - 1) / CELL).max((dx.abs() + 3) / 4).min(rest);
+    let mut bottom = sole.1 - foot;
+    for n in 1..=runs {
+        let top = sole.1 - foot - rest * n / runs;
+        let x = sole.0 + px(f64::from(dx * n) / f64::from(runs));
+        b.rect(x, top, CELL, bottom - top, color);
+        bottom = top;
+    }
+}
+
+/// Resting shoulder line and hand box: x, y, width.
+pub(super) fn hand(body: &Body, pose: &Pose, side: usize) -> (i32, i32, i32) {
+    let width = px(10.0 + pose.hands[side].x).clamp(6, 16);
+    let edge = if side == 0 {
+        body.left
+    } else {
+        body.right() - 1
+    };
+    let shoulder = body.top + px(15.0 * body.sq) + body.tilt(edge);
+    let y = shoulder - px(pose.hands[side].y);
+    let x = if side == 0 {
+        body.left - width
+    } else {
+        body.right()
+    };
+    (x, y, width)
+}
+
+fn arm(b: &mut Brush<'_>, body: &Body, pose: &Pose, side: usize, color: u32) {
+    let (x, y, width) = hand(body, pose, side);
+    let rest = y + px(pose.hands[side].y);
+    b.rect(x, y, width, 10, color);
+    // The upper arm keeps a moved hand on its shoulder.
+    let sleeve = if side == 0 {
+        body.left - CELL
+    } else {
+        body.right()
+    };
+    if y + 10 < rest + 6 {
+        b.rect(sleeve, y + 5, CELL, rest + 6 - (y + 5), color);
+    } else if y > rest + 4 {
+        b.rect(sleeve, rest + 4, CELL, y - rest, color);
+    }
+}
+
+/// Two-part limbs from the shoulders to the pinned palms beside the pointer.
+fn hanging_arms(b: &mut Brush<'_>, body: &Body, pose: &Pose, grip: &Grip, palette: &Palette) {
+    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    let aim = Vec2::new(FEET_X + grip.aim.x, FEET_Y + grip.aim.y);
+    for (side, out) in [(0, -1.0), (1, 1.0)] {
+        let edge = if side == 0 {
+            body.left
+        } else {
+            body.right() - 1
+        };
+        let shoulder = Vec2::new(
+            f64::from(body.center) + out * (f64::from(body.width) / 2.0 - 4.0),
+            f64::from(body.top + body.tilt(edge)) + 12.0,
+        );
+        let (x, y, width) = hand(body, pose, side);
+        let rest = Vec2::new(f64::from(x) + f64::from(width) / 2.0, f64::from(y) + 3.5);
+        let mut palm = Vec2::new(
+            aim.x + out * if grip.attached { 10.0 } else { 12.0 },
+            aim.y + if grip.attached { 0.0 } else { 4.75 },
+        );
+        if !grip.attached {
+            // Same reach as the real grab: never a longer arm on the way.
+            let (dx, dy) = (palm.x - shoulder.x, palm.y - shoulder.y);
+            let short = (55.0 / dx.hypot(dy).max(1.0)).min(1.0);
+            palm = Vec2::new(
+                mix(rest.x, shoulder.x + dx * short, grip.reach),
+                mix(rest.y, shoulder.y + dy * short, grip.reach),
+            );
+        }
+        // The elbow gives way outwards while the arm is slack.
+        let slack = (1.0 - (shoulder.y - palm.y).max(0.0) / 34.0).clamp(0.0, 1.0);
+        let bend = (out * shoulder.x).max(out * palm.x) + (2.0 + 5.0 * slack) * grip.reach;
+        let elbow = Vec2::new(
+            mix(shoulder.x, out * bend, grip.reach),
+            shoulder.y * 0.5 + (palm.y + 8.0) * 0.5,
+        );
+        let wrist = Vec2::new(palm.x, palm.y + 5.0);
+        for (from, to) in [(shoulder, elbow), (elbow, wrist)] {
+            let steps = ((to.x - from.x).abs().max((to.y - from.y).abs()) / 3.0)
+                .ceil()
+                .clamp(1.0, 40.0);
+            for n in 0..=steps as i32 {
+                let t = f64::from(n) / steps;
+                b.rect(
+                    px(mix(from.x, to.x, t) - 3.5),
+                    px(mix(from.y, to.y, t) - 3.0),
+                    7,
+                    7,
+                    palette.body,
+                );
+            }
+        }
+        let (x, y) = (px(palm.x - 4.0), px(palm.y - 3.0));
+        b.rect(x, y, 8, 10, palette.body);
+        if grip.attached {
+            b.rect(x + 1, y, 6, 4, palette.highlight);
+        }
+    }
+}
+
+const HAPPY: [&str; 3] = ["..XX..", ".XXXX.", "XX..XX"];
+/// Shut tight, pointing at the nose.
+const SQUEEZE: [[&str; 5]; 2] = [
+    ["XX...", ".XXX.", "...XX", ".XXX.", "XX..."],
+    ["...XX", ".XXX.", "XX...", ".XXX.", "...XX"],
+];
+
+fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, palette: &Palette) {
+    let inset = px(10.0 * f64::from(body.width) / BODY_W);
+    let (look_x, look_y) = (px(pose.look.x), px(pose.look.y));
+    for side in [0, 1] {
+        let home = if side == 0 {
+            body.left + inset
+        } else {
+            body.right() - inset - CELL
+        };
+        let line = body.top + px(10.0 * body.sq);
+        let x = home + look_x;
+        let y = line + look_y + body.tilt(x + 2);
+        let ink = [(b'X', palette.eyes)];
+        if pose.squeeze > 0.5 {
+            b.sprite(
+                (home - 3, line + body.tilt(home + 2)),
+                &SQUEEZE[side],
+                &ink,
+                0.0,
+            );
+        } else if pose.happy > 0.5 {
+            b.sprite((x - 3, y + 2), &HAPPY, &ink, 0.0);
+        } else if pose.open < 0.3 {
+            b.rect(home - 2, line + body.tilt(home + 2) + 5, 9, 2, palette.eyes);
+        } else {
+            let h = px(10.0 * pose.open.min(1.35)).max(3);
+            b.rect(x, y + 5 - h / 2, CELL, h, palette.eyes);
+        }
+        if angry {
+            let y = body.top + px(6.0 * body.sq) + body.tilt(home + 2);
+            b.rect(home - 2, y, 10, 3, 0xFF6E3029);
+        }
+    }
+}
+
+pub(crate) fn draw(canvas: &mut Canvas, p: &Pet) {
+    let pose = pose(p);
+    let palette = Palette::from_rgb(p.body_color);
+    let mut b = Brush {
+        canvas,
+        flip: facing(p) < 0.0,
+    };
+    let body = Body::of(&pose);
+    let props = (p.state == State::Activity).then(|| coffee::props(p.state_time));
+
+    for (i, toe) in TOES.into_iter().enumerate() {
+        let hip = body.center + px(toe * f64::from(body.width) / BODY_W);
+        let sole = (CX + px(toe + pose.feet[i].x), GROUND - px(pose.feet[i].y));
+        // One pixel under the belly, and never shorter than a visible paw.
+        let top = (body.bottom + body.tilt(hip + 2) - 2).min(sole.1 - 2);
+        leg(&mut b, (hip, top), sole, palette.shadow);
+    }
+    let grip = grip(p);
+    if grip.is_none() {
+        for side in [0, 1] {
+            if side == 0 || pose.chin < 0.5 {
+                arm(&mut b, &body, &pose, side, palette.body);
+            }
+        }
+    }
+
+    let height = body.bottom - body.top;
+    let strip = px(5.0 * body.sq).max(3);
+    body.band(
+        &mut b,
+        body.left,
+        body.right(),
+        body.top,
+        height - strip,
+        palette.body,
+    );
+    body.band(
+        &mut b,
+        body.left,
+        body.right(),
+        body.bottom - strip,
+        strip,
+        palette.shadow,
+    );
+    let unit = f64::from(body.width) / 12.0;
+    let shine = body.left + px(unit * (1.0 + 4.0 * (pose.shine + 1.0)));
+    body.band(
+        &mut b,
+        shine,
+        shine + px(3.0 * unit),
+        body.top,
+        strip,
+        palette.highlight,
+    );
+
+    if let Some(grip) = &grip {
+        hanging_arms(&mut b, &body, &pose, grip, &palette);
+    }
+    eyes(&mut b, &body, &pose, p.satisfaction < 30.0, &palette);
+    if pose.cheeks > 0.02 {
+        let color = (((170.0 * pose.cheeks.min(1.0)) as u32) << 24) | 0xFF8C96;
+        for x in [body.left + 3, body.right() - 10] {
+            b.rect(
+                x,
+                body.top + px(23.0 * body.sq) + body.tilt(x + 3),
+                7,
+                4,
+                color,
+            );
+        }
+    }
+    if pose.chin >= 0.5 {
+        let x = body.right() - 12;
+        let y = body.top + px(26.0 * body.sq) + body.tilt(x) - px((pose.chin - 0.5) * 6.0);
+        b.rect(x, y, 14, 10, palette.body);
+        b.rect(x, y, 10, 4, palette.highlight);
+        b.rect(x, y + 8, 14, 2, palette.shadow);
+    }
+    if let Some(props) = props {
+        coffee::draw(&mut b, &body, &pose, &props, &palette);
+    }
+}

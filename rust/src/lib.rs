@@ -24,6 +24,7 @@ pub mod platform;
 #[cfg(windows)]
 pub mod preferences;
 pub mod render;
+pub(crate) mod rig;
 pub mod settings;
 pub(crate) mod showcase;
 pub mod social;
