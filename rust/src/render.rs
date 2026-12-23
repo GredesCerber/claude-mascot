@@ -712,7 +712,10 @@ mod tests {
                     pet.walk_distance = pet.time * 55.;
                     let frame = renderer.frame(&pet, false);
                     let bottom = frame.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
-                    assert_eq!(bottom, FEET_Y as usize - 1, "{id} {state:?} at {tick}");
+                    // A run leaves the ground, but not by much.
+                    let up = if state == State::Run { 7 } else { 1 };
+                    let ground = FEET_Y as usize - up..FEET_Y as usize;
+                    assert!(ground.contains(&bottom), "{id} {state:?} at {tick}");
                     poses.push(frame.pixels.iter().filter(|&&c| c != 0).count());
                 }
             }
