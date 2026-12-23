@@ -1,4 +1,4 @@
-//! Opt-in, user-controlled update checks for official GitHub releases.
+//! Update checks against the GitHub releases of one repository.
 //!
 //! The caller authorizes downloads by confirmation or a saved automatic-install
 //! preference. Only verified release payloads are staged; this worker never
@@ -16,6 +16,8 @@ mod update_http;
 
 pub use crate::settings::DEFAULT_UPDATE_REPOSITORY as DEFAULT_REPOSITORY;
 
+/// Said when somebody asks, but no reason to bother anybody unasked.
+pub const NO_RELEASE: &str = "The update source has no published release (HTTP 404)";
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 pub(crate) const MAX_EXECUTABLE_SIZE: u64 = 64 * 1024 * 1024;
 
@@ -231,9 +233,6 @@ fn check_latest(repo: &str, kind: AssetKind) -> Result<Option<ReleaseInfo>, Stri
     #[cfg(windows)]
     {
         let json = update_http::fetch_latest_json(repo)?;
-        let Some(json) = json else {
-            return Ok(None);
-        };
         parse_release_for_kind(&json, repo, env!("CARGO_PKG_VERSION"), kind)
     }
     #[cfg(not(windows))]
@@ -299,6 +298,10 @@ pub fn parse_release_for_kind(
     if !version.pre.is_empty() {
         return Ok(None);
     }
+    // It would count as newer than the same version without it.
+    if !version.build.is_empty() {
+        return Err("Release version must not carry build metadata".into());
+    }
     let current = Version::parse(current)
         .map_err(|error| format!("Invalid current application version: {error}"))?;
     if version <= current {
@@ -306,10 +309,7 @@ pub fn parse_release_for_kind(
     }
 
     if kind == AssetKind::Msi
-        && (!version.build.is_empty()
-            || version.major > 255
-            || version.minor > 255
-            || version.patch > 65535)
+        && (version.major > 255 || version.minor > 255 || version.patch > 65535)
     {
         return Err("Release version cannot be represented by Windows Installer".into());
     }
@@ -363,6 +363,19 @@ pub fn parse_release_for_kind(
         sha256: digest.to_ascii_lowercase(),
         size: asset.size,
     }))
+}
+
+/// Where updates prepare themselves, each in a folder of its own.
+#[cfg(windows)]
+pub(crate) fn staging_base() -> Option<std::path::PathBuf> {
+    // An empty or relative value would lead to wherever the program was
+    // started from.
+    let absolute = |path: std::path::PathBuf| path.is_absolute().then_some(path);
+    std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .and_then(absolute)
+        .or_else(|| absolute(std::env::temp_dir()))
+        .map(|local| local.join("claude-mascot-rust").join("updates"))
 }
 
 fn validate_repository(repo: &str) -> Result<(), String> {
@@ -577,6 +590,18 @@ mod tests {
             parse_release(&pre.to_string(), "owner/repo", "0.2.0").unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn build_metadata_is_no_newer_version() {
+        let json = fixture(
+            "0.2.0+1",
+            "owner/repo",
+            "claude-mascot-windows-x64.exe",
+            Some(&format!("sha256:{}", "a".repeat(64))),
+            1024,
+        );
+        assert!(parse_release(&json, "owner/repo", "0.2.0").is_err());
     }
 
     #[test]

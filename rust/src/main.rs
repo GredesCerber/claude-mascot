@@ -1054,8 +1054,11 @@ mod native {
         let mut update_was_automatic = false;
         let mut pending_update = None;
         let mut declined_update: Option<String> = None;
-        let mut update_status = match claude_mascot::update_apply::last_msi_result() {
-            Some(result) if msi_mode && result["ok"].as_bool() != Some(true) => {
+        let last_result = claude_mascot::update_apply::last_msi_result().filter(|_| msi_mode);
+        let failed_update =
+            claude_mascot::update_apply::failed_version(last_result.as_ref()).map(str::to_owned);
+        let mut update_status = match last_result {
+            Some(result) if result["ok"].as_bool() != Some(true) => {
                 UpdateStatus::Failed(claude_mascot::language::update_result(Some(&result)))
             }
             _ => UpdateStatus::Unknown,
@@ -1075,6 +1078,7 @@ mod native {
         if o.seconds.is_none() {
             // Not worth stopping for: only a start by Windows is told apart by it.
             let _ = settings::refresh_autostart();
+            claude_mascot::update_cleanup::tidy_later();
         }
         let roster = settings.startup_pets(o.pets_explicit.then_some(o.pets));
         let mut entries = Vec::with_capacity(roster.len());
@@ -1221,7 +1225,8 @@ mod native {
                     } if presence == Presence::Resting
                         && !(msi_mode
                             && settings.auto_updates
-                            && settings.auto_install_updates) =>
+                            && settings.auto_install_updates
+                            && failed_update.as_ref() != Some(&release.version)) =>
                     {
                         update_status = UpdateStatus::Available(release.version.clone());
                         waiting_offer = Some(UpdateEvent::Checked {
@@ -1243,7 +1248,8 @@ mod native {
                                 Ok(UpdateChoice::DownloadMsi | UpdateChoice::DownloadExe) => {
                                     let automatic = msi_mode
                                         && settings.auto_updates
-                                        && settings.auto_install_updates;
+                                        && settings.auto_install_updates
+                                        && failed_update.as_ref() != Some(&release.version);
                                     if automatic || update_dialog(&claude_mascot::localized_format!("Version {} is available. Installed: {}.\n\nDownload, install and restart your pet? Your settings will be kept.", "Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.",release.version,env!("CARGO_PKG_VERSION")),true) {
                                         update_in_progress = true;
                                         update_status = UpdateStatus::Downloading(release.version.clone());
@@ -1297,7 +1303,7 @@ mod native {
                                 ),
                                 false,
                             );
-                        } else {
+                        } else if message != claude_mascot::update::NO_RELEASE {
                             entries[0].pet.bubble = Some(
                                 claude_mascot::language::text(
                                     "Update failed. I'll try again later.",

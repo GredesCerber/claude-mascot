@@ -45,12 +45,13 @@ jobs:
       MASCOT_UPDATE_REPO: ${{ github.repository }}
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: 1.100.1
           targets: x86_64-pc-windows-msvc
       - name: Build release artifact and validate MSI format
         shell: pwsh
@@ -242,7 +243,7 @@ jobs:
           Note 'Verified per-user ownership and preference preservation; no physical display, real user desktop or visual tray behavior tested.'
       - name: Upload installer evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mascot-msi-gate-evidence
           path: |

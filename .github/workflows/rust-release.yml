@@ -26,16 +26,28 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     env:
       MASCOT_UPDATE_REPO: ${{ github.repository }}
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          # The full name: a branch may be called like the tag.
+          ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
+          fetch-depth: 0
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Release only what is on main
+        id: source
+        shell: pwsh
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'The tagged commit is not on main.' }
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: 1.100.1
           targets: x86_64-pc-windows-msvc
           components: rustfmt, clippy
       - name: Require a version-matched release tag
@@ -106,7 +118,7 @@ jobs:
             $lines += "$( (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant() )  $($_.Name)"
           }
           Set-Content -Path (Join-Path $dist 'SHA256SUMS') -Value $lines -Encoding ascii
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rust-windows-x64-release
           path: |
@@ -124,7 +136,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: rust-windows-x64-release
           path: release-assets
@@ -132,9 +144,14 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           if ($env:RELEASE_TAG -notmatch '^rust-v[0-9]+\.[0-9]+\.[0-9]+$') {
             throw "Release tag '$env:RELEASE_TAG' is not a semantic rust-v tag."
+          }
+          $tagged = gh api "repos/$env:GITHUB_REPOSITORY/commits/refs/tags/$env:RELEASE_TAG" --jq .sha
+          if ($LASTEXITCODE -or !$env:BUILT_COMMIT -or $tagged -ne $env:BUILT_COMMIT) {
+            throw "The tag is at '$tagged', but the build is of '$env:BUILT_COMMIT'."
           }
           $existingJson = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json apiUrl,isDraft,isPrerelease,tagName 2>$null
           if ($LASTEXITCODE -eq 0) {
@@ -166,6 +183,7 @@ jobs:
           if ($LASTEXITCODE -or !$release.draft -or $release.prerelease -or $release.tag_name -ne $env:RELEASE_TAG) {
             throw 'Expected a stable draft release matching the requested tag.'
           }
+          $expected = @('SHA256SUMS')
           foreach ($line in Get-Content release-assets/SHA256SUMS) {
             if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Invalid SHA256SUMS line.' }
             $digest = 'sha256:' + $Matches[1]
@@ -174,6 +192,16 @@ jobs:
             if ($assets.Count -ne 1 -or $assets[0].digest -ne $digest) {
               throw "GitHub asset digest mismatch: $name"
             }
+            $expected += $name
           }
-          gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if (Compare-Object $expected @($release.assets.name)) {
+            throw "Unexpected release assets: $($release.assets.name -join ', ')"
+          }
+          # An old draft must not become the version that everybody is offered.
+          $published = gh release list --repo $env:GITHUB_REPOSITORY --limit 200 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { throw 'Cannot list the published releases.' }
+          $newer = @($published | Where-Object { $_ -match '^rust-v\d+\.\d+\.\d+$' } |
+            Where-Object { [version]($_ -replace '^rust-v', '') -gt [version]($env:RELEASE_TAG -replace '^rust-v', '') })
+          $latest = ($newer.Count -eq 0).ToString().ToLowerInvariant()
+          gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft=false "--latest=$latest"
           if ($LASTEXITCODE) { throw 'Release publication failed.' }

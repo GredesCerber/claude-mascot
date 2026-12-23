@@ -144,18 +144,19 @@ pub(super) fn validate_target(target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn system_installer() -> Result<PathBuf, String> {
+pub(super) fn system_directory() -> Result<PathBuf, String> {
     let mut buf = [0u16; 32768];
     let len = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
     if len == 0 || len >= buf.len() {
-        return Err("Cannot locate Windows Installer".into());
+        return Err("Cannot locate the Windows system directory".into());
     }
-    Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len])).join("msiexec.exe"))
+    Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }
 
 /// Rust canonical paths use the extended Win32 prefix, which msiexec's command
 /// line parser rejects (1619), even though read-only MSI database APIs accept it.
-fn installer_argument(path: &Path) -> OsString {
+/// It is no current directory either.
+pub(super) fn installer_argument(path: &Path) -> OsString {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     let units: Vec<u16> = path.as_os_str().encode_wide().collect();
     let unc: Vec<u16> = "\\\\?\\UNC\\".encode_utf16().collect();
@@ -168,6 +169,18 @@ fn installer_argument(path: &Path) -> OsString {
         OsString::from_wide(&units[prefix.len()..])
     } else {
         path.as_os_str().to_owned()
+    }
+}
+
+/// Leaves word for the next start. The helper has no active UI locale, so it is
+/// put into words only when it is shown.
+pub(super) fn note_result(target: &Path, version: &str, error: Option<&String>) {
+    let result = serde_json::json!({"ok":error.is_none(),"version":version,"error":error});
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::write(
+            parent.join("update-result.json"),
+            serde_json::to_vec(&result).unwrap_or_default(),
+        );
     }
 }
 
@@ -200,7 +213,8 @@ pub(super) fn install_and_restart(
             &plan.version,
             Some(expected_exe),
         )?;
-        let installer = system_installer()?;
+        let system = system_directory()?;
+        let installer = system.join("msiexec.exe");
         let package_arg = installer_argument(package);
         let log_arg = installer_argument(&log);
         let mut exit = 1618;
@@ -217,6 +231,7 @@ pub(super) fn install_and_restart(
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
+                .current_dir(&system)
                 .creation_flags(0x0800_0000)
                 .status()
                 .map_err(|e| format!("Cannot start Windows Installer: {e}"))?;
@@ -234,21 +249,16 @@ pub(super) fn install_and_restart(
                 log.display()
             ));
         }
-        if !hash_file(target)?.eq_ignore_ascii_case(expected_exe) {
+        let installed = hash_file(target)?;
+        if exit == 3010 && installed == old_hash {
+            return Err("Windows has to restart to finish the update (3010)".into());
+        }
+        if !installed.eq_ignore_ascii_case(expected_exe) {
             return Err("Installed EXE differs from the verified release asset".into());
         }
         Ok(())
     })();
-    // The helper has no active UI locale. Localize only at display time.
-    if let Some(parent) = target.parent() {
-        let _ = std::fs::write(
-            parent.join("update-result.json"),
-            serde_json::to_vec(
-                &serde_json::json!({"ok":result.is_ok(),"version":plan.version,"error":result.as_ref().err()}),
-            )
-            .unwrap_or_default(),
-        );
-    }
+    note_result(target, &plan.version, result.as_ref().err());
     // Installer rollback owns recovery. Never replace MSI files ourselves.
     // Relaunch only either the verified new EXE or the exact old executable.
     if hash_file(target).is_ok_and(|h| h.eq_ignore_ascii_case(expected_exe) || h == old_hash) {
