@@ -317,6 +317,9 @@ pub(super) fn spark(stage: &mut Stage<'_, '_>, x: f64, y: f64, u: f64, n: u32, f
     for i in 0..n {
         let a = f64::from(i) * TAU / f64::from(n) + 0.5;
         let r = 8.0 + far * grown;
+        if y - r * a.sin() > GROUND - 4.0 {
+            continue;
+        }
         let rgb = [GOLD, 0xFFE9A8][i as usize % 2];
         let size = if u < 0.5 { 2 } else { 1 };
         stage

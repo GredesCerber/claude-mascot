@@ -269,7 +269,7 @@ fn pose(cue: &Cue) -> Pose {
                 let beat = (PI * t / BEAT * 2.0).cos().abs();
                 for side in [0, 1] {
                     act.over[side] += 16.0 * clap * beat;
-                    act.up[side] += 3.0 * clap;
+                    act.up[side] -= 7.0 * clap;
                 }
             } else {
                 groove(&mut act, t, 0.6 * hold(t, 0.1, 1.2, 0.2));

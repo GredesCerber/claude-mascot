@@ -487,17 +487,13 @@ fn heart(stage: &mut Stage<'_, '_>, cue: &Cue, low: bool) {
     let t = cue.t;
     let colors = [(b'X', ALARM), (b'L', 0xFFB3BF), (b'D', 0xB5284A)];
     let hand = Vec2::new(47.0, 52.0);
-    let (at, mut size, mut turn) = if t < THROWN {
+    let (at, size) = if t < THROWN {
         if low || t < 0.4 {
             return;
         }
         let palm = stage.palm(1);
         let grown = sample(t, &[(0.4, 0.0, Both), (0.66, 1.0, Over)]);
-        (
-            Vec2::new(palm.x - CX + 3.0, GROUND - palm.y + 11.0),
-            grown,
-            0.0,
-        )
+        (Vec2::new(palm.x - CX + 3.0, GROUND - palm.y + 11.0), grown)
     } else if t < LANDS {
         // From the hand of one to the head of the other, seen from either.
         let u = (t - THROWN) / (LANDS - THROWN);
@@ -513,25 +509,21 @@ fn heart(stage: &mut Stage<'_, '_>, cue: &Cue, low: bool) {
             from.x + (to.x - from.x) * u,
             from.y + (to.y - from.y) * u + arc,
         );
-        (at, 1.0, 0.0)
+        (at, 1.0)
     } else if low && t < 3.4 {
         // Bounces off the head and is caught.
         let u = ((t - LANDS) / 0.36).min(1.0);
         let hug = 1.0 + 0.10 * (t * 9.0).sin() * hold(t, 2.4, 3.3, 0.2);
         let gone = 1.0 - rise(t, 3.22, 3.4);
         let at = Vec2::new(0.0, 62.0 - 34.0 * u * u + 30.0 * 4.0 * u * (1.0 - u) * 0.6);
-        (at, hug * gone, 0.0)
+        (at, hug * gone)
     } else {
         return;
     };
-    if (THROWN..LANDS).contains(&t) {
-        turn = 0.35 * (t * 14.0).sin();
-        size = 1.0;
-    }
     if at.x.abs() > 122.0 || size < 0.05 {
         return;
     }
-    let art = Art::new(&BIG_HEART, &colors).size(size, size).turn(turn);
+    let art = Art::new(&BIG_HEART, &colors).size(size, size);
     stage.brush.art(CX + at.x, GROUND - at.y, &art);
     if low && t > 2.2 {
         // Hugged: the hands lie over it.

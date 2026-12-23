@@ -206,7 +206,7 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
     if cue.way == PLANE {
         circling(stage, t, hold(t, 0.2, 0.5, 0.05));
     }
-    if cue.way > PLANE || cue.way == PLANE {
+    if cue.way >= PLANE {
         // Scraping hooves.
         let back = CX - 26.0;
         stage

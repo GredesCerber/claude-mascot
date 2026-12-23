@@ -63,6 +63,30 @@ impl Stack {
         since(self.landed[k], 0.07) * (1.0 - since(self.left[k], 0.05))
     }
 
+    /// How far `k` gives way under a heavy load, how much it stretches for a
+    /// larger pet on its head, and how far its arms have to reach beyond that,
+    /// in its own pixels.
+    ///
+    /// All pets above follow a head that comes down, and the smallest of them
+    /// has the least room in its picture for that.
+    fn carry(&self, k: usize) -> (f64, f64, f64) {
+        let scales = &self.scales[..self.len];
+        let room = BELOW * scales.iter().copied().fold(3.0, f64::min);
+        let (mut left, mut own) = (room, (0.0, 0.0));
+        for (i, two) in scales.windows(2).enumerate() {
+            let gap = STOREY * (two[1] - two[0]).max(0.0);
+            let stretch = (gap / two[0]).min(15.0);
+            let rest = gap - stretch * two[0];
+            let down = rest.min(0.8 * left);
+            left -= down;
+            if i == k {
+                own = (stretch, (rest - down) / two[0]);
+            }
+        }
+        let share = 0.77 * left / (self.len as f64 - 1.0).max(1.0);
+        ((share / self.scales[k]).min(6.5), own.0, own.1)
+    }
+
     /// Weight on the head of `k`, in pets of its own size.
     fn load(&self, k: usize, t: f64) -> f64 {
         (k + 1..self.len)
@@ -100,10 +124,7 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     let t = cue.t;
     let load = s.load(k, t);
     let top = load < 0.5;
-    let n = s.len as f64;
-    // The whole tower may sink by as much as the picture of the highest pet
-    // has room for.
-    let share = (17.0 / (n - 1.0).max(1.0)).min(6.5);
+    let (share, stretch, arms) = s.carry(k);
     let mut act = Act::at(
         t.max(1e-6),
         &Tracks {
@@ -130,22 +151,19 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     }
     act.sq -= press / 110.0;
     act.crouch += 0.45 * press;
-    if k + 1 < s.len && s.scales[k + 1] > s.scales[k] {
-        // A larger pet stands higher than this one reaches. It comes down as
-        // far as it can; the rest is stretching, and then arms.
-        let gap = STOREY * (s.scales[k + 1] - s.scales[k]) - BELOW * s.scales[k + 1];
-        let gap = gap.max(0.0) / s.scales[k] * s.there(k + 1, t);
-        act.sq += gap.min(12.0) / 40.0;
-        for side in [0, 1] {
-            act.up[side] += (gap - 12.0).max(0.0);
-        }
-    }
-    act.spread += 0.9 * press.max(0.0);
+    // A larger pet stands higher than this one reaches: stretched, and then
+    // with its arms.
+    let there = if k + 1 < s.len {
+        s.there(k + 1, t)
+    } else {
+        0.0
+    };
+    act.sq += there * stretch / 40.0;
 
     // Arms: the ones below hold on to the feet on their head.
     let bears = rise(load, 0.1, 0.9);
     for side in [0, 1] {
-        act.up[side] += 16.0 * bears;
+        act.up[side] += 16.0 * bears + arms * there;
         act.out[side] -= 1.0 * bears;
     }
     // Eyes: up to whoever comes, otherwise into the distance.
@@ -308,9 +326,9 @@ fn aside(cue: &Cue, s: &Stack, k: usize) -> f64 {
     // Nobody stands quite still on somebody's head.
     let calm = 0.55 * level * (t * 2.3 - 0.5 * level).sin();
     let mut x = calm * (4.0 / s.len as f64).min(1.0);
-    for k in 1..s.len {
+    for landed in &s.landed[1..s.len] {
         // Every landing comes from one side.
-        let late = t - s.landed[k] - 0.05 * level;
+        let late = t - landed - 0.05 * level;
         if (0.0..1.2).contains(&late) {
             let ring = (-3.6 * late).exp() * (late * 11.0).sin();
             x += 1.3 * level.min(4.0) * ring;
