@@ -1195,8 +1195,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn life_cycle_roams_rests_naps_and_roams_again() {
+    // Measured over seeds 1 to 1600 at eb5f446, before the engine followed the
+    // finish of a climb: home after 957 s on average, 82.4% within the 1600 s
+    // that this test always allowed, the last after 6718 s; off again 19 s
+    // after the nap, 95.3% within the 60 s allowed, the last after 143 s.
+    const LONGEST_TRIP: f64 = 10_000.;
+    const LONGEST_STAY: f64 = 300.;
+
+    /// What is wrong with a pet whose round trip must not count.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Flaw {
+        None,
+        NeverComesHome,
+        NeverNaps,
+        NeverLeavesAgain,
+    }
+
+    /// From its perch down to the floor and home again, a nap, and off once
+    /// more. Seconds until it was home and until it had enough of its perch
+    /// after the nap, or what it did not do.
+    fn round_trip(seed: u64, flaw: Flaw) -> Result<(f64, f64), String> {
+        let must = |done: bool, what: &str, p: &Pet| {
+            let at = format!("{what}; pet {seed} is {:?} at {:?}", p.state, p.pos);
+            done.then_some(()).ok_or(at)
+        };
         // No direct route or state assignments: the window, inputs and
         // frame clock stand in for the desktop host.
         let mut w = World {
@@ -1206,7 +1228,7 @@ mod tests {
             ..World::default()
         };
         let dt = 1. / 60.;
-        let mut p = Pet::new(19, Skin::Claude, Vec2::new(520., 390.));
+        let mut p = Pet::new(seed, Skin::Claude, Vec2::new(520., 390.));
         p.auto_reactions = false;
         for _ in 0..60 {
             p.update(dt, &w);
@@ -1214,73 +1236,91 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(p.surface_id, Some(77));
+        must(p.surface_id == Some(77), "did not land on the window", &p)?;
         p.command(Command::Sit, &w);
-        assert!(p.favorite_perch.is_some());
+        must(p.favorite_perch.is_some(), "has no perch", &p)?;
         p.command(Command::Wander, &w);
         let mut walked_on_floor = false;
         let mut went_home = false;
-        // Scenes of up to eight seconds on the way take their time.
-        for _ in 0..96_000 {
+        while !went_home && p.time < LONGEST_TRIP {
+            if flaw == Flaw::NeverComesHome {
+                p.favorite_perch = None;
+            }
             let before = p.pos;
             p.update(dt, &w);
             walked_on_floor |= matches!(p.state, State::Walk | State::Run)
                 && (p.pos.y - 1000.).abs() < 0.01
                 && (p.pos.x - before.x).abs() > 0.1;
-            if walked_on_floor
+            went_home = walked_on_floor
                 && p.state == State::Sit
                 && p.state_duration == FAVORITE_REST
-                && p.surface_id == Some(77)
-            {
-                went_home = true;
-                break;
-            }
+                && p.surface_id == Some(77);
         }
-        assert!(
-            walked_on_floor && went_home,
-            "pet should make a round trip; last state {:?} at {:?}",
-            p.state,
-            p.pos
-        );
+        must(walked_on_floor, "never roamed", &p)?;
+        must(went_home, "never came home", &p)?;
         let returned_at = p.time;
         let rest_point = p.pos;
         for _ in 0..20 {
             p.update(dt, &w);
-            assert_eq!(p.state, State::Sit);
-            assert_eq!(p.pos, rest_point);
+            let rests = p.state == State::Sit && p.pos == rest_point;
+            must(rests, "did not rest", &p)?;
         }
         w.idle_seconds = 61.;
+        if flaw == Flaw::NeverNaps {
+            w.idle_seconds = 0.;
+        }
         for _ in 0..150 {
             p.update(dt, &w);
-            assert_eq!(p.state, State::Sleep);
-            assert_eq!(p.pos, rest_point);
+            let naps = p.state == State::Sleep && p.pos == rest_point;
+            must(naps, "did not nap", &p)?;
         }
         w.idle_seconds = 0.;
         for _ in 0..45 {
             p.update(dt, &w);
-            assert_eq!(p.state, State::Stretch);
-            assert_eq!(p.pos, rest_point);
+            let wakes = p.state == State::Stretch && p.pos == rest_point;
+            must(wakes, "did not wake with a stretch", &p)?;
+        }
+        if flaw == Flaw::NeverLeavesAgain {
+            (p.frequencies.wandering, p.frequencies.exploration) = (0, 0);
         }
         let mut left_rest = false;
-        let mut stretched_again = false;
-        for _ in 0..3600 {
+        let woke_at = p.time;
+        while !left_rest && p.time < woke_at + LONGEST_STAY {
             p.update(dt, &w);
-            if p.state == State::Stretch && p.state_time < dt {
-                stretched_again = true;
-            }
-            if matches!(p.state, State::Walk | State::Run | State::Approach)
-                && (p.pos.x - rest_point.x).abs() > 1.
-            {
-                left_rest = true;
-                break;
+            // Any other stretch is a gesture it may make whenever it is idle.
+            let again = p.state == State::Stretch && p.state_time < dt && p.wake_stretch;
+            must(!again, "woke twice", &p)?;
+            left_rest = matches!(p.state, State::Walk | State::Run | State::Approach)
+                && (p.pos.x - rest_point.x).abs() > 1.;
+        }
+        must(left_rest, "never roamed again", &p)?;
+        Ok((returned_at, p.time - woke_at))
+    }
+
+    #[test]
+    fn life_cycle_roams_rests_naps_and_roams_again() {
+        // When they come home is up to their dice, so one seed says little.
+        // Each of them has to do it all, and as many in time as before: with
+        // the measured shares 1 choice of 24 seeds in 700 would fail.
+        let trips: Vec<_> = (1..=24).map(|n| round_trip(n, Flaw::None)).collect();
+        let trips: Vec<(f64, f64)> = trips.into_iter().collect::<Result<_, _>>().unwrap();
+        let home = trips.iter().filter(|trip| trip.0 <= 1600.).count();
+        let off = trips.iter().filter(|trip| trip.1 <= 60.).count();
+        assert!(home >= 14 && off >= 18, "{home} {off}: {trips:?}");
+    }
+
+    #[test]
+    fn the_life_cycle_check_notices_what_a_pet_does_not_do() {
+        for (flaw, what) in [
+            (Flaw::NeverComesHome, "never came home"),
+            (Flaw::NeverNaps, "did not nap"),
+            (Flaw::NeverLeavesAgain, "never roamed again"),
+        ] {
+            for seed in 1..=2 {
+                let error = round_trip(seed, flaw).unwrap_err();
+                assert!(error.starts_with(what), "{error}");
             }
         }
-        assert!(left_rest);
-        assert!(!stretched_again);
-        eprintln!(
-            "floor roam -> perch 77 at ({:.1}, {:.1}) after {:.1}s -> sleep -> wake stretch -> {:?} at ({:.1}, {:.1}) after {:.1}s (simulation)",
-            rest_point.x, rest_point.y, returned_at, p.state, p.pos.x, p.pos.y, p.time,
-        );
     }
 
     #[test]
