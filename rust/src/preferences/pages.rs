@@ -490,8 +490,8 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
     w.row(
         text("Distance between pets", "Расстояние между питомцами"),
         text(
-            "How much room to leave between pets",
-            "Сколько места оставлять между питомцами",
+            "How close they come to each other",
+            "Насколько близко они подходят друг к другу",
         ),
         vec![Part::segments(
             ID_SPACING,
