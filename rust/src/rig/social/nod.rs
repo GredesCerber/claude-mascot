@@ -34,10 +34,9 @@ pub(in crate::rig) fn sign(p: &Pet, pose: &mut Pose) {
     if cue.role == SocialRole::Partner {
         let u = (t - 2.0 / 12.0) / (SIGN_OFF_DURATION - 2.0 / 12.0);
         if u < 0.0 {
-            pose.look.x += 5.0 * look * rise(t, 0.0, 0.08);
             return;
         }
-        pose.look.x += 5.0 * look * (1.0 - rise(u, 0.7, 1.0));
+        pose.look.x += 5.0 * look * hold(u, 0.0, 1.0, 0.3);
         let nod = match way {
             // Once and deep; twice; with the whole body.
             1 => (2.0 * PI * u).sin().abs(),
