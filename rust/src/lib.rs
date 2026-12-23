@@ -33,6 +33,7 @@ pub mod social;
 pub mod timing;
 #[cfg(windows)]
 pub mod tray;
+pub mod typing;
 #[cfg(windows)]
 pub mod update;
 #[cfg(windows)]
