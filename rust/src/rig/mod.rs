@@ -35,6 +35,7 @@ pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
+use scenes::calm;
 pub(crate) use variants::{variant, Action, Cast};
 
 /// Resting toes from the feet anchor, left to right.
@@ -374,6 +375,8 @@ struct Shown {
     finish: bool,
     /// Turn of the whole picture meanwhile, clockwise.
     turn: f64,
+    /// The laptop it was working on.
+    desk: Option<calm::Left>,
 }
 
 impl HandOff {
@@ -409,7 +412,10 @@ fn airborne(state: State) -> bool {
 
 /// The feet carry the pet or lie on the ground.
 fn stands(state: State) -> bool {
-    matches!(state, State::Idle | State::Crouch) || gait(state) || rest::rests(state)
+    matches!(state, State::Idle | State::Crouch)
+        || gait(state)
+        || rest::rests(state)
+        || calm::tells(state)
 }
 
 /// States that run on distance.
@@ -422,8 +428,10 @@ fn gait(state: State) -> bool {
 
 impl Shown {
     fn of(p: &Pet) -> Self {
+        let pose = pose(p);
         Self {
-            pose: pose(p),
+            pose,
+            desk: calm::left(p, &pose),
             drawn: Drawn::of(p),
             facing: facing(p),
             turned: false,
@@ -561,7 +569,7 @@ pub(crate) fn owns(p: &Pet) -> bool {
         | State::Sit
         | State::Sleep => true,
         State::Activity => scenes::of(p).is_some(),
-        _ => false,
+        state => calm::tells(state),
     }
 }
 
@@ -594,7 +602,7 @@ fn target(p: &Pet) -> Pose {
         State::Sit => rest::sit(p),
         State::Sleep => rest::sleep(p),
         State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
-        _ => Pose::NEUTRAL,
+        _ => calm::pose(p).unwrap_or(Pose::NEUTRAL),
     };
     if stands(p.state) && !rest::rests(p.state) {
         rest::get_up(p, &mut pose);
@@ -629,20 +637,14 @@ fn inertia(state: State, held: bool, m: &Memory) -> Pose {
                 );
             }
         }
-        State::Idle
-        | State::Walk
-        | State::Approach
-        | State::Run
-        | State::Chase
-        | State::Crouch
-        | State::Land => {
+        // Too low to tip: only the head gives way.
+        State::Sit | State::Sleep => d.skew = soft(m.sway.offset, 8.0) * 0.012,
+        _ if state == State::Land || stands(state) => {
             // Standing: the feet hold and the weight carries on.
             let s = soft(m.sway.offset, 8.0);
             d.x = s;
             d.lean = s * 0.012;
         }
-        // Too low to tip: only the head gives way.
-        State::Sit | State::Sleep => d.skew = soft(m.sway.offset, 8.0) * 0.012,
         State::Jump | State::Fall | State::Thrown => d.lean = soft(m.sway.offset, 8.0) * 0.010,
         _ => {}
     }
@@ -819,6 +821,7 @@ impl Pet {
         if matches!(next, State::Land | State::Dizzy) {
             self.rig.impact = self.squash;
         }
+        calm::begin(self, next);
     }
 
     /// The support moved under the pet and took it along, soles included.

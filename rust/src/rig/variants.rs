@@ -8,8 +8,12 @@ use crate::engine::Pet;
 pub(crate) enum Action {
     /// Getting over the rim of a window.
     Climb,
+    // What a pet does on its own, see `scenes::calm`.
+    Dance,
+    Wave,
+    Laptop,
 }
-const ACTIONS: usize = 1;
+const ACTIONS: usize = Action::Laptop as usize + 1;
 
 /// What this pet does now, and how often it has done it.
 #[derive(Clone, Copy, Debug, Default)]

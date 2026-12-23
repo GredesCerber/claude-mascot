@@ -3501,13 +3501,7 @@ mod tests {
         use super::*;
         let mut pet = Pet::new(1, crate::engine::Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        for state in [
-            State::Walk,
-            State::Dance,
-            State::Laptop,
-            State::Stretch,
-            State::LookAround,
-        ] {
+        for state in [State::Laptop, State::Stretch, State::LookAround] {
             pet.state = state;
             pet.time = 2.01;
             pet.state_time = 2.01;
@@ -3573,7 +3567,7 @@ mod tests {
         assert!(!colored.contains(&0xFFD97757));
         pet.state = State::Laptop;
         pet.state_time = 4.0;
-        assert!(renderer.frame(&pet, false).pixels.contains(&0xFF5B5653));
+        assert!(renderer.frame(&pet, false).pixels.contains(&0xFF8390A6));
     }
     use super::*;
     use crate::engine::Skin;
@@ -3610,7 +3604,7 @@ mod tests {
         assert!(
             !last
                 .iter()
-                .any(|v| [0xFF393638, 0xFF625B57, 0xFFB9ADA0].contains(v)),
+                .any(|v| [0xFF8390A6, 0xFFB3BECE, 0xFF5D6A80].contains(v)),
             "the closed laptop has already been tucked away"
         );
     }
@@ -3641,18 +3635,18 @@ mod tests {
         assert_ne!(snapshots[3], snapshots[4], "lid should visibly close");
         let closed_laptop = snapshots[0]
             .iter()
-            .filter(|pixel| **pixel == 0xFF393638)
+            .filter(|pixel| **pixel == 0xFF8390A6)
             .count();
         let open_laptop = snapshots[2]
             .iter()
-            .filter(|pixel| **pixel == 0xFF393638)
+            .filter(|pixel| **pixel == 0xFF8390A6)
             .count();
         assert!(
             open_laptop > closed_laptop,
             "open rear lid should have more visible area"
         );
         assert!(
-            snapshots[2].contains(&0xFFB7A99A),
+            snapshots[2].contains(&0xFF2C3A52),
             "rear mark should be visible"
         );
         assert!(

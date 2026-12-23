@@ -197,7 +197,7 @@ struct Clip {
 }
 
 fn batch(clip: &str) -> &'static str {
-    match clip {
+    match clip.split('-').next().unwrap_or(clip) {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
         "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "look"
         | "peek" | "happy" => "b3",
@@ -238,6 +238,13 @@ fn walking(p: &Pet) -> bool {
     p.state == State::Walk
 }
 
+/// One command half a second in.
+fn order(tick: usize, p: &mut Pet, w: &World, command: Command) {
+    if at(tick, 0.5) {
+        p.command(command, w);
+    }
+}
+
 fn climb_script(tick: usize, p: &mut Pet, w: &mut World) {
     if at(tick, 0.3) {
         p.command(Command::Climb, w);
@@ -256,7 +263,60 @@ fn clips() -> Vec<Clip> {
         window: Some(Rect::new(600.0, 850.0, 350.0, 190.0)),
         script: climb_script,
     };
+    let solo = Clip {
+        name: "solo",
+        seconds: 3.0,
+        size: (150, 110),
+        area: wide,
+        start: Vec2::new(960.0, FLOOR),
+        follow: false,
+        window: None,
+        script: |_, _, _| {},
+    };
+    let act = |name, seconds, script| Clip {
+        name,
+        seconds,
+        script,
+        size: (if seconds > 6.0 { 190 } else { 150 }, 110),
+        ..solo.clone()
+    };
     vec![
+        act("dance-groove", 4.0, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Dance);
+        }),
+        act("dance-robot", 4.0, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Dance);
+        }),
+        act("dance-disco", 4.0, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Dance);
+        }),
+        act("wave-friendly", 3.0, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Wave);
+        }),
+        act("wave-shy", 3.0, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Wave);
+        }),
+        act("wave-excited", 3.0, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Wave);
+        }),
+        act("laptop-quiet", 11.2, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Laptop);
+        }),
+        act("laptop-stuck", 11.2, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Laptop);
+        }),
+        act("laptop-triumph", 11.2, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Laptop);
+        }),
         Clip {
             name: "idle",
             seconds: 6.0,
@@ -927,7 +987,11 @@ fn main() -> Result<()> {
         }
     }
     if want("four") {
-        temperaments(&clips[0], out, &mut renderers)?;
+        temperaments(
+            clips.iter().find(|clip| clip.name == "idle").unwrap(),
+            out,
+            &mut renderers,
+        )?;
     }
     if want("scales") {
         for name in ["walk", "jump", "run"] {

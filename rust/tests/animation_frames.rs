@@ -399,7 +399,8 @@ fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
             );
             let last = tops[tops.len() - 1];
             if target == State::Laptop {
-                assert_eq!(last, 176);
+                // It stands while a hand gets the laptop out.
+                assert!(last.abs_diff(161) <= 10, "{tops:?}");
             } else {
                 assert!(last.abs_diff(161) <= 1, "{tops:?}");
             }

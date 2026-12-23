@@ -506,6 +506,17 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
             palette: &palette,
         });
     }
+    let calm = |brush: &mut Brush<'_>, front: bool| {
+        let stage = &mut Stage {
+            brush,
+            body: &body,
+            pose: &pose,
+            t,
+            palette: &palette,
+        };
+        scenes::calm::props(p, stage, front);
+    };
+    calm(&mut b, false);
     let dazed = p.state == State::Dizzy && !p.dragging;
     if dazed {
         super::air::stars(&mut b, &body, p, false);
@@ -528,6 +539,7 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     if pose.hidden <= 0.5 {
         sleeves(&mut b, &body, &pose, &pins, painted, &palette);
     }
+    calm(&mut b, true);
     if dazed {
         super::air::stars(&mut b, &body, p, true);
     }

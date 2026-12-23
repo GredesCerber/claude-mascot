@@ -1,0 +1,133 @@
+//! The calm states of a single pet: dancing, waving and the like, each with a
+//! few ways to do it (`rig::variants`).
+//!
+//! A way is a table of tracks (`scenes::cast`) plus whatever is easier to
+//! write as a rhythm. It is told in its own seconds; `clock` stretches it to
+//! the time the engine gives. Every way begins and ends on the neutral pose.
+use super::super::acts::{attend, bump as bumped, ease};
+use super::super::draw::Body;
+use super::super::keys::{bump, part, Ease};
+use super::super::{Action, Pet, Pose, State};
+use super::cast::{Act, Mood, Tracks};
+use super::Stage;
+
+mod dance;
+mod desk;
+#[cfg(test)]
+mod tests;
+mod wave;
+
+use super::super::variant;
+pub(in crate::rig) use desk::Left;
+use Ease::{Both, Out, Over};
+
+/// What a state does, if it is told here.
+struct Calm {
+    action: Action,
+    /// How likely each way is, by temperament.
+    odds: [&'static [u32]; 4],
+    /// Seconds the ways are written for.
+    length: f64,
+    pose: fn(&Pet, usize, f64) -> Pose,
+    behind: fn(&mut Stage<'_, '_>, usize),
+    front: fn(&mut Stage<'_, '_>, usize),
+}
+
+impl Calm {
+    const BARE: Self = Self {
+        action: Action::Dance,
+        odds: [&[1]; 4],
+        length: 1.0,
+        pose: |_, _, _| Pose::NEUTRAL,
+        behind: |_, _| {},
+        front: |_, _| {},
+    };
+}
+
+fn told(state: State) -> Option<&'static Calm> {
+    Some(match state {
+        State::Dance => &dance::DANCE,
+        State::Wave => &wave::WAVE,
+        State::Laptop => &desk::DESK,
+        _ => return None,
+    })
+}
+
+/// Whether the pose of this state is told here.
+pub(in crate::rig) fn tells(state: State) -> bool {
+    told(state).is_some()
+}
+
+/// Choose the way when the state begins.
+pub(in crate::rig) fn begin(p: &mut Pet, next: State) {
+    if let Some(calm) = told(next) {
+        let odds = calm.odds[p.motion_profile()];
+        p.cast.pick(p.id, calm.action, odds);
+    }
+}
+
+/// Time in the way's own seconds. A pet that is only shown has no duration.
+fn clock(p: &Pet, length: f64) -> f64 {
+    let given = p.state_duration;
+    let t = if p.state_time.is_finite() {
+        p.state_time.max(0.0)
+    } else {
+        0.0
+    };
+    if given > 0.1 {
+        t * length / given
+    } else {
+        t
+    }
+}
+
+pub(in crate::rig) fn pose(p: &Pet) -> Option<Pose> {
+    let calm = told(p.state)?;
+    let t = clock(p, calm.length);
+    let mut pose = (calm.pose)(p, variant(p, calm.action), t);
+    attend(p, &mut pose);
+    bumped(p, &mut pose);
+    Some(pose)
+}
+
+/// The laptop, if the pet has one in this picture.
+pub(in crate::rig) fn left(p: &Pet, pose: &Pose) -> Option<Left> {
+    if p.state != State::Laptop || !super::super::owns(p) {
+        return None;
+    }
+    let t = clock(p, desk::DESK.length);
+    desk::left(variant(p, Action::Laptop), t, &Body::of(pose), pose)
+}
+
+/// The props: what lies behind the body, or in front of it.
+pub(in crate::rig) fn props(p: &Pet, stage: &mut Stage<'_, '_>, front: bool) {
+    let Some(calm) = told(p.state).filter(|_| !p.dragging) else {
+        return;
+    };
+    stage.t = clock(p, calm.length);
+    let paint = if front { calm.front } else { calm.behind };
+    paint(stage, variant(p, calm.action));
+}
+
+/// 0-1-0 with soft shoulders: there from `from` to `to`.
+fn hold(t: f64, from: f64, to: f64, ramp: f64) -> f64 {
+    ease((t - from) / ramp) * (1.0 - ease((t - to + ramp) / ramp))
+}
+
+/// Out of a stance `wide` back to the neutral one, a pair after the other.
+/// The track of the stance itself stays wide to the end.
+fn gather(pose: &mut Pose, (t, end): (f64, f64), from: f64, wide: f64) {
+    if t >= end {
+        return;
+    }
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        let u = part(t, from, from + 0.13);
+        let u = if i < 2 {
+            u
+        } else {
+            part(t, from + 0.1, from + 0.23)
+        };
+        foot.x -= [-1.0, -0.4, 0.4, 1.0][i] * wide * ease(u);
+        foot.y += 3.0 * (std::f64::consts::PI * u).sin().max(0.0);
+    }
+}
