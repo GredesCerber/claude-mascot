@@ -1945,3 +1945,49 @@ fn a_climber_is_not_pulled_under_the_floor() {
     }
     assert_eq!(p.pos.y, 700.0);
 }
+
+/// Two monitors side by side whose floors differ. On the way to a window on the
+/// other one the pet falls or stays, it is never moved at once.
+#[test]
+fn climb_does_not_teleport_between_monitors_with_different_floors() {
+    for (here, there) in [(1040.0, 1400.0), (1400.0, 1040.0)] {
+        let mut w = world();
+        w.work_areas = vec![
+            Rect::new(0.0, 0.0, 1920.0, here),
+            Rect::new(1920.0, 0.0, 1920.0, there),
+        ];
+        w.windows = vec![window(1, Rect::new(2300.0, there - 500.0, 500.0, 500.0))];
+        let mut p = resting_on(&w, Vec2::new(1800.0, here - 2.0), Command::Wander);
+        p.command(Command::Climb, &w);
+        let mut most: f64 = 0.0;
+        for _ in 0..240 * 12 {
+            let from = p.pos;
+            p.update(1.0 / 240.0, &w);
+            most = most.max((p.pos.y - from.y).abs());
+        }
+        assert!(most < 12.0, "{here} {there}: {most} px in one step");
+        let floor = if p.pos.x < 1920.0 { here } else { there };
+        assert!(p.pos.y <= floor && p.state != State::Fall, "{:?}", p.pos);
+    }
+}
+
+/// Both sides of a maximized window are off the screen: nobody climbs there.
+#[test]
+fn climb_leaves_a_window_alone_whose_sides_are_off_the_screen() {
+    let mut w = world();
+    let area = w.work_areas[0];
+    w.windows = vec![window(
+        1,
+        Rect::new(area.x, area.y + 40.0, area.w, area.h - 40.0),
+    )];
+    let mut p = resting_on(
+        &w,
+        Vec2::new(area.x + 60.0, area.bottom() - 2.0),
+        Command::Wander,
+    );
+    p.command(Command::Climb, &w);
+    for _ in 0..240 * 4 {
+        p.update(1.0 / 240.0, &w);
+        assert!(p.state != State::Climb && p.pos.x >= area.x, "{:?}", p.pos);
+    }
+}
