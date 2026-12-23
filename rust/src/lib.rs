@@ -33,6 +33,8 @@ pub(crate) mod rig;
 pub mod settings;
 pub mod social;
 mod stage;
+#[cfg(windows)]
+pub mod system_libraries;
 pub mod timing;
 #[cfg(windows)]
 pub mod tray;

@@ -202,6 +202,8 @@ fn options() -> Result<Options, String> {
     Ok(o)
 }
 fn main() {
+    #[cfg(windows)]
+    claude_mascot::system_libraries::only();
     if let Err(e) = run() {
         eprintln!("{e}");
         let p = config_path().with_file_name("last-error.log");
@@ -1223,9 +1225,7 @@ mod native {
                         release: Some(release),
                         manual: false,
                     } if presence == Presence::Resting
-                        && !(msi_mode
-                            && settings.auto_updates
-                            && settings.auto_install_updates
+                        && !(settings.installs_updates_silently(msi_mode)
                             && failed_update.as_ref() != Some(&release.version)) =>
                     {
                         update_status = UpdateStatus::Available(release.version.clone());
@@ -1246,11 +1246,18 @@ mod native {
                         {
                             match update_choice(msi_mode, &settings.update_repo, &release) {
                                 Ok(UpdateChoice::DownloadMsi | UpdateChoice::DownloadExe) => {
-                                    let automatic = msi_mode
-                                        && settings.auto_updates
-                                        && settings.auto_install_updates
+                                    let automatic = settings.installs_updates_silently(msi_mode)
                                         && failed_update.as_ref() != Some(&release.version);
-                                    if automatic || update_dialog(&claude_mascot::localized_format!("Version {} is available. Installed: {}.\n\nDownload, install and restart your pet? Your settings will be kept.", "Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.",release.version,env!("CARGO_PKG_VERSION")),true) {
+                                    let source = settings
+                                        .foreign_update_channel()
+                                        .map(|repository| {
+                                            claude_mascot::localized_format!(
+                                                "\n\nIt comes from another source: {repository}. Go on only if you chose it yourself.",
+                                                "\n\nОна из другого источника: {repository}. Соглашайся, только если его выбрал ты."
+                                            )
+                                        })
+                                        .unwrap_or_default();
+                                    if automatic || update_dialog(&claude_mascot::localized_format!("Version {} is available. Installed: {}.\n\nDownload, install and restart your pet? Your settings will be kept.{}", "Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.{}",release.version,env!("CARGO_PKG_VERSION"),source),true) {
                                         update_in_progress = true;
                                         update_status = UpdateStatus::Downloading(release.version.clone());
                                         update_was_automatic = automatic;

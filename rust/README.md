@@ -55,7 +55,8 @@ Alternatively, extract the portable ZIP and run `claude-mascot.exe`.
 Autostart is off by default; use the menu or `Install.ps1 -Autostart` to enable it.
 `Uninstall.ps1` removes the portable installation and its own startup entry.
 Settings are preserved unless `-RemoveSettings` is supplied.
-The built-in updater applies to portable installs; see [updates](docs/updates.md).
+The built-in updater serves portable copies too; see [updates](docs/updates.md).
+Keep a portable copy in a folder of its own.
 
 ## Controls
 

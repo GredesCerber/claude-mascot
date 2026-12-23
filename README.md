@@ -82,7 +82,9 @@ with the Start menu shortcut. Launch at startup is off by default.
 **Updates.** The app checks this repository's releases. With the MSI, confirm
 **Update now** once: the app downloads the package, verifies its digest, installs it,
 and restarts. Fully automatic installation is an opt-in setting. The portable edition
-has its own confirmation flow. See [how updates work](rust/docs/updates.md) (in Russian).
+has its own confirmation flow. The digest proves that the file is the one published
+here; the files are not signed. See [how updates work](rust/docs/updates.md) (in
+Russian) and [what was checked](rust/docs/security-review.md).
 
 ## Controls
 
@@ -157,7 +159,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
   is replaced with rollback on failure, MSI upgrades go through Windows Installer and
   keep settings ([updates, in Russian](rust/docs/updates.md), [MSI](rust/docs/msi.md)).
 - **Tests as the safety net.** Regression scenarios for motion, contacts and social
-  scenes, a security review of the updater ([security review](rust/docs/security-review.md)),
+  scenes, an internal security review of the updates by AI agents
+  ([what they found and what remains](rust/docs/security-review.md)),
   and images for this README exported by the renderer itself.
 
 **Timeline.** First Rust build 2026-11-04 · own release and update channel v0.7.1
