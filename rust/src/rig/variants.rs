@@ -8,6 +8,20 @@ use crate::engine::Pet;
 pub(crate) enum Action {
     /// Getting over the rim of a window.
     Climb,
+    /// Coming down on the feet.
+    Land,
+    // What a pet does on its own, see `scenes::calm`.
+    Dance,
+    Wave,
+    Laptop,
+    Stretch,
+    Look,
+    /// Being petted.
+    Happy,
+    /// Watching a film from the rim of its window.
+    Peek,
+    /// Out of sleep, whatever comes next.
+    Wake,
     // What pets do together, see `scenes::social`.
     Greet,
     Five,

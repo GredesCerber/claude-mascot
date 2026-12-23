@@ -35,6 +35,7 @@ pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
+use scenes::calm;
 pub(crate) use scenes::social::{props, After, Jump, Stack, Tag};
 pub(crate) use variants::{variant, Action, Cast};
 
@@ -315,6 +316,7 @@ impl Drawn {
                 // One movement, whatever the engine calls its halves.
                 _ if finish::current(p).is_some() => State::Climb,
                 _ if creeping(p) => State::Walk,
+                _ if calm::waking(p).is_some() => State::Stretch,
                 state => drawn_as(state),
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
@@ -377,6 +379,10 @@ struct Shown {
     finish: bool,
     /// Turn of the whole picture meanwhile, clockwise.
     turn: f64,
+    /// Not quite awake yet.
+    waking: bool,
+    /// The laptop it was working on.
+    desk: Option<calm::Left>,
 }
 
 impl HandOff {
@@ -425,6 +431,7 @@ fn stands(state: State) -> bool {
     matches!(state, State::Idle | State::Crouch | State::Social)
         || gait(state)
         || rest::rests(state)
+        || calm::tells(state)
 }
 
 /// States that run on distance.
@@ -437,8 +444,11 @@ fn gait(state: State) -> bool {
 
 impl Shown {
     fn of(p: &Pet) -> Self {
+        let pose = pose(p);
         Self {
-            pose: pose(p),
+            pose,
+            desk: calm::left(p, &pose),
+            waking: calm::waking(p).is_some(),
             drawn: Drawn::of(p),
             facing: facing(p),
             turned: false,
@@ -463,7 +473,8 @@ impl Shown {
     fn outdated(&self, p: &Pet) -> bool {
         // A gait runs on distance and has no clock to restart.
         let now = Drawn::of(p);
-        let one = self.finish && finish::current(p).is_some();
+        let one =
+            self.finish && finish::current(p).is_some() || self.waking && calm::waking(p).is_some();
         let restarted = clock(p) < self.clock && !gait(now.state) && !one;
         self.drawn != now || restarted
     }
@@ -496,6 +507,8 @@ pub(crate) struct Memory {
     /// How the present state began, for a rest and for getting up from one.
     /// None: the pet has no past, it is only shown.
     rest: Option<rest::Rest>,
+    /// Since when it has been waking up.
+    wake: Option<calm::Waking>,
     /// The engine's way over a rim, kept until the flourish after it ends.
     finish: Option<ClimbFinish>,
     /// Interrupted while the whole picture was turned.
@@ -581,7 +594,7 @@ pub(crate) fn owns(p: &Pet) -> bool {
         | State::Sit
         | State::Sleep => true,
         State::Activity => scenes::of(p).is_some(),
-        _ => false,
+        state => calm::tells(state),
     }
 }
 
@@ -597,6 +610,9 @@ fn target(p: &Pet) -> Pose {
     }
     if let Some(pose) = finish::pose(p).or_else(|| scenes::social::pose(p)) {
         return pose;
+    }
+    if calm::waking(p).is_some() {
+        return calm::pose(p).unwrap_or(Pose::NEUTRAL);
     }
     let mut pose = match p.state {
         State::Idle => acts::idle(p),
@@ -614,7 +630,7 @@ fn target(p: &Pet) -> Pose {
         State::Sit => rest::sit(p),
         State::Sleep => rest::sleep(p),
         State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
-        _ => Pose::NEUTRAL,
+        _ => calm::pose(p).unwrap_or(Pose::NEUTRAL),
     };
     if stands(p.state) && !rest::rests(p.state) {
         rest::get_up(p, &mut pose);
@@ -650,21 +666,14 @@ fn inertia(state: State, held: bool, m: &Memory) -> Pose {
                 );
             }
         }
-        State::Idle
-        | State::Walk
-        | State::Approach
-        | State::Run
-        | State::Chase
-        | State::Crouch
-        | State::Social
-        | State::Land => {
+        // Too low to tip: only the head gives way.
+        State::Sit | State::Sleep => d.skew = soft(m.sway.offset, 8.0) * 0.012,
+        _ if state == State::Land || stands(state) => {
             // Standing: the feet hold and the weight carries on.
             let s = soft(m.sway.offset, 8.0);
             d.x = s;
             d.lean = s * 0.012;
         }
-        // Too low to tip: only the head gives way.
-        State::Sit | State::Sleep => d.skew = soft(m.sway.offset, 8.0) * 0.012,
         State::Jump | State::Fall | State::Thrown => d.lean = soft(m.sway.offset, 8.0) * 0.010,
         _ => {}
     }
@@ -823,6 +832,10 @@ impl Pet {
         if finish::goes_on(self, next) {
             return;
         }
+        if next == State::Idle && self.state == State::Stretch && calm::waking(self).is_some() {
+            // Still at it; `Stretch` was only its first second.
+            return;
+        }
         if drawn_as(next) == drawn_as(self.state) && !self.dragging && gait(next) {
             return;
         }
@@ -841,6 +854,7 @@ impl Pet {
         if matches!(next, State::Land | State::Dizzy) {
             self.rig.impact = self.squash;
         }
+        calm::begin(self, next);
     }
 
     /// The support moved under the pet and took it along, soles included.
@@ -891,6 +905,9 @@ impl Pet {
         let own = (moved.x - carried.x).hypot(moved.y - carried.y);
         // First of all: the end of a flourish is a hand-off like any other.
         self.rig.finish = finish::follow(self, own > 1e-6);
+        if calm::waking(self).is_none() {
+            self.rig.wake = None;
+        }
         let mut rig = self.rig;
         let stopped =
             |last: Shown| last.drawn.state == State::Run && self.state == State::Idle && self.chase;

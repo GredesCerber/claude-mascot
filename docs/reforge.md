@@ -78,7 +78,7 @@ their slugs keep working as aliases for `--activity`.
   point at scales 0.75 to 3.
 - **Scenes are keyframe tables** (time, channel, value, easing with overshoot) plus small
   prop drawers. No springs in scenes, so they stay stateless.
-- **One generic hand-off** (previous pose and a crossfade, captured in `set_state`) replaces
+- **One generic hand-off** (previous pose and a crossfade, captured in `set_state`) has replaced
   `RestExit`, `SleepOrigin`, `SleepToSit`, `sit_from_dance` and `chase_plant`.
 - **No pose clock in targets.** Sample at render time; round only when drawing. Feet use the
   engine's world plant positions. Sub-cell tilt and squash are the approved look, unlike the
@@ -154,6 +154,23 @@ their slugs keep working as aliases for `--activity`.
   `climb::ledge` step over it.
 - `rig/rest.rs`: sitting, sleeping, getting up. `Rest` remembers how deep the last picture
   was, so nothing stands up between two rests.
+- `rig/calm/`: what a pet does on its own, one file per state: `dance`, `wave`, `desk` (the
+  laptop), `stretch`, `wake`, `look`, `happy`, `peek`. It is a child of `scenes` (declared in
+  `scenes.rs` by path), so a way of doing something is a `Tracks` table like a scene. `told`
+  in `calm/mod.rs` lists the states with their `Action`, the odds by temperament and the
+  seconds the ways are written for; `clock` stretches them to the engine's duration. A new
+  state is one file, one line in `told`, one `Action`. `calm/tests.rs` checks every way of
+  every state in that list: neutral ends, no jump, no sliding sole, nothing in the floor or
+  at the border, the mirror image, and an interruption at any moment.
+- Waking up (`calm/wake.rs`) runs on its own clock, `Memory::wake`, through the engine's
+  `Stretch` and `Idle`, as `finish` does after a climb. It is drawn as `Stretch`, and ends when
+  the pet has something to do; `Rest` then gets it up from wherever it is.
+- `LookAround` lasts from a third of a second to two seconds. Below 1.4 s `calm/look.rs` plays
+  a single glance. A `gaze` set by the engine wins over the acting.
+- The engine puts a peeking pet beside the corner of the window. The picture hops or sneaks
+  `peek::IN` px onto the rim and comes back before the 8 s are over.
+- `Shown::desk` and `drop::Lost::desk`: the laptop of a pet that is called away stays where it
+  is and falls shut.
 - Climbing limbs run on the climbed distance (`climb::grab`), so holds stay on the window
   whatever the engine's speed. `Pins::far` is the second hand at a wall, behind the body.
 - `Memory::lost` is the prop of an interrupted scene. A rig scene gives `loose` (where its
@@ -209,25 +226,30 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 ## Open work after the merge of the scene branch
 
 1. The merge is verified: fmt, clippy and all tests on Windows and Linux (31fc43a).
-2. Done: the engine follows the finish of a climb. Interrupted into a state that still has its
-   old drawing (Dance, Wave and so on), the body turns upright but starts at once on the spot,
-   up to 28 px lower; that ends when those states move to the rig.
+2. Done: the engine follows the finish of a climb, and an interrupted turn comes upright in
+   every state a single pet can be in.
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
    - Done: bounce of a thrown pet above the ground.
    - Done: sideways jump of a thrown pet that lands on its feet.
    - Done: soles under the floor before a landing, and its squash in one picture.
    - Done: all feet in the air while turning round.
    - Still weak: a jump that is not commanded by a crouch has little anticipation.
-4. Variants for Dance, Wave, Laptop, waking up, Stretch, LookAround, Peek, Happy, then landing
-   and idle fidgets; sitting down and falling asleep have one way each so far. Only then can
-   `RestExit`, `SleepOrigin`, `SleepToSit` and `sit_from_dance` go.
+4. Done: three ways each for Dance, Wave, Laptop, waking up, Stretch, LookAround and Happy, two
+   for Peek; `RestExit`, `SleepOrigin`, `SleepToSit`, `sit_from_dance` and `chase_plant` are gone.
+   Sitting down and falling asleep have one way each so far.
+   Landing has three ways (`acts::land`: soft, heavy, rubber), and every third time an idle pet
+   looks around it follows the habit of its temperament instead (`acts::fidget`).
+5. What the old drawing still draws: the pair scenes until the social branch is merged, and the
+   retired scenes. `acts::outgoing` goes with them.
+6. After the merge of the social branch: `Laptop` belongs to `calm` only without a `social`; its
+   pair version has its own drawing.
 
 ## Batches
 
 1. Rig, Idle, Walk, Jump/Fall/Land, Hold (cursor pin), Coffee. Proves every part once. Done.
 2. Run, Chase, Approach, Crouch, Climb, Ledge, drag, Thrown, Dizzy, the balance reaction,
    props of interrupted scenes. Done; Peek is left to batch 3, where it is listed.
-3. Sit, Sleep, Wave, Dance, Stretch, LookAround, Peek, Laptop, Happy.
+3. Sit, Sleep, Wave, Dance, Stretch, LookAround, Peek, Laptop, Happy. Done.
 4. Social play and the tower.
 5. Scenes 1-12 (without Coffee).
 6. The other scenes, eight to ten at a time.

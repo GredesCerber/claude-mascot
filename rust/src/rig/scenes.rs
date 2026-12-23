@@ -10,6 +10,8 @@ mod barbell;
 mod blocks;
 mod book;
 mod bulb;
+#[path = "calm/mod.rs"]
+pub(super) mod calm;
 #[allow(dead_code)]
 mod cast;
 mod check;
