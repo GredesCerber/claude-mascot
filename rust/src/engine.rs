@@ -3114,6 +3114,25 @@ impl Pet {
         }
     }
 
+    /// Runs for the fun of it: no game, no goal and nobody's order.
+    pub(crate) fn runs_freely(&self) -> bool {
+        self.state == State::Run
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && !self.dragging
+            && !self.chase
+            && !self.auto_pursuit
+            && self.manual_climb.is_none()
+            && self.exploration_route.is_none()
+            && self.behavior_manual_lock <= 0.0
+    }
+
+    /// Ends a run in front of a friend.
+    pub(crate) fn pull_up(&mut self) {
+        self.vel.x = 0.0;
+        self.set_state(State::Idle, 1.2);
+    }
+
     pub(crate) fn behavior_jump_over(&mut self, target_x: f64, world: &World) -> bool {
         if self.dragging
             || self.social.is_some()
@@ -3122,7 +3141,7 @@ impl Pet {
             || self.activity.is_some()
             || self.forced_sleep
             || self.behavior_manual_lock > 0.0
-            || !matches!(self.state, State::Walk | State::Idle)
+            || !matches!(self.state, State::Walk | State::Run | State::Idle)
             || !self.has_support(world)
         {
             return false;
