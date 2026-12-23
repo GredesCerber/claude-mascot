@@ -161,7 +161,9 @@ fn place(t: f64) -> (f64, f64) {
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     (act.x, act.lift) = place(t);
-    act.steps(&[(0.58, 1.34), (5.48, 6.37)]);
+    for (from, to) in [(0.6, 0.98), SHORT, (5.5, 6.35)] {
+        act.stride((from, to), (place(from).0, place(to).0));
+    }
     act.hop(&[(4.3, 4.58, 11.0), (4.62, 4.86, 8.0)]);
     if (1.86..FLIGHT.0).contains(&t) {
         act.tuck = 0.0;

@@ -98,7 +98,7 @@ fn pose(t: f64) -> Pose {
         ],
     );
     act.tuck = 0.5;
-    act.steps(&[(5.98, 6.32)]);
+    act.steps(&[(1.0, 1.2), (4.1, 4.3), (5.96, 6.32)]);
     if (4.62..5.7).contains(&t) {
         act.shake = 0.7 * (t * 40.0).sin();
     }

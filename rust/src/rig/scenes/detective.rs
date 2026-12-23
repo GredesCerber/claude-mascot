@@ -129,19 +129,7 @@ pub(super) fn green(eyes: [u32; 2]) -> [(u8, u32); 6] {
 
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
-    act.gait = sample(
-        t,
-        &[
-            (2.40, 0.0, Both),
-            (2.50, 1.0, Both),
-            (2.95, 1.0, Both),
-            (3.05, 0.0, Both),
-            (5.60, 0.0, Both),
-            (5.75, 1.0, Both),
-            (6.05, 1.0, Both),
-            (6.20, 0.0, Both),
-        ],
-    );
+    act.steps(&[(2.42, 3.02), (5.68, 6.12)]);
     act.hop(&[(0.43, 0.55, 4.0), (3.72, 4.0, 20.0)]);
     act.tuck = 1.0;
     act.pose()

@@ -106,7 +106,7 @@ const PALM: [&str; 12] = [
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.hop(&[(0.8, 0.96, 8.0), (4.72, 4.95, 9.0)]);
-    act.steps(&[(0.28, 0.52), (0.94, 1.12)]);
+    act.steps(&[(0.28, 0.52), (0.84, 1.12)]);
     let hold = [
         (0.42, 0.0, Both),
         (0.54, 1.0, Both),

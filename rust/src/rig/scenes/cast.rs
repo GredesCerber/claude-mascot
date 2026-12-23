@@ -6,7 +6,7 @@ use crate::rig::draw::{hand, px, Body};
 use crate::rig::keys::{bump, sample, Key};
 use crate::rig::{Eye, Pose};
 use crate::Vec2;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 pub(super) type Track = &'static [Key];
 
@@ -82,6 +82,8 @@ impl Tracks {
 pub(super) struct Act {
     t: f64,
     end: f64,
+    /// The track of `x`: a walk has to know where it leads.
+    way: Track,
     pub x: f64,
     /// Trembling of the body over planted feet.
     pub shake: f64,
@@ -93,8 +95,10 @@ pub(super) struct Act {
     pub spread: f64,
     pub tuck: f64,
     pub feet: [f64; 4],
-    /// How much of the walk cycle shows, 0 to 1; `x` drives it.
-    pub gait: f64,
+    /// How much of a walk the body shows, 0 to 1.
+    gait: f64,
+    /// Walking feet, away from where they stand under the body.
+    pub walk: [Vec2; 4],
     /// How high a walking foot goes.
     pub step: f64,
     pub out: [f64; 2],
@@ -114,8 +118,12 @@ pub(super) struct Act {
     pub fat: f64,
 }
 
-/// One walk cycle inside a scene.
-const CYCLE: f64 = 20.0;
+/// How far the body gets while one pair of legs swings, about.
+const PACE: f64 = 10.0;
+/// Swings a second at most: more cannot be seen.
+const QUICK: f64 = 12.0;
+/// The part of a swing between the two feet of a pair.
+const TRAIL: f64 = 0.12;
 
 impl Act {
     pub fn at(t: f64, tracks: &Tracks) -> Self {
@@ -135,6 +143,7 @@ impl Act {
         Self {
             t,
             end: tracks.end,
+            way: tracks.x,
             x: get(tracks.x, 0.0),
             shake: 0.0,
             lift: 0.0,
@@ -145,7 +154,8 @@ impl Act {
             tuck: get(tracks.tuck, 0.0),
             feet: tracks.feet.map(|track| get(track, 0.0)),
             gait: 0.0,
-            step: 6.0,
+            walk: [Vec2::default(); 4],
+            step: 7.0,
             out: pair(tracks.out, 0.0),
             up: pair(tracks.up, 0.0),
             over: pair(tracks.over, 0.0),
@@ -169,13 +179,43 @@ impl Act {
         }
     }
 
-    /// A few small steps wherever `x` moves between two moments.
+    /// A few small steps on the way that `x` goes between two moments.
     pub fn steps(&mut self, walks: &[(f64, f64)]) {
         for &(from, to) in walks {
-            if self.t > from && self.t < to && self.lift < 2.0 {
-                self.gait = ((self.t - from).min(to - self.t) / 0.07).min(1.0);
-                self.step = 7.0;
+            let (a, b) = (sample(from, self.way), sample(to, self.way));
+            self.stride((from, to), (a, b));
+        }
+    }
+
+    /// The same for a way that is not in the table: when, and from where to
+    /// where. The pairs of legs take turns, so one of them always stands, and
+    /// the two feet of a pair go together. A foot on the floor stays where it
+    /// is, and at the end all four are where they belong.
+    pub fn stride(&mut self, (from, to): (f64, f64), (a, b): (f64, f64)) {
+        let way = b - a;
+        if self.t <= from || self.t >= to || self.lift >= 2.0 || way.abs() < 0.5 {
+            return;
+        }
+        self.gait = ((self.t - from).min(to - self.t) / 0.07).min(1.0);
+        let swings = (way.abs() / PACE).min((to - from) * QUICK).round().max(2.0) as usize;
+        let gone = ((self.x - a) / way).clamp(0.0, 1.0) * swings as f64;
+        for i in 0..4 {
+            // The pair in front goes first, and in it the foot in front.
+            let ahead = |second: bool| second == (way > 0.0);
+            let first = usize::from(!ahead(i / 2 == 1));
+            let late = if ahead(i % 2 == 1) { 0.0 } else { TRAIL };
+            let (mut place, mut raised) = (0.0, 0.0);
+            for k in (first..swings).step_by(2) {
+                let v = ((gone - k as f64 - late) / (1.0 - TRAIL)).clamp(0.0, 1.0);
+                let lands = if k + 2 < swings {
+                    (k as f64 + 1.5) / swings as f64
+                } else {
+                    1.0
+                };
+                place += (lands - place) * v * v * (3.0 - 2.0 * v);
+                raised += (PI * v).sin();
             }
+            self.walk[i] = Vec2::new(a + way * place - self.x, self.step * raised);
         }
     }
 
@@ -244,28 +284,11 @@ impl Act {
             ..Pose::NEUTRAL
         };
         for (i, foot) in pose.feet.iter_mut().enumerate() {
-            // A walk starts with the feet next to where they stand.
-            let phase = (self.x / CYCLE + 0.275 + 0.5 * (i % 2) as f64).rem_euclid(1.0);
-            // On the ground for 0.55 of the cycle, exactly as fast as the body.
-            let (stride, raised) = if phase < 0.55 {
-                (0.5 - phase / 0.55, 0.0)
-            } else {
-                let v = (phase - 0.55) / 0.45;
-                (
-                    v * v * (3.0 - 2.0 * v) - 0.5,
-                    (std::f64::consts::PI * v).sin(),
-                )
-            };
             foot.x = self.x
                 + [-1.0, -0.4, 0.4, 1.0][i] * self.spread
                 + [-5.0, -2.0, 2.0, 5.0][i] * self.tuck * air
-                + 0.55 * CYCLE * stride * self.gait;
-            foot.y = self.lift
-                + [2.0, 0.0, 0.0, 2.0][i] * air
-                + self.feet[i]
-                + self.step * raised * self.gait
-                // Falling into step and out of it moves the soles too.
-                + 12.0 * self.gait * (1.0 - self.gait) * stride.abs();
+                + self.walk[i].x;
+            foot.y = self.lift + [2.0, 0.0, 0.0, 2.0][i] * air + self.feet[i] + self.walk[i].y;
         }
         pose
     }

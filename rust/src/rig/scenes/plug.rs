@@ -90,11 +90,6 @@ const FALL: &[Key] = &[(0.02, -230.0, Both), (0.38, 0.0, In), (0.46, -7.0, Out),
 #[rustfmt::skip]
 const TUG: &[Key] = &[(1.86, 0.0, Both), (2.0, 1.0, Out), (2.6, 1.0, Both), (3.18, 1.0, Both),
     (3.24, 0.0, Both), (3.36, 1.0, Out), (3.5, 0.0, Both)];
-#[rustfmt::skip]
-const GAIT: &[Key] = &[(1.1, 0.0, Both), (1.18, 1.0, Both), (1.76, 1.0, Both),
-    (1.84, 0.0, Both), (3.02, 0.0, Both), (3.06, 1.0, Both), (3.18, 1.0, Both),
-    (3.24, 0.0, Both), (4.72, 0.0, Both), (4.8, 1.0, Both), (5.02, 1.0, Both),
-    (5.12, 0.0, Both), (6.24, 0.0, Both), (6.32, 1.0, Both), (6.86, 1.0, Both), (6.94, 0.0, Both)];
 /// The foot leaves the cord; the plug is in.
 const FREE: f64 = 4.4;
 const PLUGGED: f64 = 5.14;
@@ -120,7 +115,14 @@ const PLASTIC: Colors = &[(b'K', 0xF0803C), (b'L', 0xFFD0A0), (b'S', 0x5D6A80)];
 
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
-    act.gait = sample(t, GAIT);
+    act.steps(&[
+        (1.1, 1.82),
+        (1.86, 2.03),
+        (2.6, 3.02),
+        (3.02, 3.26),
+        (4.7, 5.09),
+        (6.25, 6.92),
+    ]);
     // Thrown back by its own pull.
     act.hop(&[(3.26, 3.44, 5.0)]);
     if (1.95..2.6).contains(&t) {

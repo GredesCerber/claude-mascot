@@ -150,24 +150,8 @@ const PAINT: Colors = &[
 
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
-    act.gait = sample(
-        t,
-        &[
-            (1.32, 0.0, Both),
-            (1.40, 1.0, Both),
-            (1.95, 1.0, Both),
-            (2.05, 0.0, Both),
-            // The gust makes it stagger back.
-            (3.30, 0.0, Both),
-            (3.40, 1.0, Both),
-            (3.76, 1.0, Both),
-            (3.86, 0.0, Both),
-            (5.95, 0.0, Both),
-            (6.05, 1.0, Both),
-            (6.55, 1.0, Both),
-            (6.68, 0.0, Both),
-        ],
-    );
+    // The gust makes it stagger back.
+    act.steps(&[(1.32, 2.06), (3.36, 3.8), (5.99, 6.67)]);
     let force = &[
         (3.08, 0.0, Both),
         (3.15, 0.6, Both),

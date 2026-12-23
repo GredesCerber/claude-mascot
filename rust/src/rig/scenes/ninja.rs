@@ -116,15 +116,7 @@ const LAMP: u32 = 0xF6C24A;
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.step = 9.0;
-    act.gait = sample(
-        t,
-        &[
-            (1.35, 0.0, Both),
-            (1.45, 1.0, Both),
-            (3.70, 1.0, Both),
-            (3.80, 0.0, Both),
-        ],
-    );
+    act.steps(&[(1.38, 1.56), (1.65, 2.0), (2.85, 3.43)]);
     if (1.98..2.75).contains(&t) || (3.46..3.72).contains(&t) {
         // Does not breathe.
         act.breath = 0.0;
