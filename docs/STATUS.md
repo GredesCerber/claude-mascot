@@ -26,6 +26,18 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## After 0.19.0: two draft pull requests (2026-12-23)
+
+- PR #43, updates: the portable EXE is replaced without a gap, folders of finished
+  updates are cleaned up, a version that failed silently is asked about, stricter
+  release workflow. A whole portable update by the new helper was run in a folder of
+  its own; an MSI update by it was not. `rust-release.yml` has not run since.
+- PR #44, crowds: a runner leaps over friends or stops instead of pushing them. Eight
+  pets on 1920 px: 368 -> about 16 px of pushing a minute.
+- Neither is merged. Both need the owner's yes, and so does a release.
+- Next, waiting for the owner: when a pet takes hold of a window edge, while it is
+  held or after it is let go.
+
 ## New controls and room for scenes: released as 0.19.0
 
 The owner approved the mockups, the merge and the release (2026-12-23).
