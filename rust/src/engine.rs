@@ -1255,6 +1255,7 @@ impl Pet {
         self.attention_target = None;
         self.attention_time = 0.0;
         self.cancel_leapfrog();
+        let perched = matches!(self.social_motion, Some(SocialMotion::Perch { .. }));
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -1265,7 +1266,11 @@ impl Pet {
         self.hearts = 1.5;
         self.squash = 0.35;
         self.speak(SpeechEvent::Petted, 1.8);
-        if matches!(
+        if perched {
+            // Down from the tower first.
+            self.set_state(State::Fall, 0.0);
+            self.pending_ground = Some(State::Happy);
+        } else if matches!(
             self.state,
             State::Idle
                 | State::Walk
@@ -3454,8 +3459,7 @@ impl Pet {
                     || !speed.is_finite()
                     || !self.has_support(world)
                 {
-                    self.social_motion = None;
-                    self.social = None;
+                    self.break_off_run(world);
                     return false;
                 }
                 let area = world.area_at(self.pos);
@@ -3479,6 +3483,25 @@ impl Pet {
                 false
             }
             None => false,
+        }
+    }
+
+    /// The game is over for a pet that runs in it, or catches its breath.
+    /// Without a game nothing would ever end the state of one.
+    fn break_off_run(&mut self, world: &World) {
+        self.social_motion = None;
+        self.social = None;
+        if self.dragging || !matches!(self.state, State::Social | State::Run) {
+            return;
+        }
+        // A window that has moved takes the pet along in this same step, or
+        // throws it off.
+        let on_window = self.current_surface_index(world).is_some();
+        if on_window || self.has_support(world) {
+            self.vel = Vec2::default();
+            self.set_state(State::Idle, 0.0);
+        } else {
+            self.detach_lost_support();
         }
     }
 
