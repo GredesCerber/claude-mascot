@@ -360,3 +360,95 @@ fn eight_dismount_softly_on_wide_and_narrow_ground() {
         }
     }
 }
+
+/// Somebody rests on a window, right at its edge, and a friend drops on its
+/// head. The friend has to make way: nobody is shoved out of its bed, and
+/// nobody off its window.
+#[test]
+fn a_pet_that_drops_onto_a_resting_one_makes_way_itself() {
+    let rect = Rect::new(700.0, 700.0, 500.0, 250.0);
+    let mut faults = Vec::new();
+    for state in [State::Sleep, State::Sit, State::Idle] {
+        for (low, high) in [(1.0, 1.0), (0.75, 2.0), (2.0, 0.75)] {
+            // Half over the edge, just on the window, and in the middle.
+            for place in [-20.0 * low, 0.0, 38.0 * low, 250.0] {
+                for side in [1.0, -1.0] {
+                    for dx in [-24.0, -1.0, 1.0, 24.0] {
+                        let x = if side > 0.0 {
+                            rect.x + place
+                        } else {
+                            rect.right() - place
+                        };
+                        let mut scene = Scene::new(&[low, high], x, None);
+                        scene.world.windows.push(window(rect));
+                        for p in &mut scene.pets {
+                            p.state = State::Fall;
+                            p.pos.y = rect.y - 2.0;
+                        }
+                        scene.pets[1].pos = Vec2::new(300.0, FLOOR);
+                        for _ in 0..240 {
+                            scene.step();
+                        }
+                        let world = scene.world.clone();
+                        match state {
+                            State::Sleep => scene.pets[0].command(Command::Sleep, &world),
+                            State::Sit => scene.pets[0].command(Command::Sit, &world),
+                            _ => {}
+                        }
+                        scene.step();
+                        assert_eq!(scene.pets[0].state, state);
+                        let bed = scene.pets[0].pos;
+                        assert!((bed.y - rect.y).abs() < 0.01 && (bed.x - x).abs() < 0.01);
+                        scene.pets[1].state = State::Fall;
+                        scene.pets[1].vel = Vec2::default();
+                        scene.pets[1].pos = Vec2::new(x + dx, 500.0);
+                        let what = format!("{state:?} {low} {high}, {place} from {side}, {dx}");
+                        let mut off = 0.0_f64;
+                        for _ in 0..(4.0 / STEP) as usize {
+                            scene.step();
+                            let p = &scene.pets[0];
+                            off = off.max((p.pos.x - bed.x).abs());
+                            if p.pos.y != bed.y {
+                                faults.push(format!("{what}: off the window"));
+                                break;
+                            }
+                        }
+                        if off > 1.0 && state != State::Idle {
+                            faults.push(format!("{what}: shoved by {off:.0}"));
+                        }
+                        if !scene.stands(&scene.pets[1]) {
+                            faults.push(format!("{what}: the other one does not stand"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let n = faults.len();
+    let few: Vec<_> = faults.iter().step_by(1 + n / 40).collect();
+    assert!(faults.is_empty(), "{n} faults: {few:#?}");
+}
+
+/// Between two walls with no room on either side of the bed there is no other
+/// way: the sleeper moves over.
+#[test]
+fn a_sleeper_moves_over_if_there_is_no_other_way() {
+    for dx in [-20.0, 0.0, 20.0] {
+        let mut scene = Scene::new(&[1.0; 2], 80.0, None);
+        scene.world.work_areas = vec![Rect::new(0.0, 0.0, 160.0, FLOOR)];
+        let world = scene.world.clone();
+        scene.pets[0].command(Command::Sleep, &world);
+        scene.pets[1].state = State::Fall;
+        scene.pets[1].pos = Vec2::new(80.0 + dx, 880.0);
+        for _ in 0..(4.0 / STEP) as usize {
+            scene.step();
+        }
+        let [low, high] = &scene.pets[..] else {
+            unreachable!()
+        };
+        assert_eq!(low.state, State::Sleep);
+        assert!(scene.stands(high), "{dx}: {:?}", high.state);
+        let gap = (low.pos.x - high.pos.x).abs();
+        assert!(gap >= 74.5, "{dx}: {gap:.1} apart");
+    }
+}

@@ -2933,6 +2933,21 @@ impl Pet {
         }
     }
 
+    /// Pushed aside a little, but never off the place it stands on.
+    pub(crate) fn shift_on_support(&mut self, dx: f64, world: &World, body_half_width: f64) {
+        let from = self.pos.x;
+        self.contact_position(Vec2::new(from + dx, self.pos.y), world, body_half_width);
+        let place = match (&self.ui_surface, self.current_surface_index(world)) {
+            (Some(s), _) => s.rect,
+            (None, Some(i)) => world.windows[i].rect,
+            (None, None) => return,
+        };
+        // Both feet on it; one that is over the edge already stays where it is.
+        let half = body_half_width.min(place.w / 2.0);
+        let (left, right) = (place.x + half, place.right() - half);
+        self.pos.x = self.pos.x.clamp(left.min(from), right.max(from));
+    }
+
     /// Apply a resolved body contact. `knock` is present only for genuinely
     /// hard hits; ordinary bumps keep the plain translational response.
     pub(crate) fn contact_impact(&mut self, velocity: Vec2, strong: bool, knock: Option<Knock>) {

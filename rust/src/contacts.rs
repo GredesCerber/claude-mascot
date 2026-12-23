@@ -29,7 +29,7 @@ const PART: f64 = 600.0;
 const RESTING: f64 = 90.0;
 /// How fast it slides off.
 const SLIDE: f64 = 220.0;
-/// How fast the one below moves aside meanwhile.
+/// How fast the one below moves aside meanwhile, unless it rests.
 const MAKE_ROOM: f64 = 90.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -234,23 +234,26 @@ impl ContactCoordinator {
                         } else {
                             deep.min(PART.max(1.2 * normal_speed.abs()) * dt)
                         };
-                        let correction = deep / inv_sum;
-                        pa.contact_position(
-                            Vec2::new(
-                                a.pos.x - n.x * correction * inv_a,
-                                a.pos.y - n.y * correction * inv_a,
-                            ),
-                            world,
-                            HALF_WIDTH * a.scale,
-                        );
-                        pb.contact_position(
-                            Vec2::new(
-                                b.pos.x + n.x * correction * inv_b,
-                                b.pos.y + n.y * correction * inv_b,
-                            ),
-                            world,
-                            HALF_WIDTH * b.scale,
-                        );
+                        let (inv_a, inv_b) = if undisturbed(a, b, world) {
+                            (0.0, 1.0)
+                        } else if undisturbed(b, a, world) {
+                            (1.0, 0.0)
+                        } else {
+                            (inv_a, inv_b)
+                        };
+                        let correction = deep / (inv_a + inv_b);
+                        for (p, body, other, way) in [
+                            (&mut *pa, a, b, -correction * inv_a),
+                            (&mut *pb, b, a, correction * inv_b),
+                        ] {
+                            let half = HALF_WIDTH * body.scale;
+                            if !vertical && body.supported && other.loose {
+                                p.shift_on_support(n.x * way, world, half);
+                                continue;
+                            }
+                            let to = Vec2::new(body.pos.x + n.x * way, body.pos.y + n.y * way);
+                            p.contact_position(to, world, half);
+                        }
                     }
                     if normal_speed < 0.0 {
                         if inv_a > 0.0 {
@@ -268,16 +271,15 @@ impl ContactCoordinator {
                             (b, a, pb, pa)
                         };
                         if upper.loose && !upper.supported {
-                            top.vel.x = slide(upper, lower, world);
-                            // It needs a gap: they pass each other.
-                            if lower.supported && !under.dragging && under.social.is_none() {
-                                let step =
-                                    -top.vel.x.signum() * MAKE_ROOM * lower.scale.sqrt() * dt;
-                                under.contact_position(
-                                    Vec2::new(under.pos.x + step, under.pos.y),
-                                    world,
-                                    HALF_WIDTH * lower.scale,
-                                );
+                            let (side, room) = way_off(upper, lower, world);
+                            top.vel.x = side * upper.vel.x.abs().max(SLIDE * upper.scale.sqrt());
+                            // It needs a gap: they pass each other. Whoever
+                            // rests only gives way if there is no other.
+                            let gives = !(rests(lower.state) && room);
+                            if gives && lower.supported && !under.dragging && under.social.is_none()
+                            {
+                                let step = -side * MAKE_ROOM * lower.scale.sqrt() * dt;
+                                under.shift_on_support(step, world, HALF_WIDTH * lower.scale);
                             }
                         }
                     }
@@ -462,9 +464,31 @@ fn loose(p: &Pet) -> bool {
         && p.social.is_none_or(|s| s.kind == SocialKind::Tower)
 }
 
-/// Sideways speed of a body that lies on another one: on the way it already
-/// has, or to the nearer side, unless there is a wall.
-fn slide(upper: Body, lower: Body, world: &World) -> f64 {
+fn rests(state: State) -> bool {
+    matches!(state, State::Sit | State::Sleep)
+}
+
+/// Whether there is room for one body beside the other.
+fn fits(body: Body, other: Body, side: f64, world: &World) -> bool {
+    let x = other.pos.x + side * HALF_WIDTH * (body.scale + other.scale);
+    let half = HALF_WIDTH * body.scale;
+    world.work_areas.iter().any(|area| {
+        x - half >= area.x - 1.0
+            && x + half <= area.right() + 1.0
+            && (area.y..=area.bottom() + 1.0).contains(&body.pos.y)
+    })
+}
+
+/// Whether `body` lies or sits there while `other` comes down beside it, and
+/// has room to do so: then the whole way is up to that one.
+fn undisturbed(body: Body, other: Body, world: &World) -> bool {
+    let side = (other.pos.x - body.pos.x).signum();
+    rests(body.state) && body.supported && other.loose && fits(other, body, side, world)
+}
+
+/// Where a body goes that lies on another one: on the way it already has, or
+/// to the nearer side, unless there is a wall. And whether it fits in there.
+fn way_off(upper: Body, lower: Body, world: &World) -> (f64, bool) {
     let dx = upper.pos.x - lower.pos.x;
     let side = if upper.vel.x.abs() >= 40.0 {
         upper.vel.x.signum()
@@ -475,21 +499,13 @@ fn slide(upper: Body, lower: Body, world: &World) -> f64 {
     } else {
         -1.0
     };
-    let fits = |side: f64| {
-        let x = lower.pos.x + side * HALF_WIDTH * (upper.scale + lower.scale);
-        let half = HALF_WIDTH * upper.scale;
-        world.work_areas.iter().any(|area| {
-            x - half >= area.x - 1.0
-                && x + half <= area.right() + 1.0
-                && (area.y..=area.bottom() + 1.0).contains(&upper.pos.y)
-        })
-    };
-    let side = if fits(side) || !fits(-side) {
-        side
+    if fits(upper, lower, side, world) {
+        (side, true)
+    } else if fits(upper, lower, -side, world) {
+        (-side, true)
     } else {
-        -side
-    };
-    side * upper.vel.x.abs().max(SLIDE * upper.scale.sqrt())
+        (side, false)
+    }
 }
 
 fn is_tag_pair(a: Body, b: Body) -> bool {
