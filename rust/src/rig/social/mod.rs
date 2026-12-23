@@ -461,7 +461,14 @@ const ARM: f64 = 50.0;
 /// Puts the palm of the front hand on a point, seen from the feet: its outer
 /// edge touches there. If that is too far, the pet comes closer as well.
 fn reach(act: &mut Act, at: Vec2, short: f64, k: f64) {
-    act.x += (at.x - ARM).max(0.0) * k.clamp(0.0, 1.0);
+    let near = k.clamp(0.0, 1.0);
+    let closer = (at.x - ARM).max(0.0);
+    act.x += closer * near;
+    if closer > 3.0 {
+        // In steps, there and back.
+        act.gait = act.gait.max(4.0 * near * (1.0 - near));
+        act.step = 7.0;
+    }
     act.touch(1, Vec2::new(CX + at.x - 5.0 - short, GROUND - at.y), k);
 }
 

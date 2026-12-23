@@ -240,6 +240,8 @@ fn pose(cue: &Cue) -> Pose {
             let short = sample(t, &[(0.4, 6.0, Both), (0.56, swing, Both), (HIT, 0.0, In),
                 (OFF, 0.0, Both)]);
             if !cue.lead {
+                // Knocked off its feet.
+                hop(&mut act, t, OFF, 0.99, 7.0);
                 let u = ((t - SPIN.0) / (SPIN.1 - SPIN.0)).clamp(0.0, 1.0);
                 spun = 2.0 * TAU * Out.at(u);
                 if u > 0.0 && u < 1.0 {

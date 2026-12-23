@@ -203,7 +203,7 @@ fn games_never_jump() {
 
 #[test]
 fn palms_meet_edge_to_edge_at_every_size_and_only_then() {
-    let sizes: [[f64; 2]; 8] = [
+    let sizes: [[f64; 2]; 10] = [
         [0.75, 0.75],
         [1.0, 1.0],
         [2.0, 2.0],
@@ -212,6 +212,8 @@ fn palms_meet_edge_to_edge_at_every_size_and_only_then() {
         [1.5, 1.0],
         [1.0, 2.0],
         [3.0, 2.0],
+        [3.0, 1.0],
+        [0.75, 3.0],
     ];
     let mut faults = Faults::default();
     for scales in sizes {
