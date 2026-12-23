@@ -83,9 +83,9 @@ const DROP: &[Key] = &[(0.02, -250.0, Both), (0.4, 0.0, In), (0.47, -6.0, Out), 
 #[rustfmt::skip]
 const TURN: &[Key] = &[(4.6, 0.0, Both), (4.96, 7.54, Lin)];
 #[rustfmt::skip]
-const WORK: &[Key] = &[(0.8, 0.5, Both), (0.98, 0.0, Both), (1.06, 0.0, Both),
+const WORK: &[Key] = &[(0.9, -FRAC_PI_2, Both), (1.02, 0.0, Both), (1.06, 0.0, Both),
     (1.18, -0.6, Both), (1.24, 0.0, Both), (1.36, -0.6, Both), (1.42, 0.0, Both),
-    (1.54, -0.7, Both), (1.7, 0.2, Both)];
+    (1.54, -0.7, Both), (1.7, -0.5, Both), (1.96, -1.0, Out)];
 /// Leaks: right joint, left joint, the one overhead.
 type Leak = &'static [(f64, f64)];
 const RIGHT_LEAK: Leak = &[(0.62, 1.52), (2.45, 2.76), (BURST, 5.02)];
@@ -110,6 +110,7 @@ const WRENCH: [&str; 12] = [
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.hop(&[(0.41, 0.58, 8.0), (4.46, 4.62, 9.0)]);
+    act.steps(&[(2.0, 2.2), (2.6, 2.74)]);
     if (3.4..4.4).contains(&t) {
         act.shake = 0.9 * (t * 90.0).sin();
     }
@@ -165,7 +166,8 @@ fn pipes(b: &mut Brush<'_>, t: f64) {
     b.bar(CENTER - 9.0, y - 9.0 + shiver, 18, 4, PIPE[1]);
     if (3.5..BURST).contains(&t) {
         // The pressure looks for a way out.
-        let x = LEFT + (RIGHT - LEFT) * ((t - 3.5) * 2.4).fract();
+        let there = ((t - 3.5) * 2.4 + 1.0).rem_euclid(2.0) - 1.0;
+        let x = LEFT + 10.0 + (RIGHT - LEFT - 20.0) * there.abs();
         b.bar(x - 8.0, y - 9.0, 16, 18, PIPE[0]);
         b.bar(x - 8.0, y - 9.0, 16, 4, PIPE[1]);
     }
@@ -178,8 +180,16 @@ fn pipes(b: &mut Brush<'_>, t: f64) {
     b.bar(spoke, y + 15.0, 4, 7, 0xB2324A);
 }
 
-/// Drops that leave (x, y) at a speed and fall, down to `end`.
-fn jet(b: &mut Brush<'_>, t: f64, leak: Leak, at: Vec2, speed: (f64, f64), end: f64) {
+/// Drops that leave (x, y) at a speed and fall, down to what is under them
+/// when they are born.
+fn jet(
+    b: &mut Brush<'_>,
+    t: f64,
+    leak: Leak,
+    at: Vec2,
+    speed: (f64, f64),
+    end: impl Fn(f64) -> f64,
+) {
     for &(from, to) in leak {
         for i in 0..=((to - from) / 0.022) as usize {
             let born = from + 0.022 * i as f64;
@@ -189,7 +199,7 @@ fn jet(b: &mut Brush<'_>, t: f64, leak: Leak, at: Vec2, speed: (f64, f64), end: 
             let k = ((born - from) / 0.1).min(1.0);
             let x = at.x + speed.0 * (0.75 + 0.5 * chance(i, 0)) * k * u;
             let y = at.y + speed.1 * (0.7 + 0.6 * chance(i, 1)) * k * u + 90.0 * u * u;
-            if y < end - 5.0 {
+            if y < end(born) - 5.0 {
                 b.bar(grid(x), grid(y), 4, 4, WATER[usize::from(i % 3 == 0)]);
             }
         }
@@ -202,11 +212,21 @@ fn wrench(b: &mut Brush<'_>, at: Vec2, turn: f64) {
     b.art(at.x, at.y, &art.row(9.0).turn(turn).size(1.2, 1.2));
 }
 
+/// Where the water on the floor begins and where it ends.
+fn flood(t: f64) -> (f64, f64) {
+    let tail = sample(t, &[(4.5, 96.0, Both), (5.4, 330.0, In)]);
+    let front = sample(t, &[(BURST + 0.04, 150.0, Both), (5.24, 330.0, Lin)]);
+    (tail, front)
+}
+
 fn behind(stage: &mut Stage<'_, '_>) {
     let hand = stage.palm(1);
     pipes(stage.brush, stage.t);
-    if (0.72..0.84).contains(&stage.t) {
-        wrench(stage.brush, hand, 0.6);
+    if (0.72..0.9).contains(&stage.t) {
+        // Lying, out from behind the back.
+        let hidden = sample(stage.t, &[(0.74, 26.0, Both), (0.9, 0.0, Both)]);
+        let at = Vec2::new(hand.x + 2.0 - hidden, hand.y);
+        wrench(stage.brush, at, sample(stage.t, WORK));
     }
 }
 
@@ -220,7 +240,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         RIGHT_LEAK,
         Vec2::new(RIGHT - 8.0, 178.0),
         (-46.0, -30.0),
-        FLOOR,
+        |_| FLOOR,
     );
     jet(
         b,
@@ -228,9 +248,8 @@ fn front(stage: &mut Stage<'_, '_>) {
         LEFT_LEAK,
         Vec2::new(LEFT + 8.0, 176.0),
         (46.0, -30.0),
-        FLOOR,
+        |_| FLOOR,
     );
-    let end = if t < 3.4 { head.y + 3.0 } else { FLOOR };
     for side in [-34.0, 34.0] {
         jet(
             b,
@@ -238,21 +257,23 @@ fn front(stage: &mut Stage<'_, '_>) {
             TOP_LEAK,
             Vec2::new(CENTER, TOP + 6.0),
             (side, -8.0),
-            end,
+            |born| if born < BURST { head.y + 3.0 } else { FLOOR },
         );
     }
-    if (0.84..2.6).contains(&t) {
+    if (0.9..2.6).contains(&t) {
         wrench(b, Vec2::new(hand.x + 2.0, hand.y), sample(t, WORK));
     } else if (2.6..5.4).contains(&t) {
         // Dropped for something more urgent, later washed away.
         let u = part(t, 2.6, 2.84);
-        let away = 110.0 * In.at(part(t, 4.5, 5.3));
+        let start = sample(t, WORK);
+        // The flood takes it along.
+        let away = (flood(t).1 - 196.0).max(0.0);
         let x = 178.0 + 28.0 * u + away;
         let y = (hand.y.min(JOINT) + 40.0 * u * u - 14.0 * u * (1.0 - u)).min(FLOOR - 11.0);
         wrench(
             b,
             Vec2::new(x, if u < 1.0 { y } else { FLOOR - 11.0 }),
-            -FRAC_PI_2 * u,
+            start - (FRAC_PI_2 + start) * u,
         );
     }
     if (2.0..4.5).contains(&t) {
@@ -262,6 +283,18 @@ fn front(stage: &mut Stage<'_, '_>) {
         stage.arm(1);
     }
     let b = &mut *stage.brush;
+    if (BURST + 0.04..5.4).contains(&t) {
+        let (tail, front) = flood(t);
+        let mut x = grid(tail);
+        while x < front {
+            // Highest where it rolls on.
+            let near = part(x, front - 40.0, front) * part(front - x, 0.0, 8.0);
+            let h = grid(3.0 + 5.0 * near + 1.4 * (x * 0.16 - t * 20.0).sin());
+            b.bar(x, FLOOR - h, 2, h as i32, WATER[0]);
+            b.bar(x, FLOOR - h, 2, 2, WATER[1]);
+            x += 2.0;
+        }
+    }
     for x in [LEFT, RIGHT] {
         b.kick(x, FLOOR, (t - 0.4) / 0.35, 26.0, 5);
     }
