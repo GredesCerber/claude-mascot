@@ -23,7 +23,7 @@ pub(super) const SCENE: Scene = Scene {
 #[rustfmt::skip]
 const ACT: Tracks = Tracks {
     end: 6.9,
-    x: &[(3.98, 0.0, Both), (4.24, 6.0, Both), (4.8, 6.0, Both), (5.0, 0.0, Both)],
+    x: &[(3.99, 0.0, Both), (4.24, 6.0, Both), (4.8, 6.0, Both), (5.0, 0.0, Both)],
     sq: &[(0.34, 1.0, Both), (0.4, 0.94, Out), (0.6, 1.0, Both), (0.8, 1.05, Both),
         (3.05, 1.0, Both), (3.12, 1.06, Out), (3.56, 1.05, Both), (3.62, 1.13, Out),
         (3.7, 0.85, Both), (3.78, 1.1, Out), (3.98, 1.0, Both), (4.04, 0.86, Out),
@@ -113,6 +113,7 @@ fn pats(t: f64) -> f64 {
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.hop(&[(3.74, 4.0, 14.0)]);
+    act.steps(&[(3.99, 4.24), (4.8, 5.0)]);
     if (1.0..3.05).contains(&t) {
         // It talks with the whole body.
         act.sq += 0.035 * (t * 9.0).sin().abs();

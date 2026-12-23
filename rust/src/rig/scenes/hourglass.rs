@@ -270,7 +270,9 @@ fn hourglass(b: &mut Brush<'_>, t: f64) {
         cell(x, up, top, slid, stream)
     });
     if rewinds {
+        let size = pop(t, REWIND.0, REWIND.1);
         let art = Art::new(&BACK, &[(b'X', 0x5C9CFA)]).sign();
+        let art = art.size(size, size);
         b.art(PLACE + 2.0 * (t * 25.0).sin(), foot - 84.0, &art);
     }
 }

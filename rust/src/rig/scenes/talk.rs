@@ -56,12 +56,12 @@ const ACT: Tracks = Tracks {
     ..Tracks::REST
 };
 #[rustfmt::skip]
-const WIDE: &[Key] = &[(0.4, 0.0, Both), (0.54, 36.0, Over), (0.95, 36.0, Both),
+const WIDE: &[Key] = &[(0.4, 0.0, Both), (0.54, 36.0, Both), (0.95, 36.0, Both),
     (1.07, 54.0, Over), (1.45, 54.0, Both), (1.571, 78.0, Over), (1.95, 78.0, Both),
     (2.07, 104.0, Over), (2.45, 104.0, Both), (2.57, 132.0, Over), (2.95, 132.0, Both),
     (3.07, 160.0, Over)];
 #[rustfmt::skip]
-const HIGH: &[Key] = &[(0.4, 0.0, Both), (0.54, 22.0, Over), (0.95, 22.0, Both),
+const HIGH: &[Key] = &[(0.4, 0.0, Both), (0.54, 22.0, Both), (0.95, 22.0, Both),
     (1.07, 28.0, Over), (1.45, 28.0, Both), (1.571, 38.0, Over), (1.95, 38.0, Both),
     (2.07, 48.0, Over), (2.45, 48.0, Both), (2.57, 62.0, Over), (2.95, 62.0, Both),
     (3.07, 78.0, Over)];
@@ -119,10 +119,12 @@ fn pose(t: f64) -> Pose {
 /// A bubble standing on (x, y), with so many rows of its tail.
 fn bubble(b: &mut Brush<'_>, x: f64, y: f64, w: f64, h: f64, tail: i32) {
     let (w, h) = (2 * px(w / 2.0), 2 * px(h / 2.0));
+    let (left, top) = (grid(x - f64::from(w / 2)), grid(y - f64::from(h)));
     if w < 12 || h < 12 {
+        // Still a speck, or a speck again.
+        b.bar(left, top, w, h, PAPER[1]);
         return;
     }
-    let (left, top) = (grid(x - f64::from(w / 2)), grid(y - f64::from(h)));
     for (g, rgb) in [(0, PAPER[1]), (2, PAPER[0])] {
         let (edge, half) = (f64::from(g), f64::from(g / 2));
         b.bar(left + edge, top + 4.0 + half, w - 2 * g, h - 8 - g, rgb);
@@ -223,7 +225,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     let k = pop(t, 5.86, 6.42);
     if k > 0.1 {
-        bubble(b, head.x, head.y - 15.0, 30.0 * k, 18.0 * k, 5);
+        bubble(b, head.x, head.y - 15.0, 30.0 * k, 18.0 * k, px(5.0 * k));
         if k > 0.9 {
             for i in [-1.0, 0.0, 1.0] {
                 b.bar(head.x - 2.0 + 7.0 * i, head.y - 26.0, 4, 4, WORDS[0]);

@@ -281,12 +281,13 @@ fn front(stage: &mut Stage<'_, '_>) {
         b.rays(Vec2::new(PLACE, FLOOR - 46.0), (t - from) / 0.28, 32.0, 7);
     }
     b.bang(head.x, head.y - 6.0, pop(t, 2.28, 2.7), ALARM);
-    if (4.74..5.2).contains(&t) {
+    let size = 2.0 * pop(t, 4.7, 5.24);
+    if size > 0.0 {
         let x = PLACE + 34.0 + f64::from(px((t * 50.0).sin()));
         b.art(
             x,
             146.0,
-            &Art::new(&FURY, &[(b'X', 0xD8434E)]).size(2.0, 2.0),
+            &Art::new(&FURY, &[(b'X', 0xD8434E)]).size(size, size),
         );
     }
     for from in [5.52, 5.7] {

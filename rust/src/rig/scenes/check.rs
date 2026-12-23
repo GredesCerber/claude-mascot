@@ -70,7 +70,7 @@ const ACT: Tracks = Tracks {
     ..Tracks::REST
 };
 #[rustfmt::skip]
-const AIM: &[Key] = &[(0.3, -1.2, Both), (0.56, 0.5, Over), (0.8, 0.3, Both), (1.0, -0.7, Both)];
+const AIM: &[Key] = &[(0.3, 2.9, Both), (0.56, 0.5, Both), (0.8, 0.3, Both), (1.0, -0.7, Both)];
 #[rustfmt::skip]
 const HOME: &[Key] = &[(5.5, -76.0, Both), (6.35, 0.0, Lin)];
 #[rustfmt::skip]
