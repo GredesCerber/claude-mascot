@@ -5,7 +5,7 @@
 //! so much heart that the partner goes for a spin.
 use super::super::paint::life;
 use super::*;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use Ease::In;
 use Mood::{Angry, Dot, Flat, Happy, Squeeze};
@@ -210,17 +210,14 @@ fn pose(cue: &Cue) -> Pose {
             // One aims high, the other one low.
             #[rustfmt::skip]
             let k = sample(t, &[(0.02 + 0.12 * slow, 0.0, Both), (0.26 + 0.12 * slow, 1.0, Over),
-                (0.7, 1.0, Both), (0.86, 0.0, Both)]);
+                (0.71 - 0.01 * slow, 1.0, Both), (0.88 - 0.1 * slow, 0.0, Both)]);
             #[rustfmt::skip]
             let past = sample(t, &[(0.46, 9.0, Both), (0.56, 14.0, Both), (HIT, -9.0, In),
                 (0.8, -14.0, Out)]);
-            let fall = sample(t, &[(0.56, 0.0, Both), (0.8, 26.0, In)]);
-            let (off, drop) = if cue.lead {
-                (12.0, -fall)
-            } else {
-                (-22.0, 0.6 * fall)
-            };
-            let wide = Vec2::new(meet.x, meet.y + off + drop);
+            let fall = sample(t, &[(HIT, 0.0, Both), (0.86, 26.0, In)]);
+            // The low hand is back before the high one comes down on it.
+            let off = if cue.lead { 13.0 - fall } else { -12.0 };
+            let wide = Vec2::new(meet.x, meet.y + off);
             reach(&mut act, wide, past, k);
             // Now slowly, and look at the hands.
             #[rustfmt::skip]
@@ -257,6 +254,9 @@ fn pose(cue: &Cue) -> Pose {
                 act.steps(&[(1.56, 1.9)]);
             }
             reach(&mut act, meet, short, k);
+            if cue.lead && t > 0.9 {
+                under_the_eyes(&mut act, 1);
+            }
         }
     }
     let mut pose = act.pose();
@@ -317,7 +317,8 @@ pub(super) fn spark(stage: &mut Stage<'_, '_>, x: f64, y: f64, u: f64, n: u32, f
         stage.brush.star(x, y, size, GOLD);
     }
     for i in 0..n {
-        let a = f64::from(i) * TAU / f64::from(n) + 0.5;
+        // Upwards and aside: not into the faces.
+        let a = PI * (1.2 * (f64::from(i) + 0.5) / f64::from(n) - 0.1);
         let r = 8.0 + far * grown;
         if y - r * a.sin() > GROUND - 4.0 {
             continue;

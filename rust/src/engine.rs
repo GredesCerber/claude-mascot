@@ -2928,6 +2928,7 @@ impl Pet {
         if !self.dragging && position.x.is_finite() && position.y.is_finite() {
             // Overlap correction happens after the physics step. It can push
             // the lower of two airborne pets through the floor in a pile-up.
+            let from = self.pos.x;
             self.pos.x = position.x;
             let area = world.area_at(self.pos);
             self.pos.y = position.y;
@@ -2946,6 +2947,11 @@ impl Pet {
                 } else {
                     area.right() - inset
                 };
+                // A body that is nearer to the wall already is not put aside.
+                let (left, right) = (
+                    left.min(from.max(area.x)),
+                    right.max(from.min(area.right())),
+                );
                 self.pos.x = self.pos.x.clamp(left, right);
             }
         }

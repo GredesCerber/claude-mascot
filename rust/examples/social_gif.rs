@@ -307,11 +307,25 @@ fn clips() -> Vec<Clip> {
             ..tower("tower-sizes", "Башня: разный рост", 1, 4)
         },
         Clip {
-            seconds: 8.5,
+            seconds: 11.0,
+            script: |t, pets, w| {
+                // The lowest one is called away.
+                if (5.3..5.3 + STEP).contains(&t) {
+                    let base = pets.iter_mut().max_by(|a, b| {
+                        let first = |p: &Pet| (p.pos.y, -(p.pos.x - MIDDLE).abs());
+                        first(a).partial_cmp(&first(b)).unwrap()
+                    });
+                    base.unwrap().command(Command::Wander, w);
+                }
+            },
+            ..tower("tower-called", "Башня: нижнего позвали", 1, 5)
+        },
+        Clip {
+            seconds: 11.0,
             script: |t, pets, _| {
                 // Somebody pulls the lowest one out.
-                if !(4.4..6.2).contains(&t) {
-                    if t >= 6.2 {
+                if !(5.3..7.1).contains(&t) {
+                    if t >= 7.1 {
                         for p in pets.iter_mut().filter(|p| p.dragging) {
                             p.release_from_pointer(Vec2::default());
                         }
@@ -323,13 +337,13 @@ fn clips() -> Vec<Clip> {
                     first(a).partial_cmp(&first(b)).unwrap()
                 });
                 let base = base.unwrap();
-                let u = ((t - 4.4) / 0.35).clamp(0.0, 1.0);
+                let u = ((t - 5.3) / 0.35).clamp(0.0, 1.0);
                 let x = MIDDLE + 200.0 * u * u * (3.0 - 2.0 * u);
                 let feet = Vec2::new(x, FLOOR - 40.0 * u);
                 let hand = Vec2::new(feet.x + 4.0, feet.y - 45.0);
                 base.drag_from_pointer(feet, hand, Vec2::default());
             },
-            ..tower("tower-fall", "Башня рушится", 1, 4)
+            ..tower("tower-pulled", "Башня: нижнего вытащили", 1, 5)
         },
         Clip {
             size: (330, 230),

@@ -121,6 +121,57 @@ enum TowerPhase {
     Dismounting,
 }
 impl TowerGroup {
+    /// Sideways speed with which level `k` jumps off a finished tower. Every
+    /// one gets a landing place of its own, to both sides in turn as long as
+    /// there is room, the higher ones further out.
+    fn leaves(&self, k: usize) -> f64 {
+        let up = |k: usize| 330.0 * self.scales[k];
+        let time = |k: usize| {
+            let height = self.support.y - self.height(k);
+            (up(k) + (up(k) * up(k) + 2.0 * GRAVITY * height).sqrt()) / GRAVITY
+        };
+        // The last place taken on the left and on the right, and whose it is.
+        let mut taken: [Option<(f64, usize)>; 2] = [None; 2];
+        let mut side = usize::from(self.direction > 0.0);
+        let mut place = 0.0;
+        for level in 1..=k {
+            let next = |side: usize| match taken[side] {
+                Some((at, who)) => at + 39.0 * (self.scales[who] + self.scales[level]),
+                // As far as it always was, so that it clears the ones below.
+                None => 310.0 * time(level),
+            };
+            let room = |side: usize| {
+                let edge = if side == 0 {
+                    self.stack_x - self.support.x
+                } else {
+                    self.support.right() - self.stack_x
+                };
+                edge - 38.0 * self.scales[level] - next(side)
+            };
+            if room(side) < 0.0 && room(1 - side) > room(side) {
+                side = 1 - side;
+            }
+            place = next(side);
+            taken[side] = Some((place, level));
+            if level < k {
+                side = 1 - side;
+            }
+        }
+        // Fast enough to be clear of the next head before it sinks to it.
+        let speed = (place / time(k)).clamp(265.0, 600.0);
+        if side == 0 {
+            -speed
+        } else {
+            speed
+        }
+    }
+
+    /// Where the feet of level `k` stand.
+    fn height(&self, k: usize) -> f64 {
+        let rise = |two: &[f64]| 55.0 * two[0].max(two[1]);
+        self.support.y - self.scales[..=k].windows(2).map(rise).sum::<f64>()
+    }
+
     /// Tell every member what the whole tower looks like.
     fn show(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize) {
         let mut stack = crate::rig::Stack {
@@ -1007,7 +1058,7 @@ impl SocialCoordinator {
         let way = refs[base_i]
             .as_deref()
             .unwrap()
-            .rig_choose(SocialKind::Tower, &ways);
+            .rig_choose(SocialKind::Tower, &ways, 0.0);
         for &id in &chosen[..len] {
             if let Some(p) = find(refs, n, id).and_then(|i| refs[i].as_deref_mut()) {
                 p.rig_play(SocialKind::Tower, way, false);
@@ -1162,11 +1213,10 @@ impl SocialCoordinator {
                 g.clear_wait += dt;
                 if g.dismounting > 0 {
                     let just_launched = g.ids[g.dismounting + 1];
+                    // The next one may be the larger one of the two.
+                    let clear = 80.0 * g.scales[g.dismounting + 1].max(g.scales[g.dismounting]);
                     if find(refs, n, just_launched).is_some_and(|i| {
-                        refs[i].as_deref().unwrap().pos.x - g.stack_x
-                            >= 80.0 * refs[i].as_deref().unwrap().display_scale.clamp(0.5, 3.0)
-                            || g.stack_x - refs[i].as_deref().unwrap().pos.x
-                                >= 80.0 * refs[i].as_deref().unwrap().display_scale.clamp(0.5, 3.0)
+                        (refs[i].as_deref().unwrap().pos.x - g.stack_x).abs() >= clear
                     }) {
                         g.clear_wait = 0.0;
                         self.launch_tower_top(g, refs, n);
@@ -1228,7 +1278,7 @@ impl SocialCoordinator {
             let p = refs[i].as_deref_mut().unwrap();
             let scale = p.display_scale.clamp(0.5, 3.0);
             p.social_motion = None;
-            p.vel = Vec2::new(g.direction * 310.0, -330.0 * scale);
+            p.vel = Vec2::new(g.leaves(g.dismounting), -330.0 * scale);
             p.state = State::Jump;
             p.state_time = 0.0;
         }
@@ -1242,9 +1292,12 @@ impl SocialCoordinator {
         world: &World,
         completed: bool,
     ) {
+        let area = world.area_at(Vec2::new(g.stack_x, g.support.y - 1.0));
+        let mut side = g.direction;
         for k in 0..g.len {
             if let Some(i) = find(refs, n, g.ids[k]) {
                 let p = refs[i].as_deref_mut().unwrap();
+                let perched = matches!(p.social_motion, Some(SocialMotion::Perch { .. }));
                 let expected_partner = if k == 0 { g.ids[1] } else { g.ids[k - 1] };
                 let owned = p.social.is_some_and(|s| {
                     s.kind == SocialKind::Tower && s.partner_id == expected_partner
@@ -1254,8 +1307,22 @@ impl SocialCoordinator {
                     p.social = None;
                     if p.state == State::Social {
                         p.set_social_end(world);
-                        if p.state == State::Fall {
+                        if p.state == State::Fall && perched && !p.dragging {
                             p.rig_after(crate::rig::After::Falls);
+                            // It topples to both sides in turn, never into a wall.
+                            let room = 130.0 * p.display_scale.clamp(0.5, 3.0);
+                            let free = |side: f64| {
+                                let x = p.pos.x + side * room;
+                                x >= area.x && x <= area.right()
+                            };
+                            if !free(side) && free(-side) {
+                                side = -side;
+                            }
+                            p.topple(side, k);
+                            if p.state == State::Thrown {
+                                p.rig_after(crate::rig::After::Rolled);
+                            }
+                            side = -side;
                         } else if k == 0 {
                             p.rig_after(crate::rig::After::Relief);
                         }
@@ -1932,7 +1999,12 @@ impl SocialCoordinator {
         };
         let way = {
             let partner = refs[j].as_deref().unwrap().rig_last_way(kind);
-            refs[i].as_deref().unwrap().rig_choose(kind, &[partner])
+            let sizes = [i, j].map(|i| refs[i].as_deref().unwrap().display_scale);
+            let far = (ax - bx).abs() / (sizes[0] + sizes[1]).max(0.1);
+            refs[i]
+                .as_deref()
+                .unwrap()
+                .rig_choose(kind, &[partner], far)
         };
         let mood = |i: usize| refs[i].as_deref().unwrap().satisfaction;
         let low = if mood(i) < mood(j) { i } else { j };

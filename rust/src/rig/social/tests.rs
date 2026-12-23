@@ -630,3 +630,85 @@ fn a_catch_is_a_hand_on_the_back() {
         }
     }
 }
+
+/// What flies over the gap is painted by both; at every moment one of the two
+/// has all of it.
+#[test]
+fn nothing_that_is_thrown_over_breaks_between_two_windows() {
+    let mut renderer = Renderer::new().unwrap();
+    let mut faults = Faults::default();
+    for (kind, way, ink, whole, times) in [
+        (
+            SocialKind::Comfort,
+            comfort::HEART,
+            0xFFE5405E,
+            200,
+            (1.26, 1.86),
+        ),
+        (
+            SocialKind::DanceTogether,
+            dance::WAVE,
+            0xFFF2BC4B,
+            60,
+            (0.86, 1.18),
+        ),
+        (
+            SocialKind::DanceTogether,
+            dance::WAVE,
+            0xFFF2BC4B,
+            60,
+            (2.26, 2.58),
+        ),
+    ] {
+        for scales in [[1.0, 1.0], [0.75, 1.5], [2.0, 1.0]] {
+            for far in [54.0, 80.0, HALFWAY] {
+                let gap = far * (scales[0] + scales[1]);
+                let mut pets = pair(kind, way, gap, scales, 1.0);
+                for n in 0..=12 {
+                    let t = times.0 + (times.1 - times.0) * f64::from(n) / 12.0;
+                    let most = pets
+                        .iter_mut()
+                        .map(|p| {
+                            at(p, t);
+                            let frame = renderer.frame(p, false);
+                            frame.pixels.iter().filter(|&&v| v == ink).count()
+                        })
+                        .max();
+                    faults.check(most.unwrap() >= whole, || {
+                        format!("{kind:?} {scales:?} {far} at {t:.2}: {most:?} pixels")
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_is_thrown_over_a_gap_that_is_too_wide() {
+    for (kind, thrown) in [
+        (SocialKind::Comfort, comfort::HEART),
+        (SocialKind::DanceTogether, dance::WAVE),
+    ] {
+        for (gap, possible) in [(200.0, true), (296.0, false)] {
+            let mut day = Company::new(&[(900.0, 1.0), (900.0 + gap, 1.0)]);
+            let mut seen = [false; WAYS];
+            let mut last = None;
+            for _ in 0..14 {
+                day.ask(kind);
+                let way = variant(&day.pets[0], action(kind));
+                assert_ne!(Some(way), last);
+                last = Some(way);
+                seen[way] = true;
+                for p in &mut day.pets {
+                    p.command(Command::Wander, &day.world);
+                }
+                day.step(STEP);
+            }
+            assert_eq!(seen[thrown], possible, "{kind:?} at {gap}");
+            assert_eq!(
+                seen.iter().filter(|seen| **seen).count(),
+                2 + usize::from(possible)
+            );
+        }
+    }
+}

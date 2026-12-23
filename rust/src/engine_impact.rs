@@ -32,6 +32,12 @@ const PLAY_SHOVE: Vec2 = Vec2 {
     y: -420.0,
 };
 const PLAY_SPIN: f64 = 11.0;
+/// Sideways speed when a tower breaks: of the ground floor, and more for every
+/// level. From `TOPPLE_ROLL` on, the speed of a hard side hit, the body rolls.
+const TOPPLE_SPEED: f64 = 130.0;
+const TOPPLE_STEP: f64 = 90.0;
+const TOPPLE_ROLL: f64 = 480.0;
+const TOPPLE_LIFT: f64 = 170.0;
 
 /// Direction (sign of x) and strength (velocity change, px/s) of a knock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,6 +151,30 @@ impl Pet {
         self.vel = Vec2::new(direction * PLAY_SHOVE.x * scale, PLAY_SHOVE.y * scale);
         self.spin = direction * PLAY_SPIN;
         true
+    }
+
+    /// The tower breaks under this pet and throws it to one side. The higher it
+    /// stood the faster; the fastest ones roll over, all in good fun.
+    pub(crate) fn topple(&mut self, direction: f64, level: usize) {
+        let scale = if self.display_scale.is_finite() {
+            self.display_scale.clamp(0.5, 3.0).sqrt()
+        } else {
+            1.0
+        };
+        let direction = if direction < 0.0 { -1.0 } else { 1.0 };
+        let strength = TOPPLE_SPEED + TOPPLE_STEP * level as f64;
+        self.vel = Vec2::new(direction * strength * scale, -TOPPLE_LIFT * scale);
+        if strength >= TOPPLE_ROLL {
+            self.impact_cooldown = 0.0;
+            self.start_tumble(
+                Knock {
+                    direction,
+                    strength,
+                },
+                false,
+                true,
+            );
+        }
     }
 
     /// The impact takes over: drop every stale plan that could steer the body.

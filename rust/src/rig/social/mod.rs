@@ -56,6 +56,8 @@ pub(in crate::rig) struct Cue {
     low: bool,
     /// Still on the way to each other: one comes, the other waits for it.
     coming: bool,
+    /// One of them came running for this game: they have waved already.
+    met: bool,
     /// The whole tower this pet is a part of.
     stack: Option<Stack>,
     tag: Tag,
@@ -107,6 +109,7 @@ pub(in crate::rig) struct Play {
     /// Who needs comfort, as far as anybody said so.
     low: Option<bool>,
     coming: bool,
+    met: bool,
     stack: Option<Stack>,
     tag: Option<Tag>,
     jump: Option<Jump>,
@@ -158,6 +161,7 @@ fn cue_of(p: &Pet, social: &SocialActivity) -> Cue {
         peer: if play.peer > 0.0 { play.peer / k } else { 1.0 },
         low: play.low.unwrap_or(social.role == SocialRole::Partner),
         coming: play.coming,
+        met: play.met,
         stack: play.stack,
         tag: play.tag.unwrap_or(Tag::EMPTY),
         jump: play.jump.unwrap_or(Jump::EMPTY),
@@ -194,6 +198,19 @@ fn taste(kind: SocialKind, profile: usize) -> [u32; WAYS] {
     }
 }
 
+/// How far from its feet a pet can paint a small thing in one piece. What flies
+/// from one to the other has to be handed over at half the way.
+const HALFWAY: f64 = 112.0;
+
+/// Ways in which something flies all the way over to the friend.
+fn throws(kind: SocialKind, way: usize) -> bool {
+    match kind {
+        SocialKind::Comfort => way == comfort::HEART,
+        SocialKind::DanceTogether => way == dance::WAVE,
+        _ => false,
+    }
+}
+
 /// Whether the rig draws this pet because of the game it is in.
 pub(in crate::rig) fn plays(p: &Pet) -> bool {
     cue(p).is_some() || !p.dragging && p.state == State::Run && p.social.is_some()
@@ -205,8 +222,28 @@ pub(in crate::rig) fn pose(p: &Pet) -> Option<Pose> {
     crate::rig::acts::bump(p, &mut pose);
     if cue.kind != SocialKind::Tower {
         lift_clear(&mut pose);
+        // Down to a small friend, up to a large one.
+        let up = (4.0 * (cue.peer - 1.0)).clamp(-3.0, 3.0);
+        pose.look.y -= up * (pose.look.x / 7.0).clamp(0.0, 1.0);
     }
+    smile_inside(&mut pose);
     Some(pose)
+}
+
+/// A smiling eye is wider than an open one: it stays on the body.
+fn smile_inside(pose: &mut Pose) {
+    if pose.eyes.iter().any(|eye| eye.happy > 0.5) {
+        pose.look.x = pose.look.x.clamp(-6.0, 6.0);
+    }
+}
+
+/// A hand on its way over the body goes under the eyes: first down, then in.
+fn under_the_eyes(act: &mut Act, side: usize) {
+    let over = act.over[side];
+    let down = (over / 10.0).clamp(0.0, 1.0);
+    let low = -(act.look.y.max(0.0) + 7.0);
+    act.up[side] += (low - act.up[side]).min(0.0) * down;
+    act.over[side] = 2.0 * (over - 10.0).max(0.0);
 }
 
 /// A low body that leans keeps its corner on the ground, not under it.
@@ -300,6 +337,7 @@ impl Pet {
     pub(crate) fn rig_play(&mut self, kind: SocialKind, way: usize, low: bool) {
         self.rig.cast.take(action(kind), way);
         self.rig.play.low = Some(low);
+        self.rig.play.met = self.rig.play.coming;
         self.rig.play.coming = false;
         self.rig.play.stack = None;
         self.rig.play.tag = None;
@@ -321,6 +359,16 @@ impl Pet {
         if let Some(jump) = &mut self.rig.play.jump {
             jump.landed = Some(at);
         }
+    }
+
+    /// Jumped off a finished tower that is still coming down.
+    pub(crate) fn has_left_tower(&self) -> bool {
+        self.social.is_some_and(|s| s.kind == SocialKind::Tower)
+            && self
+                .rig
+                .play
+                .stack
+                .is_some_and(|s| s.left[s.level].is_finite())
     }
 
     /// The game is over for this pet.
@@ -354,13 +402,20 @@ impl Pet {
 
     /// Which way this pet, the one that begins, wants to do it; never the way
     /// that it or the others did last, if that leaves any.
-    pub(crate) fn rig_choose(&self, kind: SocialKind, others: &[Option<usize>]) -> usize {
+    /// `far` is the distance in sprites of both together.
+    pub(crate) fn rig_choose(&self, kind: SocialKind, others: &[Option<usize>], far: f64) -> usize {
         let mut weights = taste(kind, self.motion_profile());
+        for (way, weight) in weights.iter_mut().enumerate() {
+            if far > HALFWAY && throws(kind, way) {
+                *weight = 0;
+            }
+        }
+        let possible = weights;
         for way in others.iter().flatten() {
             weights[way % WAYS] = 0;
         }
         if weights == [0; WAYS] {
-            weights = [1; WAYS];
+            weights = possible;
         }
         let mut cast = self.rig.cast;
         cast.pick(self.id, action(kind), &weights);
@@ -485,13 +540,15 @@ fn whirl(pose: &mut Pose, angle: f64) {
         (29.0 * way.sin(), way.cos() > 0.15)
     });
     let home = [-15.0, 15.0];
+    let look = pose.look.x * angle.cos().max(0.0);
     for side in [0, 1] {
         let (x, seen) = at[side];
         // Behind the edge it is covered by the other one.
         let x = if seen { x } else { at[1 - side].0 };
-        pose.eyes[side].roll.x = x.clamp(-24.0, 24.0) - home[side];
+        // The glance goes along, but never over the edge.
+        pose.eyes[side].roll.x = (x + look).clamp(-20.0, 20.0) - look - home[side];
     }
-    pose.look.x *= angle.cos().max(0.0);
+    pose.look.x = look;
     pose.back = f64::from(!at[0].1 && !at[1].1);
     pose.slim = pose.slim.max(0.55 * angle.sin().abs());
     pose.shine = -angle.cos();

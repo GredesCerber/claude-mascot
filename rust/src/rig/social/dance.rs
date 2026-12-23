@@ -11,7 +11,7 @@ use Ease::{In, Step};
 use Mood::{Dot, Flat, Happy, Squeeze};
 
 const COPY: usize = 0;
-const WAVE: usize = 1;
+pub(super) const WAVE: usize = 1;
 
 pub(super) const DUET: Duet = Duet {
     kind: SocialKind::DanceTogether,
@@ -173,10 +173,10 @@ fn step(act: &mut Act, t: f64, (from, to): (f64, f64), size: f64) {
 /// strong it is. Every run is a little faster than the one before.
 const RUNS: [(f64, f64, bool, f64); 4] = [
     // From, to, played by the one who began, direction.
-    (0.25, 1.0, true, 1.0),
-    (1.08, 1.75, false, -1.0),
-    (1.82, 2.4, false, 1.0),
-    (2.47, 2.98, true, -1.0),
+    (0.2, 0.9, true, 1.0),
+    (1.14, 1.78, false, -1.0),
+    (1.84, 2.34, false, 1.0),
+    (2.6, 3.02, true, -1.0),
 ];
 
 fn ripple(act: &mut Act, t: f64, lead: bool) {
@@ -249,13 +249,22 @@ fn pose(cue: &Cue) -> Pose {
         WAVE => {
             ripple(&mut act, t, lead);
             let (rest, last) = if lead {
-                ((1.1, 2.4), (3.02, 3.26))
+                ((1.1, 2.5), (3.06, 3.38))
             } else {
-                ((0.1, 0.95), (3.34, 3.58))
+                ((0.1, 1.05), (3.42, 3.64))
             };
             groove(&mut act, t, 0.7 * hold(t, rest.0, rest.1, 0.15));
+            if !lead {
+                // It tickles; and the last one is awaited with a grin.
+                let tickled = hold(t, 1.16, 1.84, 0.1);
+                act.shake += 1.3 * tickled * (t * 62.0).sin();
+                if tickled > 0.4 {
+                    act.mood = [Squeeze; 2];
+                }
+                groove(&mut act, t, 0.8 * hold(t, 2.6, 3.32, 0.12));
+            }
             // It leaves through the soles of the one who began.
-            hop(&mut act, t, last.0, last.1, if lead { 16.0 } else { 9.0 });
+            hop(&mut act, t, last.0, last.1, if lead { 25.0 } else { 9.0 });
             let joy = hold(t, last.0, last.1 + 0.25, 0.12);
             for side in [0, 1] {
                 act.up[side] += 20.0 * joy;
@@ -268,7 +277,7 @@ fn pose(cue: &Cue) -> Pose {
                 let clap = hold(t, 2.55, 3.6, 0.15);
                 let beat = (PI * t / BEAT * 2.0).cos().abs();
                 for side in [0, 1] {
-                    act.over[side] += 16.0 * clap * beat;
+                    act.over[side] += 29.0 * clap * beat;
                     act.up[side] -= 7.0 * clap;
                 }
             } else {
@@ -337,13 +346,13 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
         let from = 0.3 + 0.85 * f64::from(n) + if cue.lead { 0.0 } else { 0.42 };
         if let Some(u) = life(t, from, 1.05).filter(|_| from < 3.1) {
             let sway = 6.0 * (u * 7.0 + f64::from(n)).sin();
-            let x = CX - 44.0 + sway;
-            let y = GROUND - 58.0 - 42.0 * u;
+            let x = CX - 58.0 + sway;
+            let y = GROUND - 66.0 - 38.0 * u;
             let rows = if n % 2 == 0 { &NOTE } else { &SINGLE };
             let size = if u < 0.12 {
                 u / 0.12
             } else {
-                1.0 - (u - 0.75).max(0.0) * 3.4
+                1.0 - (u - 0.75).max(0.0) * 1.6
             };
             let ink = INKS[(n as usize + usize::from(!cue.lead)) % 3];
             let colors = [(b'X', ink)];
@@ -369,23 +378,29 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
 }
 
 /// The wave on its way from hand to hand: a spark in the air, painted by both.
+/// It leaves the hand when that is highest and gets to the other one when that
+/// is.
 fn spark_over(stage: &mut Stage<'_, '_>, cue: &Cue) {
+    const TOP: f64 = 0.935;
     for (i, pair) in RUNS.windows(2).enumerate() {
-        let (from, to) = (pair[0].1 - 0.16, pair[1].0 + 0.13);
+        let (one, two) = (pair[0], pair[1]);
+        let from = one.0 + TOP * (one.1 - one.0);
+        let to = two.0 + (1.0 - TOP) * (two.1 - two.0);
         // Turns round in the rear hand, crosses over only from front to front.
         let Some(u) = life(cue.t, from, to - from).filter(|_| i != 1) else {
             continue;
         };
-        let mine = pair[0].2 == cue.lead;
-        let start = Vec2::new(46.0, 58.0);
+        let mine = one.2 == cue.lead;
+        let start = Vec2::new(41.0, 73.0);
         // The partner's hand, in own pixels.
-        let end = Vec2::new(cue.gap - 46.0 * cue.peer, 58.0 * cue.peer + cue.rise);
+        let end = Vec2::new(cue.gap - 41.0 * cue.peer, 73.0 * cue.peer + cue.rise);
         let (a, b) = if mine { (start, end) } else { (end, start) };
-        let u = Both.at(u);
+        let edge = (cue.t - from).min(to - cue.t);
+        let size = 1 + (edge / 0.035) as usize;
         let x = a.x + (b.x - a.x) * u;
-        let up = a.y + (b.y - a.y) * u + 26.0 * 4.0 * u * (1.0 - u);
+        let up = a.y + (b.y - a.y) * u + 20.0 * 4.0 * u * (1.0 - u);
         if x < 116.0 {
-            stage.brush.star(CX + x, GROUND - up, 3, GOLD);
+            stage.brush.star(CX + x, GROUND - up, size.min(3), GOLD);
         }
     }
 }

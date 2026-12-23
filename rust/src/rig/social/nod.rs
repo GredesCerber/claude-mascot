@@ -62,8 +62,8 @@ pub(in crate::rig) fn sign(p: &Pet, pose: &mut Pose) {
         }
         1 => {
             // Hand to the brow.
-            pose.hands[front].y += 13.0 * quick;
-            pose.over[front] += 9.0 * quick;
+            pose.hands[front].y += 15.0 * quick;
+            pose.over[front] += 6.0 * quick;
             pose.sq += 0.05 * quick;
         }
         _ => {

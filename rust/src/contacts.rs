@@ -18,6 +18,19 @@ const TUMBLE_VERTICAL_SPEED: f64 = 950.0;
 /// The receiving body's own velocity change must also be meaningful, so a
 /// heavy (scaled-up) pet barely moved by a light one stays on its feet.
 const TUMBLE_MIN_DV: f64 = 240.0;
+/// Overlap of a body that comes down on a head, not against a side.
+const GRAZE: f64 = 10.0;
+/// The contact box is wider than the body by the arms. Nothing stands on arms:
+/// a body that overlaps by less than this from above falls past.
+const ARMS: f64 = 16.0;
+/// Bodies that got into each other come apart at this speed, not at once.
+const PART: f64 = 600.0;
+/// A body that lands on a head slower than this stays there and has to slide.
+const RESTING: f64 = 90.0;
+/// How fast it slides off.
+const SLIDE: f64 = 220.0;
+/// How fast the one below moves aside meanwhile.
+const MAKE_ROOM: f64 = 90.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Body {
@@ -28,9 +41,14 @@ struct Body {
     scale: f64,
     dragged: bool,
     state: State,
+    /// Belongs to a tower, and stands or waits for it.
     tower: bool,
+    /// Has jumped off a finished one, which still counts it in.
+    left_tower: bool,
     tag: bool,
     supported: bool,
+    /// In the air on its own account, not for a game.
+    loose: bool,
 }
 
 pub struct ContactCoordinator {
@@ -100,8 +118,10 @@ impl ContactCoordinator {
                 dragged: p.dragging,
                 state: p.state,
                 tower: p.social.is_some_and(|s| s.kind == SocialKind::Tower),
+                left_tower: p.has_left_tower(),
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
                 supported: p.socially_supported(world),
+                loose: loose(p),
             });
         }
         for i in 0..count {
@@ -109,7 +129,10 @@ impl ContactCoordinator {
                 let (Some(a), Some(b)) = (bodies[i], bodies[j]) else {
                     continue;
                 };
-                if a.tower && b.tower {
+                // The tower itself is no pile of contacts. Whoever has jumped
+                // off it is a body like any other.
+                let friends = a.tower && b.tower;
+                if friends && !(a.left_tower && b.left_tower && (a.supported || b.supported)) {
                     continue;
                 }
                 let Some(hit) = contact(a, b) else {
@@ -147,9 +170,11 @@ impl ContactCoordinator {
                     new_a.y -= impulse * n.y * inv_a;
                     new_b.x += impulse * n.x * inv_b;
                     new_b.y += impulse * n.y * inv_b;
-                    strong = impact >= 260.0
-                        || matches!(a.state, State::Thrown) && impact >= 150.0
-                        || matches!(b.state, State::Thrown) && impact >= 150.0;
+                    // Nobody gets hurt on the way down from a good tower.
+                    strong = !friends
+                        && (impact >= 260.0
+                            || matches!(a.state, State::Thrown) && impact >= 150.0
+                            || matches!(b.state, State::Thrown) && impact >= 150.0);
                     if strong {
                         self.strong_impacts = self.strong_impacts.saturating_add(1);
                     }
@@ -158,7 +183,7 @@ impl ContactCoordinator {
                     } else {
                         TUMBLE_SIDE_SPEED
                     };
-                    if impact >= threshold && impulse.is_finite() {
+                    if !friends && impact >= threshold && impulse.is_finite() {
                         // Spin follows the push each body receives. A purely
                         // vertical hit rolls away from the other body.
                         let side = if b.pos.x > a.pos.x || (b.pos.x == a.pos.x && a.id < b.id) {
@@ -196,7 +221,13 @@ impl ContactCoordinator {
                             pb.contact_position(hit.at_b, world, HALF_WIDTH * b.scale);
                         }
                     } else if hit.penetration > 0.0 {
-                        let correction = (hit.penetration - 0.05).max(0.0) / inv_sum;
+                        let deep = (hit.penetration - 0.05).max(0.0);
+                        let deep = if vertical {
+                            deep
+                        } else {
+                            deep.min(PART.max(1.2 * normal_speed.abs()) * dt)
+                        };
+                        let correction = deep / inv_sum;
                         pa.contact_position(
                             Vec2::new(
                                 a.pos.x - n.x * correction * inv_a,
@@ -222,6 +253,27 @@ impl ContactCoordinator {
                             pb.contact_impact(new_b, strong, knock_b);
                         }
                     }
+                    if vertical && normal_speed.abs() < RESTING {
+                        // Nobody lives on somebody's head.
+                        let (upper, lower, top, under) = if n.y > 0.0 {
+                            (a, b, pa, pb)
+                        } else {
+                            (b, a, pb, pa)
+                        };
+                        if upper.loose && !upper.supported {
+                            top.vel.x = slide(upper, lower, world);
+                            // It needs a gap: they pass each other.
+                            if lower.supported && !under.dragging && under.social.is_none() {
+                                let step =
+                                    -top.vel.x.signum() * MAKE_ROOM * lower.scale.sqrt() * dt;
+                                under.contact_position(
+                                    Vec2::new(under.pos.x + step, under.pos.y),
+                                    world,
+                                    HALF_WIDTH * lower.scale,
+                                );
+                            }
+                        }
+                    }
                 }
                 if let Some(pa) = slots[i].as_deref() {
                     if let Some(mut body) = bodies[i] {
@@ -230,8 +282,10 @@ impl ContactCoordinator {
                         body.vel = if pa.dragging { a.vel } else { pa.vel };
                         body.state = pa.state;
                         body.tower = pa.social.is_some_and(|s| s.kind == SocialKind::Tower);
+                        body.left_tower = pa.has_left_tower();
                         body.tag = pa.social.is_some_and(|s| s.kind == SocialKind::Tag);
                         body.supported = pa.socially_supported(world);
+                        body.loose = loose(pa);
                         bodies[i] = Some(body);
                     }
                 }
@@ -242,8 +296,10 @@ impl ContactCoordinator {
                         body.vel = if pb.dragging { b.vel } else { pb.vel };
                         body.state = pb.state;
                         body.tower = pb.social.is_some_and(|s| s.kind == SocialKind::Tower);
+                        body.left_tower = pb.has_left_tower();
                         body.tag = pb.social.is_some_and(|s| s.kind == SocialKind::Tag);
                         body.supported = pb.socially_supported(world);
+                        body.loose = loose(pb);
                         bodies[j] = Some(body);
                     }
                 }
@@ -282,8 +338,14 @@ fn contact(a: Body, b: Body) -> Option<Hit> {
     let oy = ay + by - dy.abs();
     if ox > 0.0 && oy > 0.0 {
         let horizontal_motion = (a.vel.x - b.vel.x).abs() >= (a.vel.y - b.vel.y).abs();
+        let small = a.scale.min(b.scale);
+        let level = a.supported && b.supported;
+        if !level && ox < ARMS * small && oy < GRAZE * small {
+            return None;
+        }
+        let graze = oy < GRAZE * small && ox > oy;
         if (a.supported && b.supported)
-            || ((a.supported || b.supported) && horizontal_motion)
+            || ((a.supported || b.supported) && horizontal_motion && !graze)
             || ox <= oy
         {
             Some(Hit {
@@ -356,6 +418,12 @@ fn swept_hit(a: Body, b: Body, hx: f64, hy: f64) -> Option<Hit> {
     if !(0.0..=1.0).contains(&enter) || normal == Vec2::default() {
         return None;
     }
+    if normal.y != 0.0 {
+        let aside = (start.x + delta.x * enter).abs();
+        if hx - aside < ARMS * a.scale.min(b.scale) {
+            return None;
+        }
+    }
     let ta = Vec2::new(
         a.old.x + (a.pos.x - a.old.x) * enter,
         a.old.y + (a.pos.y - a.old.y) * enter,
@@ -371,6 +439,43 @@ fn swept_hit(a: Body, b: Body, hx: f64, hy: f64) -> Option<Hit> {
         at_a: ta,
         at_b: tb,
     })
+}
+
+fn loose(p: &Pet) -> bool {
+    matches!(p.state, State::Fall | State::Jump | State::Thrown)
+        && !p.dragging
+        && p.social_motion.is_none()
+        && p.social.is_none_or(|s| s.kind == SocialKind::Tower)
+}
+
+/// Sideways speed of a body that lies on another one: on the way it already
+/// has, or to the nearer side, unless there is a wall.
+fn slide(upper: Body, lower: Body, world: &World) -> f64 {
+    let dx = upper.pos.x - lower.pos.x;
+    let side = if upper.vel.x.abs() >= 40.0 {
+        upper.vel.x.signum()
+    } else if dx.abs() > 2.0 {
+        dx.signum()
+    } else if (upper.id ^ lower.id) & 1 == 0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let fits = |side: f64| {
+        let x = lower.pos.x + side * HALF_WIDTH * (upper.scale + lower.scale);
+        let half = HALF_WIDTH * upper.scale;
+        world.work_areas.iter().any(|area| {
+            x - half >= area.x - 1.0
+                && x + half <= area.right() + 1.0
+                && (area.y..=area.bottom() + 1.0).contains(&upper.pos.y)
+        })
+    };
+    let side = if fits(side) || !fits(-side) {
+        side
+    } else {
+        -side
+    };
+    side * upper.vel.x.abs().max(SLIDE * upper.scale.sqrt())
 }
 
 fn is_tag_pair(a: Body, b: Body) -> bool {

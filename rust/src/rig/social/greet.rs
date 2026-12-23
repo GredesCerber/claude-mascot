@@ -140,22 +140,29 @@ const SHY: [Tracks; 2] = [
             &[],
         ],
         up: [
-            &[(0.6, 0.0, Both), (0.84, -3.0, Both), (1.9, -3.0, Both), (2.1, 0.0, Both)],
-            &[(0.0, 0.0, Both), (0.3, 9.75, Both), (0.44, 10.5, Both), (0.62, 3.75, Both),
-                (0.8, 0.75, Both), (1.9, 2.25, Both), (2.15, 6.75, Over), (3.05, 7.5, Both),
-                (3.3, 0.0, Both)],
+            &[(0.6, 0.0, Both), (0.74, 5.0, Both), (1.9, 5.0, Both), (2.1, 0.0, Both)],
+            // Both eyes are gone behind the hands, but one hand has to look.
+            &[(0.0, 0.0, Both), (0.3, 9.75, Both), (0.44, 10.5, Both), (0.62, 5.0, Both),
+                (1.3, 5.0, Both), (1.38, -8.0, Out), (1.66, -8.0, Both), (1.74, 5.0, Out),
+                (1.9, 5.0, Both), (2.15, 6.75, Over), (3.05, 7.5, Both), (3.3, 0.0, Both)],
         ],
         over: [
-            &[(0.6, 0.0, Both), (0.84, 18.0, Both), (1.9, 18.0, Both), (2.1, 0.0, Both)],
-            &[(0.6, 0.0, Both), (0.8, 18.0, Both), (1.9, 18.0, Both), (2.05, 0.0, Both)],
+            &[(0.6, 0.0, Both), (0.76, 24.0, Both), (1.9, 24.0, Both), (2.06, 0.0, Both)],
+            &[(0.6, 0.0, Both), (0.76, 24.0, Both), (1.9, 24.0, Both), (2.04, 0.0, Both)],
         ],
         look: [
-            &[(0.0, 0.0, Both), (0.1, 7.0, Both), (0.62, 7.0, Both), (0.76, -7.0, Both),
-                (1.3, -7.0, Both), (1.42, 5.6, Both), (1.56, 5.6, Both), (1.68, -7.0, Both),
-                (1.86, -7.0, Both), (2.05, 6.3, Both), (3.3, 6.3, Both), (3.5, 0.0, Both)],
-            &[(0.6, 0.0, Both), (0.76, 3.6, Both), (1.86, 3.6, Both), (2.05, 0.0, Both)],
+            &[(0.0, 0.0, Both), (0.1, 7.0, Both), (0.62, 7.0, Both), (0.72, 0.0, Both),
+                (1.3, 0.0, Both), (1.4, 5.0, Both), (1.64, 5.0, Both), (1.72, 0.0, Both),
+                (1.9, 0.0, Both), (2.05, 6.3, Both), (3.3, 6.3, Both), (3.5, 0.0, Both)],
+            &[],
         ],
-        open: &[(0.7, 1.0, Both), (0.8, 0.8, Both), (1.9, 0.8, Both), (2.05, 1.0, Both)],
+        open: &[(0.7, 1.0, Both), (0.8, 0.8, Both), (1.3, 0.8, Both), (1.4, 1.2, Out),
+            (1.66, 1.2, Both), (1.74, 0.8, Both), (1.9, 0.8, Both), (2.05, 1.0, Both)],
+        // Only one eye peeps.
+        lids: [
+            &[(1.28, 1.0, Both), (1.36, 0.5, Both), (1.68, 0.5, Both), (1.76, 1.0, Both)],
+            &[],
+        ],
         mood: &[(0.0, Dot, Dot), (2.25, Happy, Happy), (3.25, Dot, Dot)],
         blinks: &[0.5, 3.7],
         ..Tracks::REST
@@ -199,6 +206,11 @@ fn pose(cue: &Cue) -> Pose {
             for side in [0, 1] {
                 wave(&mut act, t, side, (0.7, 1.95), 1.2, HIGH + 2.0);
             }
+            if cue.met && t < 0.72 {
+                // Seen long ago; it only waits for its turn.
+                act.mood = [Happy; 2];
+                (act.open, act.lean, act.sq) = (1.0, 0.0, 1.0);
+            }
             hop(&mut act, t, 0.72, 0.98, 20.0);
             hop(&mut act, t, 1.08, 1.3, 13.0);
             hop(&mut act, t, 2.62, 2.86, 11.0);
@@ -206,6 +218,7 @@ fn pose(cue: &Cue) -> Pose {
         (BOW, _) => {
             // A deep bow needs a wide stand.
             act.spread += 14.0 * (act.lean - 0.1).max(0.0);
+            under_the_eyes(&mut act, 1);
             if !cue.lead {
                 paddle(&mut act, t);
             }
@@ -267,7 +280,7 @@ fn turn(cue: &Cue) -> Turn {
 pub(super) fn tipped(angle: f64, lift: f64) -> Turn {
     const STEP: f64 = std::f64::consts::PI / 24.0;
     let angle = (angle / STEP).round() * STEP;
-    if angle == 0.0 {
+    if angle == 0.0 && lift <= 0.0 {
         return Turn::NONE;
     }
     Turn {
