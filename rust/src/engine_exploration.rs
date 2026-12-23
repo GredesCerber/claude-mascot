@@ -691,6 +691,7 @@ impl Pet {
                     // route has nothing left to do once the pet stands on top.
                     if self.rolled_over() {
                         self.target = None;
+                        self.arrive_from_route();
                     } else {
                         route.phase = Phase::Rollover(plan);
                         self.exploration_route = Some(route);
@@ -1510,6 +1511,26 @@ mod tests {
                 states,
                 [State::Approach, State::Climb, State::Ledge, State::Idle]
             );
+            // After the flourish it turns to the window it came for; a pet
+            // that was sent up by hand has nothing to look for there.
+            assert_eq!(p.facing, side);
+            let mut sent = p.clone();
+            sent.turn_inwards_at = None;
+            let mut decided = p.clone();
+            decided.turn_inwards();
+            assert_eq!(decided.facing, -side);
+            let (at, until) = (p.pos, p.turn_inwards_at.unwrap());
+            while p.time < until + 0.1 {
+                for p in [&mut p, &mut sent] {
+                    p.behavior_manual_lock = 1.0;
+                    p.update(DT, &w);
+                    assert_eq!((p.state, p.pos), (State::Idle, at));
+                }
+                let turned = p.time >= until;
+                assert_eq!(p.facing, if turned { -side } else { side });
+                assert_eq!(sent.facing, side);
+            }
+            assert!(p.turn_inwards_at.is_none());
         }
     }
     #[test]

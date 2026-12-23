@@ -11,7 +11,7 @@ mod exploration_runtime;
 use exploration_runtime::ExploreRoute;
 #[path = "engine_climb.rs"]
 mod climb_runtime;
-pub(crate) use climb_runtime::{ClimbFinish, GRIP, PULL, SALTO, VAULT};
+pub(crate) use climb_runtime::{ClimbFinish, FLOURISH, GRIP, PULL, SALTO, VAULT};
 
 #[path = "engine_impact.rs"]
 mod impact_runtime;
@@ -226,6 +226,8 @@ pub struct Pet {
     corner_rollover: bool,
     /// Over the rim of the climbed window, in one of several ways.
     climb_finish: Option<ClimbFinish>,
+    /// A route brought the pet up: when it turns to the window it came for.
+    turn_inwards_at: Option<f64>,
     /// When the climbed window last moved.
     pub(crate) climb_shaken: Option<f64>,
     /// Which way the pet does things that can be done in several.
@@ -422,6 +424,7 @@ impl Pet {
             climbing_from_below: false,
             corner_rollover: false,
             climb_finish: None,
+            turn_inwards_at: None,
             climb_shaken: None,
             cast: crate::rig::Cast::default(),
             previous_floor_area: None,
@@ -1751,6 +1754,9 @@ impl Pet {
                 }
             }
         } else if self.state == State::Idle {
+            if self.turn_inwards_at.is_some_and(|at| self.time >= at) {
+                self.turn_inwards();
+            }
             if self.behavior_manual_lock > 0.0
                 || self.behavior_velocity_ttl > 0.0
                 || self.social_motion.is_some()
@@ -1806,6 +1812,7 @@ impl Pet {
                 return;
             }
             if decision_due {
+                self.turn_inwards();
                 if scheduled_decision {
                     self.facing = if self.random() < 0.5 { -1.0 } else { 1.0 };
                 }
@@ -2763,6 +2770,7 @@ impl Pet {
         if self.auto_activity_cooldown <= 0.0
             && self.random_chance(dt * 0.1 * self.activity_intensity.min(100) as f64 / 50.0)
         {
+            self.turn_inwards();
             let id = self.next_activity();
             self.auto_activity_cooldown = 20.0 + self.random() * 15.0;
             self.begin_activity(id);
@@ -2771,6 +2779,7 @@ impl Pet {
         if !self.random_chance(dt * 0.01 * self.activity_intensity.min(100) as f64 / 50.0) {
             return;
         }
+        self.turn_inwards();
         let roll = self.random();
         match self.pick_idle_gesture(roll) {
             0 => {
@@ -3674,6 +3683,7 @@ impl Pet {
             self.climbing_from_below = false;
             self.corner_rollover = false;
             self.climb_finish = None;
+            self.turn_inwards_at = self.turn_inwards_at.filter(|_| state == State::Idle);
             self.state = state;
             self.state_time = 0.0;
             self.wake_stretch = false;

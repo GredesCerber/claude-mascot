@@ -13,6 +13,9 @@ use crate::Rect;
 pub(crate) const GRIP: f64 = 75.0;
 /// On top it stands for a moment before it is free to do something else.
 const SETTLE: f64 = 0.12;
+/// Seconds after the grip until the flourish on top is over. It is a matter of
+/// the picture, but a pet that turns round would cut it short.
+pub(crate) const FLOURISH: f64 = 2.0;
 /// Free height over the rim that a somersault and a vault need.
 const ROOM: [f64; 2] = [115.0, 95.0];
 
@@ -146,6 +149,19 @@ impl Pet {
                 corner_ease(self.state_time / (pace.land - pace.up))
             },
         )
+    }
+
+    /// The end of a route: it was on its way to the window, so it turns there.
+    pub(super) fn arrive_from_route(&mut self) {
+        let finish = self.climb_finish();
+        self.turn_inwards_at = Some(finish.map_or(self.time, |finish| finish.at + FLOURISH));
+    }
+
+    /// Turn away from the edge that a route came over, if that is still due.
+    pub(super) fn turn_inwards(&mut self) {
+        if self.turn_inwards_at.take().is_some() {
+            self.facing = -self.facing;
+        }
     }
 
     /// Whether the rollover has brought the pet to its place on the window.

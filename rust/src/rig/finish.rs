@@ -10,7 +10,7 @@ use super::acts::{ambient, attend, ease};
 use super::climb;
 use super::keys::{sample, Ease::*, Key};
 use super::{facing, scale, Pin, Pins, Pose, BODY_H, LEG, TOES};
-use crate::engine::{ClimbFinish, Pet, State, GRIP, PULL, SALTO, VAULT};
+use crate::engine::{ClimbFinish, Pet, State, FLOURISH, GRIP, PULL, SALTO, VAULT};
 use crate::Vec2;
 use std::f64::consts::PI;
 
@@ -22,8 +22,6 @@ const TOP: f64 = -24.0;
 const HOLD: [f64; 2] = [-4.0, -11.0];
 /// Seconds of the last reach from the wall to the rim.
 const REACH: f64 = 0.07;
-/// Seconds after the grip when the last flourish is over.
-const END: f64 = 2.0;
 
 /// The picture at one moment, in places of the window.
 struct Act {
@@ -79,7 +77,7 @@ pub(super) fn follow(p: &Pet, strayed: bool) -> Option<ClimbFinish> {
     let standing = p.state == State::Idle;
     // The step that brought it on top still belongs to the climb.
     let strayed = strayed && p.state_time > 0.0;
-    current(p).filter(|finish| !standing || p.time - finish.at < END && !turned && !strayed)
+    current(p).filter(|finish| !standing || p.time - finish.at < FLOURISH && !turned && !strayed)
 }
 
 /// Seconds since the hands took the rim.
@@ -143,7 +141,7 @@ pub(super) fn pose(p: &Pet) -> Option<Pose> {
 }
 
 /// Middle of the body, from the feet anchor: x forward, y down.
-fn middle(pose: &Pose) -> Vec2 {
+pub(super) fn middle(pose: &Pose) -> Vec2 {
     Vec2::new(pose.x.round(), -(LEG + pose.y + BODY_H / 2.0).round())
 }
 
