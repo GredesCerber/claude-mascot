@@ -250,7 +250,9 @@ impl Roll {
             return p.rig.roll;
         }
         let short = |angle: f64| (angle + PI).rem_euclid(TAU) - PI;
-        if short(was.turn.angle - now.angle).abs() <= STEP / 2.0 {
+        // The engine keeps its angle from state to state, unless it drops it.
+        let kept = by == By::Engine && was.by == By::Engine && p.tilt != 0.0;
+        if kept || short(was.turn.angle - now.angle).abs() < 1.5 * STEP {
             return p.rig.roll;
         }
         let angle = short(was.turn.angle + was.rest - now.angle);
