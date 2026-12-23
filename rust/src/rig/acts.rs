@@ -6,7 +6,6 @@ use super::keys::{
 use super::{facing, scale, Pose};
 pub(super) use crate::engine::corner_ease as ease;
 use crate::engine::{BalancePace, Pet, State, GRAVITY};
-use crate::social::{SocialRole, SIGN_OFF_DURATION};
 use crate::Vec2;
 use std::f64::consts::{PI, TAU};
 
@@ -54,24 +53,7 @@ pub(super) fn courtesy(p: &Pet, pose: &mut Pose) {
     if let Some(age) = p.returning_nod_age() {
         nod = 0.35 + 0.65 * (PI * age / (2.0 / 12.0)).sin();
     }
-    if let Some(cue) = p.sign_off.filter(|_| p.social.is_none()) {
-        let t = p.time - cue.started;
-        if (0.0..SIGN_OFF_DURATION).contains(&t) {
-            if cue.role == SocialRole::Partner {
-                let u = (t - 2.0 / 12.0) / (SIGN_OFF_DURATION - 2.0 / 12.0);
-                if u >= 0.0 {
-                    nod = (PI * u).sin().max(0.2);
-                    pose.eyes_both(|eye| eye.happy = 1.0);
-                }
-            } else {
-                let up = (PI * t / SIGN_OFF_DURATION).sin();
-                let front = usize::from(cue.direction * facing(p) >= 0.0);
-                pose.hands[front].y += 24.0 * up;
-                pose.hands[front].x += 2.0 * up;
-                pose.look.x += if front == 1 { 3.0 } else { -3.0 } * up;
-            }
-        }
-    }
+    super::scenes::social::nod::sign(p, pose);
     pose.sq -= 0.11 * nod;
     pose.y -= 1.5 * nod;
 }

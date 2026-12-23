@@ -37,6 +37,14 @@ impl<'a> Brush<'a> {
         }
     }
 
+    /// Lets everything fade out near the edge of the canvas.
+    pub fn melting(canvas: &'a mut Canvas, flip: bool) -> Self {
+        Self {
+            melt: true,
+            ..Self::new(canvas, flip)
+        }
+    }
+
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         if w <= 0 || h <= 0 {
             return;

@@ -1,0 +1,595 @@
+//! Rules every game keeps, checked for all ways, both roles and both sides.
+use super::*;
+use crate::contacts::ContactCoordinator;
+use crate::engine::{Command, Skin};
+use crate::render::{Canvas, Renderer, HEIGHT, WIDTH};
+use crate::rig::draw::{hand, RIM};
+use crate::rig::{facing, pose as shown, TOES};
+use crate::social::{duration, SocialCoordinator};
+use crate::{Rect, World};
+
+const FLOOR: f64 = 1040.0;
+const STEP: f64 = 1.0 / 240.0;
+const TIMED: [SocialKind; 5] = [
+    SocialKind::Greeting,
+    SocialKind::HighFive,
+    SocialKind::DanceTogether,
+    SocialKind::ShareLaptop,
+    SocialKind::Comfort,
+];
+
+/// Usual distance of a kind, in sprites of the larger one.
+fn usual(kind: SocialKind) -> f64 {
+    match kind {
+        SocialKind::HighFive => 90.0,
+        SocialKind::ShareLaptop => 130.0,
+        _ => 150.0,
+    }
+}
+
+/// Two pets in the middle of a game, without a coordinator. `side` is where
+/// the first one looks; `gap` is on the desktop.
+fn pair(kind: SocialKind, way: usize, gap: f64, scales: [f64; 2], side: f64) -> [Pet; 2] {
+    [0, 1].map(|i| {
+        let to = if i == 0 { side } else { -side };
+        let x = 900.0 - to * gap / 2.0;
+        let mut p = Pet::new(i as u64 + 1, Skin::Claude, Vec2::new(x, FLOOR));
+        p.state = if i == 0 && kind == SocialKind::ShareLaptop {
+            State::Laptop
+        } else {
+            State::Social
+        };
+        p.display_scale = scales[i];
+        p.facing = to;
+        p.show_variant(Some(way));
+        p.rig_meet(scales[1 - i]);
+        p.social = Some(SocialActivity {
+            kind,
+            role: [SocialRole::Initiator, SocialRole::Partner][i],
+            partner_id: 2 - i as u64,
+            elapsed: 0.0,
+            partner_offset: Vec2::new(to * gap, 0.0),
+        });
+        p
+    })
+}
+
+fn at(p: &mut Pet, t: f64) {
+    p.social.as_mut().unwrap().elapsed = t;
+}
+
+fn moments(kind: SocialKind, rate: usize) -> impl Iterator<Item = f64> {
+    let end = duration(kind);
+    (0..=(end * rate as f64) as usize).map(move |n| n as f64 / rate as f64)
+}
+
+/// On the desktop: the outer edge of the front hand and its middle height.
+fn palm(p: &Pet) -> Vec2 {
+    let pose = shown(p);
+    let (x, y, w) = hand(&Body::of(&pose), &pose, 1);
+    let k = p.display_scale;
+    Vec2::new(
+        p.pos.x + facing(p) * (f64::from(x + w) - FEET_X) * k,
+        p.pos.y + (f64::from(y + 5) - FEET_Y) * k,
+    )
+}
+
+#[test]
+fn games_begin_and_end_as_the_standing_pet() {
+    for kind in TIMED {
+        for way in 0..WAYS {
+            for mut p in pair(kind, way, usual(kind), [1.0; 2], 1.0) {
+                for t in [0.0, duration(kind)] {
+                    at(&mut p, t);
+                    assert_eq!(shown(&p), Pose::NEUTRAL, "{kind:?} {way} at {t}");
+                    let turn = turn(&p).unwrap();
+                    assert_eq!(turn.angle, 0.0, "{kind:?} {way} at {t}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn games_are_mirror_images_and_stay_on_the_canvas() {
+    // Signs read the same both ways: notes and the tick on its field.
+    let signs = |v: u32| {
+        [0x7B6BD6, 0x2FA39A, 0xE0719A, 0xFFFFFF, 0x4DB56A].contains(&(v & 0xFF_FFFF))
+            || v >> 24 != 255
+    };
+    let mut renderer = Renderer::new().unwrap();
+    for kind in TIMED {
+        for way in 0..WAYS {
+            for role in [0, 1] {
+                let gap = usual(kind);
+                let [mut right, mut left] =
+                    [1.0, -1.0].map(|side| pair(kind, way, gap, [1.0; 2], side)[role].clone());
+                for t in moments(kind, 30) {
+                    at(&mut right, t);
+                    at(&mut left, t);
+                    let turned = turn(&right).unwrap().angle != 0.0;
+                    let a = renderer.frame(&right, false).pixels.clone();
+                    let b = renderer.frame(&left, false).pixels.clone();
+                    for (i, &v) in a.iter().enumerate() {
+                        let (x, y) = (i % WIDTH, i / WIDTH);
+                        let what = || format!("{kind:?} {way} {role} at {t:.3}: {x},{y}");
+                        let edge = x == 0 || y == 0 || x == WIDTH - 1 || y == HEIGHT - 1;
+                        assert!(!edge || v == 0, "border: {}", what());
+                        let under = y > FEET_Y as usize;
+                        assert!(!under || v == 0, "under the floor: {}", what());
+                        let other = b[y * WIDTH + WIDTH - 1 - x];
+                        if !turned && !signs(v) && !signs(other) && v >> 24 != 0 && other >> 24 != 0
+                        {
+                            assert_eq!(v, other, "mirror: {}", what());
+                        }
+                    }
+                    let pose = shown(&right);
+                    let body = Body::of(&pose);
+                    let (x0, ..) = hand(&body, &pose, 0);
+                    let (x1, _, w) = hand(&body, &pose, 1);
+                    let rim = 2;
+                    assert!(
+                        x0 >= rim && x1 + w <= WIDTH as i32 - rim && body.top >= RIM,
+                        "{kind:?} {way} {role} at {t:.3} leaves its window"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Between two pictures nothing on a pet travels further than a quick gesture
+/// does, and what stands on the ground does not slide.
+#[test]
+fn games_never_jump() {
+    for kind in TIMED {
+        for way in 0..WAYS {
+            for (role, mut p) in pair(kind, way, usual(kind), [1.0; 2], 1.0)
+                .into_iter()
+                .enumerate()
+            {
+                let mut last = Pose::NEUTRAL;
+                for t in moments(kind, 60) {
+                    at(&mut p, t);
+                    let now = shown(&p);
+                    let (a, b) = (Body::of(&last), Body::of(&now));
+                    let far = |a: i32, b: i32, limit: i32, what: &str| {
+                        let way_ = (a - b).abs();
+                        let who = format!("{kind:?} {way} {role} at {t:.3}");
+                        assert!(way_ <= limit, "{who}: {what} {way_}");
+                    };
+                    far(a.top, b.top, 14, "head");
+                    far(a.center, b.center, 9, "body");
+                    for side in [0, 1] {
+                        let (ha, hb) = (hand(&a, &last, side), hand(&b, &now, side));
+                        far(ha.1, hb.1, 25, "hand");
+                    }
+                    for (a, b) in last.feet.iter().zip(&now.feet) {
+                        let way_ = (a.x - b.x).abs();
+                        let grounded = a.y < 0.3 && b.y < 0.3;
+                        assert!(
+                            !grounded || way_ < 2.2,
+                            "{kind:?} {way} {role} at {t:.3}: a foot slides {way_:.2}"
+                        );
+                    }
+                    last = now;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn palms_meet_edge_to_edge_at_every_size_and_only_then() {
+    let sizes = [
+        [0.75, 0.75],
+        [1.0, 1.0],
+        [2.0, 2.0],
+        [3.0, 3.0],
+        [0.75, 1.0],
+        [1.5, 1.0],
+        [1.0, 2.0],
+        [3.0, 2.0],
+    ];
+    for scales in sizes {
+        let large = scales[0].max(scales[1]);
+        for gap in [76.0, 84.0, 94.0, 104.0] {
+            for side in [1.0, -1.0] {
+                for (way, (from, to)) in five::TOUCH.into_iter().enumerate() {
+                    let mut pets = pair(SocialKind::HighFive, way, gap * large, scales, side);
+                    let mut apart = |t: f64| {
+                        let [a, b] = &mut pets;
+                        at(a, t);
+                        at(b, t);
+                        let (a, b) = (palm(a), palm(b));
+                        ((b.x - a.x) * side, (a.y - b.y).abs())
+                    };
+                    let who = format!("{scales:?} {gap} {side} {way}");
+                    for t in [from, (from + to) / 2.0, to] {
+                        let (x, y) = apart(t);
+                        assert!(x.abs() <= 1.01 * large + 0.01, "{who} at {t}: {x}");
+                        assert!(y <= 1.01 * large + 0.01, "{who} at {t}: height {y}");
+                    }
+                    assert!(apart(from - 0.06).0 > 2.0 * large, "{who}: too early");
+                    assert!(apart(to + 0.35).0 > 2.0 * large, "{who}: too long");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_one_who_began_moves_first() {
+    // Height of the front hand when it first leaves its place.
+    let first = |kind, way, role: usize| {
+        let mut p = pair(kind, way, usual(kind), [1.0; 2], 1.0)[role].clone();
+        moments(kind, 120)
+            .find(|&t| {
+                at(&mut p, t);
+                let pose = shown(&p);
+                pose.hands.iter().any(|hand| hand.y.abs() > 4.0)
+            })
+            .unwrap()
+    };
+    for kind in [
+        SocialKind::Greeting,
+        SocialKind::HighFive,
+        SocialKind::DanceTogether,
+    ] {
+        for way in 0..WAYS {
+            let (lead, answer) = (first(kind, way, 0), first(kind, way, 1));
+            assert!(lead + 0.05 < answer, "{kind:?} {way}: {lead} {answer}");
+        }
+    }
+}
+
+#[test]
+fn one_laptop_stands_in_the_middle_and_belongs_to_one() {
+    let mut renderer = Renderer::new().unwrap();
+    for way in 0..WAYS {
+        for gap in [104.0, 130.0, 160.0] {
+            for side in [1.0, -1.0] {
+                let mut pets = pair(SocialKind::ShareLaptop, way, gap, [1.0; 2], side);
+                let mut case = |i: usize, t: f64| {
+                    at(&mut pets[i], t);
+                    let frame = renderer.frame(&pets[i], false);
+                    let lit = frame.pixels.iter().enumerate();
+                    let xs: Vec<_> = lit
+                        .filter(|(_, &v)| v == 0xFFB3BECE)
+                        .map(|(i, _)| (i % WIDTH) as f64)
+                        .collect();
+                    let low = xs.iter().copied().fold(f64::MAX, f64::min);
+                    let high = xs.iter().copied().fold(f64::MIN, f64::max);
+                    (xs.len(), (low + high + 1.0) / 2.0 - FEET_X)
+                };
+                let (seen, middle) = case(0, 1.8);
+                assert!(seen > 50, "{way} {gap}: no laptop");
+                assert!(
+                    (middle * side - gap / 2.0).abs() <= 2.0,
+                    "{way} {gap}: {middle}"
+                );
+                assert_eq!(case(1, 1.8).0, 0, "{way} {gap}: two laptops");
+                assert_eq!(case(0, 9.9).0, 0, "{way} {gap}: left behind");
+            }
+        }
+    }
+}
+
+struct Company {
+    world: World,
+    pets: Vec<Pet>,
+    social: SocialCoordinator,
+    contacts: ContactCoordinator,
+}
+
+impl Company {
+    fn new(places: &[(f64, f64)]) -> Self {
+        let world = World {
+            work_areas: vec![Rect::new(0.0, 0.0, 2400.0, 3000.0)],
+            cursor: Vec2::new(-5000.0, -5000.0),
+            ..World::default()
+        };
+        let pets = places.iter().enumerate().map(|(i, &(x, scale))| {
+            let mut p = Pet::new(i as u64 + 1, Skin::Claude, Vec2::new(x, 3000.0));
+            p.state = State::Idle;
+            p.display_scale = scale;
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            p.activity_intensity = 0;
+            p.frequencies.wandering = 0;
+            p.frequencies.exploration = 0;
+            p
+        });
+        let mut social = SocialCoordinator::new();
+        social.frequency = 0;
+        Self {
+            pets: pets.collect(),
+            world,
+            social,
+            contacts: ContactCoordinator::new(),
+        }
+    }
+
+    fn ask(&mut self, kind: SocialKind) {
+        self.social.request_for(1, Some(kind));
+        self.social.update(0.0, self.pets.iter_mut(), &self.world);
+    }
+
+    fn step(&mut self, dt: f64) {
+        for p in &mut self.pets {
+            p.update(dt, &self.world);
+        }
+        self.contacts.update(dt, self.pets.iter_mut(), &self.world);
+        self.social.update(dt, self.pets.iter_mut(), &self.world);
+    }
+}
+
+const ALL: [SocialKind; 9] = [
+    SocialKind::Greeting,
+    SocialKind::HighFive,
+    SocialKind::DanceTogether,
+    SocialKind::ShareLaptop,
+    SocialKind::Comfort,
+    SocialKind::Tag,
+    SocialKind::Tower,
+    SocialKind::Leapfrog,
+    SocialKind::RoughPlay,
+];
+
+fn places(kind: SocialKind) -> [(f64, f64); 2] {
+    let gap = match kind {
+        SocialKind::Tower => 82.0,
+        _ => usual(kind),
+    };
+    [(1100.0, 1.0), (1100.0 + gap, 1.0)]
+}
+
+#[test]
+fn friends_play_the_same_way_and_never_the_last_one_again() {
+    for kind in ALL {
+        let mut day = Company::new(&places(kind));
+        let start: Vec<_> = day.pets.iter().map(|p| p.pos).collect();
+        let (mut last, mut seen) = (None, [false; WAYS]);
+        for round in 0..12 {
+            day.ask(kind);
+            assert!(day.pets.iter().all(|p| p.social.is_some()), "{kind:?}");
+            let ways = [0, 1].map(|i| variant(&day.pets[i], action(kind)));
+            assert_eq!(ways[0], ways[1], "{kind:?} {round}");
+            assert_ne!(Some(ways[0]), last, "{kind:?} {round}: again");
+            last = Some(ways[0]);
+            seen[ways[0]] = true;
+            day.step(STEP);
+            for (p, at) in day.pets.iter_mut().zip(&start) {
+                p.command(Command::Wander, &day.world);
+                (p.pos, p.vel, p.state) = (*at, Vec2::default(), State::Idle);
+            }
+            day.step(STEP);
+        }
+        assert_eq!(seen, [true; WAYS], "{kind:?}");
+    }
+}
+
+#[test]
+fn a_game_does_not_depend_on_the_frame_rate() {
+    for kind in TIMED {
+        for way in 0..WAYS {
+            let mut runs = Vec::new();
+            for fps in [30, 60, 240] {
+                let mut day = Company::new(&places(kind));
+                for p in &mut day.pets {
+                    p.show_variant(Some(way));
+                }
+                day.ask(kind);
+                let mut seen = Vec::new();
+                for n in 1..=fps * 2 {
+                    day.step(1.0 / f64::from(fps));
+                    if n % (fps / 6) == 0 {
+                        seen.extend(day.pets.iter().map(shown));
+                    }
+                }
+                runs.push(seen);
+            }
+            for run in &runs[1..] {
+                for (n, (a, b)) in run.iter().zip(&runs[0]).enumerate() {
+                    let far = |a: f64, b: f64| assert!((a - b).abs() < 1.5, "{kind:?} {way} {n}");
+                    far(a.x, b.x);
+                    far(a.y, b.y);
+                    far(a.sq * 40.0, b.sq * 40.0);
+                    for side in [0, 1] {
+                        far(a.hands[side].y, b.hands[side].y);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Dragged off, called away, given up: at any moment the one who is left goes
+/// back to standing, in small steps, and nothing of the game stays.
+#[test]
+fn a_game_can_break_off_at_any_moment() {
+    let mut renderer = Renderer::new().unwrap();
+    for kind in ALL {
+        for way in 0..WAYS {
+            let end = match kind {
+                SocialKind::Tower => 4.6,
+                SocialKind::Leapfrog => 2.6,
+                _ => duration(kind) - 0.1,
+            };
+            let mut at_ = 0.13;
+            while at_ < end {
+                let mut day = Company::new(&places(kind));
+                for p in &mut day.pets {
+                    p.show_variant(Some(way));
+                }
+                day.ask(kind);
+                for _ in 0..(at_ / STEP) as usize {
+                    day.step(STEP);
+                }
+                let what = format!("{kind:?} {way} at {at_:.2}");
+                let calm = [State::Social, State::Laptop];
+                let stood: Vec<_> = day
+                    .pets
+                    .iter()
+                    .map(|p| calm.contains(&p.state) && p.pos.y > 2999.0)
+                    .collect();
+                if day.pets[0].social.is_some() {
+                    day.pets[0].command(Command::Wander, &day.world);
+                }
+                let mut last: Vec<_> = day.pets.iter().map(|p| (shown(p), facing(p))).collect();
+                for n in 0..240 {
+                    day.step(STEP);
+                    for (i, p) in day.pets.iter().enumerate() {
+                        let now = shown(p);
+                        if stood[i] && n < 100 && p.state == State::Idle && last[i].1 == facing(p) {
+                            let (a, b) = (Body::of(&last[i].0), Body::of(&now));
+                            assert!((a.top - b.top).abs() <= 6, "{what}: head of {i}");
+                            assert!((a.center - b.center).abs() <= 5, "{what}: body of {i}");
+                        }
+                        last[i] = (now, facing(p));
+                    }
+                }
+                for p in &day.pets {
+                    assert!(p.social.is_none(), "{what}");
+                }
+                // No prop is left: at most four colors and their shades.
+                let p = &mut day.pets[0];
+                p.hearts = 0.0;
+                if p.state == State::Idle && p.pos.y > 2999.0 {
+                    let mut bare = Canvas::new(WIDTH, HEIGHT);
+                    crate::rig::draw(&mut bare, p, Vec2::default());
+                    let full = renderer.frame(p, false);
+                    assert!(bare.pixels == full.pixels, "{what}: something is left");
+                }
+                at_ += 0.29;
+            }
+        }
+    }
+}
+
+/// Every pet draws itself and only knows the others by numbers: the head that
+/// one paints has to be where the next one puts its soles.
+#[test]
+fn soles_stand_on_the_head_below_in_towers_of_two_to_eight() {
+    let sizes: [&[f64]; 10] = [
+        &[1.0; 2],
+        &[0.75; 3],
+        &[1.0; 4],
+        &[2.0; 5],
+        &[1.0; 6],
+        &[1.0; 7],
+        &[1.0; 8],
+        &[3.0; 3],
+        &[1.0, 1.25, 1.0, 0.75],
+        &[1.5, 1.0, 1.25],
+    ];
+    for scales in sizes {
+        for way in 0..WAYS {
+            let large = scales.iter().copied().fold(0.0, f64::max);
+            let n = scales.len() as f64;
+            let places: Vec<_> = scales
+                .iter()
+                .enumerate()
+                .map(|(i, &scale)| (1200.0 + (i as f64 - n / 2.0) * 84.0 * large, scale))
+                .collect();
+            let mut day = Company::new(&places);
+            for p in &mut day.pets {
+                p.show_variant(Some(way));
+            }
+            day.ask(SocialKind::Tower);
+            let (mut checked, mut formed) = (0, 0);
+            for tick in 0..240 * 24 {
+                day.step(STEP);
+                if tick % 7 != 0 {
+                    continue;
+                }
+                let mut stack: Vec<_> = day
+                    .pets
+                    .iter()
+                    .filter_map(|p| Some((cue(p)?.stack?, p)))
+                    .filter(|(s, p)| s.landed[s.level] <= cue(p).unwrap().t)
+                    .collect();
+                stack.sort_by_key(|(s, _)| s.level);
+                formed = formed.max(stack.len());
+                for two in stack.windows(2) {
+                    let ((_, low), (s, p)) = (&two[0], &two[1]);
+                    let t = cue(p).unwrap().t;
+                    // Landing is a hand-off from the flight.
+                    if t - s.landed[s.level] < 0.25 || t - s.landed[s.level - 1] < 0.25 {
+                        continue;
+                    }
+                    let body = Body::of(&shown(low));
+                    let slide = f64::from(body.slide(body.top));
+                    let mut touch = 0;
+                    for (toe, foot) in TOES.into_iter().zip(shown(p).feet) {
+                        let x = p.pos.x + (toe + 2.5 + foot.x) * p.display_scale * facing(p);
+                        let sole = p.pos.y - foot.y * p.display_scale;
+                        let column =
+                            FEET_X + (x - low.pos.x) * facing(low) / low.display_scale - slide;
+                        let top = body.top + body.tilt(column.floor() as i32);
+                        let head = low.pos.y + (f64::from(top) - FEET_Y) * low.display_scale;
+                        let off = sole - head;
+                        // A foot may be lifted, never sunk into the head.
+                        assert!(
+                            off <= 1.5 * large,
+                            "{scales:?} {way} at {t:.2}, {}: {off:.1} too deep",
+                            s.level
+                        );
+                        touch += usize::from(off.abs() <= 1.5 * large);
+                    }
+                    let peak = s.level + 1 == s.len;
+                    assert!(
+                        touch >= 2 || peak,
+                        "{scales:?} {way} at {t:.2}: {} floats",
+                        s.level
+                    );
+                    checked += 1;
+                }
+            }
+            assert_eq!(formed, scales.len(), "{scales:?} {way}");
+            assert!(checked > 40, "{scales:?} {way}: {checked}");
+            assert_eq!(day.social.stats.cancelled, 0);
+        }
+    }
+}
+
+#[test]
+fn a_catch_is_a_hand_on_the_back() {
+    for scale in [0.75, 1.0, 2.0] {
+        for way in 0..WAYS {
+            let mut day = Company::new(&[(1000.0, scale), (1000.0 + 160.0 * scale, scale)]);
+            day.world.work_areas = vec![Rect::new(700.0, 0.0, 900.0, 3000.0)];
+            for p in &mut day.pets {
+                p.show_variant(Some(way));
+            }
+            day.ask(SocialKind::Tag);
+            let mut caught = 0;
+            let mut before: Option<f64> = None;
+            for _ in 0..240 * 7 {
+                let tag = |p: &Pet| p.rig.play.tag.filter(|_| p.social.is_some());
+                let was = day
+                    .pets
+                    .iter()
+                    .position(|p| tag(p).is_some_and(|t| t.chasing));
+                if let Some(i) = was {
+                    let (a, b) = (&day.pets[i], &day.pets[1 - i]);
+                    let side = b.pos.x - 30.0 * scale * facing(a);
+                    before = Some((side - palm(a).x) * facing(a) / scale);
+                }
+                day.step(STEP);
+                let now = day
+                    .pets
+                    .iter()
+                    .position(|p| tag(p).is_some_and(|t| t.chasing));
+                if let (Some(a), Some(b)) = (was, now) {
+                    if a != b {
+                        caught += 1;
+                        let off = before.unwrap();
+                        assert!(off.abs() <= 9.0, "{scale} {way}: {off:.1} px from the back");
+                    }
+                }
+            }
+            assert!(caught > 0, "{scale} {way}: nobody was caught");
+        }
+    }
+}

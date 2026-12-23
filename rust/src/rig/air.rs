@@ -198,6 +198,9 @@ pub(crate) fn turn(p: &Pet) -> Turn {
             ..Turn::NONE
         };
     }
+    if let Some(turn) = super::scenes::social::turn(p) {
+        return turn;
+    }
     if p.dragging || !p.tilt.is_finite() {
         return Turn::NONE;
     }

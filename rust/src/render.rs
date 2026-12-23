@@ -316,6 +316,9 @@ impl Renderer {
                 blit_shrunk(&self.body, &mut self.canvas, size);
             }
         }
+        if !old {
+            crate::rig::props(pet, &mut self.canvas, false);
+        }
         // Activities contribute only their props. Claude's recognizable body,
         // palette, eyes, and proportions always come from this renderer.
         let turn = if old {
@@ -348,6 +351,9 @@ impl Renderer {
         }
         if !self.old_drawing {
             crate::rig::fallen(&mut self.canvas, pet);
+        }
+        if !old {
+            crate::rig::props(pet, &mut self.canvas, true);
         }
         if old && pet.state == State::Dizzy && !pet.dragging {
             dizzy_stars(&mut self.canvas, pose_time(pet.state_time));
@@ -3868,107 +3874,6 @@ mod tests {
     }
 
     #[test]
-    fn high_five_reply_is_staggered_but_the_raised_palms_meet_once() {
-        use crate::{
-            social::{SocialActivity, SocialRole},
-            Vec2,
-        };
-        let mut renderer = Renderer::new().unwrap();
-        for scale in [0.75, 1.0, 3.0] {
-            for unscaled_gap in [76.0, 84.0, 94.0] {
-                for reverse in [false, true] {
-                    let mut pair = [
-                        Pet::new(1, Skin::Claude, Vec2::new(650., 1040.)),
-                        Pet::new(
-                            2,
-                            Skin::Claude,
-                            Vec2::new(650. + unscaled_gap * scale, 1040.),
-                        ),
-                    ];
-                    for (i, p) in pair.iter_mut().enumerate() {
-                        p.state = State::Social;
-                        p.display_scale = scale;
-                        p.facing = if i == 0 { 1.0 } else { -1.0 };
-                        p.social = Some(SocialActivity {
-                            kind: SocialKind::HighFive,
-                            partner_id: 2 - i as u64,
-                            role: if (i == 0) != reverse {
-                                SocialRole::Initiator
-                            } else {
-                                SocialRole::Partner
-                            },
-                            elapsed: 0.0,
-                            partner_offset: Vec2::new(unscaled_gap * scale * p.facing, 0.0),
-                        });
-                    }
-                    let mut palm = |p: &mut Pet, tick| {
-                        p.social.as_mut().unwrap().elapsed = f64::from(tick) / 12.0;
-                        let ox = (p.pos.x - FEET_X * scale).round() as i32;
-                        let oy = (p.pos.y - FEET_Y * scale).round() as i32;
-                        let canvas = renderer.frame_scaled(p, false, scale);
-                        let highlight = crate::palette::Palette::from_rgb(p.body_color).highlight;
-                        let mut front_min = i32::MAX;
-                        let mut front_max = i32::MIN;
-                        let mut y_min = i32::MAX;
-                        let mut y_max = i32::MIN;
-                        for (i, &color) in canvas.pixels.iter().enumerate() {
-                            if color != highlight {
-                                continue;
-                            }
-                            let x = ox + (i % canvas.width) as i32;
-                            let y = oy + (i / canvas.width) as i32;
-                            if (f64::from(x) - p.pos.x) * p.facing >= 30.0 * scale
-                                && f64::from(y) < p.pos.y - 45.0 * scale
-                            {
-                                front_min = front_min.min(x);
-                                front_max = front_max.max(x);
-                                y_min = y_min.min(y);
-                                y_max = y_max.max(y);
-                            }
-                        }
-                        (front_min, front_max, y_min, y_max)
-                    };
-                    let early = [palm(&mut pair[0], 3), palm(&mut pair[1], 3)];
-                    assert!(
-                        early[usize::from(reverse)].2 < early[usize::from(!reverse)].2,
-                        "initiator lifts first at {scale} / {unscaled_gap} / {reverse}: {early:?}"
-                    );
-                    if scale == 1.0 {
-                        let before_left = palm(&mut pair[0], 7);
-                        let before_right = palm(&mut pair[1], 7);
-                        assert!(
-                            before_right.0 > before_left.1 + 1,
-                            "no touch before the impact beat"
-                        );
-                    }
-                    for tick in [8, 9] {
-                        let left = palm(&mut pair[0], tick);
-                        let right = palm(&mut pair[1], tick);
-                        assert!(
-                            left.2.max(right.2) <= left.3.min(right.3),
-                            "palms share contact height"
-                        );
-                        let gap = right.0 - left.1 - 1;
-                        assert!(
-                            (-1..=2).contains(&gap),
-                            "palms touch at {scale} / {unscaled_gap}: gap {gap}"
-                        );
-                        if scale == 1.0 {
-                            assert!(gap >= 0, "mirrored palms do not overlap at native scale");
-                            let midpoint = (pair[0].pos.x + pair[1].pos.x) * 0.5;
-                            assert!((f64::from(left.1 + 1) - midpoint).abs() <= 1.0);
-                            assert!((f64::from(right.0) - midpoint).abs() <= 1.0);
-                        }
-                    }
-                    let left = palm(&mut pair[0], 11);
-                    let right = palm(&mut pair[1], 11);
-                    assert!(right.0 - left.1 > 3, "the palms separate after the impact");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn paired_gestures_follow_shared_elapsed_not_local_state_time() {
         let mut c = Canvas::new(WIDTH, HEIGHT);
         let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
@@ -4025,25 +3930,6 @@ mod tests {
         c.clear();
         draw_claude(&mut c, &p);
         assert!(neutral == c.pixels);
-    }
-    #[test]
-    fn greeting_partner_watches_before_waving_and_then_lowers_the_arm() {
-        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-        pet.state = State::Social;
-        let mut c = Canvas::new(WIDTH, HEIGHT);
-        for (elapsed, raised) in [(0.25, false), (0.75, true), (2.5, false)] {
-            pet.social = Some(crate::social::SocialActivity {
-                kind: SocialKind::Greeting,
-                role: SocialRole::Partner,
-                partner_id: 2,
-                elapsed,
-                partner_offset: crate::Vec2::new(150., 0.),
-            });
-            c.clear();
-            draw_claude(&mut c, &pet);
-            let raised_arm = c.pixels[..160 * WIDTH].iter().any(|&c| c != 0);
-            assert_eq!(raised_arm, raised);
-        }
     }
 
     #[test]
@@ -4111,89 +3997,6 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn high_five_reaches_toward_friend_when_facing_left_or_right() {
-        let mut renderer = Renderer::new().unwrap();
-        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-        pet.time = 1.0;
-        pet.state = State::Social;
-        pet.state_time = 8.0 / 12.0;
-        pet.social = Some(crate::social::SocialActivity {
-            kind: SocialKind::HighFive,
-            role: SocialRole::Initiator,
-            partner_id: 2,
-            elapsed: 8.0 / 12.0,
-            partner_offset: crate::Vec2::new(80.0, 0.0),
-        });
-        pet.facing = 1.0;
-        let right_facing = renderer.frame(&pet, false).pixels.clone();
-        pet.facing = -1.0;
-        pet.social.as_mut().unwrap().partner_offset.x = -80.0;
-        let left_facing = renderer.frame(&pet, false).pixels.clone();
-        let hand_bounds = |pixels: &[u32]| {
-            let mut xs = (WIDTH, 0);
-            for y in 135..160 {
-                for x in 0..WIDTH {
-                    if pixels[y * WIDTH + x] == 0xFFE8957A {
-                        xs.0 = xs.0.min(x);
-                        xs.1 = xs.1.max(x);
-                    }
-                }
-            }
-            xs
-        };
-        let right = hand_bounds(&right_facing);
-        let left = hand_bounds(&left_facing);
-        assert!(
-            right.0 > FEET_X as usize,
-            "right-facing lead hand should reach right"
-        );
-        assert!(
-            left.1 < FEET_X as usize,
-            "left-facing lead hand should reach left"
-        );
-        // The contact is the palm edge, not its midpoint. Centering the
-        // whole palm on the meeting point would overlap the opposite pet.
-        let right_offset = (right.1 + 1) as f64 - FEET_X;
-        let left_offset = FEET_X - left.0 as f64;
-        assert!((right_offset - 40.0).abs() <= 1.0);
-        assert!((left_offset - 40.0).abs() <= 1.0);
-        assert!((left_offset - right_offset).abs() <= 1.0);
-    }
-
-    #[test]
-    fn high_five_lifts_and_returns_the_hand_instead_of_only_blinking_a_spark() {
-        let mut renderer = Renderer::new().unwrap();
-        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-        pet.state = State::Social;
-        pet.time = 1.0;
-        let count_raised = |pixels: &[u32]| {
-            (135..160)
-                .flat_map(|y| (165..190).map(move |x| y * WIDTH + x))
-                .filter(|&i| pixels[i] == 0xFFE8957A)
-                .count()
-        };
-        let mut samples = Vec::new();
-        for elapsed in [0.05, 0.65, 1.95] {
-            pet.state_time = elapsed;
-            pet.social = Some(crate::social::SocialActivity {
-                kind: SocialKind::HighFive,
-                role: SocialRole::Initiator,
-                partner_id: 2,
-                elapsed,
-                partner_offset: crate::Vec2::new(80.0, 0.0),
-            });
-            samples.push(count_raised(&renderer.frame(&pet, false).pixels));
-        }
-        assert!(
-            samples[1] > samples[0] + 20,
-            "hand must visibly lift toward contact"
-        );
-        assert!(
-            samples[1] > samples[2] + 20,
-            "hand must return after contact"
-        );
-    }
 
     #[test]
     fn solo_dance_plants_on_entry_and_before_the_neutral_exit() {
@@ -4246,107 +4049,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn shared_laptop_reaches_only_after_opening_and_retracts_during_close() {
-        let mut renderer = Renderer::new().unwrap();
-        for scale in [0.75, 1.0, 3.0] {
-            for facing in [-1.0, 1.0] {
-                let mut props = [None; 2];
-                for (ri, role) in [SocialRole::Initiator, SocialRole::Partner]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let owner = ri == 0;
-                    let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-                    pet.display_scale = scale;
-                    pet.facing = facing;
-                    pet.state = if owner { State::Laptop } else { State::Social };
-                    pet.social = Some(crate::social::SocialActivity {
-                        kind: SocialKind::ShareLaptop,
-                        role,
-                        partner_id: 2,
-                        elapsed: 0.0,
-                        partner_offset: crate::Vec2::new(139.0 * scale * facing, 0.0),
-                    });
-                    let shade = crate::palette::Palette::from_rgb(pet.body_color).highlight;
-                    let mut frame = |pet: &mut Pet, phase| {
-                        pet.social.as_mut().unwrap().elapsed = phase;
-                        let buffer = renderer.frame_scaled(pet, false, scale);
-                        let mut top = usize::MAX;
-                        let mut palm = 0;
-                        for (i, &px) in buffer.pixels.iter().enumerate() {
-                            if px == 0 {
-                                continue;
-                            }
-                            let x = (i % buffer.width) as f64;
-                            let y = (i / buffer.width) as f64;
-                            let front = (x - FEET_X * scale) * facing;
-                            if front.abs() <= 10.0 * scale {
-                                top = top.min(i / buffer.width);
-                            }
-                            if px == shade && front > 42.0 * scale && y > (FEET_Y - 24.0) * scale {
-                                palm += 1;
-                            }
-                        }
-                        (top, palm, buffer.pixels.contains(&0xFF5B5653))
-                    };
-                    let opening = frame(&mut pet, 0.16);
-                    let typing = frame(&mut pet, 2.0);
-                    let closing = frame(&mut pet, 9.83);
-                    assert!(typing.0 != usize::MAX && closing.0 != usize::MAX);
-                    let rise = (typing.0 as f64 - closing.0 as f64) / scale;
-                    assert!(
-                        rise >= 9.0,
-                        "should stand before the scene ends: {scale}, {role:?}"
-                    );
-                    assert!(opening.1 == 0 && typing.1 > 0 && closing.1 == 0,
-                        "reach must rise and retract within the shared scene: {scale}, {role:?}, {opening:?}, {typing:?}, {closing:?}");
-                    props[ri] = Some(typing.2);
-                }
-                assert_eq!(props, [Some(true), Some(false)]);
-            }
-        }
-    }
-
-    #[test]
-    fn a_shared_laptop_has_one_owner_and_sits_between_the_two_pets() {
-        let mut renderer = Renderer::new().unwrap();
-        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-        pet.state = State::Laptop;
-        pet.time = 1.0;
-        pet.state_time = 2.0;
-        pet.social = Some(crate::social::SocialActivity {
-            kind: SocialKind::ShareLaptop,
-            role: SocialRole::Initiator,
-            partner_id: 2,
-            elapsed: 2.0,
-            partner_offset: crate::Vec2::new(160.0, 0.0),
-        });
-        let frame = renderer.frame(&pet, false);
-        let xs: Vec<_> = frame
-            .pixels
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| **p == 0xFF5B5653)
-            .map(|(i, _)| (i % WIDTH) as f64)
-            .collect();
-        assert!(xs.len() > 50, "shared owner must draw the rear lid");
-        let center = (xs.iter().copied().fold(f64::INFINITY, f64::min)
-            + xs.iter().copied().fold(f64::NEG_INFINITY, f64::max))
-            * 0.5;
-        assert!(
-            (center - (FEET_X + 80.0)).abs() < 3.0,
-            "shared prop must be halfway to the partner"
-        );
-        pet.state = State::Social;
-        pet.facing = -1.0;
-        pet.social.as_mut().unwrap().role = SocialRole::Partner;
-        pet.social.as_mut().unwrap().partner_offset.x = -90.0;
-        assert!(
-            !renderer.frame(&pet, false).pixels.contains(&0xFF5B5653),
-            "partner must not draw a duplicate laptop"
-        );
-    }
     #[test]
     fn activity_state_uses_pack_drawing_path() {
         let mut renderer = Renderer::new().unwrap();

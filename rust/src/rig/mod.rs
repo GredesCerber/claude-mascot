@@ -35,6 +35,7 @@ pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
+pub(crate) use scenes::social::{props, After, Jump, Stack, Tag};
 
 /// Resting toes from the feet anchor, left to right.
 pub(crate) const TOES: [f64; 4] = [-25.0, -15.0, 10.0, 20.0];
@@ -406,7 +407,9 @@ fn airborne(state: State) -> bool {
 
 /// The feet carry the pet or lie on the ground.
 fn stands(state: State) -> bool {
-    matches!(state, State::Idle | State::Crouch) || gait(state) || rest::rests(state)
+    matches!(state, State::Idle | State::Crouch | State::Social)
+        || gait(state)
+        || rest::rests(state)
 }
 
 /// States that run on distance.
@@ -485,6 +488,8 @@ pub(crate) struct Memory {
     shaken: Option<f64>,
     /// Which way the pet does things.
     cast: variants::Cast,
+    /// The game it plays with others.
+    play: scenes::social::Play,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// Shift of the gait in cycles, so that a turn goes on from the same soles.
@@ -534,6 +539,9 @@ pub(crate) fn owns(p: &Pet) -> bool {
     if p.dragging {
         return true;
     }
+    if scenes::social::plays(p) {
+        return true;
+    }
     if let Some(social) = &p.social {
         // The other pair scenes draw their gestures over any state.
         if !matches!(
@@ -575,7 +583,7 @@ fn target(p: &Pet) -> Pose {
     if p.dragging {
         return air::carried(p);
     }
-    if let Some(pose) = finish::pose(p) {
+    if let Some(pose) = finish::pose(p).or_else(|| scenes::social::pose(p)) {
         return pose;
     }
     let mut pose = match p.state {
@@ -599,6 +607,7 @@ fn target(p: &Pet) -> Pose {
     if stands(p.state) && !rest::rests(p.state) {
         rest::get_up(p, &mut pose);
     }
+    scenes::social::overlay(p, &mut pose);
     pose
 }
 
@@ -635,6 +644,7 @@ fn inertia(state: State, held: bool, m: &Memory) -> Pose {
         | State::Run
         | State::Chase
         | State::Crouch
+        | State::Social
         | State::Land => {
             // Standing: the feet hold and the weight carries on.
             let s = soft(m.sway.offset, 8.0);
@@ -977,6 +987,9 @@ impl Pet {
             shown.pose = before.pose;
         }
         self.rig.last = Some(shown);
+        let mut play = self.rig.play;
+        play.follow(self);
+        self.rig.play = play;
     }
 }
 

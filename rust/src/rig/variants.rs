@@ -8,8 +8,20 @@ use crate::engine::Pet;
 pub(crate) enum Action {
     /// Getting over the rim of a window.
     Climb,
+    // What pets do together, see `scenes::social`.
+    Greet,
+    Five,
+    Duet,
+    Share,
+    Comfort,
+    Tag,
+    Tower,
+    Leapfrog,
+    Shove,
+    /// The short sign after a game.
+    Nod,
 }
-const ACTIONS: usize = 1;
+const ACTIONS: usize = Action::Nod as usize + 1;
 
 /// What this pet does now, and how often it has done it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,6 +39,19 @@ pub(crate) fn variant(p: &Pet, action: Action) -> usize {
 }
 
 impl Cast {
+    /// The way of the last time.
+    pub fn last(&self, action: Action) -> Option<usize> {
+        let n = action as usize;
+        (self.times[n] > 0).then_some(usize::from(self.now[n]))
+    }
+
+    /// Start `action` the way others have agreed on.
+    pub fn take(&mut self, action: Action, way: usize) {
+        let n = action as usize;
+        self.now[n] = way as u8;
+        self.times[n] = self.times[n].wrapping_add(1).max(1);
+    }
+
     /// Start `action`: a way with weight 0 is out of the question.
     pub fn pick(&mut self, id: u64, action: Action, weights: &[u32]) {
         let n = action as usize;
