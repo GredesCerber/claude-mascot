@@ -47,6 +47,8 @@ mod scales;
 mod servers;
 mod shield;
 mod sleep;
+#[path = "social/mod.rs"]
+pub(super) mod social;
 mod talk;
 mod tangle;
 #[cfg(test)]

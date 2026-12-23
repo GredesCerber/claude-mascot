@@ -35,6 +35,7 @@ pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
+pub(crate) use scenes::social::{props, After, Jump, Stack, Tag};
 pub(crate) use variants::{variant, Action, Cast};
 
 /// Resting toes from the feet anchor, left to right.
@@ -343,6 +344,8 @@ struct HandOff {
     settle: bool,
     /// Sat on a rim: the soles are below the ground they will stand on.
     hung: bool,
+    /// Came down onto something in a game: no time to float. How long it takes.
+    alight: Option<f64>,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -382,11 +385,21 @@ impl HandOff {
             run::BRAKE
         } else if self.about == Some(State::Run) {
             run::TURN
+        } else if let Some(time) = self.alight {
+            time
         } else if self.settle {
             0.34
         } else {
             handoff_time(state)
         }
+    }
+}
+
+/// The clock of what a pet shows: a game has its own, whatever its states do.
+fn clock(p: &Pet) -> f64 {
+    match &p.social {
+        Some(social) if p.state == State::Social => social.elapsed,
+        _ => p.state_time,
     }
 }
 
@@ -409,7 +422,9 @@ fn airborne(state: State) -> bool {
 
 /// The feet carry the pet or lie on the ground.
 fn stands(state: State) -> bool {
-    matches!(state, State::Idle | State::Crouch) || gait(state) || rest::rests(state)
+    matches!(state, State::Idle | State::Crouch | State::Social)
+        || gait(state)
+        || rest::rests(state)
 }
 
 /// States that run on distance.
@@ -428,7 +443,7 @@ impl Shown {
             facing: facing(p),
             turned: false,
             time: p.time,
-            clock: p.state_time,
+            clock: clock(p),
             x: p.pos.x,
             y: p.pos.y,
             gaze: p.gaze,
@@ -449,7 +464,7 @@ impl Shown {
         // A gait runs on distance and has no clock to restart.
         let now = Drawn::of(p);
         let one = self.finish && finish::current(p).is_some();
-        let restarted = p.state_time < self.clock && !gait(now.state) && !one;
+        let restarted = clock(p) < self.clock && !gait(now.state) && !one;
         self.drawn != now || restarted
     }
 }
@@ -485,6 +500,8 @@ pub(crate) struct Memory {
     finish: Option<ClimbFinish>,
     /// Interrupted while the whole picture was turned.
     roll: Option<air::Roll>,
+    /// The game it plays with others.
+    play: scenes::social::Play,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// Shift of the gait in cycles, so that a turn goes on from the same soles.
@@ -534,6 +551,9 @@ pub(crate) fn owns(p: &Pet) -> bool {
     if p.dragging {
         return true;
     }
+    if scenes::social::plays(p) {
+        return true;
+    }
     if let Some(social) = &p.social {
         // The other pair scenes draw their gestures over any state.
         if !matches!(
@@ -575,7 +595,7 @@ fn target(p: &Pet) -> Pose {
     if p.dragging {
         return air::carried(p);
     }
-    if let Some(pose) = finish::pose(p) {
+    if let Some(pose) = finish::pose(p).or_else(|| scenes::social::pose(p)) {
         return pose;
     }
     let mut pose = match p.state {
@@ -599,6 +619,7 @@ fn target(p: &Pet) -> Pose {
     if stands(p.state) && !rest::rests(p.state) {
         rest::get_up(p, &mut pose);
     }
+    scenes::social::overlay(p, &mut pose);
     pose
 }
 
@@ -635,6 +656,7 @@ fn inertia(state: State, held: bool, m: &Memory) -> Pose {
         | State::Run
         | State::Chase
         | State::Crouch
+        | State::Social
         | State::Land => {
             // Standing: the feet hold and the weight carries on.
             let s = soft(m.sway.offset, 8.0);
@@ -676,7 +698,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
     let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
-    let grounded = stands(p.state);
+    let grounded = stands(p.state) && from.alight.is_none();
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
@@ -968,6 +990,9 @@ impl Pet {
             shown.pose = before.pose;
         }
         self.rig.last = Some(shown);
+        let mut play = self.rig.play;
+        play.follow(self);
+        self.rig.play = play;
     }
 }
 
@@ -1054,6 +1079,8 @@ impl Memory {
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
+            alight: (next == State::Social && airborne(last.drawn.state))
+                .then(|| self.play.landing()),
         });
     }
 }

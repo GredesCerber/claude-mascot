@@ -86,7 +86,9 @@ pub(super) fn gone(lost: &Lost, p: &Pet) -> bool {
 /// Draws the props that are on their way behind the pet, on an empty canvas and
 /// at full size, and tells how large they are by now.
 pub(crate) fn tucked(p: &Pet, canvas: &mut Canvas) -> Option<f64> {
-    let lost = p.rig.lost.filter(|lost| lost.from.is_none())?;
+    let Some(lost) = p.rig.lost.filter(|lost| lost.from.is_none()) else {
+        return super::scenes::social::tucked(p, canvas);
+    };
     let u = (p.time - lost.at) / TUCK;
     if !(0.0..1.0).contains(&u) {
         return None;

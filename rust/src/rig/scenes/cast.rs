@@ -199,6 +199,18 @@ impl Act {
         }
         self.gait = ((self.t - from).min(to - self.t) / 0.07).min(1.0);
         let swings = (way.abs() / PACE).min((to - from) * QUICK).round().max(2.0) as usize;
+        self.tread(a, way, swings);
+    }
+
+    /// The same for a way that has been gone up to a share of it, there or
+    /// back: `x` is on it already.
+    pub fn nearer(&mut self, way: f64, share: f64) {
+        self.gait = (4.0 * share * (1.0 - share)).max(self.gait);
+        let swings = (way.abs() / PACE).round().clamp(2.0, 6.0) as usize;
+        self.tread(self.x - way * share, way, swings);
+    }
+
+    fn tread(&mut self, a: f64, way: f64, swings: usize) {
         let gone = ((self.x - a) / way).clamp(0.0, 1.0) * swings as f64;
         for i in 0..4 {
             // The pair in front goes first, and in it the foot in front.

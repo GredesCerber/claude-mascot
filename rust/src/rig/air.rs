@@ -262,6 +262,9 @@ pub(crate) fn righted(p: &Pet, mut turn: Turn) -> Turn {
 /// The engine's own turn.
 fn tumble(p: &Pet) -> Turn {
     use crate::engine::State;
+    if let Some(turn) = super::scenes::social::turn(p) {
+        return turn;
+    }
     if p.dragging || !p.tilt.is_finite() {
         return Turn::NONE;
     }
