@@ -26,9 +26,9 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## New controls: ready on `feat/menu`, waiting for the owner (2026-12-23)
+## New controls and room for scenes: merged, not released (owner's yes to the merge, 2026-12-23)
 
-The owner approved the mockups. The branch is finished and not merged; there is no PR yet.
+The owner approved the mockups. A release needs a separate yes.
 
 - Menus of a pet and of the tray icon, "Do not disturb" for a time (the old pause became
   an open-ended one), a settings window with five sections, pets that keep clear of the
@@ -45,15 +45,14 @@ The owner approved the mockups. The branch is finished and not merged; there is 
 - `examples/settings_screenshot.rs` and `menu_screenshot.rs` open the real windows on a
   hidden desktop: use them to look at the UI without disturbing anyone.
 
-### Room for scenes and an audience: branch `feat/scene-room`, on top of `feat/menu`
+### Room for scenes and an audience
 
 The owner saw one pet burn while another lifted a barbell in its fire (2026-12-23) and asked
 for a safe zone, or for reactions and joint variants. Both are done, see
-`rust/docs/behavior-model.md`, "Room for scenes". Not merged, no PR yet.
+`rust/docs/behavior-model.md`, "Room for scenes".
 
 Checked: review worked off; full CI on af37452, 1192 tests, none failed; twelve five-minute
-runs of a pet alone are identical to `feat/menu`. Next step: the owner's yes to one PR for
-both branches (`feat/scene-room` contains `feat/menu`).
+runs of a pet alone are identical to `feat/menu`.
 
 Next: pets that play with parts of other windows (sit on them, bring props of their own, grab
 an edge when they are carried to it and decide what to do there). They never click or move
