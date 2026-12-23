@@ -119,6 +119,60 @@ impl Pet {
     }
 
     pub(super) fn try_start_exploration(&mut self, world: &World) -> bool {
+        if self.keeping_clear(world) || !self.choose_exploration(world) {
+            return false;
+        }
+        // A route through the typing zone is dropped before its first step.
+        if let Some(goal) = self.route_goal(world) {
+            if self.sweeps_typing(world, goal, 100.0 * self.display_scale.clamp(0.5, 3.0)) {
+                self.clear_exploration();
+                self.target = None;
+            }
+        }
+        true
+    }
+
+    fn route_goal(&self, world: &World) -> Option<Vec2> {
+        match self.exploration_route.as_ref()?.phase {
+            Phase::ApproachClimb(plan) => world
+                .windows
+                .iter()
+                .find(|w| w.id == plan.window_id)
+                .map(|w| Vec2::new(plan.approach_x, w.rect.y)),
+            Phase::UiCrouch(plan) => Some(Vec2::new(
+                plan.target_rect.x + plan.target_rect.w * 0.5,
+                plan.target_rect.y,
+            )),
+            Phase::ApproachDescent { plan, .. } | Phase::CheckEdge(plan) | Phase::Crouch(plan) => {
+                Some(plan.target)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn start_descent(&mut self, world: &World) -> bool {
+        let Some((approach, plan)) = self.plan_way_down(world) else {
+            return false;
+        };
+        match approach {
+            None => self.begin_exploration_jump(plan, world),
+            Some(x) => self.begin_descent_approach(x, plan, world),
+        }
+        true
+    }
+
+    fn begin_descent_approach(&mut self, x: f64, plan: JumpPlan, world: &World) {
+        let mut route = self.jump_route(plan, world);
+        route.phase = Phase::ApproachDescent { x, plan };
+        self.exploration_route = Some(route);
+        self.target = plan.window_id.map(|id| id as u64);
+        self.behavior_velocity = None;
+        self.behavior_velocity_ttl = 0.0;
+        self.set_state(State::Approach, 0.0);
+        self.explore_cooldown = 12.0;
+    }
+
+    fn choose_exploration(&mut self, world: &World) -> bool {
         if !self.display_scale.is_finite()
             || self.exploration_route.is_some()
             || self.explore_cooldown > 0.0
@@ -176,14 +230,7 @@ impl Pet {
                 return true;
             }
             if let Some((x, plan)) = exploration_descent::descent_approach(self, world, roll) {
-                let mut route = self.jump_route(plan, world);
-                route.phase = Phase::ApproachDescent { x, plan };
-                self.exploration_route = Some(route);
-                self.target = plan.window_id.map(|id| id as u64);
-                self.behavior_velocity = None;
-                self.behavior_velocity_ttl = 0.0;
-                self.set_state(State::Approach, 0.0);
-                self.explore_cooldown = 12.0;
+                self.begin_descent_approach(x, plan, world);
                 return true;
             }
         }

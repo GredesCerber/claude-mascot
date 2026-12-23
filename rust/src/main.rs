@@ -1033,6 +1033,7 @@ mod native {
         desktop.set_enabled(settings.desktop_perches);
         let ui_perches = claude_mascot::ui_perches::UiPerchMonitor::new();
         ui_perches.set_enabled(settings.ui_perches);
+        let typing = claude_mascot::typing::TypingMonitor::new();
         let mut world = platform::snapshot();
         desktop.apply(&mut world);
         world.ui_surfaces = ui_perches.snapshot(&world);
@@ -2005,6 +2006,8 @@ mod native {
                 entry.pet.display_scale = settings.scale;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
+            typing.set_enabled(settings.avoid_typing && presence != Presence::Resting);
+            world.typing = typing.zone();
             // The commands above may have sent the pets away or called them back.
             // The next pass does what a change needs; this one only draws it.
             let here = presence_of(&settings, &world).here();

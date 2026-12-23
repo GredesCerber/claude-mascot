@@ -133,6 +133,35 @@ fn between(a: Entry, d: f64, b: Entry, all: &[Option<Entry>; CAP]) -> bool {
     })
 }
 
+/// Send the pets that cover the typing zone to clear spots, by stable id.
+fn make_way(slots: &mut [Option<&mut Pet>], world: &World) {
+    for i in 0..slots.len() {
+        if !slots[i].as_deref().is_some_and(|p| p.wants_aside(world)) {
+            continue;
+        }
+        let mut taken = [(crate::Vec2::default(), 1.0); CAP];
+        let mut len = 0;
+        for (j, other) in slots.iter().enumerate() {
+            let Some(other) = other.as_deref().filter(|_| j != i) else {
+                continue;
+            };
+            // Those that still have to leave are no obstacle.
+            if other.aside.is_none() && other.wants_aside(world) {
+                continue;
+            }
+            let x = other.aside.unwrap_or(other.pos.x);
+            taken[len] = (
+                crate::Vec2::new(x, other.pos.y),
+                other.display_scale.clamp(0.5, 3.0),
+            );
+            len += 1;
+        }
+        if let Some(pet) = slots[i].as_deref_mut() {
+            pet.step_aside(world, &taken[..len]);
+        }
+    }
+}
+
 pub struct BehaviorCoordinator {
     settings: BehaviorSettings,
     accumulator: f64,
@@ -199,6 +228,9 @@ impl BehaviorCoordinator {
         // Resolve lower-id jumpers before their yielding partners, even
         // after the desktop list has been reordered.
         slots[..count].sort_unstable_by_key(|slot| slot.as_deref().unwrap().id);
+        if world.typing.is_some() {
+            make_way(&mut slots[..count], world);
+        }
         for state in &mut self.stored {
             if state.active && !slots.iter().take(count).flatten().any(|p| p.id == state.id) {
                 *state = Stored::default();
@@ -216,6 +248,7 @@ impl BehaviorCoordinator {
                 || p.chase
                 || p.auto_pursuit
                 || p.activity.is_some()
+                || p.keeping_clear(world)
                 || p.forced_sleep
                 || p.behavior_manual_lock > 0.0
                 || p.pending_ground.is_some()
@@ -435,6 +468,10 @@ impl BehaviorCoordinator {
                 }
             }
             if let Some(p) = slots[i].as_deref_mut() {
+                // Making room never leads into the typing zone.
+                if steer && vx != 0.0 && p.typing_ahead(world, vx, 12.0) {
+                    vx = 0.0;
+                }
                 if a.movable && !jumped && steer {
                     p.behavior_steer(Some(vx), dt);
                 } else if a.movable

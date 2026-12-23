@@ -18,6 +18,9 @@ mod impact_runtime;
 pub use impact_runtime::Knock;
 pub(crate) use impact_runtime::MAX_SPIN;
 
+#[path = "engine_typing.rs"]
+mod typing_runtime;
+
 use serde::{de, Deserialize, Deserializer, Serialize};
 
 use crate::activities::{self, ActivityId, CATALOG};
@@ -308,6 +311,11 @@ pub struct Pet {
     pub(crate) behavior_velocity: Option<f64>,
     pub(crate) behavior_velocity_ttl: f64,
     pub(crate) behavior_manual_lock: f64,
+    /// Where a step aside out of the typing zone leads.
+    pub(crate) aside: Option<f64>,
+    aside_rest: f64,
+    /// The state the user told the pet to be in, for as long as it lasts.
+    ordered: Option<State>,
     /// Short, interruptible pause while another walker crosses overhead.
     pub(crate) yield_time: f64,
     exploration_route: Option<ExploreRoute>,
@@ -484,6 +492,9 @@ impl Pet {
             behavior_velocity: None,
             behavior_velocity_ttl: 0.0,
             behavior_manual_lock: 0.0,
+            aside: None,
+            aside_rest: 0.0,
+            ordered: None,
             yield_time: 0.0,
             exploration_route: None,
             tilt: 0.0,
@@ -571,6 +582,7 @@ impl Pet {
     fn update_frame(&mut self, dt: f64, world: &World) {
         self.time += dt;
         self.behavior_manual_lock = (self.behavior_manual_lock - dt).max(0.0);
+        self.aside_rest = (self.aside_rest - dt).max(0.0);
         self.yield_time = if self.state == State::Walk && self.social.is_none() {
             (self.yield_time - dt).max(0.0)
         } else {
@@ -708,6 +720,11 @@ impl Pet {
             self.last_cursor = world.cursor;
             return;
         }
+        if self.advance_aside(dt, world) {
+            self.snapshot_windows(world);
+            self.last_cursor = world.cursor;
+            return;
+        }
         self.update_idle_sleep(world);
         self.update_idle_animation(dt, world);
 
@@ -740,6 +757,10 @@ impl Pet {
                     self.pos.y = self.pos.y.clamp(area.y, area.bottom());
                 }
             }
+        }
+        // A zone that appeared on the way to a climb ends that walk at its edge.
+        if self.state == State::Approach && self.facing_typing(world) {
+            self.clear_exploration();
         }
         if self.advance_exploration(dt, world) {
             self.snapshot_windows(world);
@@ -905,6 +926,8 @@ impl Pet {
         self.return_nod_started = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
+        self.aside = None;
+        self.ordered = None;
         self.yield_time = 0.0;
         self.behavior_velocity = None;
         self.behavior_velocity_ttl = 0.0;
@@ -1076,6 +1099,17 @@ impl Pet {
                 }
             }
         }
+        self.ordered = match command {
+            Command::Sit => Some(State::Sit),
+            Command::Sleep => Some(State::Sleep),
+            Command::Dance => Some(State::Dance),
+            Command::Wave => Some(State::Wave),
+            Command::Laptop => Some(State::Laptop),
+            Command::Stretch => Some(State::Stretch),
+            Command::LookAround => Some(State::LookAround),
+            Command::Activity(_) => Some(State::Activity),
+            Command::Wander | Command::Climb | Command::Chase => None,
+        };
         match command {
             Command::Sit => self.speak(SpeechEvent::Rest, 2.0),
             Command::Sleep => self.speak(SpeechEvent::Sleep, 2.0),
@@ -1157,6 +1191,8 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.aside = None;
+        self.ordered = None;
         self.pointer_drag_pose = None;
         self.placement_look = false;
         self.cancel_auto_pursuit();
@@ -1201,6 +1237,7 @@ impl Pet {
         self.pending_activity = None;
         let drape = self.pointer_drag_pose.take().filter(|_| self.dragging);
         self.dragging = false;
+        self.aside_rest = typing_runtime::PLACED_REST;
         self.release_pending = true;
         self.reset_tumble();
         self.vel = if valid_vec(velocity) {
@@ -1657,6 +1694,24 @@ impl Pet {
             self.pos.y = floor;
         }
         if self.state == State::Walk || self.state == State::Run {
+            if world.typing.is_some()
+                && self.social.is_none()
+                && self.social_motion.is_none()
+                && self.behavior_manual_lock <= 0.0
+            {
+                let way = self
+                    .behavior_velocity
+                    .filter(|_| self.state == State::Walk && self.behavior_velocity_ttl > 0.0)
+                    .unwrap_or(self.facing);
+                // Stop at the edge of the zone, not inside it.
+                if self.typing_ahead(world, way, 2.0) {
+                    self.vel.x = 0.0;
+                    self.behavior_velocity = None;
+                    self.behavior_velocity_ttl = 0.0;
+                    self.set_state(State::Idle, 2.0);
+                    return;
+                }
+            }
             if self.state == State::Walk {
                 // Support and contacts still run. Only pause this walk's own
                 // horizontal step; never queue an action to resume later.
@@ -1738,6 +1793,11 @@ impl Pet {
                 self.clamp_to_area(world);
                 return;
             }
+            // Still in the zone because there is no way out: stay as it is.
+            if self.covers_typing(world) {
+                self.clamp_to_area(world);
+                return;
+            }
             let scheduled_decision = self.state_duration > 0.0
                 && self.activity_intensity > 0
                 && self.frequencies.wandering > 0
@@ -1784,7 +1844,12 @@ impl Pet {
                     self.set_state(State::Sit, sit_duration);
                 } else {
                     self.facing *= -1.0;
-                    if choice > 0.86 {
+                    // Set off the other way rather than into the typing zone.
+                    if self.facing_typing(world) {
+                        self.facing *= -1.0;
+                    }
+                    let hop = Vec2::new(self.pos.x + self.facing * 60.0, self.pos.y);
+                    if choice > 0.86 && !self.sweeps_typing(world, hop, 90.0) {
                         self.vel = Vec2::new(self.facing * 90.0, -620.0);
                         self.squash = 0.25;
                         self.set_state(State::Jump, 0.0);
@@ -2484,6 +2549,10 @@ impl Pet {
                 return;
             }
             self.facing = if dx < 0.0 { -1.0 } else { 1.0 };
+            if self.typing_ahead(world, self.facing, RUN_SPEED * dt) {
+                self.finish_cursor_game();
+                return;
+            }
             if !self.platform_under(self.pos.x + self.facing * RUN_SPEED * dt, world) {
                 self.cancel_auto_pursuit();
                 self.set_state(State::Idle, 0.0);
@@ -2750,6 +2819,7 @@ impl Pet {
             || self.dragging
             || self.chase
             || self.cursor_play_runs_left > 0
+            || self.keeping_clear(world)
             || !self.has_support(world)
         {
             return;
@@ -3036,7 +3106,10 @@ impl Pet {
         }
         let inset = 40.0 * scale;
         let target_x = target_x.clamp(area.x + inset, area.right() - inset);
-        if (target_x - self.pos.x).abs() < 1.0 || !self.platform_under(target_x, world) {
+        if (target_x - self.pos.x).abs() < 1.0
+            || !self.platform_under(target_x, world)
+            || self.sweeps_typing(world, Vec2::new(target_x, self.pos.y), rise)
+        {
             return false;
         }
         let runway = 80.0 * scale;
@@ -3281,6 +3354,7 @@ impl Pet {
             self.cursor_interest = false;
         }
         let ready = eligible
+            && !self.sweeps_typing(world, Vec2::new(world.cursor.x, self.pos.y), 0.0)
             && self.behavior_manual_lock <= 0.0
             && self.social_motion.is_none()
             && !world.fullscreen_active()
@@ -3352,6 +3426,7 @@ impl Pet {
             && !self.chase
             && self.social.is_none()
             && self.activity.is_none()
+            && !self.keeping_clear(world)
             && self.has_support(world)
             && self.satisfaction >= 35.0
     }
@@ -3615,6 +3690,9 @@ impl Pet {
             },
             window.rect.y,
         );
+        if self.sweeps_typing(world, goal, 0.0) {
+            return;
+        }
         let dy = goal.y - self.pos.y;
         if dy > 2.0 || dy < -390.0 {
             return;
@@ -3691,6 +3769,9 @@ impl Pet {
         if self.state != state {
             self.rig_leave(state);
             self.manual_climb = None;
+            if self.ordered == Some(self.state) {
+                self.ordered = None;
+            }
         }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {

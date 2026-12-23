@@ -939,6 +939,18 @@ impl SocialCoordinator {
         if len < 2 {
             return false;
         }
+        if !manual && world.typing.is_some() {
+            let base = pet_at(refs, base_i);
+            let crosses = chosen[..len].iter().any(|&id| {
+                find(refs, n, id)
+                    .is_some_and(|i| play_crosses_typing(base, pet_at(refs, i), None, world))
+            });
+            // The tower itself stands high above its base.
+            let height = 55.0 * len as f64 * base.display_scale.clamp(0.5, 3.0);
+            if crosses || base.sweeps_typing(world, base.pos, height) {
+                return false;
+            }
+        }
         if len > 2 {
             let mid = support.x + support.w * 0.5;
             let slot = (0..len)
@@ -1638,6 +1650,9 @@ impl SocialCoordinator {
                 )
                 .chain(previous.filter(|&kind| alternatives.contains(&kind) && kind != preferred));
             for kind in kinds {
+                if play_crosses_typing(pet_at(refs, i), pet_at(refs, j), Some(kind), world) {
+                    continue;
+                }
                 if distance <= invitation_max_distance(kind, scale)
                     && self.start(i, j, kind, refs, world)
                 {
@@ -1751,6 +1766,9 @@ impl SocialCoordinator {
         }
         let a = refs[i].as_deref().unwrap();
         let b = refs[j].as_deref().unwrap();
+        if !manual && play_crosses_typing(a, b, Some(kind), world) {
+            return false;
+        }
         let scale = a.display_scale.max(b.display_scale).clamp(0.5, 3.0);
         let (min, mut max) = social_distance_range(kind, scale);
         if kind == SocialKind::HighFive {
@@ -1868,6 +1886,7 @@ impl SocialCoordinator {
                 let p = refs[i].as_deref().unwrap();
                 let q = refs[j].as_deref().unwrap();
                 !near_on_support(p, q, world)
+                    || play_crosses_typing(p, q, Some(a.kind), world)
                     || pair_distance(p, q) > NEARBY_APPROACH_DISTANCE * pair_scale(p, q)
             });
         let valid = positions.is_some_and(|(i, j)| {
@@ -2308,6 +2327,9 @@ impl SocialCoordinator {
         }
     }
 }
+fn pet_at<'a>(refs: &'a [Option<&mut Pet>; CAP], i: usize) -> &'a Pet {
+    refs[i].as_deref().unwrap()
+}
 fn find(refs: &[Option<&mut Pet>; CAP], n: usize, id: u64) -> Option<usize> {
     (0..n).find(|&i| refs[i].as_deref().is_some_and(|p| p.id == id))
 }
@@ -2423,7 +2445,7 @@ fn tower_eligible(
     // The generic pair gate only admits Idle/Walk/Happy. That accidentally
     // excludes most friends when they are resting or looking around.
     available_on_support(p, w)
-        && (manual || willing_to_socialize(p))
+        && (manual || willing_to_socialize(p) && !p.keeping_clear(w))
         && matches!(
             p.state,
             State::Idle
@@ -2457,10 +2479,24 @@ fn free_eligible(
     let p = refs[i].as_deref().unwrap();
     available_on_support(p, w)
         && matches!(p.state, State::Idle | State::Walk | State::Happy)
-        && (manual || willing_to_socialize(p))
+        && (manual || willing_to_socialize(p) && !p.keeping_clear(w))
         && !s.pairs.iter().flatten().any(|x| x.a == p.id || x.b == p.id)
         && !s.tower.is_some_and(|g| g.ids[..g.len].contains(&p.id))
         && (manual || !cooling(&s.cooldowns, p.id))
+}
+/// Whether a game of these two would reach into the typing zone. A game of the
+/// pets' own does not start there; one the user asks for does.
+fn play_crosses_typing(a: &Pet, b: &Pet, kind: Option<SocialKind>, world: &World) -> bool {
+    let reach = match kind {
+        Some(SocialKind::Tag) | None => 240.0,
+        Some(SocialKind::Leapfrog | SocialKind::RoughPlay) => 200.0,
+        _ => 0.0,
+    } * pair_scale(a, b);
+    a.sweeps_typing(world, b.pos, 0.0)
+        || [(a, b), (b, a)].into_iter().any(|(p, q)| {
+            let way = if p.pos.x < q.pos.x { -1.0 } else { 1.0 };
+            p.sweeps_typing(world, Vec2::new(p.pos.x + way * reach, p.pos.y), 0.0)
+        })
 }
 fn willing_to_socialize(p: &Pet) -> bool {
     p.activity_intensity > 0 && p.behavior_manual_lock <= 0.0 && !p.has_exploration_route()
