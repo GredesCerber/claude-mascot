@@ -110,6 +110,8 @@ pub struct World {
     pub idle_seconds: f64,
     /// Populated only by a media provider, never inferred as actual playback from a title.
     pub video_window: Option<usize>,
+    /// Where the user types right now, if the pets should keep clear of it.
+    pub typing: Option<Rect>,
 }
 impl Default for World {
     fn default() -> Self {
@@ -121,6 +123,7 @@ impl Default for World {
             cursor: Vec2::default(),
             idle_seconds: 0.0,
             video_window: None,
+            typing: None,
         }
     }
 }

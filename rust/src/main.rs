@@ -911,7 +911,7 @@ mod native {
             social_enabled: settings.social_enabled,
             desktop_perches: settings.desktop_perches,
             ui_perches: settings.ui_perches,
-            paused: settings.paused,
+            paused: settings.do_not_disturb(settings::unix_now()),
             hide_fullscreen: settings.hide_fullscreen,
             autostart,
             auto_updates: settings.auto_updates,
@@ -937,7 +937,7 @@ mod native {
                 _ if pet.chase => cmd::CHASE,
                 _ => cmd::WALK,
             },
-            paused: settings.paused,
+            paused: settings.do_not_disturb(settings::unix_now()),
             hide_fullscreen: settings.hide_fullscreen,
             autostart,
             chase: pet.chase,
@@ -1125,7 +1125,8 @@ mod native {
             accumulator =
                 (accumulator + elapsed).min(claude_mascot::timing::MAX_CATCH_UP.as_secs_f64());
             let hidden = settings.hide_fullscreen && world.fullscreen_active();
-            let interval = if hidden || settings.paused {
+            let paused = settings.do_not_disturb(settings::unix_now());
+            let interval = if hidden || paused {
                 Duration::from_millis(250)
             } else {
                 Duration::from_millis(33)
@@ -1438,7 +1439,7 @@ mod native {
                             save = true;
                         }
                         TogglePaused(value) => {
-                            settings.paused = value;
+                            settings.dnd = value.then_some(settings::DoNotDisturb::OpenEnd);
                             save = true;
                         }
                         ToggleAutoUpdates(value) => {
@@ -1464,8 +1465,7 @@ mod native {
                     }
                 }
             }
-            if show_pets && settings.paused {
-                settings.paused = false;
+            if show_pets && settings.dnd.take().is_some() {
                 save = true;
             }
             if return_all || show_pets {
@@ -1555,8 +1555,8 @@ mod native {
                         save = true;
                     }
                     cmd::EXIT => running = false,
-                    cmd::RESUME if settings.paused => {
-                        settings.paused = false;
+                    cmd::RESUME if settings.dnd.is_some() => {
+                        settings.dnd = None;
                         save = true;
                     }
                     cmd::TOGGLE_HIDE_FULLSCREEN => {
@@ -1887,7 +1887,8 @@ mod native {
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
             let hidden = settings.hide_fullscreen && world.fullscreen_active();
-            if settings.paused || hidden {
+            let paused = settings.do_not_disturb(settings::unix_now());
+            if paused || hidden {
                 accumulator = 0.0;
             } else {
                 while accumulator >= 1.0 / claude_mascot::timing::SIMULATION_HZ as f64 {
@@ -1939,7 +1940,7 @@ mod native {
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
                     e.host.present(&frame.pixels, x, y)?;
-                    e.pet.note_desktop_presented(settings.paused);
+                    e.pet.note_desktop_presented(paused);
                     presented_frames += 1;
                     if e.pet.state == claude_mascot::engine::State::Activity {
                         activity_presented_frames += 1;
@@ -1962,7 +1963,7 @@ mod native {
                 frames += 1;
                 pacer.advance(render_at);
             }
-            if hidden || settings.paused {
+            if hidden || paused {
                 NativeHost::wait(100);
             } else {
                 NativeHost::wait_precise(pacer.time_until_due(Instant::now()));

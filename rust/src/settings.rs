@@ -52,6 +52,36 @@ impl Frequencies {
     }
 }
 
+/// How long the pets keep out of the user's way.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DoNotDisturb {
+    /// Until the user brings them back.
+    OpenEnd,
+    /// Until this moment, in seconds since the Unix epoch (UTC).
+    Until(u64),
+}
+impl DoNotDisturb {
+    /// No choice lasts longer: the next morning is at most a day away, plus the
+    /// hour of a clock change. A later deadline comes from a clock that was
+    /// wrong when it was set, and must not keep the pets away for years.
+    pub const LONGEST: u64 = 25 * 60 * 60;
+
+    pub fn active(self, now: u64) -> bool {
+        match self {
+            Self::OpenEnd => true,
+            Self::Until(end) => end > now && end - now <= Self::LONGEST,
+        }
+    }
+}
+
+/// Seconds since the Unix epoch by the wall clock.
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CompanySet {
     pub name: String,
@@ -95,7 +125,13 @@ pub struct Settings {
     pub frequencies: Frequencies,
     /// Suppresses new automatic play without replacing personal presets.
     pub quiet_mode: bool,
+    /// Do not disturb. `None`, or a deadline that has passed: the pets are here.
+    pub dnd: Option<DoNotDisturb>,
+    /// Up to 0.18.0 a pause that froze the pets. `load` turns it into `dnd`, so
+    /// it is always false here; it is still written for older versions.
     pub paused: bool,
+    /// Keep the pets clear of the place where the user types.
+    pub avoid_typing: bool,
     pub auto_updates: bool,
     /// Download/install without a prompt only after explicit opt-in.
     #[serde(default)]
@@ -127,7 +163,9 @@ impl Default for Settings {
             activity_intensity: 50,
             frequencies: Frequencies::default(),
             quiet_mode: false,
+            dnd: None,
             paused: false,
+            avoid_typing: true,
             auto_updates: true,
             auto_install_updates: false,
             update_repo: DEFAULT_UPDATE_REPOSITORY.into(),
@@ -141,6 +179,10 @@ impl Settings {
         } else {
             self.frequencies
         }
+    }
+
+    pub fn do_not_disturb(&self, now: u64) -> bool {
+        self.dnd.is_some_and(|dnd| dnd.active(now))
     }
 
     /// Apply an overlay only at runtime. The saved controls retain their values.
@@ -277,6 +319,9 @@ impl Settings {
             .eq_ignore_ascii_case("kerimovernes/claude-mascot")
         {
             value.update_repo = DEFAULT_UPDATE_REPOSITORY.into();
+        }
+        if std::mem::take(&mut value.paused) {
+            value.dnd = Some(DoNotDisturb::OpenEnd);
         }
         Ok(value)
     }
@@ -538,7 +583,7 @@ mod tests {
         assert_eq!(s.update_repo, DEFAULT_UPDATE_REPOSITORY);
     }
     #[test]
-    fn startup_defaults_to_play_and_keeps_a_saved_pause() {
+    fn startup_defaults_to_play_and_a_saved_pause_becomes_do_not_disturb() {
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -550,27 +595,53 @@ mod tests {
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("settings.json");
 
-        assert!(!Settings::load(&path).unwrap().paused);
+        assert_eq!(Settings::load(&path).unwrap().dnd, None);
         assert!(!path.exists(), "loading defaults must not create a profile");
 
-        for (source, paused) in [
-            (r#"{"target_fps":240}"#, false),
-            (r#"{"target_fps":240,"paused":false}"#, false),
-            (r#"{"target_fps":240,"paused":true}"#, true),
+        for (source, dnd) in [
+            (r#"{"target_fps":240}"#, None),
+            (r#"{"target_fps":240,"paused":false}"#, None),
+            (
+                r#"{"target_fps":240,"paused":true}"#,
+                Some(DoNotDisturb::OpenEnd),
+            ),
         ] {
             std::fs::write(&path, source).unwrap();
             let settings = Settings::load(&path).unwrap();
             assert_eq!(settings.target_fps, 240);
-            assert_eq!(settings.paused, paused, "{source}");
+            assert_eq!(settings.dnd, dnd, "{source}");
+            assert!(!settings.paused, "{source}");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
 
-            // A subsequent normal startup save must not reset an explicit Pause.
+            // A subsequent normal startup save must not bring the pets back,
+            // and an older version must not find them frozen.
             settings.save(&path).unwrap();
-            assert_eq!(Settings::load(&path).unwrap().paused, paused);
+            let saved: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(saved["paused"], serde_json::json!(false));
+            assert_eq!(Settings::load(&path).unwrap().dnd, dnd);
         }
 
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn do_not_disturb_ends_at_its_deadline_and_ignores_impossible_ones() {
+        let now = 1_800_000_000;
+        assert!(DoNotDisturb::OpenEnd.active(now));
+        for (end, active) in [
+            (0, false),
+            (now - 1, false),
+            (now, false),
+            (now + 1, true),
+            (now + 25 * 3600, true),
+            (now + 25 * 3600 + 1, false),
+            (u64::MAX, false),
+        ] {
+            assert_eq!(DoNotDisturb::Until(end).active(now), active, "{end}");
+        }
+        assert!(!Settings::default().do_not_disturb(now));
     }
 
     #[test]
