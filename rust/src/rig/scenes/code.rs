@@ -3,11 +3,12 @@ use super::cast::{chance, Act, Mood, Tracks};
 use super::paint::{life, pop, Art, Colors};
 use super::{Scene, Stage};
 use crate::rig::draw::{px, Brush};
-use crate::rig::keys::{sample, Ease, Key};
+use crate::rig::keys::{part, sample, Ease, Key};
 use crate::rig::Pose;
+use crate::Vec2;
 use std::f64::consts::PI;
 
-use Ease::{Both, In, Lin, Out, Over};
+use Ease::{Both, In, Lin, Out};
 use Mood::{Angry, Dot, Flat, Happy};
 
 pub(super) const SCENE: Scene = Scene {
@@ -16,7 +17,7 @@ pub(super) const SCENE: Scene = Scene {
     holds: |t| [(2.8..4.2).contains(&t) || (4.7..4.98).contains(&t); 2],
     behind,
     mid: |stage| {
-        if (0.72..=6.1).contains(&stage.t) {
+        if (0.6..6.2).contains(&stage.t) {
             keyboard(stage);
         }
     },
@@ -44,22 +45,17 @@ const ACT: Tracks = Tracks {
     up: [
         &[(0.24, 0.0, Both), (0.36, 14.25, Out), (0.6, 0.0, Both), (0.92, -13.05, Both),
             (6.0, -13.05, Both), (6.2, 0.0, Both)],
-        &[(0.24, 0.0, Both), (0.36, 14.25, Out), (0.6, -2.25, Both), (0.94, -13.05, Both),
+        &[(0.24, 0.0, Both), (0.36, 14.25, Out), (0.6, -9.0, Both), (0.7, -13.05, Both),
             (4.3, -13.05, Both), (4.44, 9.75, Both), (4.56, -16.05, In), (4.8, -13.05, Both),
-            (6.0, -13.05, Both), (6.24, -2.25, Both), (6.5, 0.0, Both)],
+            (6.18, -13.05, Both), (6.4, 0.0, Both)],
     ],
     over: [
         &[(0.74, 0.0, Both), (0.92, 14.0, Both), (2.72, 14.0, Both), (2.82, 8.0, Both),
             (3.9, 8.0, Both), (4.0, 14.0, Both), (5.7, 14.0, Both), (6.0, 10.0, Both),
             (6.1, 0.0, Both)],
         &[(0.8, 0.0, Both), (0.94, 14.0, Both), (2.76, 14.0, Both), (2.9, 8.0, Both),
-            (3.9, 8.0, Both), (4.0, 14.0, Both), (5.7, 14.0, Both), (6.0, 10.0, Both),
-            (6.1, 0.0, Both)],
-    ],
-    arm: [
-        &[],
-        &[(0.5, 1.0, Both), (0.62, 0.3, Both), (0.7, 0.3, Both), (0.84, 1.0, Both),
-            (6.02, 1.0, Both), (6.14, 0.3, Both), (6.24, 0.3, Both), (6.4, 1.0, Both)],
+            (3.9, 8.0, Both), (4.0, 14.0, Both), (4.3, 14.0, Both), (4.38, 0.0, Both),
+            (4.48, 0.0, Both), (4.56, 14.0, In), (5.7, 14.0, Both), (5.98, 0.0, Both)],
     ],
     look: [
         &[(0.06, 0.0, Both), (0.2, 4.5, Both), (0.6, 5.0, Both), (3.1, 5.0, Both),
@@ -89,13 +85,20 @@ const SELECT: &[Key] = &[(3.98, 0.0, Both), (4.26, 10.0, Lin)];
 const AGAIN: &[Key] = &[(4.98, 0.0, Both), (5.1, 0.3, Lin), (5.2, 0.3, Both), (5.34, 0.7, Lin),
     (5.42, 0.7, Both), (5.52, 1.0, Lin)];
 #[rustfmt::skip]
-const HELD: &[Key] = &[(0.6, 0.0, Both), (0.92, 1.0, Over), (6.0, 1.0, Both), (6.2, 0.0, Both)];
+const HELD: &[Key] = &[(0.66, 0.0, Both), (0.92, 1.0, Both), (5.98, 1.0, Both), (6.2, 0.0, In)];
+#[rustfmt::skip]
+const REACH: &[Key] = &[(0.52, 0.0, Both), (0.64, 1.0, Both), (0.69, 1.0, Both), (0.78, 0.0, Both),
+    (6.0, 0.0, Both), (6.12, 1.0, Both), (6.22, 1.0, Both), (6.3, 0.0, Both)];
 /// The moment the ten lines go.
 const DELETE: f64 = 4.56;
+/// They break up from the first to the last, one after the other.
+const PIECES: f64 = 0.012;
 
 const FLOOR: f64 = 216.0;
 /// Middle of the monitor.
 const DESK: f64 = 208.0;
+/// Its side towards the pet.
+const SIDE: f64 = DESK - 58.0;
 const CASE: u32 = 0x8390A6;
 const CASE_LIGHT: u32 = 0xB3BECE;
 const CASE_DARK: u32 = 0x5D6A80;
@@ -139,6 +142,8 @@ fn pose(t: f64) -> Pose {
         act.up[1] += 6.0 * (t * 30.0).cos().abs();
     }
     act.hop(&[(0.24, 0.5, 12.0), (6.3, 6.62, 9.0)]);
+    // It draws the keyboard out from behind the monitor and pushes it back.
+    act.touch(1, Vec2::new(SIDE + 2.0, FLOOR - 25.0), sample(t, REACH));
     act.pose()
 }
 
@@ -170,7 +175,7 @@ fn monitor(b: &mut Brush<'_>, t: f64) {
     if foot < 4.0 {
         return;
     }
-    let (x, y) = (DESK - 58.0, foot - 122.0);
+    let (x, y) = (SIDE, foot - 122.0);
     b.bar(DESK - 22.0, foot - 4.0, 44, 4, CASE_DARK);
     b.bar(DESK - 5.0, foot - 16.0, 10, 12, CASE_DARK);
     b.bar(x, y, 116, 108, CASE);
@@ -180,13 +185,22 @@ fn monitor(b: &mut Brush<'_>, t: f64) {
     for (k, color) in [0xE5405E, 0xF2BC4B, GREEN].into_iter().enumerate() {
         b.bar(x + 8.0 + 7.0 * k as f64, y + 6.0, 4, 4, color);
     }
-    if !(0.7..6.12).contains(&t) {
+    if !(0.7..6.18).contains(&t) {
+        return;
+    }
+    if t > 6.06 {
+        // Shuts to a line and is off.
+        let h = f64::from(px(43.0 * part(6.18 - t, 0.0, 0.1))) * 2.0 + 2.0;
+        b.bar(x + 4.0, y + 57.0 - h / 2.0, 108, h as i32, 0xDDF3F7);
         return;
     }
     let mut caret = (x + 18.0, y + 17.0, 8);
-    if t < DELETE {
+    if t < DELETE + 10.0 * PIECES {
         let (typed, selected) = (sample(t, TYPED), sample(t, SELECT));
         for (i, (indent, line)) in LINES.into_iter().enumerate() {
+            if t >= DELETE + PIECES * i as f64 {
+                continue;
+            }
             let share = (typed - i as f64).min(1.0);
             if share <= 0.0 {
                 break;
@@ -217,14 +231,14 @@ fn monitor(b: &mut Brush<'_>, t: f64) {
     }
 }
 
-/// Out from behind the back, then in front of the belly, along its tilt.
+/// Out from behind the monitor, then in front of the belly, along its tilt.
 fn keyboard(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     let k = sample(t, HELD);
-    let (hand, body) = (stage.palm(1), stage.body);
-    let x = hand.x + 4.0;
-    let x = x + (f64::from(body.center) - x) * k;
-    let y = hand.y + (f64::from(body.bottom) + 1.0 - hand.y) * k;
+    let body = stage.body;
+    let hidden = Vec2::new(SIDE + 39.0, FLOOR - 26.0);
+    let x = hidden.x + (f64::from(body.center) - hidden.x) * k;
+    let y = hidden.y + (f64::from(body.bottom) + 1.0 - hidden.y) * k;
     let b = &mut *stage.brush;
     let drop = |x: f64| {
         if k > 0.9 {
@@ -233,33 +247,35 @@ fn keyboard(stage: &mut Stage<'_, '_>) {
             0.0
         }
     };
+    // What is still behind the monitor does not show.
+    let shown = |x: f64, w: f64| px((SIDE - x).min(w));
     for i in -38..38 {
         let x = x + f64::from(i);
         let y = (y - 5.0 + drop(x)).min(FLOOR - 13.0);
-        b.bar(x, y, 1, 13, CASE_DARK);
-        b.bar(x, y, 1, 2, CASE);
-        b.bar(x, y + 11.0, 1, 2, BAR);
+        let w = shown(x, 1.0);
+        b.bar(x, y, w, 13, CASE_DARK);
+        b.bar(x, y, w, 2, CASE);
+        b.bar(x, y + 11.0, w, 2, BAR);
     }
     for i in 0..11 {
         let hit = typing(t) && chance((t * 14.0) as usize, i) > 0.72;
         let x = x - 34.0 + 6.0 * i as f64 + if i > 7 { 4.0 } else { 0.0 };
         let y = (y - 1.0 + drop(x)).min(FLOOR - 9.0) + f64::from(u8::from(hit));
-        b.bar(x, y, 4, 2, if hit { 0x8FB4F0 } else { 0xA9B4C4 });
+        b.bar(
+            x,
+            y,
+            shown(x, 4.0),
+            2,
+            if hit { 0x8FB4F0 } else { 0xA9B4C4 },
+        );
     }
-    b.bar(
-        x - 12.0,
-        (y + 3.0 + drop(x)).min(FLOOR - 5.0),
-        24,
-        2,
-        0xA9B4C4,
-    );
+    let x = x - 12.0;
+    let y = (y + 3.0 + drop(x + 12.0)).min(FLOOR - 5.0);
+    b.bar(x, y, shown(x, 24.0), 2, 0xA9B4C4);
 }
 
 fn behind(stage: &mut Stage<'_, '_>) {
     monitor(stage.brush, stage.t);
-    if (0.6..0.72).contains(&stage.t) || (6.1..6.2).contains(&stage.t) {
-        keyboard(stage);
-    }
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
@@ -268,7 +284,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     b.kick(DESK, FLOOR, (t - 0.4) / 0.35, 36.0, 7);
     for i in 0..24 {
         // Ten lines fall apart and pile up nowhere.
-        if let Some(u) = life(t, DELETE + 0.012 * (i % 10) as f64, 0.5) {
+        if let Some(u) = life(t, DELETE + PIECES * (i % 10) as f64 - 0.02, 0.5) {
             let x = DESK - 44.0 + 84.0 * chance(i, 0) + 20.0 * (chance(i, 1) - 0.5) * u;
             let y = FLOOR - 105.0 + 8.0 * (i % 10) as f64 + 60.0 * u * u - 12.0 * u;
             let (w, h) = if u < 0.5 { (6, 4) } else { (4, 2) };
