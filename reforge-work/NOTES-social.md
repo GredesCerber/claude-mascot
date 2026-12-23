@@ -59,31 +59,53 @@ laptop, an arm above a fixed row). New ones in `rig/social/tests.rs`:
   `a_shared_laptop_has_one_owner_and_sits_between_the_two_pets`:
   `one_laptop_stands_in_the_middle_and_belongs_to_one`, `games_begin_and_end_as_the_standing_pet`.
 
+## After the two reviews (greeting to comfort, laptop to tower)
+
+- **Broken tower**: whoever stands above is thrown to both sides in turn, the higher the faster, and
+  rolls from 480 px/s on (`finish_tower`, `Pet::topple`). A body at rest on a head slides off it and the
+  one below passes the other way; arms (16 px) hold nobody up; bodies inside each other part at 600 px/s,
+  not at once (`contacts.rs`). A body near a wall is no longer pulled off it in one step (`engine.rs`).
+- **Finished tower**: everybody jumps to a landing place of its own (`TowerGroup::leaves`), and is a body
+  like any other from the moment it has left. The next one waits for the larger of the two.
+- **Leapfrog**: lower arc (rise from 74, was 140), so that soles, belly or a corner touch the bent back.
+  The two of a game no longer collide with each other, and go sideways from 24 px on. The jumper steers
+  by the time that is left (`engine.rs`): before, the last step put it 5 px on, onto its place.
+- **Tag** ends with the last catch if there are less than 1.6 s left.
+- Heart and wave are only chosen up to 112 px (of a pet of size 1) between two pets: further away a
+  window cuts them.
+- A shared clock for the hand-off: a game keeps its own when the state changes.
+- Hands on mouth or chin stay under the eyes, a spinning pet keeps its eyes on the body, nobody laughs
+  in step, a fright has no wind-up.
+
+Files touched for it besides the module: `contacts.rs`, `engine.rs`, `engine_impact.rs`, `leapfrog.rs`,
+`rig/mod.rs`, `social.rs`. New tests: `rust/tests/tower_topple_regression.rs` (2 to 8 pets, mixed sizes, walls,
+windows that close or move, eight on a wide and a narrow floor, no push over 5 px in a step of 1/120 s
+beyond the own speed), two in `rig/social/tests.rs` for things thrown over a gap. One test of this batch was
+changed: `one_laptop_stands_in_the_middle_and_belongs_to_one` finds the case by its bottom rail and not by
+the light upper edge, because the hand of the owner now lies on that; the tolerance is the same.
+
+Left as it is: the runner's hand dips once when the wave of the run ends and the one of the greeting begins
+(two waves, not a jump); the snapped laptop shuts in one picture, under the sparks; the end of rough play
+(hand on mouth, laugh) is the same in all three ways.
+
 ## Checks
 
-6c2ced6 on GitHub: fmt, clippy and tests on Windows (605 passed, 1 ignored) and tests with `--headless` on
-Linux (528 passed), none failed. The first five commits of the branch each have failing tests: they were pushed
-to be checked. Nothing was measured for cost per frame except a rough run: 13 s with eight pets in a tower
-take about 0.5 s of one core.
+e92de4c on GitHub: fmt, clippy and tests on Windows (614 passed, 1 ignored) and tests with `--headless` on
+Linux (537 passed), none failed. The three commits before it (a2357b3, 04e8428, 81b00ed) each have one to three
+failing tests, and 04e8428 a clippy error: the unit tests only run on GitHub. Squash them or take them together.
+The same holds for the first five commits of the branch.
 
 ## Looked at
 
-Strips of consecutive pictures: the bow and the fall, all high fives (also 1.0 with 1.5), headspin,
-heart, fright, tug of war, catches of tag, leaps, charge and roll, towers of 3, 4, 5 and 8, mixed sizes,
-wobble, sneeze, a base pulled out, a high five broken off. Whole sheets of everything else.
+Strips of consecutive pictures of every clip that was changed after the reviews, and whole sheets of the rest.
 
 ## Weak, or for somebody else
 
-- **A broken tower does not fall apart.** If the lowest pet gets a command, the others stay in the air
-  on its head, in the state `Fall` (watched for 8 s); if it is pulled out, they drop straight down and stay a
-  column. The engine did this before; only the flailing is new. A push to the side in
-  `SocialCoordinator::finish_tower` would cure it. It is physics, so it is left to the owner.
 - In a tall tower every pet sinks by 2 or 3 px only: there is no more room under the picture.
 - A pet carries a much larger one by stretching. From about 1 to 2 it holds it up with its arms, which
   no test covers.
 - In tag the hand is on the friend's back exactly only for pets of about the same size.
-- Props between two pets (heart, spark) stop at the edge of a window: with more than 250 px between
-  them there is a hole in the middle.
+- On a floor hardly wider than the pets some still bounce off a head on their way down.
 - Whose window is on top decides which hand covers the other one.
 
 ## Next
