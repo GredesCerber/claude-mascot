@@ -246,7 +246,17 @@ impl ContactCoordinator {
                         }
                     } else if hit.penetration > 0.0 {
                         let deep = (hit.penetration - 0.05).max(0.0);
-                        let deep = deep.min(PART.max(1.2 * normal_speed.abs()) * dt);
+                        // Nobody who rests is flung aside, as by a game of tag
+                        // that ends right on top of it.
+                        let still = |p: Body| {
+                            p.supported && calm(p) && !matches!(p.state, State::Run | State::Chase)
+                        };
+                        let part = if (rests(a.state) || rests(b.state)) && still(a) && still(b) {
+                            2.0 * MAKE_ROOM * a.scale.max(b.scale).sqrt()
+                        } else {
+                            PART
+                        };
+                        let deep = deep.min(part.max(1.2 * normal_speed.abs()) * dt);
                         let (inv_a, inv_b) = if undisturbed(a, b, &bodies, world) {
                             (0.0, 1.0)
                         } else if undisturbed(b, a, &bodies, world) {

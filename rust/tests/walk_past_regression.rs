@@ -151,6 +151,54 @@ fn a_runner_without_a_landing_place_stops() {
 }
 
 #[test]
+fn a_runner_right_beside_a_friend_does_not_leap_into_it() {
+    for scale in [0.75, 1.0, 1.5, 3.0] {
+        for gap in [2.0, 8.0, 13.0] {
+            let w = world(3000.0);
+            let mut desk = Desk::company(2, 3000.0, 7);
+            for p in &mut desk.pets {
+                p.display_scale = scale;
+                p.auto_activities = false;
+            }
+            desk.pets[0].pos.x = 1000.0;
+            desk.pets[0].facing = 1.0;
+            desk.pets[0].state = State::Run;
+            desk.pets[1].pos.x = 1000.0 + (80.0 + gap) * scale;
+            desk.pets[1].state = State::Sit;
+            let mut shoves = Shoves::default();
+            for _ in 0..(HZ as usize) {
+                desk.step(&w, &mut shoves);
+                assert!(
+                    desk.pets.iter().all(|p| p.state != State::Thrown),
+                    "scale {scale}, gap {gap}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sleeper_is_not_flung_aside() {
+    let w = world(1920.0);
+    let mut desk = Desk::company(2, 1920.0, 7);
+    for (p, x) in desk.pets.iter_mut().zip([800.0, 820.0]) {
+        p.pos.x = x;
+        p.state = State::Sleep;
+        p.auto_activities = false;
+    }
+    let mut shoves = Shoves::default();
+    for _ in 0..(HZ / 10.0) as usize {
+        let was = desk.pets[1].pos.x;
+        desk.step(&w, &mut shoves);
+        assert!((desk.pets[1].pos.x - was) * HZ < 100.0);
+    }
+    for _ in 0..(HZ * 2.0) as usize {
+        desk.step(&w, &mut shoves);
+    }
+    assert!(desk.pets[1].pos.x - desk.pets[0].pos.x > 74.0);
+}
+
+#[test]
 fn a_runner_lets_a_friend_come_down() {
     let w = world(1920.0);
     let mut desk = Desk::company(2, 1920.0, 7);

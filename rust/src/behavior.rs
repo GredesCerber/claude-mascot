@@ -103,6 +103,10 @@ struct Entry {
     steered: bool,
     /// Runs for the fun of it.
     runs: bool,
+    /// Px a second at which it goes where it faces.
+    pace: f64,
+    /// Plays tag, which passes others by itself.
+    tag: bool,
     facing: f64,
 }
 impl Entry {
@@ -145,8 +149,10 @@ fn between(a: Entry, d: f64, b: Entry, all: &[Option<Entry>; CAP]) -> bool {
 
 /// How far ahead a runner looks: a leap takes it over a friend from here.
 const RUN_UP: f64 = 55.0;
-/// Time in the air over a friend, who may walk on meanwhile.
-const LEAP: f64 = 0.6;
+/// Any nearer, and it would hit the friend's side on the way up.
+const TAKE_OFF: f64 = 20.0;
+/// Time in the air over a friend, who may walk on meanwhile; at scale 1.
+const LEAP: f64 = 0.71;
 /// What it leaves free behind the one it has leapt over.
 const LANDING: f64 = 24.0;
 
@@ -156,22 +162,20 @@ fn in_the_way(a: Entry, all: &[Option<Entry>; CAP]) -> Option<Entry> {
     all.iter()
         .flatten()
         .copied()
-        .filter(|b| b.id != a.id && b.level_with(&a) && ahead(b) > 0.0)
+        .filter(|b| b.id != a.id && !b.tag && b.level_with(&a) && ahead(b) > 0.0)
         // Two that run the same way keep their distance.
-        .filter(|b| !(b.runs && b.facing * a.facing > 0.0) || ahead(b) < a.half + b.half)
+        .filter(|b| b.pace < 150.0 || b.facing != a.facing || ahead(b) < a.half + b.half)
         .filter(|b| ahead(b) - a.half - b.half < RUN_UP * a.scale)
         .min_by(|b, c| ahead(b).total_cmp(&ahead(c)))
 }
 
-/// Where the runner comes down behind `b`, if nobody stands there.
+/// Where the runner comes down behind `b`, if it can leap at all and nobody
+/// stands there.
 fn landing(a: Entry, b: Entry, all: &[Option<Entry>; CAP]) -> Option<f64> {
-    let then = |e: &Entry| {
-        e.x + if e.active {
-            e.facing * 55.0 * LEAP
-        } else {
-            0.0
-        }
-    };
+    if (b.x - a.x).abs() - a.half - b.half < TAKE_OFF * a.scale {
+        return None;
+    }
+    let then = |e: &Entry| e.x + e.facing * e.pace * LEAP * a.scale.sqrt();
     let x = then(&b) + a.facing * (a.half + b.half + LANDING * a.scale);
     let free = all.iter().flatten().all(|c| {
         c.id == a.id || c.id == b.id || !c.level_with(&a) || (then(c) - x).abs() > a.half + c.half
@@ -311,6 +315,14 @@ impl BehaviorCoordinator {
                 active,
                 steered: p.behavior_velocity.is_some(),
                 runs: p.runs_freely(),
+                pace: match p.state {
+                    State::Run => 150.0,
+                    State::Walk | State::Approach => 55.0,
+                    _ => 0.0,
+                },
+                tag: p
+                    .social
+                    .is_some_and(|s| s.kind == crate::social::SocialKind::Tag),
                 facing: p.facing,
             });
         }
