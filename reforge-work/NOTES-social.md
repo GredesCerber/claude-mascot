@@ -58,3 +58,35 @@ laptop, an arm above a fixed row). New ones in `rig/social/tests.rs`:
 - `shared_laptop_reaches_only_after_opening_and_retracts_during_close`,
   `a_shared_laptop_has_one_owner_and_sits_between_the_two_pets`:
   `one_laptop_stands_in_the_middle_and_belongs_to_one`, `games_begin_and_end_as_the_standing_pet`.
+
+## Checks
+
+6c2ced6 on GitHub: fmt, clippy and tests on Windows (605 passed, 1 ignored) and tests with `--headless` on
+Linux (528 passed), none failed. The first five commits of the branch each have failing tests: they were pushed
+to be checked. Nothing was measured for cost per frame except a rough run: 13 s with eight pets in a tower
+take about 0.5 s of one core.
+
+## Looked at
+
+Strips of consecutive pictures: the bow and the fall, all high fives (also 1.0 with 1.5), headspin,
+heart, fright, tug of war, catches of tag, leaps, charge and roll, towers of 3, 4, 5 and 8, mixed sizes,
+wobble, sneeze, a base pulled out, a high five broken off. Whole sheets of everything else.
+
+## Weak, or for somebody else
+
+- **A broken tower does not fall apart.** If the lowest pet gets a command, the others stay in the air
+  on its head, in the state `Fall` (watched for 8 s); if it is pulled out, they drop straight down and stay a
+  column. The engine did this before; only the flailing is new. A push to the side in
+  `SocialCoordinator::finish_tower` would cure it. It is physics, so it is left to the owner.
+- In a tall tower every pet sinks by 2 or 3 px only: there is no more room under the picture.
+- A pet carries a much larger one by stretching. From about 1 to 2 it holds it up with its arms, which
+  no test covers.
+- In tag the hand is on the friend's back exactly only for pets of about the same size.
+- Props between two pets (heart, spark) stop at the edge of a window: with more than 250 px between
+  them there is a hole in the middle.
+- Whose window is on top decides which hand covers the other one.
+
+## Next
+
+The owner looks at the GIFs. Then merge into `reforge`; expect small conflicts in `rig/variants.rs`
+(list of actions) and `rig/mod.rs`.
