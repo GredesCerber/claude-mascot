@@ -130,7 +130,7 @@ fn finish(p: &Pet, pose: &mut Pose) {
 /// The laptop, if the pet has one in this picture.
 pub(in crate::rig) fn left(p: &Pet, pose: &Pose) -> Option<Left> {
     // The one shared laptop belongs to the game, see `scenes::social`.
-    if p.state != State::Laptop || !super::super::owns(p) || super::social::plays(p) {
+    if p.state != State::Laptop || super::social::plays(p) {
         return None;
     }
     let t = clock(p, desk::DESK.length);

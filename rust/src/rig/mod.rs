@@ -9,7 +9,6 @@
 //! Values stay fractional; only `draw` rounds.
 use crate::activities::ActivityId;
 use crate::engine::{corner_ease, ClimbFinish, Pet, State};
-use crate::social::SocialKind;
 use crate::Vec2;
 
 mod acts;
@@ -29,7 +28,7 @@ mod variants;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
-pub(crate) use air::{righted, turn, Turn};
+pub(crate) use air::{turn, Turn};
 pub(crate) use draw::draw;
 pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
@@ -303,8 +302,6 @@ impl Spring {
 struct Drawn {
     state: State,
     activity: Option<ActivityId>,
-    /// Drawn by the rig; the old drawing is only known roughly.
-    owned: bool,
     /// Carried by the pointer.
     held: bool,
 }
@@ -320,7 +317,6 @@ impl Drawn {
                 state => drawn_as(state),
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
-            owned: owns(p),
             held: p.dragging,
         }
     }
@@ -369,7 +365,6 @@ struct Shown {
     clock: f64,
     x: f64,
     y: f64,
-    gaze: Vec2,
     /// How far the gait has gone, and how many of its cycles that is.
     distance: f64,
     cycles: f64,
@@ -456,7 +451,6 @@ impl Shown {
             clock: clock(p),
             x: p.pos.x,
             y: p.pos.y,
-            gaze: p.gaze,
             distance: p.walk_distance,
             cycles: match drawn_as(p.state) {
                 _ if creeping(p) => acts::cycles(p, p.rig.crept),
@@ -559,49 +553,7 @@ fn creeping(p: &Pet) -> bool {
         }
 }
 
-/// Whether the rig draws this pet. Everything else keeps its old drawing.
-pub(crate) fn owns(p: &Pet) -> bool {
-    if p.dragging {
-        return true;
-    }
-    if scenes::social::plays(p) {
-        return true;
-    }
-    if let Some(social) = &p.social {
-        // The other pair scenes draw their gestures over any state.
-        if !matches!(
-            social.kind,
-            SocialKind::Tag | SocialKind::Leapfrog | SocialKind::Tower
-        ) {
-            return false;
-        }
-    }
-    match p.state {
-        State::Idle
-        | State::Walk
-        | State::Approach
-        | State::Run
-        | State::Chase
-        | State::Crouch
-        | State::Jump
-        | State::Fall
-        | State::Thrown
-        | State::Land
-        | State::Dizzy
-        | State::Climb
-        | State::Ledge
-        | State::Hold
-        | State::Sit
-        | State::Sleep => true,
-        State::Activity => scenes::of(p).is_some(),
-        state => calm::tells(state),
-    }
-}
-
 fn target(p: &Pet) -> Pose {
-    if !owns(p) {
-        return acts::outgoing(p);
-    }
     if creeping(p) {
         return acts::walk(p, p.rig.crept);
     }
@@ -781,9 +733,6 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
 /// The free pose on screen: target, hand-off, inertia.
 pub(crate) fn pose(p: &Pet) -> Pose {
     let mut pose = target(p);
-    if !owns(p) {
-        return pose;
-    }
     let mut now = p.rig;
     // Only for a change since the last step: a pet that is scrubbed by hand
     // shows the target of any moment, and turned around its mirror image.
@@ -927,7 +876,7 @@ impl Pet {
         self.rig.creep = rig.creep;
         rig.catch_up(self);
         self.rig = rig;
-        let before = self.rig.last.take();
+        self.rig.last = None;
         self.rig.handed = false;
         let k = scale(self) * dt;
         if creeping(self) {
@@ -1001,12 +950,7 @@ impl Pet {
                 from.lead = Some(leading_pair(&from.from, &to));
             }
         }
-        let mut shown = Shown::of(self);
-        if let Some(before) = before.filter(|_| shown.clock == 0.0 && !shown.drawn.owned) {
-            // A pair scene may replace this state before anybody sees it.
-            shown.pose = before.pose;
-        }
-        self.rig.last = Some(shown);
+        self.rig.last = Some(Shown::of(self));
         let mut play = self.rig.play;
         play.follow(self);
         self.rig.play = play;

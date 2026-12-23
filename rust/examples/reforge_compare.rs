@@ -1,9 +1,8 @@
-//! Before/after GIFs of the animation reforge, from the real simulation.
+//! GIFs of what one pet does, from the real simulation.
 //!
 //! `cargo run --release --example reforge_compare -- OUTPUT [CLIP ...]`
-//! One simulated pet, drawn by the 0.17.1 code (left) and by the rig (right):
-//! large at 3x, and at real size on a light and a dark desktop. Extra clips
-//! show 75% and 200% scale and the four idle temperaments.
+//! One simulated pet: large at 3x, and at real size on a light and a dark
+//! desktop. Extra clips show 75% and 200% scale and the four idle temperaments.
 use claude_mascot::{
     activities::CATALOG,
     engine::{Command, Pet, Skin, State},
@@ -887,7 +886,7 @@ fn clips() -> Vec<Clip> {
             follow: false,
             window: None,
             script: |tick, p, w| {
-                // Coffee and an old scene, both interrupted.
+                // Coffee and the building blocks, both interrupted.
                 if at(tick, 0.2) {
                     p.command(Command::Activity(CATALOG[1].id), w);
                 } else if at(tick, 1.6) {
@@ -941,36 +940,27 @@ fn camera(clip: &Clip, p: &Pet) -> (i32, i32) {
     }
 }
 
-fn compare(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -> Result<()> {
+fn film(clip: &Clip, out: &Path, renderer: &mut Renderer) -> Result<()> {
     let (w, h) = clip.size;
-    let head = 56;
-    let panel = (w * 3 + w, head + (h * 3).max(h * 2 + 40));
+    let size = (w * 4, (h * 3).max(h * 2 + 40));
     let mut gif = Gif::new(
         &out.join(format!("{}-{}.gif", batch(clip.name), clip.name)),
-        (panel.0 * 2, panel.1),
+        size,
     )?;
     play(clip, 1, 1.0, |p, window| {
-        let mut sheet = Image::new(panel.0 * 2, panel.1, LIGHT);
-        for (i, renderer) in renderers.iter_mut().enumerate() {
-            let left = i * panel.0;
-            let frame = renderer.frame_scaled(p, false, 1.0);
-            let light = view(frame, p, (clip, window), clip.size, LIGHT);
-            let dark = view(frame, p, (clip, window), clip.size, DARK);
-            sheet.paste(&light, left, head, 3);
-            sheet.paste(&light, left + w * 3, head, 1);
-            sheet.paste(&dark, left + w * 3, head + h, 1);
-            let title = ["Сейчас (0.17.1)", "Новая анимация"][i];
-            sheet.text(font, title, left as i32 + 12, 34, 22.0, 0x241B1B);
-        }
-        for y in 0..panel.1 {
-            sheet.put(panel.0 as i32, y as i32, 0xD3CCBE);
-        }
+        let mut sheet = Image::new(size.0, size.1, LIGHT);
+        let frame = renderer.frame_scaled(p, false, 1.0);
+        let light = view(frame, p, (clip, window), clip.size, LIGHT);
+        let dark = view(frame, p, (clip, window), clip.size, DARK);
+        sheet.paste(&light, 0, 0, 3);
+        sheet.paste(&light, w * 3, 0, 1);
+        sheet.paste(&dark, w * 3, h, 1);
         gif.push(&sheet)
     })
 }
 
-/// One pet per panel at the given scales: old above, new below.
-fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -> Result<()> {
+/// One pet per panel at the given scales.
+fn scales(clip: &Clip, out: &Path, font: &Font, renderer: &mut Renderer) -> Result<()> {
     let mut runs: Vec<Vec<Pet>> = Vec::new();
     for scale in [0.75_f64, 2.0] {
         let mut pets = Vec::new();
@@ -986,40 +976,26 @@ fn scales(clip: &Clip, out: &Path, font: &Font, renderers: &mut [Renderer; 2]) -
     let size = (clip.size.0 * 2, clip.size.1 * 2);
     let mut gif = Gif::new(
         &out.join(format!("{}-scales-{}.gif", batch(clip.name), clip.name)),
-        (size.0 * 2, size.1 * 2),
+        (size.0 * 2, size.1),
     )?;
     for n in 0..runs[0].len() {
-        let mut sheet = Image::new(size.0 * 2, size.1 * 2, LIGHT);
-        for (row, renderer) in renderers.iter_mut().enumerate() {
-            for (column, run) in runs.iter().enumerate() {
-                let p = &run[n];
-                let frame = renderer.frame_scaled(p, false, p.display_scale);
-                let back = if column == 0 { LIGHT } else { DARK };
-                let picture = view(frame, p, (clip, None), size, back);
-                let corner = (column * size.0, row * size.1);
-                sheet.paste(&picture, corner.0, corner.1, 1);
-                let title = format!(
-                    "{} {}%",
-                    ["Сейчас", "Новая"][row],
-                    (p.display_scale * 100.0) as u32
-                );
-                let color = if back == DARK { 0xEFEAE0 } else { 0x241B1B };
-                sheet.text(
-                    font,
-                    &title,
-                    corner.0 as i32 + 8,
-                    corner.1 as i32 + 20,
-                    14.0,
-                    color,
-                );
-            }
+        let mut sheet = Image::new(size.0 * 2, size.1, LIGHT);
+        for (column, run) in runs.iter().enumerate() {
+            let p = &run[n];
+            let frame = renderer.frame_scaled(p, false, p.display_scale);
+            let back = if column == 0 { LIGHT } else { DARK };
+            let left = column * size.0;
+            sheet.paste(&view(frame, p, (clip, None), size, back), left, 0, 1);
+            let title = format!("{}%", (p.display_scale * 100.0) as u32);
+            let color = if back == DARK { 0xEFEAE0 } else { 0x241B1B };
+            sheet.text(font, &title, left as i32 + 8, 20, 14.0, color);
         }
         gif.push(&sheet)?;
     }
     Ok(())
 }
 
-fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Result<()> {
+fn temperaments(clip: &Clip, out: &Path, renderer: &mut Renderer) -> Result<()> {
     let runs: Vec<Vec<Pet>> = (1..=4)
         .map(|id| {
             let mut pets = Vec::new();
@@ -1033,26 +1009,24 @@ fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Resul
     let (w, h) = (clip.size.0, clip.size.1);
     let mut gif = Gif::new(
         &out.join(format!("{}-{}-four.gif", batch(clip.name), clip.name)),
-        (w * 8, h * 4),
+        (w * 8, h * 2),
     )?;
     for n in 0..runs[0].len() {
-        let mut sheet = Image::new(w * 8, h * 4, LIGHT);
-        for (row, renderer) in renderers.iter_mut().enumerate() {
-            for (column, run) in runs.iter().enumerate() {
-                let mut p = run[n].clone();
-                p.body_color = claude_mascot::palette::distinct_color([0, 7, 3, 4][column]);
-                let frame = renderer.frame_scaled(&p, false, 1.0);
-                let picture = view(frame, &p, (clip, None), clip.size, LIGHT);
-                sheet.paste(&picture, column * w * 2, row * h * 2, 2);
-            }
+        let mut sheet = Image::new(w * 8, h * 2, LIGHT);
+        for (column, run) in runs.iter().enumerate() {
+            let mut p = run[n].clone();
+            p.body_color = claude_mascot::palette::distinct_color([0, 7, 3, 4][column]);
+            let frame = renderer.frame_scaled(&p, false, 1.0);
+            let picture = view(frame, &p, (clip, None), clip.size, LIGHT);
+            sheet.paste(&picture, column * w * 2, 0, 2);
         }
         gif.push(&sheet)?;
     }
     Ok(())
 }
 
-/// Average cost of one picture, old against new.
-fn cost(renderers: &mut [Renderer; 2]) {
+/// Average cost of one picture.
+fn cost(renderer: &mut Renderer) {
     for (name, state) in [
         ("idle", State::Idle),
         ("walk", State::Walk),
@@ -1068,37 +1042,31 @@ fn cost(renderers: &mut [Renderer; 2]) {
         if state == State::Thrown {
             p.drag_to(p.pos);
         }
-        let mut best = [f64::MAX; 2];
+        let mut best = f64::MAX;
         let world = World {
             cursor: Vec2::new(-5000.0, -5000.0),
             ..World::default()
         };
         for _ in 0..15 {
-            for (i, renderer) in renderers.iter_mut().enumerate() {
-                let mut pet = p.clone();
-                let started = std::time::Instant::now();
-                let mut check = 0;
-                let count = 800;
-                for n in 0..count {
-                    if matches!(state, State::Walk | State::Run) {
-                        // Its phase is private: let the pet really walk.
-                        pet.state = state;
-                        pet.update(1.0 / 60.0, &world);
-                    } else {
-                        pet.time = f64::from(n % 200) / 60.0;
-                        pet.state_time = pet.time;
-                    }
-                    check ^= renderer.frame(&pet, false).pixels[50_000];
+            let mut pet = p.clone();
+            let started = std::time::Instant::now();
+            let mut check = 0;
+            let count = 800;
+            for n in 0..count {
+                if matches!(state, State::Walk | State::Run) {
+                    // Its phase is private: let the pet really walk.
+                    pet.state = state;
+                    pet.update(1.0 / 60.0, &world);
+                } else {
+                    pet.time = f64::from(n % 200) / 60.0;
+                    pet.state_time = pet.time;
                 }
-                std::hint::black_box(check);
-                best[i] = best[i].min(started.elapsed().as_secs_f64() / f64::from(count));
+                check ^= renderer.frame(&pet, false).pixels[50_000];
             }
+            std::hint::black_box(check);
+            best = best.min(started.elapsed().as_secs_f64() / f64::from(count));
         }
-        println!(
-            "{name}: old {:.1} us, new {:.1} us per frame",
-            best[0] * 1e6,
-            best[1] * 1e6
-        );
+        println!("{name}: {:.1} us per frame", best * 1e6);
     }
 }
 
@@ -1119,22 +1087,21 @@ fn main() -> Result<()> {
     .find_map(|path| fs::read(path).ok())
     .ok_or("no font for the captions")?;
     let font = Font::from_bytes(font, FontSettings::default())?;
-    let mut renderers = [Renderer::new()?, Renderer::new()?];
-    renderers[0].old_drawing = true;
-    renderers[1].in_window = true;
+    let mut renderer = Renderer::new()?;
+    renderer.in_window = true;
     if want("cost") {
-        cost(&mut renderers);
+        cost(&mut renderer);
     }
     let clips = clips();
     for clip in &clips {
         if want(clip.name) {
-            compare(clip, out, &font, &mut renderers)?;
+            film(clip, out, &mut renderer)?;
             println!("{}", clip.name);
         }
     }
     if want("four") {
         for clip in clips.iter().filter(|clip| clip.name.starts_with("idle")) {
-            temperaments(clip, out, &mut renderers)?;
+            temperaments(clip, out, &mut renderer)?;
         }
     }
     if want("scales") {
@@ -1147,7 +1114,7 @@ fn main() -> Result<()> {
             "wake-startled",
         ] {
             let clip = clips.iter().find(|clip| clip.name == name).unwrap();
-            scales(clip, out, &font, &mut renderers)?;
+            scales(clip, out, &font, &mut renderer)?;
         }
     }
     Ok(())

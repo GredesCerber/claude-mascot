@@ -564,16 +564,3 @@ pub(super) fn hold(p: &Pet) -> Pose {
     attend(p, &mut pose);
     pose
 }
-
-/// Rough shape of a state that still has its old drawing, so that the first
-/// new pose can grow out of it.
-pub(super) fn outgoing(p: &Pet) -> Pose {
-    let mut pose = Pose::NEUTRAL;
-    match p.state {
-        State::Run | State::Chase if !p.dragging => {
-            pose.feet = crate::render::run_feet(p).map(|(x, y)| Vec2::new(x, y));
-        }
-        _ => {}
-    }
-    pose
-}

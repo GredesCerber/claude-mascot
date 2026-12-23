@@ -2,6 +2,7 @@ use super::draw::px;
 use super::*;
 use crate::activities::CATALOG;
 use crate::engine::{Command, Skin, CURSOR_HOLD_DY};
+use crate::palette::Palette;
 use crate::render::{Canvas, Renderer, FEET_X, FEET_Y, HEIGHT, WIDTH};
 use crate::World;
 
@@ -33,7 +34,7 @@ fn picture(p: &Pet) -> Canvas {
     c
 }
 
-const OWNED: [State; 17] = [
+const STATES: [State; 17] = [
     State::Idle,
     State::Walk,
     State::Approach,
@@ -90,17 +91,36 @@ fn tour(id: u64, scale: f64, mut see: impl FnMut(&Pet, usize)) {
     }
 }
 
+/// The look that the owner decided to keep: the standing sprite of 0.17.1.
 #[test]
-fn neutral_pose_is_the_old_sprite_pixel_for_pixel() {
-    let mut old = Renderer::new().unwrap();
-    old.old_drawing = true;
+fn neutral_pose_is_the_sprite_of_0_17_pixel_for_pixel() {
     for color in [crate::palette::DEFAULT_BODY_COLOR, 0x565D69, 0x101010] {
-        for side in [-1.0, 1.0] {
-            let mut p = pet(State::Idle);
-            p.facing = side;
-            p.body_color = color;
-            assert!(picture(&p).pixels == old.frame(&p, false).pixels);
+        let tone = Palette::from_rgb(color);
+        let mut sprite = Canvas::new(WIDTH, HEIGHT);
+        // From the feet anchor: left, top, width, height.
+        for (x, y, w, h, color) in [
+            (-30, -55, 60, 35, tone.body),
+            (-25, -55, 15, 5, tone.highlight),
+            (-40, -40, 10, 10, tone.body),
+            (30, -40, 10, 10, tone.body),
+            (-20, -45, 5, 10, tone.eyes),
+            (15, -45, 5, 10, tone.eyes),
+            (-30, -20, 60, 5, tone.shadow),
+            (-25, -15, 5, 15, tone.shadow),
+            (-15, -15, 5, 15, tone.shadow),
+            (10, -15, 5, 15, tone.shadow),
+            (20, -15, 5, 15, tone.shadow),
+        ] {
+            sprite.fill(FEET_X as i32 + x, FEET_Y as i32 + y, w, h, color);
         }
+        let mut p = pet(State::Idle);
+        p.body_color = color;
+        assert!(picture(&p).pixels == sprite.pixels);
+        p.facing = -1.0;
+        for row in sprite.pixels.as_chunks_mut::<WIDTH>().0 {
+            row.reverse();
+        }
+        assert!(picture(&p).pixels == sprite.pixels);
     }
 }
 
@@ -186,7 +206,7 @@ fn pins_are_the_engine_point_at_every_scale() {
 
 #[test]
 fn a_scrubbed_pet_has_no_inertia_and_shows_the_target() {
-    for state in OWNED {
+    for state in STATES {
         let mut p = pet(state);
         for tick in 0..40 {
             p.time = f64::from(tick) / 12.0;
@@ -251,8 +271,8 @@ fn poses_do_not_depend_on_the_frame_rate() {
 }
 
 #[test]
-fn every_owned_picture_mirrors_exactly_and_stays_on_the_canvas() {
-    for state in OWNED {
+fn every_picture_mirrors_exactly_and_stays_on_the_canvas() {
+    for state in STATES {
         for scale in [0.5, 0.75, 1.0, 2.0, 3.0] {
             for (squash, vy) in [(0.0, 0.0), (0.8, -720.0), (0.3, 900.0), (0.0, 1800.0)] {
                 let mut p = pet(state);
@@ -314,7 +334,7 @@ fn a_planted_foot_does_not_move_in_the_world() {
             let mut worst = (0.0, 0, State::Idle);
             let mut contacts = 0;
             tour(id, scale, |p, tick| {
-                if tick > 2750 || !matches!(p.state, State::Idle | State::Walk) || !owns(p) {
+                if tick > 2750 || !matches!(p.state, State::Idle | State::Walk) {
                     planted = [None; 4];
                     return;
                 }
@@ -377,10 +397,6 @@ fn states_hand_over_without_a_pop_and_limbs_stay_attached() {
     for id in 1..=4 {
         let mut before: Option<(Pose, State, f64)> = None;
         tour(id, 1.0, |p, tick| {
-            if !owns(p) {
-                before = None;
-                return;
-            }
             let now = pose(p);
             if let Some((old, state, side)) = before {
                 let old = if side == p.facing {
@@ -746,9 +762,6 @@ fn activities_hand_over_and_a_restarted_scene_does_not_pop() {
             let before = shown(&p);
             p.command(Command::Activity(next), &w);
             assert_eq!(p.state, State::Activity);
-            if !owns(&p) {
-                continue;
-            }
             assert!(p.state_time < STEP);
             let mut last = before;
             for n in 0..60 {
@@ -759,46 +772,6 @@ fn activities_hand_over_and_a_restarted_scene_does_not_pop() {
             }
             assert_eq!(pose(&p).hands, target(&p).hands);
         }
-    }
-}
-
-#[test]
-fn a_change_of_the_drawing_inside_a_state_is_a_hand_off_too() {
-    let w = world();
-    let mut p = pet(State::Idle);
-    for _ in 0..600 {
-        p.update(STEP, &w);
-    }
-    // A pair scene takes the pet over and lets it go in the same state.
-    p.social = Some(crate::social::SocialActivity {
-        kind: SocialKind::Greeting,
-        role: crate::social::SocialRole::Partner,
-        partner_id: 2,
-        elapsed: 0.0,
-        partner_offset: Vec2::default(),
-    });
-    p.update(STEP, &w);
-    assert!(!owns(&p) && p.state == State::Idle);
-    let old = shown(&p);
-    p.social = None;
-    // The new pose is a glance to the side with a raised arm.
-    p.id = 4;
-    let ahead = |p: &Pet| {
-        let mut p = p.clone();
-        p.rig = Memory::default();
-        pop(old, (pose(&p), p.facing))
-    };
-    while ahead(&p) < 8.0 {
-        p.time += 0.05;
-    }
-    p.rig.last.as_mut().unwrap().time = p.time;
-    assert!(owns(&p));
-    let mut last = old;
-    for _ in 0..60 {
-        let now = shown(&p);
-        assert!(pop(last, now) < 1.5, "{}", pop(last, now));
-        last = now;
-        p.update(STEP, &w);
     }
 }
 
@@ -819,18 +792,16 @@ fn pair_scenes_never_show_a_pose_for_one_step() {
         c.request_for(1, Some(kind));
         c.update(0.0, pets.iter_mut(), &w);
         let mut flights = 0;
-        let mut before: Vec<_> = pets.iter().map(|p| (shown(p), p.state, owns(p))).collect();
+        let mut before: Vec<_> = pets.iter().map(|p| (shown(p), p.state)).collect();
         for tick in 0..12 * 240 {
             for p in &mut pets {
                 p.update(STEP, &w);
             }
             c.update(STEP, pets.iter_mut(), &w);
             for (p, before) in pets.iter().zip(&mut before) {
-                let now = (shown(p), p.state, owns(p));
+                let now = (shown(p), p.state);
                 flights += usize::from(before.1 != now.1 && now.1 == State::Jump);
-                // Old drawings still change on their own, coarser terms.
-                let changed = before.1 != now.1 || before.2 != now.2;
-                if changed && now.2 && now.1 != State::Land {
+                if before.1 != now.1 && now.1 != State::Land {
                     let far = pop(before.0, now.0);
                     assert!(
                         far < 2.0,
@@ -839,10 +810,7 @@ fn pair_scenes_never_show_a_pose_for_one_step() {
                         now.1
                     );
                 }
-                // A tag passes through a state that lasts a single step.
-                if now.2 || p.state_time > STEP {
-                    *before = now;
-                }
+                *before = now;
             }
         }
         assert_eq!(c.stats.completed, 1);
@@ -1706,16 +1674,13 @@ fn an_interrupted_turn_is_handed_over_and_comes_upright() {
                 let jump = apart(now, angle);
                 assert!(jump < PI / 6.0, "{place} {picture}: {angle} {now}");
                 angle = now;
-                // The dance still has its old drawing, which starts on the spot.
-                if reason != "dance" {
-                    let to = trunk(&mut renderer, &p);
-                    let (x, y) = (to.x - at.x, to.y - at.y);
-                    // What a jump or a fall covers meanwhile is no pop.
-                    let own = (x - p.pos.x + from.x).hypot(y - p.pos.y + from.y);
-                    let far = x.hypot(y).min(own);
-                    assert!(far < 12.5, "{place} {picture}: {at:?} {to:?}");
-                    at = to;
-                }
+                let to = trunk(&mut renderer, &p);
+                let (x, y) = (to.x - at.x, to.y - at.y);
+                // What a jump or a fall covers meanwhile is no pop.
+                let own = (x - p.pos.x + from.x).hypot(y - p.pos.y + from.y);
+                let far = x.hypot(y).min(own);
+                assert!(far < 12.5, "{place} {picture}: {at:?} {to:?}");
+                at = to;
             }
             assert!(p.rig.roll.is_none(), "{place}");
             // A gesture has to wait for the pet to be on top, and a pet that
@@ -1849,7 +1814,7 @@ fn a_pulled_window_tips_the_body_over_its_planted_pair() {
                                 Some(clock + Duration::from_secs_f64(1.0 + tick as f64 * STEP));
                         }
                         p.update(STEP, &w);
-                        assert!(owns(&p) && p.state == State::Idle);
+                        assert_eq!(p.state, State::Idle);
                         let now = shown(&p);
                         if let Some(before) = before.replace(now) {
                             let far = pop(before, now);
@@ -1907,7 +1872,6 @@ fn an_interrupted_scene_drops_its_mug_where_it_was() {
                 let held = mug(renderer.frame(&p, false)).expect("a mug in the hand");
                 match leave {
                     0 => p.command(Command::Wander, &w),
-                    // Drawn the old way: the mug falls all the same.
                     _ => p.command(Command::Sit, &w),
                 }
                 // Screen place in sprite pixels, so that a leaving pet does not count.
@@ -1944,9 +1908,8 @@ fn an_interrupted_scene_drops_its_mug_where_it_was() {
 }
 
 #[test]
-fn old_props_are_tucked_away_and_a_finished_scene_leaves_nothing() {
+fn props_are_tucked_away_and_a_finished_scene_leaves_nothing() {
     let w = world();
-    // One with its old drawing, one of the rig.
     let ids = [21, 25].map(|n: usize| CATALOG[n].id);
     let ink = |c: &Canvas| c.pixels.iter().filter(|&&v| v != 0).count();
     for id in ids {
