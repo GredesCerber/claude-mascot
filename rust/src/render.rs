@@ -631,14 +631,16 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
     let by0 = (target.1 + min_y).floor().max(0.0) as usize;
     let bx1 = ((target.0 + max_x).ceil().max(0.0) as usize).min(dst.width);
     let by1 = ((target.1 + max_y).ceil().max(0.0) as usize).min(dst.height);
+    let (columns, rows) = (x0 as f64..(x1 + 1) as f64, y0 as f64..(y1 + 1) as f64);
     for dy in by0..by1 {
+        let ry = (dy as f64 + 0.5 - target.1) / press;
+        let (across, down) = (ry * sin, ry * cos);
         for dx in bx0..bx1 {
             // Inverse-map the destination pixel center into the source sprite.
             let rx = (dx as f64 + 0.5 - target.0) / wide;
-            let ry = (dy as f64 + 0.5 - target.1) / press;
-            let sx = (rx * cos + ry * sin + pivot.0).floor();
-            let sy = (-rx * sin + ry * cos + pivot.1).floor();
-            if sx < x0 as f64 || sy < y0 as f64 || sx > x1 as f64 || sy > y1 as f64 {
+            let sx = rx * cos + across + pivot.0;
+            let sy = -rx * sin + down + pivot.1;
+            if !columns.contains(&sx) || !rows.contains(&sy) {
                 continue;
             }
             let pixel = src.pixels[sy as usize * w + sx as usize];
@@ -653,19 +655,23 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
 fn blit_shrunk(src: &Canvas, dst: &mut Canvas, size: f64) {
     let size = size.clamp(0.05, 1.0);
     let (cx, cy) = (FEET_X, FEET_Y - 30.0);
-    let from = |v: f64, c: f64| (c + (v + 0.5 - c) / size).floor();
+    let from = |v: usize, c: f64, end: usize| {
+        let at = (c + (v as f64 + 0.5 - c) / size).floor();
+        (0.0..end as f64).contains(&at).then_some(at as usize)
+    };
+    let columns = (0..dst.width).filter_map(|x| Some((x, from(x, cx, src.width)?)));
+    let columns: Vec<_> = columns.collect();
     for y in 0..dst.height {
-        let sy = from(y as f64, cy);
-        if sy < 0.0 || sy >= src.height as f64 {
+        let Some(sy) = from(y, cy, src.height) else {
+            continue;
+        };
+        // Most of the canvas is empty.
+        let row = &src.pixels[sy * src.width..][..src.width];
+        if row.iter().all(|pixel| pixel >> 24 == 0) {
             continue;
         }
-        let row = sy as usize * src.width;
-        for x in 0..dst.width {
-            let sx = from(x as f64, cx);
-            if sx < 0.0 || sx >= src.width as f64 {
-                continue;
-            }
-            let pixel = src.pixels[row + sx as usize];
+        for &(x, sx) in &columns {
+            let pixel = row[sx];
             if pixel >> 24 != 0 {
                 dst.over_premultiplied(x, y, pixel);
             }
