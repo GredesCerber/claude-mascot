@@ -48,6 +48,7 @@ pub(super) struct Tracks {
     pub mood: &'static [(f64, Mood, Mood)],
     /// Moments of a blink.
     pub blinks: &'static [f64],
+    /// Up to 1 it climbs, from 1 to 2 it runs off.
     pub soot: Track,
     /// Share of the breathing: 0 is a held breath.
     pub breath: Track,
@@ -121,7 +122,7 @@ pub(super) struct Act {
 /// How far the body gets while one pair of legs swings, about.
 const PACE: f64 = 8.0;
 /// Swings a second at most: more cannot be seen.
-const QUICK: f64 = 12.0;
+const QUICK: f64 = 15.0;
 /// The part of a swing between the two feet of a pair.
 const TRAIL: f64 = 0.12;
 
