@@ -484,7 +484,6 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
         State::Run | State::Chase if !p.dragging => {
             pose.feet = crate::render::run_feet(p).map(|(x, y)| Vec2::new(x, y));
         }
-        State::Peek => pose.cheeks = 1.0,
         _ => {}
     }
     pose

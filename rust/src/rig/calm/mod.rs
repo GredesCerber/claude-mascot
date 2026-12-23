@@ -15,6 +15,7 @@ mod dance;
 mod desk;
 mod happy;
 mod look;
+mod peek;
 mod stretch;
 #[cfg(test)]
 mod tests;
@@ -57,6 +58,7 @@ fn told(state: State) -> Option<&'static Calm> {
         State::Stretch => &stretch::STRETCH,
         State::LookAround => &look::LOOK,
         State::Happy => &happy::HAPPY,
+        State::Peek => &peek::PEEK,
         _ => return None,
     })
 }
@@ -109,7 +111,10 @@ pub(in crate::rig) fn pose(p: &Pet) -> Option<Pose> {
 /// What any pose gets on top: the gaze, blinks, a pat on the head.
 fn finish(p: &Pet, pose: &mut Pose) {
     let wide = pose.open;
-    attend(p, pose);
+    if p.state != State::Happy {
+        // Whoever is petted has no eyes for anything else.
+        attend(p, pose);
+    }
     if wide > 1.1 {
         // Nobody blinks in the middle of a surprise.
         pose.open = wide;

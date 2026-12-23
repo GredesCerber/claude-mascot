@@ -260,6 +260,17 @@ fn doze(tick: usize, p: &mut Pet, w: &mut World) {
     }
 }
 
+/// At the corner of a window with a film, as the engine places the pet.
+fn watch(tick: usize, p: &mut Pet, w: &mut World) {
+    if tick == 0 {
+        p.surface = Some(0);
+        w.video_window = Some(7);
+    } else if at(tick, 0.5) {
+        p.state = State::Peek;
+        p.state_time = 0.0;
+    }
+}
+
 fn climb_script(tick: usize, p: &mut Pet, w: &mut World) {
     if at(tick, 0.3) {
         p.command(Command::Climb, w);
@@ -386,6 +397,22 @@ fn clips() -> Vec<Clip> {
                 p.pet();
             }
         }),
+        Clip {
+            window: Some(Rect::new(984.0, FLOOR - 60.0, 260.0, 60.0)),
+            start: Vec2::new(960.0, FLOOR - 60.0),
+            ..act("peek-front", 9.2, |tick, p, w| {
+                p.show_variant(Some(0));
+                watch(tick, p, w);
+            })
+        },
+        Clip {
+            window: Some(Rect::new(676.0, FLOOR - 60.0, 260.0, 60.0)),
+            start: Vec2::new(960.0, FLOOR - 60.0),
+            ..act("peek-secret", 9.2, |tick, p, w| {
+                p.show_variant(Some(1));
+                watch(tick, p, w);
+            })
+        },
         Clip {
             name: "idle",
             seconds: 6.0,

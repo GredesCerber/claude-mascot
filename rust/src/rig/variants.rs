@@ -16,6 +16,8 @@ pub(crate) enum Action {
     Look,
     /// Being petted.
     Happy,
+    /// Watching a film from the rim of its window.
+    Peek,
     /// Out of sleep, whatever comes next.
     Wake,
 }

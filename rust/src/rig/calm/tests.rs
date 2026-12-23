@@ -2,18 +2,19 @@
 use super::super::super::*;
 use super::{clock, told};
 use crate::engine::{Command, Skin};
-use crate::render::{Canvas, HEIGHT, WIDTH};
+use crate::render::{Canvas, Renderer, FEET_Y, HEIGHT, WIDTH};
 use crate::World;
 
 const FLOOR: f64 = 1040.0;
 const STEP: f64 = 1.0 / 240.0;
-const TOLD: [State; 6] = [
+const TOLD: [State; 7] = [
     State::Dance,
     State::Wave,
     State::Laptop,
     State::Stretch,
     State::LookAround,
     State::Happy,
+    State::Peek,
 ];
 
 /// The way a pet gets into the state.
@@ -33,6 +34,8 @@ fn start(p: &mut Pet, state: State, w: &World) {
 fn world() -> World {
     World {
         cursor: Vec2::new(-5000.0, -5000.0),
+        // Its window is not there: nobody goes to see the film by itself.
+        video_window: Some(7),
         ..World::default()
     }
 }
@@ -178,7 +181,7 @@ fn every_picture_mirrors_and_stays_on_the_canvas() {
                 let edge = y == 0 || y == HEIGHT - 1;
                 let empty = a[0] == 0 && a[WIDTH - 1] == 0 && (!edge || a.iter().all(|v| *v == 0));
                 assert!(empty, "{state:?} {way} {tick} touches the border");
-                let below = y >= crate::render::FEET_Y as usize && a.iter().any(|v| *v != 0);
+                let below = y >= FEET_Y as usize && a.iter().any(|v| *v != 0);
                 assert!(!below, "{state:?} {way} {tick} is in the floor at {y}");
             }
         }
@@ -259,6 +262,7 @@ fn no_way_twice_in_a_row() {
 /// A sleeper of this depth of sleep, and the world it is in.
 fn sleeper(id: u64, way: usize) -> (Pet, World) {
     let mut w = world();
+    w.video_window = None;
     w.idle_seconds = 900.0;
     let mut p = pet(id);
     p.show_variant(Some(way));
@@ -367,6 +371,57 @@ fn a_glance_fits_any_time_and_yields_to_what_the_pet_looks_at() {
                 }
                 assert!(away > 2.0, "{way} {given}: {away}");
             }
+        }
+    }
+}
+
+/// A command to sit ends a dance on the beat it is on, never on an old one.
+#[test]
+fn a_dancer_sits_down_from_the_last_beat_onto_planted_paws() {
+    let w = world();
+    let mut renderer = Renderer::new().unwrap();
+    for way in 0..3 {
+        for (scale, side, beat) in [
+            (0.75, -1.0, 1.05),
+            (1.0, 1.0, 1.3),
+            (1.0, -1.0, 1.6),
+            (3.0, 1.0, 1.8),
+        ] {
+            let mut p = pet(1);
+            p.show_variant(Some(way));
+            p.display_scale = scale;
+            p.facing = side;
+            p.command(Command::Dance, &w);
+            for _ in 0..(beat / STEP) as usize {
+                p.update(STEP, &w);
+            }
+            let before = renderer.frame_scaled(&p, false, scale).pixels.clone();
+            p.command(Command::Sit, &w);
+            assert_eq!(p.state, State::Sit, "the command is immediate");
+            let first = renderer.frame_scaled(&p, false, scale);
+            assert!(first.pixels == before, "{way} popped at {beat}");
+            let top = |c: &Canvas| c.pixels.iter().position(|&v| v != 0).unwrap() / c.width;
+            let mut last = top(first);
+            for picture in 1..=16 {
+                for _ in 0..5 {
+                    p.update(STEP, &w);
+                }
+                let frame = renderer.frame_scaled(&p, false, scale);
+                let next = top(frame);
+                assert!(
+                    next.abs_diff(last) as f64 <= 10.0 * scale + 1.0,
+                    "{way} at {beat}: {last} -> {next}"
+                );
+                last = next;
+                let floor = ((FEET_Y * scale).ceil() as usize - 1) * frame.width;
+                let planted = frame.pixels[floor..floor + frame.width]
+                    .iter()
+                    .any(|&v| v != 0);
+                assert!(planted || picture < 11, "{way} at {beat}: {picture}");
+            }
+            // Up and down once more: a seat like any other.
+            let settled = pose(&p);
+            assert!(settled.y < -8.0, "{settled:?}");
         }
     }
 }
