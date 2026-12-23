@@ -395,10 +395,7 @@ fn pose(cue: &Cue) -> Pose {
                 (7.2, -17.0, Both), (7.5, 0.0, Both)]);
             act.x += thrown;
             act.lean -= 0.3 * hold(t, SNAP, SNAP + 0.55, 0.1);
-            act.stride(
-                (7.2 + slow, 7.5 + slow),
-                (act.x - thrown - 17.0, act.x - thrown),
-            );
+            act.stride((7.2, 7.5), (act.x - thrown - 17.0, act.x - thrown));
             grip *= 1.0 - hold(t, SNAP - 0.01, 7.62, 0.06);
             for side in [0, 1] {
                 act.up[side] += 22.0 * hold(t, SNAP, SNAP + 0.5, 0.1);
