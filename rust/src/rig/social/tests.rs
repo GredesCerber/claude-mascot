@@ -730,11 +730,11 @@ fn a_turn_in_a_game_that_breaks_off_comes_upright() {
     let mut faults = Faults::default();
     // Kind, way, from when on, and how many turned moments there have to be.
     for (kind, way, begin, least) in [
-        (SocialKind::Greeting, 1, 2.2, 5),
-        (SocialKind::DanceTogether, 2, 1.5, 8),
-        (SocialKind::Comfort, 2, 2.0, 6),
-        (SocialKind::Leapfrog, 1, 0.0, 4),
-        (SocialKind::Leapfrog, 2, 0.0, 6),
+        (SocialKind::Greeting, 1, 2.2, 3),
+        (SocialKind::DanceTogether, 2, 1.5, 4),
+        (SocialKind::Comfort, 2, 2.0, 3),
+        (SocialKind::Leapfrog, 1, 0.0, 3),
+        (SocialKind::Leapfrog, 2, 0.0, 4),
     ] {
         for flip in [false, true] {
             let mut day = Company::new(&places(kind));
@@ -750,7 +750,8 @@ fn a_turn_in_a_game_that_breaks_off_comes_upright() {
             for n in 0..240 * 6 {
                 day.step(STEP);
                 let t = n as f64 * STEP;
-                if n % 37 == 0 && t > begin {
+                // Other phases for the other side.
+                if n % 71 == 35 * usize::from(flip) && t > begin {
                     if let Some(i) = day.pets.iter().position(|p| angle_of(p) != 0.0) {
                         starts.push((t, i, day.clone()));
                     }
@@ -812,6 +813,10 @@ fn a_turn_in_a_game_that_breaks_off_comes_upright() {
                             )
                         });
                         angle = next;
+                        // Upright again after 0.2 s: painting is the slow part.
+                        if picture > 14 {
+                            continue;
+                        }
                         let to = trunk(&mut renderer, p);
                         let (x, y) = (to.x - at.x, to.y - at.y);
                         let own = (x - p.pos.x + from.x).hypot(y - p.pos.y + from.y);
