@@ -229,14 +229,15 @@ impl ContactCoordinator {
                         }
                     } else if hit.penetration > 0.0 {
                         let deep = (hit.penetration - 0.05).max(0.0);
-                        let deep = if vertical {
+                        // On a head it stands at once; in the air there is time.
+                        let deep = if vertical && (a.supported || b.supported) {
                             deep
                         } else {
                             deep.min(PART.max(1.2 * normal_speed.abs()) * dt)
                         };
-                        let (inv_a, inv_b) = if undisturbed(a, b, world) {
+                        let (inv_a, inv_b) = if undisturbed(a, b, &bodies, world) {
                             (0.0, 1.0)
-                        } else if undisturbed(b, a, world) {
+                        } else if undisturbed(b, a, &bodies, world) {
                             (1.0, 0.0)
                         } else {
                             (inv_a, inv_b)
@@ -271,7 +272,7 @@ impl ContactCoordinator {
                             (b, a, pb, pa)
                         };
                         if upper.loose && !upper.supported {
-                            let (side, room) = way_off(upper, lower, world);
+                            let (side, room) = way_off(upper, lower, &bodies, world);
                             top.vel.x = side * upper.vel.x.abs().max(SLIDE * upper.scale.sqrt());
                             // It needs a gap: they pass each other. Whoever
                             // rests only gives way if there is no other.
@@ -468,27 +469,38 @@ fn rests(state: State) -> bool {
     matches!(state, State::Sit | State::Sleep)
 }
 
-/// Whether there is room for one body beside the other.
-fn fits(body: Body, other: Body, side: f64, world: &World) -> bool {
+type Bodies = [Option<Body>; CAP];
+
+/// Whether there is room for one body beside the other: no wall, and nobody
+/// who stands there. Between two friends it would push without end.
+fn fits(body: Body, other: Body, side: f64, all: &Bodies, world: &World) -> bool {
     let x = other.pos.x + side * HALF_WIDTH * (body.scale + other.scale);
     let half = HALF_WIDTH * body.scale;
-    world.work_areas.iter().any(|area| {
-        x - half >= area.x - 1.0
-            && x + half <= area.right() + 1.0
-            && (area.y..=area.bottom() + 1.0).contains(&body.pos.y)
-    })
+    let taken = all.iter().flatten().any(|c| {
+        let near = HALF_WIDTH * (c.scale + body.scale) - ARMS * c.scale.min(body.scale);
+        c.id != body.id
+            && c.id != other.id
+            && (c.pos.x - x).abs() < near
+            && (c.pos.y - other.pos.y).abs() < HALF_HEIGHT * c.scale.min(other.scale)
+    });
+    !taken
+        && world.work_areas.iter().any(|area| {
+            x - half >= area.x - 1.0
+                && x + half <= area.right() + 1.0
+                && (area.y..=area.bottom() + 1.0).contains(&body.pos.y)
+        })
 }
 
 /// Whether `body` lies or sits there while `other` comes down beside it, and
 /// has room to do so: then the whole way is up to that one.
-fn undisturbed(body: Body, other: Body, world: &World) -> bool {
+fn undisturbed(body: Body, other: Body, all: &Bodies, world: &World) -> bool {
     let side = (other.pos.x - body.pos.x).signum();
-    rests(body.state) && body.supported && other.loose && fits(other, body, side, world)
+    rests(body.state) && body.supported && other.loose && fits(other, body, side, all, world)
 }
 
 /// Where a body goes that lies on another one: on the way it already has, or
 /// to the nearer side, unless there is a wall. And whether it fits in there.
-fn way_off(upper: Body, lower: Body, world: &World) -> (f64, bool) {
+fn way_off(upper: Body, lower: Body, all: &Bodies, world: &World) -> (f64, bool) {
     let dx = upper.pos.x - lower.pos.x;
     let side = if upper.vel.x.abs() >= 40.0 {
         upper.vel.x.signum()
@@ -499,9 +511,9 @@ fn way_off(upper: Body, lower: Body, world: &World) -> (f64, bool) {
     } else {
         -1.0
     };
-    if fits(upper, lower, side, world) {
+    if fits(upper, lower, side, all, world) {
         (side, true)
-    } else if fits(upper, lower, -side, world) {
+    } else if fits(upper, lower, -side, all, world) {
         (-side, true)
     } else {
         (side, false)

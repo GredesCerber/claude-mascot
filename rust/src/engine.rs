@@ -16,6 +16,7 @@ pub(crate) use climb_runtime::{ClimbFinish, FLOURISH, GRIP, PULL, SALTO, VAULT};
 #[path = "engine_impact.rs"]
 mod impact_runtime;
 pub use impact_runtime::Knock;
+pub(crate) use impact_runtime::MAX_SPIN;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
@@ -2384,6 +2385,9 @@ impl Pet {
             return;
         }
         self.pos.x = next;
+        if self.surface.is_none() && self.ui_surface.is_none() {
+            self.pos.y = self.floor_y(world);
+        }
         if dx.abs() <= speed * dt {
             self.attach_manual_climb(goal, index);
         }
