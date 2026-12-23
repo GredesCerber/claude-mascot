@@ -53,16 +53,19 @@ pub fn tidy(updates: &Path, now: SystemTime, in_use: &dyn Fn(u32) -> bool) -> Ti
         })
         .filter_map(|e| Stage::read(e.path()))
         .collect();
-    stages.sort_by(|a, b| b.changed.cmp(&a.changed));
+    stages.sort_by_key(|stage| std::cmp::Reverse(stage.changed));
     let source = stages.iter().position(Stage::has_worked);
-    for (age, stage) in stages.iter().enumerate() {
+    let mut with_logs = 0;
+    for (i, stage) in stages.iter().enumerate() {
+        with_logs += usize::from(LOGS.iter().any(|log| stage.has(log)));
         // A time in the future is no age.
         if now
             .duration_since(stage.changed)
             .is_ok_and(|rest| rest >= REST)
         {
             let keep = |file: &str| {
-                age < LOGS_KEPT && LOGS.contains(&file) || source == Some(age) && file == PACKAGE
+                with_logs <= LOGS_KEPT && LOGS.contains(&file)
+                    || source == Some(i) && file == PACKAGE
             };
             stage.clear(&keep, &mut done);
         }
