@@ -28,6 +28,8 @@ pub mod settings;
 pub mod social;
 pub mod timing;
 #[cfg(windows)]
+pub mod tray;
+#[cfg(windows)]
 pub mod update;
 #[cfg(windows)]
 pub mod update_apply;

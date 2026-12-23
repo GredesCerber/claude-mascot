@@ -398,7 +398,7 @@ fn placement_checks(monitors: &[claude_mascot::displays::Monitor]) -> Vec<serde_
     use claude_mascot::platform::{placed_window, NativeHost};
     use claude_mascot::render::{HEIGHT, WIDTH};
     let blank = vec![0u32; WIDTH * HEIGHT];
-    let mut host = match NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32, false) {
+    let mut host = match NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32) {
         Ok(host) => host,
         Err(e) => return vec![serde_json::json!({"pass":false,"error":e})],
     };
@@ -809,8 +809,9 @@ mod native {
     use claude_mascot::update::{UpdateEvent, UpdateService};
     use claude_mascot::{
         engine::Command,
-        platform::{self, InputEvent, InstanceGuard, MenuState, NativeHost},
+        platform::{self, InputEvent, MenuState, NativeHost},
         settings,
+        tray::{self, TrayEvent, TrayHost},
     };
     use std::time::{Duration, Instant};
     fn update_dialog(text: &str, question: bool) -> bool {
@@ -916,15 +917,53 @@ mod native {
             auto_install_updates: settings.auto_install_updates,
         }
     }
-    fn host(settings: &Settings, tray: bool) -> Result<NativeHost, String> {
+    fn menu_state(settings: &Settings, pet: &Pet, autostart: bool) -> MenuState {
+        MenuState {
+            auto_updates: settings.auto_updates,
+            auto_install_updates: settings.auto_install_updates,
+            selected_action: match pet.state {
+                claude_mascot::engine::State::Sit => 2,
+                claude_mascot::engine::State::Sleep => 3,
+                claude_mascot::engine::State::Climb => 4,
+                claude_mascot::engine::State::Dance => 72,
+                claude_mascot::engine::State::Wave => 73,
+                claude_mascot::engine::State::Laptop => 74,
+                claude_mascot::engine::State::Stretch => 75,
+                claude_mascot::engine::State::LookAround => 76,
+                claude_mascot::engine::State::Activity => {
+                    pet.activity.map_or(1, |id| 100 + id.0 as u16)
+                }
+                _ if pet.chase => 5,
+                _ => 1,
+            },
+            paused: settings.paused,
+            hide_fullscreen: settings.hide_fullscreen,
+            autostart,
+            chase: pet.chase,
+            scale: settings.scale,
+            target_fps: settings.target_fps,
+            show_bubbles: settings.show_bubbles,
+            social_enabled: settings.social_enabled,
+            auto_activities: settings.auto_activities,
+            auto_reactions: settings.auto_reactions,
+            desktop_perches: settings.desktop_perches,
+            personal_space_min: settings.personal_space_min,
+            personal_space_max: settings.personal_space_max,
+            body_color: pet.body_color,
+            satisfaction: pet.satisfaction.clamp(0.0, 100.0).round() as u8,
+        }
+    }
+    fn tray_tooltip() -> &'static str {
+        claude_mascot::language::text("Claude · Desktop pet", "Клод — питомец рабочего стола")
+    }
+    fn host(settings: &Settings) -> Result<NativeHost, String> {
         NativeHost::new(
             "Claude Mascot Rust",
             (WIDTH as f64 * settings.scale).round() as i32,
             (HEIGHT as f64 * settings.scale).round() as i32,
-            tray,
         )
     }
-    fn spawn(mut pet: Pet, settings: &Settings, tray: bool) -> Result<Entry, String> {
+    fn spawn(mut pet: Pet, settings: &Settings) -> Result<Entry, String> {
         static SESSION_SPEECH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
         let speech_seed = SESSION_SPEECH.get_or_init(|| {
             std::time::SystemTime::now()
@@ -940,7 +979,7 @@ mod native {
         settings.apply_behavior(&mut pet);
         Ok(Entry {
             pet,
-            host: host(settings, tray)?,
+            host: host(settings)?,
             drag: None,
         })
     }
@@ -951,7 +990,8 @@ mod native {
         } else {
             "Local\\ClaudeMascotRust-v1".to_owned()
         };
-        let Some(_instance) = InstanceGuard::acquire(&instance_name)? else {
+        // A second start is a request to see the pets of the running copy.
+        let Some(_instance) = tray::acquire_or_show(&instance_name, Duration::from_secs(2))? else {
             return Ok(());
         };
         let mut settings = Settings::load(&o.config)?;
@@ -993,6 +1033,7 @@ mod native {
         let mut update_was_automatic = false;
         let mut pending_update = None;
         let mut declined_update: Option<String> = None;
+        let tray = TrayHost::new(&instance_name, tray_tooltip())?;
         let roster = settings.startup_pets(o.pets_explicit.then_some(o.pets));
         let mut entries = Vec::with_capacity(roster.len());
         let positions = claude_mascot::company::positions(area, settings.scale, roster.len());
@@ -1000,7 +1041,6 @@ mod native {
             let mut entry = spawn(
                 Pet::new(saved.id, Skin::Claude, positions[index]),
                 &settings,
-                index == 0,
             )?;
             entry.pet.body_color = saved.color;
             if o.inspect {
@@ -1169,6 +1209,15 @@ mod native {
                 }
             }
             let mut commands = Vec::new();
+            let mut show_pets = false;
+            // The tray menu is the menu of the first pet.
+            for event in tray.take_events() {
+                match event {
+                    TrayEvent::Command(id) => commands.push((0, id)),
+                    TrayEvent::ShowPets => show_pets = true,
+                    TrayEvent::Quit => commands.push((0, 31)),
+                }
+            }
             for (i, e) in entries.iter_mut().enumerate() {
                 for input in e.host.take_events() {
                     match input {
@@ -1221,6 +1270,7 @@ mod native {
             let mut language_changed = false;
             let mut distinct_colors = false;
             let mut load_company = None;
+            let mut return_all = false;
             if let Some(panel) = preferences.as_mut() {
                 use claude_mascot::preferences::PreferencesEvent::*;
                 for event in panel.poll() {
@@ -1344,28 +1394,7 @@ mod native {
                                 save = true;
                             }
                         }
-                        ReturnAll => {
-                            let area = world.area_at(world.cursor);
-                            let positions = claude_mascot::company::positions(
-                                area,
-                                settings.scale,
-                                entries.len(),
-                            );
-                            for (entry, position) in entries.iter_mut().zip(positions) {
-                                entry.drag = None;
-                                entry.pet.drag_to(position);
-                                entry.pet.release(Vec2::default());
-                            }
-                            // Rescue is a relocation, not a swept physical impact.
-                            contacts = claude_mascot::contacts::ContactCoordinator::new();
-                            social = claude_mascot::social::SocialCoordinator::new();
-                            social.enabled = settings.social_enabled;
-                            social.frequency = settings.effective_frequencies().social;
-                            behavior = BehaviorCoordinator::new(behavior_settings(
-                                settings.personal_space_min,
-                                settings.personal_space_max,
-                            ));
-                        }
+                        ReturnAll => return_all = true,
                         ToggleUiPerches(value) => {
                             settings.ui_perches = value;
                             ui_perches.set_enabled(value);
@@ -1432,6 +1461,49 @@ mod native {
                         ResetColor => commands.push((selected, 180)),
                         RunAction(action) => commands.push((selected, action)),
                     }
+                }
+            }
+            if show_pets && settings.paused {
+                settings.paused = false;
+                save = true;
+            }
+            if return_all || show_pets {
+                let mut lost: Vec<_> = entries
+                    .iter_mut()
+                    .filter(|e| {
+                        return_all
+                            || !claude_mascot::company::within_reach(
+                                &world.work_areas,
+                                e.pet.pos,
+                                settings.scale,
+                            )
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    let positions = claude_mascot::company::positions(
+                        world.area_at(world.cursor),
+                        settings.scale,
+                        lost.len(),
+                    );
+                    for (entry, position) in lost.iter_mut().zip(positions) {
+                        entry.drag = None;
+                        entry.pet.drag_to(position);
+                        entry.pet.release(Vec2::default());
+                    }
+                    // Rescue is a relocation, not a swept physical impact.
+                    contacts = claude_mascot::contacts::ContactCoordinator::new();
+                    social = claude_mascot::social::SocialCoordinator::new();
+                    social.enabled = settings.social_enabled;
+                    social.frequency = settings.effective_frequencies().social;
+                    behavior = BehaviorCoordinator::new(behavior_settings(
+                        settings.personal_space_min,
+                        settings.personal_space_max,
+                    ));
+                }
+            }
+            if show_pets {
+                for e in entries.iter_mut().filter(|e| e.drag.is_none()) {
+                    e.pet.command(Command::Wave, &world);
                 }
             }
             let friend_count = entries.len();
@@ -1641,7 +1713,6 @@ mod native {
                     let mut entry = spawn(
                         Pet::new(saved.id, Skin::Claude, positions[index]),
                         &settings,
-                        false,
                     )?;
                     entry.pet.body_color = saved.color;
                     if o.inspect {
@@ -1650,10 +1721,6 @@ mod native {
                     replacement.push(entry);
                 }
                 entries = replacement;
-                entries[0].host = host(&settings, true)?;
-                if o.inspect {
-                    entries[0].host.expose_for_inspection()?;
-                }
                 selected_pet_id = entries[0].pet.id;
                 next_id = entries.iter().map(|e| e.pet.id).max().unwrap_or(0) + 1;
                 settings.pet_names = company.names;
@@ -1678,24 +1745,11 @@ mod native {
             }
             remove.sort_unstable();
             remove.dedup();
-            let removed_tray = remove.contains(&0);
             for i in remove.into_iter().rev() {
                 entries.remove(i);
             }
             if entries.is_empty() {
                 break;
-            }
-            if removed_tray {
-                for (i, e) in entries.iter_mut().enumerate() {
-                    e.host = host(&settings, i == 0)?;
-                    if o.inspect {
-                        e.host.expose_for_inspection()?;
-                    }
-                    e.drag = None;
-                    if e.pet.dragging {
-                        e.pet.release(Vec2::default());
-                    }
-                }
             }
             if rebuild {
                 for e in &mut entries {
@@ -1725,7 +1779,6 @@ mod native {
                             ),
                         ),
                         &settings,
-                        false,
                     )?);
                     let color = claude_mascot::palette::unused_color(
                         entries[..entries.len() - 1]
@@ -1755,7 +1808,7 @@ mod native {
                 // Rebuild labels only after dispatch has finished, never from
                 // inside the combo box callback. Leave the simulation running.
                 preferences = None;
-                entries[0].host.refresh_tray_language();
+                tray.set_tooltip(tray_tooltip());
                 for e in &mut entries {
                     e.pet.bubble = None;
                 }
@@ -1875,41 +1928,10 @@ mod native {
             } else {
                 last_drag_frame = None;
             }
+            tray.set_menu_state(menu_state(&settings, &entries[0].pet, autostart));
             for e in &mut entries {
-                e.host.set_menu_state(MenuState {
-                    auto_updates: settings.auto_updates,
-                    auto_install_updates: settings.auto_install_updates,
-                    selected_action: match e.pet.state {
-                        claude_mascot::engine::State::Sit => 2,
-                        claude_mascot::engine::State::Sleep => 3,
-                        claude_mascot::engine::State::Climb => 4,
-                        claude_mascot::engine::State::Dance => 72,
-                        claude_mascot::engine::State::Wave => 73,
-                        claude_mascot::engine::State::Laptop => 74,
-                        claude_mascot::engine::State::Stretch => 75,
-                        claude_mascot::engine::State::LookAround => 76,
-                        claude_mascot::engine::State::Activity => {
-                            e.pet.activity.map_or(1, |id| 100 + id.0 as u16)
-                        }
-                        _ if e.pet.chase => 5,
-                        _ => 1,
-                    },
-                    paused: settings.paused,
-                    hide_fullscreen: settings.hide_fullscreen,
-                    autostart,
-                    chase: e.pet.chase,
-                    scale: settings.scale,
-                    target_fps: settings.target_fps,
-                    show_bubbles: settings.show_bubbles,
-                    social_enabled: settings.social_enabled,
-                    auto_activities: settings.auto_activities,
-                    auto_reactions: settings.auto_reactions,
-                    desktop_perches: settings.desktop_perches,
-                    personal_space_min: settings.personal_space_min,
-                    personal_space_max: settings.personal_space_max,
-                    body_color: e.pet.body_color,
-                    satisfaction: e.pet.satisfaction.clamp(0.0, 100.0).round() as u8,
-                });
+                e.host
+                    .set_menu_state(menu_state(&settings, &e.pet, autostart));
                 e.host.set_visible(!hidden);
                 if hidden {
                     e.pet.note_desktop_hidden();

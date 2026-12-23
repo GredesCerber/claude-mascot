@@ -36,6 +36,11 @@ pub fn spawn_position(area: Rect, cursor_x: f64, scale: f64) -> Vec2 {
 fn row_height(scale: f64) -> f64 {
     (60.0 * scale).max(55.0 * scale + 8.0)
 }
+/// Can the user see and reach a pet that stands here? The middle of its body decides.
+pub fn within_reach(areas: &[Rect], feet: Vec2, scale: f64) -> bool {
+    let middle = Vec2::new(feet.x, feet.y - 20.0 * scale);
+    areas.iter().any(|area| area.contains(middle))
+}
 /// Arrange up to eight pets without body contacts when the work area permits.
 pub fn positions(area: Rect, scale: f64, count: usize) -> Vec<Vec2> {
     let count = count.min(8);
@@ -63,6 +68,30 @@ pub fn positions(area: Rect, scale: f64, count: usize) -> Vec<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pet_is_within_reach_while_its_middle_is_on_some_monitor() {
+        let areas = [
+            Rect::new(0., 0., 1920., 1040.),
+            Rect::new(1920., -200., 1280., 984.),
+        ];
+        for (x, y, scale, reach) in [
+            (500., 1040., 1., true),  // on the taskbar
+            (500., 1200., 1., false), // below the screen
+            (500., 0., 1., false),    // on the edge of a maximized window
+            (500., 25., 1., true),
+            (500., 25., 2., false),
+            (-5., 500., 1., false),
+            (2000., -100., 1., true),
+            (2000., 900., 1., false),
+        ] {
+            assert_eq!(
+                within_reach(&areas, Vec2::new(x, y), scale),
+                reach,
+                "{x} {y} {scale}"
+            );
+        }
+        assert!(!within_reach(&[], Vec2::default(), 1.));
+    }
     #[test]
     fn names_fill_gaps_without_reusing_identity_or_overwriting_custom_names() {
         assert_eq!(available_name([(28, None), (30, None)]), "Claude #1");

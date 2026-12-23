@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::mem::{size_of, size_of_val, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
 };
 use windows_sys::Win32::Foundation::*;
@@ -20,15 +20,13 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const CLASS_NAME: &[u16] = &[
     99, 108, 97, 117, 100, 101, 45, 109, 97, 115, 99, 111, 116, 45, 110, 97, 116, 105, 118, 101, 0,
 ];
-const TRAY_MESSAGE: u32 = WM_APP + 23;
 pub const RESUME_COMMAND_ID: u16 = 40;
-const TRAY_ICON: &[u8] = include_bytes!("../assets/claude-icon.ico");
+const APPLICATION_ICON: &[u8] = include_bytes!("../assets/claude-icon.ico");
 // Always return to the frame loop even if mouse input keeps arriving faster
 // than it can be dispatched. The next iteration resumes draining the queue.
 const MAX_MESSAGES_PER_PUMP: usize = 256;
@@ -146,11 +144,7 @@ struct HostState {
     dragging: AtomicBool,
     visible: AtomicBool,
     hwnd: HWND,
-    tray: bool,
-    tray_id: u32,
-    tray_icon: HICON,
 }
-static NEXT_TRAY_ID: AtomicU32 = AtomicU32::new(1);
 static CLASS: OnceLock<Result<(), String>> = OnceLock::new();
 
 pub struct NativeHost {
@@ -182,7 +176,7 @@ impl NativeHost {
         // storage remain valid until this synchronous OS dialog returns.
         (unsafe { ChooseColorW(&mut dialog) } != 0).then(|| convert(dialog.rgbResult))
     }
-    pub fn new(title: &str, width: i32, height: i32, tray: bool) -> Result<Self, String> {
+    pub fn new(title: &str, width: i32, height: i32) -> Result<Self, String> {
         ensure_class()?;
         if width <= 0 || height <= 0 {
             return Err("window dimensions must be positive".into());
@@ -193,9 +187,6 @@ impl NativeHost {
             dragging: AtomicBool::new(false),
             visible: AtomicBool::new(false),
             hwnd: null_mut(),
-            tray,
-            tray_id: NEXT_TRAY_ID.fetch_add(1, Ordering::Relaxed),
-            tray_icon: null_mut(),
         });
         let hinst = unsafe { GetModuleHandleW(null()) };
         if hinst.is_null() {
@@ -222,21 +213,14 @@ impl NativeHost {
             return Err(last_error("CreateWindowExW"));
         }
         state.hwnd = hwnd;
-        let mut host = Self {
+        Ok(Self {
             state,
             dc: null_mut(),
             bitmap: null_mut(),
             old_bitmap: null_mut(),
             dib: null_mut(),
             dib_size: (0, 0),
-        };
-        if tray {
-            if let Err(e) = host.add_tray() {
-                drop(host);
-                return Err(e);
-            }
-        }
-        Ok(host)
+        })
     }
 
     pub fn hwnd(&self) -> HWND {
@@ -458,53 +442,6 @@ impl NativeHost {
         Ok(())
     }
 
-    pub fn refresh_tray_language(&self) {
-        if self.state.tray_icon.is_null() {
-            return;
-        }
-        let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
-        data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-        data.hWnd = self.state.hwnd;
-        data.uID = self.state.tray_id;
-        data.uFlags = NIF_TIP;
-        let tip = wide(crate::language::text(
-            "Claude · Desktop pet",
-            "Клод — питомец рабочего стола",
-        ));
-        let n = tip.len().min(data.szTip.len());
-        data.szTip[..n].copy_from_slice(&tip[..n]);
-        unsafe {
-            Shell_NotifyIconW(NIM_MODIFY, &data);
-        }
-    }
-    fn add_tray(&mut self) -> Result<(), String> {
-        let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
-        data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-        data.hWnd = self.state.hwnd;
-        data.uID = self.state.tray_id;
-        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-        data.uCallbackMessage = TRAY_MESSAGE;
-        let icon = unsafe { tray_icon_from_ico(TRAY_ICON) };
-        if icon.is_null() {
-            return Err("embedded tray icon could not be decoded".into());
-        }
-        data.hIcon = icon;
-        let tip = wide(crate::language::text(
-            "Claude · Desktop pet",
-            "Клод — питомец рабочего стола",
-        ));
-        let n = tip.len().min(data.szTip.len());
-        data.szTip[..n].copy_from_slice(&tip[..n]);
-        if unsafe { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
-            unsafe { DestroyIcon(icon) };
-            Err(last_error("Shell_NotifyIconW(NIM_ADD)"))
-        } else {
-            // The host owns this icon until it removes the tray entry.
-            self.state.tray_icon = icon;
-            Ok(())
-        }
-    }
-
     pub fn pump() -> bool {
         unsafe {
             let mut msg: MSG = zeroed();
@@ -600,17 +537,6 @@ fn enqueue_pointer_move(events: &mut Vec<InputEvent>, point: Vec2) {
 impl Drop for NativeHost {
     fn drop(&mut self) {
         unsafe {
-            if self.state.tray {
-                let mut data: NOTIFYICONDATAW = zeroed();
-                data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-                data.hWnd = self.state.hwnd;
-                data.uID = self.state.tray_id;
-                Shell_NotifyIconW(NIM_DELETE, &data);
-            }
-            if !self.state.tray_icon.is_null() {
-                DestroyIcon(self.state.tray_icon);
-                self.state.tray_icon = null_mut();
-            }
             if !self.dc.is_null() {
                 if !self.old_bitmap.is_null() {
                     SelectObject(self.dc, self.old_bitmap);
@@ -636,14 +562,9 @@ fn wait_millis_ceil(duration: std::time::Duration) -> u32 {
         .min(u32::MAX as u128) as u32
 }
 
-#[cfg(windows)]
-unsafe fn tray_icon_from_ico(ico: &[u8]) -> HICON {
-    icon_from_ico(ico, 32)
-}
-
 /// Returns an owned icon; the caller must destroy it after its window closes.
 pub(crate) unsafe fn application_icon(size: i32) -> HICON {
-    icon_from_ico(TRAY_ICON, size)
+    icon_from_ico(APPLICATION_ICON, size)
 }
 
 unsafe fn icon_from_ico(ico: &[u8], requested: i32) -> HICON {
@@ -964,12 +885,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     // SAFETY: NativeHost keeps HostState in a Box at a stable address until after
     // DestroyWindow returns in Drop. The callback only mutates its Mutex event queue.
     let state = &*ptr;
-    if msg == taskbar_created_message() {
-        if state.tray && !state.tray_icon.is_null() {
-            add_tray_icon(state);
-        }
-        return 0;
-    }
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
@@ -1016,7 +931,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             0
         }
         WM_CONTEXTMENU => {
-            show_menu(hwnd, state);
+            let menu_state = *state.menu_state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(command) = track_menu(hwnd, menu_state) {
+                state
+                    .events
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(InputEvent::Command(command));
+            }
             0
         }
         WM_COMMAND => {
@@ -1036,47 +958,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 .push(InputEvent::Quit);
             0
         }
-        TRAY_MESSAGE => {
-            if lparam as u32 == WM_RBUTTONUP
-                || lparam as u32 == WM_CONTEXTMENU
-                || lparam as u32 == WM_LBUTTONUP
-            {
-                show_menu(hwnd, state);
-            }
-            0
-        }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
-fn taskbar_created_message() -> u32 {
-    static MESSAGE: OnceLock<u32> = OnceLock::new();
-    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) })
-}
-
-unsafe fn add_tray_icon(state: &HostState) {
-    let mut data: NOTIFYICONDATAW = zeroed();
-    data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-    data.hWnd = state.hwnd;
-    data.uID = state.tray_id;
-    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-    data.uCallbackMessage = TRAY_MESSAGE;
-    data.hIcon = state.tray_icon;
-    let tip = wide(crate::language::text(
-        "Claude · Desktop pet",
-        "Клод — питомец рабочего стола",
-    ));
-    let n = tip.len().min(data.szTip.len());
-    data.szTip[..n].copy_from_slice(&tip[..n]);
-    Shell_NotifyIconW(NIM_ADD, &data);
-}
-
-fn show_menu(hwnd: HWND, state: &HostState) {
+/// Show the context menu at the pointer and wait for the choice.
+pub(crate) fn track_menu(hwnd: HWND, menu_state: MenuState) -> Option<u16> {
     unsafe {
-        let s = *state.menu_state.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(menu) = build_menu_tree(s) else {
-            return;
-        };
+        let menu = build_menu_tree(menu_state)?;
         let mut p = POINT { x: 0, y: 0 };
         GetCursorPos(&mut p);
         SetForegroundWindow(hwnd);
@@ -1089,16 +978,10 @@ fn show_menu(hwnd: HWND, state: &HostState) {
             hwnd,
             null(),
         );
-        if chosen != 0 {
-            state
-                .events
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(InputEvent::Command(chosen as u16));
-        }
         // Required for notification-area menus so Explorer dismisses the menu
         // after TrackPopupMenu returns.
         PostMessageW(hwnd, WM_NULL, 0, 0);
+        (chosen != 0).then_some(chosen as u16)
     }
 }
 
@@ -1505,10 +1388,10 @@ pub fn cursor_position() -> Option<Vec2> {
 fn cursor_point() -> Vec2 {
     cursor_position().unwrap_or_default()
 }
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
-fn last_error(api: &str) -> String {
+pub(crate) fn last_error(api: &str) -> String {
     format!("{api} failed ({})", unsafe { GetLastError() })
 }
 

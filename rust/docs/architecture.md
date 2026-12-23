@@ -19,7 +19,8 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | rig/ | The animated body: a pose per state, hand-offs, springs, scenes, games, and the drawer |
 | dialogue.rs / activity_dialogue.rs | Contextual phrase banks, independent speech RNG, recent-line history and chatter cooldowns |
 | render.rs | Canvas, composition of a frame, body rotation, cached fonts and bubbles, transparent BGRA and PNG previews |
-| platform.rs | Win32 windows, DPI, alpha hit testing, bounded message pump, capture, menus, tray |
+| platform.rs | Win32 windows, DPI, alpha hit testing, bounded message pump, capture, menus |
+| tray.rs | Notification-area icon on a hidden window of its own; a second start asks the running copy to show its pets |
 | desktop.rs | Dedicated UIA worker, bounded cached desktop-icon geometry, stale-cache expiry |
 | main.rs | Fixed-step simulation, frame deadlines, input routing, visibility and lifecycle |
 | timing.rs | FPS pacing and rolling drag velocity |
