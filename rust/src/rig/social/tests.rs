@@ -312,6 +312,7 @@ fn one_laptop_stands_in_the_middle_and_belongs_to_one() {
     }
 }
 
+#[derive(Clone)]
 struct Company {
     world: World,
     pets: Vec<Pet>,
@@ -712,6 +713,126 @@ fn nothing_is_thrown_over_a_gap_that_is_too_wide() {
                 seen.iter().filter(|seen| **seen).count(),
                 2 + usize::from(possible)
             );
+        }
+    }
+}
+
+/// Every game that turns a pet over, broken off at any phase of that by
+/// whatever can happen: the picture comes upright, in steps.
+#[test]
+fn a_turn_in_a_game_that_breaks_off_comes_upright() {
+    use crate::engine::Knock;
+    use crate::rig::tests::trunk;
+    use std::f64::consts::{PI, TAU};
+    let angle_of = |p: &Pet| crate::rig::turn(p).angle;
+    let apart = |a: f64, b: f64| ((a - b + PI).rem_euclid(TAU) - PI).abs();
+    let mut renderer = Renderer::new().unwrap();
+    let mut faults = Faults::default();
+    // Kind, way, from when on, and how many turned moments there have to be.
+    for (kind, way, begin, least) in [
+        (SocialKind::Greeting, 1, 2.2, 5),
+        (SocialKind::DanceTogether, 2, 1.5, 8),
+        (SocialKind::Comfort, 2, 2.0, 6),
+        (SocialKind::Leapfrog, 1, 0.0, 4),
+        (SocialKind::Leapfrog, 2, 0.0, 6),
+    ] {
+        for flip in [false, true] {
+            let mut day = Company::new(&places(kind));
+            if flip {
+                let (a, b) = (day.pets[0].pos, day.pets[1].pos);
+                (day.pets[0].pos, day.pets[1].pos) = (b, a);
+            }
+            for p in &mut day.pets {
+                p.show_variant(Some(way));
+            }
+            day.ask(kind);
+            let mut starts = Vec::new();
+            for n in 0..240 * 6 {
+                day.step(STEP);
+                let t = n as f64 * STEP;
+                if n % 37 == 0 && t > begin {
+                    if let Some(i) = day.pets.iter().position(|p| angle_of(p) != 0.0) {
+                        starts.push((t, i, day.clone()));
+                    }
+                }
+            }
+            assert!(starts.len() >= least, "{kind:?} {way}: {}", starts.len());
+            for (t, i, day) in &starts {
+                for reason in [
+                    "sit",
+                    "wander",
+                    "dance",
+                    "jump",
+                    "drag",
+                    "contact",
+                    "knock",
+                    "partner called",
+                    "partner dragged",
+                ] {
+                    let i = *i;
+                    let mut now = day.clone();
+                    let world = now.world.clone();
+                    let p = &mut now.pets[i];
+                    let mut angle = angle_of(p);
+                    let mut at = trunk(&mut renderer, p);
+                    let what = format!("{kind:?} {way} {flip} at {t:.2}, {reason}");
+                    match reason {
+                        "sit" => p.command(Command::Sit, &world),
+                        "wander" => p.command(Command::Wander, &world),
+                        "dance" => p.command(Command::Dance, &world),
+                        "jump" => p.jump(),
+                        "drag" => {
+                            let hand = Vec2::new(p.pos.x, p.pos.y - 40.0);
+                            p.drag_from_pointer(p.pos, hand, Vec2::default());
+                        }
+                        "contact" => p.contact_impact(Vec2::new(300.0, -100.0), true, None),
+                        "knock" => assert!(p.knock_back(Knock {
+                            direction: 1.0,
+                            strength: 500.0,
+                        })),
+                        "partner called" => now.pets[1 - i].command(Command::Sit, &world),
+                        _ => {
+                            let (one, two) = (now.pets[i].pos, now.pets[1 - i].pos);
+                            let aside = 4.0 * (two.x - one.x).signum();
+                            now.pets[1 - i].drag_to(Vec2::new(two.x + aside, two.y));
+                        }
+                    }
+                    for picture in 0..if reason == "knock" { 14 } else { 30 } {
+                        let from = now.pets[i].pos;
+                        for _ in 0..if picture == 0 { 0 } else { 4 } {
+                            now.step(STEP);
+                        }
+                        let p = &now.pets[i];
+                        let next = angle_of(p);
+                        let jump = apart(next, angle);
+                        faults.check(jump < PI / 3.0, || {
+                            format!(
+                                "{what}, picture {picture}: turns by {:.0}",
+                                jump.to_degrees()
+                            )
+                        });
+                        angle = next;
+                        let to = trunk(&mut renderer, p);
+                        let (x, y) = (to.x - at.x, to.y - at.y);
+                        let own = (x - p.pos.x + from.x).hypot(y - p.pos.y + from.y);
+                        let far = x.hypot(y).min(own);
+                        // A push-off goes from a crouch to a stretch in 0.04 s,
+                        // and a body that rolls is flattened by the ground.
+                        let limit = match reason {
+                            "jump" => 25.0,
+                            "knock" => 16.0,
+                            _ => 14.0,
+                        };
+                        faults.check(far < limit, || {
+                            format!("{what}, picture {picture}: moves by {far:.0}")
+                        });
+                        at = to;
+                    }
+                    faults.check(angle == 0.0 || reason == "knock", || {
+                        format!("{what}: stays turned")
+                    });
+                }
+            }
         }
     }
 }

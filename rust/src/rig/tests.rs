@@ -1633,7 +1633,7 @@ fn a_flourish_ends_softly_and_at_once_when_the_pet_walks_off() {
 
 /// Where the trunk is in the world: half of the painted pixels lie to each side
 /// of it, whatever a thin arm does.
-fn trunk(renderer: &mut Renderer, p: &Pet) -> Vec2 {
+pub(super) fn trunk(renderer: &mut Renderer, p: &Pet) -> Vec2 {
     let c = renderer.frame(p, false);
     let ink = c.pixels.iter().enumerate().filter(|(_, &v)| v != 0);
     let (mut x, mut y): (Vec<_>, Vec<_>) = ink.map(|(i, _)| (i % WIDTH, i / WIDTH)).unzip();

@@ -275,6 +275,7 @@ struct Encounter {
 }
 
 /// Fixed-size social scheduler. Pet identity is always resolved by stable id.
+#[derive(Clone)]
 pub struct SocialCoordinator {
     pub enabled: bool,
     /// Autonomous social frequency: 0 disables starts; 50 preserves the default.

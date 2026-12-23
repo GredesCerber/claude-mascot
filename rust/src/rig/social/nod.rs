@@ -98,6 +98,11 @@ fn leapt(p: &Pet) -> Option<(f64, usize)> {
     (shows && p.social.is_none() && t < 0.7).then(|| (t, variant(p, Action::Leapfrog) % WAYS))
 }
 
+/// Whether it is still busy with the end of a leap.
+pub(super) fn lies(p: &Pet) -> bool {
+    leapt(p).is_some()
+}
+
 pub(super) fn turn(p: &Pet) -> Option<Turn> {
     let (t, way) = leapt(p)?;
     Some(leap::flop(t, way)).filter(|turn| *turn != Turn::NONE)

@@ -53,6 +53,7 @@ struct Body {
     loose: bool,
 }
 
+#[derive(Clone)]
 pub struct ContactCoordinator {
     previous: [Option<(u64, Vec2)>; CAP],
     pub contact_count: u64,
