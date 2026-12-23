@@ -80,6 +80,12 @@ const SHORT: (f64, f64) = (1.0, 1.26);
 const LONG: (f64, f64) = (1.34, 1.84);
 const RIDE: (f64, f64) = (2.2, 2.74);
 const FLIGHT: (f64, f64) = (2.94, 3.42);
+/// On the slope the pet is the double, turned to it: from when to when it
+/// settles there.
+const SITS: (f64, f64) = (1.98, 2.16);
+#[rustfmt::skip]
+const TILT: &[Key] = &[(SITS.0, 0.2, Both), (SITS.1, 0.845, Both), (2.66, 0.845, Both),
+    (2.8, -0.65, Both)];
 const DROPPED: f64 = 1.88;
 
 const FLOOR: f64 = 216.0;
@@ -170,7 +176,7 @@ fn pose(t: f64) -> Pose {
     } else if act.lift > 2.0 {
         act.tuck = 1.0;
     }
-    act.hidden = (FLIGHT.0..FLIGHT.1).contains(&t);
+    act.hidden = (SITS.0..FLIGHT.1).contains(&t);
     if (SHORT.0 - 0.1..LONG.1 + 0.1).contains(&t) {
         let body = Body::of(&act.pose());
         let y = (tip(t).y - 14.0).clamp(f64::from(body.top) - 6.0, f64::from(body.bottom) - 6.0);
@@ -222,16 +228,20 @@ fn brush(stage: &mut Stage<'_, '_>) {
     let mut hand = stage.palm(1);
     let mut angle = sample(t, AIM);
     let mut to = Vec2::new(hand.x + 26.0 * angle.cos(), hand.y - 26.0 * angle.sin());
-    if (SHORT.0..DROPPED).contains(&t) {
-        to = tip(t);
-    } else if t >= DROPPED {
+    if t < DROPPED {
+        to = mix(to, tip(t), Both.at(part(t, SHORT.0 - 0.16, SHORT.0)));
+    } else {
         // Tossed away over the end of the stroke.
         let u = (t - DROPPED) / 0.5;
         let from = pose(DROPPED);
         hand = super::cast::palm(&Body::of(&from), &from, 1);
-        hand = Vec2::new(hand.x + 40.0 * u, hand.y - 50.0 * u + 190.0 * u * u);
-        angle = 0.4 - 9.0 * u;
-        to = Vec2::new(hand.x + 26.0 * angle.cos(), hand.y - 26.0 * angle.sin());
+        // It goes on turning from the way it was held.
+        let held = tip(DROPPED);
+        let long = (held.x - hand.x).hypot(held.y - hand.y);
+        let long = long + (26.0 - long) * part(u, 0.0, 0.3);
+        angle = (hand.y - held.y).atan2(held.x - hand.x) + 9.0 * u;
+        hand = Vec2::new(hand.x + 110.0 * u, hand.y - 50.0 * u + 190.0 * u * u);
+        to = Vec2::new(hand.x + long * angle.cos(), hand.y - long * angle.sin());
         if hand.y > FLOOR - 24.0 {
             return;
         }
@@ -241,7 +251,7 @@ fn brush(stage: &mut Stage<'_, '_>) {
     let (dx, dy) = (dx / long, dy / long);
     let from_tip = |back: f64| Vec2::new(to.x - back * dx, to.y - back * dy);
     let b = &mut *stage.brush;
-    let end = Vec2::new(hand.x - 10.0 * dx, hand.y - 10.0 * dy);
+    let end = Vec2::new(hand.x - 4.0 * dx, hand.y - 4.0 * dy);
     b.line(end, from_tip(12.0), 5, 0xC99A6A);
     b.line(from_tip(14.0), from_tip(9.0), 10, 0xA9B4C6);
     b.line(from_tip(8.0), to, 10, GREEN[0]);
@@ -249,6 +259,15 @@ fn brush(stage: &mut Stage<'_, '_>) {
 
 fn behind(stage: &mut Stage<'_, '_>) {
     tick(stage.brush, stage.t);
+    if let Some(u) = life(stage.t, 5.62, 0.5) {
+        let far = Out.at(u);
+        for i in 0..12 {
+            let (sin, cos) = (TAU * i as f64 / 12.0).sin_cos();
+            let (x, y) = (165.0 + 80.0 * far * cos, 150.0 - 60.0 * far * sin);
+            let size = if u < 0.6 { 2 } else { 1 };
+            stage.brush.star(x, y, size, [GREEN[0], 0xF2BC4B][i % 2]);
+        }
+    }
     if (0.3..0.44).contains(&stage.t) {
         brush(stage);
     }
@@ -262,15 +281,27 @@ fn front(stage: &mut Stage<'_, '_>) {
             stage.arm(1);
         }
     }
-    if (FLIGHT.0..FLIGHT.1).contains(&t) {
+    if (SITS.0..FLIGHT.1).contains(&t) {
         let (x, up) = place(t);
-        stage.doll(&Doll {
-            at: Vec2::new(MIDDLE + x, FLOOR - up - 30.0),
-            turn: TAU * Both.at(part(t, FLIGHT.0, 3.4)),
+        let spin = Both.at(part(t, FLIGHT.0, 3.4));
+        let tilt = sample(t, TILT);
+        let turn = tilt + (TAU - tilt) * spin;
+        // Its soles are on the edge of the stroke, across the slope.
+        let on = part(t, SITS.0, SITS.1) - part(t, FLIGHT.0, FLIGHT.0 + 0.16);
+        let sq = 1.0 + (sample(t, ACT.sq) - 1.0) * on;
+        let high = 30.0 * sq + 8.5 * on;
+        let foot = Vec2::new(MIDDLE + x, FLOOR - up + 9.0 * on);
+        let straight = Vec2::new(foot.x, foot.y - 30.0);
+        let across = Vec2::new(foot.x - high * turn.sin(), foot.y - high * turn.cos());
+        let doll = Doll {
+            at: mix(straight, across, on),
+            turn,
             arms: [1.0; 2],
-            mood: Happy,
+            swing: 3.0 * on * (t * 30.0).sin(),
+            mood: if t < 2.2 { Dot } else { Happy },
             ..Doll::STANDING
-        });
+        };
+        stage.doll(&doll.squash(sq));
     }
     let bottom = f64::from(stage.body.bottom);
     let b = &mut *stage.brush;
@@ -302,15 +333,6 @@ fn front(stage: &mut Stage<'_, '_>) {
         if let Some(u) = life(t, from, 0.4) {
             let size = if (0.25..0.7).contains(&u) { 3 } else { 2 };
             b.star(x, y, size, 0xF2BC4B);
-        }
-    }
-    if let Some(u) = life(t, 5.62, 0.5) {
-        let far = Out.at(u);
-        for i in 0..12 {
-            let (sin, cos) = (TAU * i as f64 / 12.0).sin_cos();
-            let (x, y) = (165.0 + 80.0 * far * cos, 150.0 - 60.0 * far * sin);
-            let size = if u < 0.6 { 2 } else { 1 };
-            b.star(x, y, size, [GREEN[0], 0xF2BC4B][i % 2]);
         }
     }
 }
