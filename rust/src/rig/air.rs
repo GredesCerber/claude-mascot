@@ -251,10 +251,13 @@ impl Roll {
         }
         let short = |angle: f64| (angle + PI).rem_euclid(TAU) - PI;
         // The engine keeps its angle from state to state, unless it drops it.
-        let kept = by == By::Engine && was.by == By::Engine && p.tilt != 0.0;
-        // A hop with a turn is off the ground before and after that.
-        let lifted = |turn: &Turn| turn.ground.map_or(0.0, |(low, _)| (-low).max(0.0));
-        let falls = lifted(&was.turn) - lifted(&now) > 1.0;
+        let shows = p.tilt != 0.0 && short(now.angle - p.tilt).abs() <= STEP;
+        let most = crate::engine::MAX_SPIN * (p.time - last.time).max(1.0 / 240.0) + STEP;
+        let goes_on = shows && short(was.turn.angle - now.angle).abs() <= most;
+        let kept = by == By::Engine && was.by == By::Engine && goes_on;
+        // Off the ground in a hop, or down on it while the engine is up again.
+        let off = |turn: &Turn| turn.ground.map_or(0.0, |(low, firm)| low * firm);
+        let falls = off(&was.turn).abs() > 1.0 && (off(&was.turn) - off(&now)).abs() > 1.0;
         if kept || !falls && short(was.turn.angle - now.angle).abs() <= STEP / 2.0 {
             return p.rig.roll;
         }

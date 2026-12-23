@@ -351,8 +351,9 @@ struct HandOff {
     hung: bool,
     /// Came down onto something in a game: no time to float. How long it takes.
     alight: Option<f64>,
-    /// Out of a leap over a friend that is none any more: no push-off.
-    leapt: bool,
+    /// Up in the air from far off its feet, out of a scene or a leap over a
+    /// friend that is none any more: this is no push-off.
+    adrift: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -398,7 +399,7 @@ impl HandOff {
             run::TURN
         } else if let Some(time) = self.alight {
             time
-        } else if self.leapt {
+        } else if self.adrift {
             0.16
         } else if self.settle {
             0.34
@@ -1105,7 +1106,8 @@ impl Memory {
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
-            leapt: last.drawn.leaps && airborne(next),
+            adrift: airborne(next)
+                && (last.drawn.leaps || last.pose.x.hypot(last.pose.y.max(0.0)) > 12.0),
             alight: (next == State::Social && airborne(last.drawn.state))
                 .then(|| self.play.landing()),
         });
