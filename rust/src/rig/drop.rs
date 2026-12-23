@@ -3,7 +3,7 @@
 use super::draw::{px, Body, Brush, GROUND};
 use super::scenes::{self, calm, Stage};
 use super::{scale, Shown};
-use crate::activities::ActivityId;
+use crate::activities::{ActivityId, Answer};
 use crate::engine::{corner_ease as ease, Pet, State};
 use crate::palette::Palette;
 use crate::render::{Canvas, FEET_X, FEET_Y};
@@ -23,6 +23,8 @@ const BOUNCE: f64 = 0.34;
 pub(super) struct Lost {
     /// The scene it belongs to, or the laptop of a pet that worked on its own.
     activity: Option<ActivityId>,
+    /// Or what a friend held who watched it.
+    answer: Option<Answer>,
     desk: Option<calm::Left>,
     /// Clock of the scene, and side when it was interrupted.
     clock: f64,
@@ -53,6 +55,7 @@ impl Lost {
 pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
     let lost = Lost {
         activity: None,
+        answer: None,
         desk: last.desk,
         clock: last.clock,
         facing: last.facing,
@@ -63,6 +66,14 @@ pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
     };
     if last.desk.is_some() {
         return Some(lost);
+    }
+    if let Some(answer) = last.drawn.answer {
+        let held = (0.05..answer.duration() - 0.1).contains(&last.clock);
+        return held.then_some(Lost {
+            answer: Some(answer),
+            from: None,
+            ..lost
+        });
     }
     let activity = last
         .drawn
@@ -100,9 +111,11 @@ pub(crate) fn tucked(p: &Pet, canvas: &mut Canvas) -> Option<f64> {
     if !(0.0..1.0).contains(&u) {
         return None;
     }
-    let activity = lost.activity?;
     let t = lost.clock;
-    let scene = scenes::drawing(activity)?;
+    let scene = match lost.answer {
+        Some(answer) => scenes::answer(answer),
+        None => scenes::drawing(lost.activity?)?,
+    };
     let pose = (scene.pose)(t);
     let mut stage = Stage {
         brush: &mut Brush::new(canvas, lost.facing < 0.0),

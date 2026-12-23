@@ -83,6 +83,7 @@ fn running_from_msi() -> bool {
 struct Options {
     check_updates: bool,
     skip_update_check: bool,
+    autostart: bool,
     inspect: bool,
     preview: Option<PathBuf>,
     headless: bool,
@@ -102,6 +103,7 @@ fn options() -> Result<Options, String> {
     let mut o = Options {
         check_updates: false,
         skip_update_check: false,
+        autostart: false,
         inspect: false,
         preview: None,
         headless: false,
@@ -150,6 +152,7 @@ fn options() -> Result<Options, String> {
             }
             "--check-updates" => o.check_updates = true,
             "--skip-update-check" => o.skip_update_check = true,
+            claude_mascot::settings::AUTOSTART_OPTION => o.autostart = true,
             "--inspect-window" => o.inspect = true,
             "--smoke-test" => {
                 let n: f64 = args
@@ -398,7 +401,7 @@ fn placement_checks(monitors: &[claude_mascot::displays::Monitor]) -> Vec<serde_
     use claude_mascot::platform::{placed_window, NativeHost};
     use claude_mascot::render::{HEIGHT, WIDTH};
     let blank = vec![0u32; WIDTH * HEIGHT];
-    let mut host = match NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32, false) {
+    let mut host = match NativeHost::new("Claude Mascot Rust", WIDTH as i32, HEIGHT as i32) {
         Ok(host) => host,
         Err(e) => return vec![serde_json::json!({"pass":false,"error":e})],
     };
@@ -455,7 +458,7 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
     let catalog: Vec<_> = claude_mascot::activities::visible().map(|scene|
         serde_json::json!({"id":scene.id.0,"source":format!("{}.svg",scene.slug),
             "title":scene.title(),"category":scene.group.label(),
-            "duration_seconds":scene.duration,"phrase":scene.caption(),"phrases":claude_mascot::activity_dialogue::lines()[scene.id.index()],"menu_command":100+scene.id.0 as u16})
+            "duration_seconds":scene.duration,"phrase":scene.caption(),"phrases":claude_mascot::activity_dialogue::lines()[scene.id.index()],"menu_command":claude_mascot::menu::command::scene(scene.id)})
     ).collect();
     std::fs::write(
         dir.join("catalog.json"),
@@ -809,8 +812,12 @@ mod native {
     use claude_mascot::update::{UpdateEvent, UpdateService};
     use claude_mascot::{
         engine::Command,
-        platform::{self, InputEvent, InstanceGuard, MenuState, NativeHost},
+        menu::{command as cmd, MenuState},
+        platform::{self, InputEvent, NativeHost},
+        preferences::UpdateStatus,
+        presence::{self, Presence, Rest},
         settings,
+        tray::{self, TrayEvent, TrayHost},
     };
     use std::time::{Duration, Instant};
     fn update_dialog(text: &str, question: bool) -> bool {
@@ -869,33 +876,26 @@ mod native {
         entries: &[Entry],
         selected: u64,
         autostart: bool,
+        update: &UpdateStatus,
     ) -> claude_mascot::preferences::PreferencesState {
-        let pet = &entries
-            .iter()
-            .find(|e| e.pet.id == selected)
-            .unwrap_or(&entries[0])
-            .pet;
         claude_mascot::preferences::PreferencesState {
-            selected_pet_id: pet.id,
+            selected_pet_id: entries
+                .iter()
+                .find(|e| e.pet.id == selected)
+                .unwrap_or(&entries[0])
+                .pet
+                .id,
             pet_ids: entries.iter().map(|e| e.pet.id).collect(),
             pet_names: entries
                 .iter()
-                .map(|e| {
-                    settings
-                        .pet_names
-                        .get(&e.pet.id)
-                        .cloned()
-                        .unwrap_or_else(|| {
-                            claude_mascot::localized_format!("Claude #{}", "Клод №{}", e.pet.id)
-                        })
-                })
+                .map(|e| pet_name(settings, e.pet.id))
                 .collect(),
+            pet_colors: entries.iter().map(|e| e.pet.body_color).collect(),
             company_names: settings
                 .company_sets
                 .iter()
                 .map(|s| s.name.clone())
                 .collect(),
-            body_color: pet.body_color,
             fps: settings.target_fps,
             scale: settings.scale,
             intensity: settings.activity_intensity,
@@ -909,22 +909,73 @@ mod native {
             social_enabled: settings.social_enabled,
             desktop_perches: settings.desktop_perches,
             ui_perches: settings.ui_perches,
-            paused: settings.paused,
+            avoid_typing: settings.avoid_typing,
+            resting: resting(settings),
             hide_fullscreen: settings.hide_fullscreen,
             autostart,
             auto_updates: settings.auto_updates,
             auto_install_updates: settings.auto_install_updates,
+            update: update.clone(),
         }
     }
-    fn host(settings: &Settings, tray: bool) -> Result<NativeHost, String> {
+    fn latest_now() -> UpdateStatus {
+        let seconds = platform::local_seconds(settings::unix_now()) as u32;
+        UpdateStatus::Latest {
+            hour: seconds / 3600,
+            minute: seconds / 60 % 60,
+        }
+    }
+    fn pet_name(settings: &Settings, id: u64) -> String {
+        settings
+            .pet_names
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| claude_mascot::localized_format!("Claude #{}", "Клод №{}", id))
+    }
+    /// "until 14:30" while the pets rest.
+    fn resting(settings: &Settings) -> Option<String> {
+        let now = settings::unix_now();
+        settings
+            .dnd
+            .filter(|dnd| dnd.active(now))
+            .map(|dnd| presence::end_text(dnd, now, platform::local_seconds))
+    }
+    fn menu_state(settings: &Settings, pet: &Pet, pets: usize) -> MenuState {
+        MenuState {
+            name: pet_name(settings, pet.id),
+            satisfaction: pet.satisfaction.clamp(0.0, 100.0).round() as u8,
+            body_color: pet.body_color,
+            chase: pet.chase,
+            pets,
+            resting: resting(settings),
+        }
+    }
+    fn tray_tooltip(settings: &Settings) -> String {
+        match resting(settings) {
+            Some(end) => {
+                claude_mascot::localized_format!("Claude · hidden {end}", "Клод · спрятался {end}")
+            }
+            None => claude_mascot::language::text(
+                "Claude · Desktop pet",
+                "Клод — питомец рабочего стола",
+            )
+            .into(),
+        }
+    }
+    fn presence_of(settings: &Settings, world: &World) -> Presence {
+        Presence::new(
+            settings.do_not_disturb(settings::unix_now()),
+            settings.hide_fullscreen && world.fullscreen_active(),
+        )
+    }
+    fn host(settings: &Settings) -> Result<NativeHost, String> {
         NativeHost::new(
             "Claude Mascot Rust",
             (WIDTH as f64 * settings.scale).round() as i32,
             (HEIGHT as f64 * settings.scale).round() as i32,
-            tray,
         )
     }
-    fn spawn(mut pet: Pet, settings: &Settings, tray: bool) -> Result<Entry, String> {
+    fn spawn(mut pet: Pet, settings: &Settings) -> Result<Entry, String> {
         static SESSION_SPEECH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
         let speech_seed = SESSION_SPEECH.get_or_init(|| {
             std::time::SystemTime::now()
@@ -940,7 +991,7 @@ mod native {
         settings.apply_behavior(&mut pet);
         Ok(Entry {
             pet,
-            host: host(settings, tray)?,
+            host: host(settings)?,
             drag: None,
         })
     }
@@ -951,7 +1002,10 @@ mod native {
         } else {
             "Local\\ClaudeMascotRust-v1".to_owned()
         };
-        let Some(_instance) = InstanceGuard::acquire(&instance_name)? else {
+        // A second start is a request to see the pets of the running copy.
+        let by_hand = !o.autostart && !o.skip_update_check;
+        let patience = Duration::from_secs(2);
+        let Some(_instance) = tray::acquire_or_show(&instance_name, patience, by_hand)? else {
             return Ok(());
         };
         let mut settings = Settings::load(&o.config)?;
@@ -968,12 +1022,19 @@ mod native {
         if let Some(s) = o.skin {
             settings.skin = s;
         }
+        // Somebody who starts the program wants to see the pets. Windows and the
+        // updater start it without being asked for them.
+        let was_paused = settings.was_paused && o.seconds.is_none() && o.activity.is_none();
+        if by_hand && !was_paused || !settings.do_not_disturb(settings::unix_now()) {
+            settings.dnd = None;
+        }
         let mut renderer = Renderer::new()?;
         renderer.in_window = true;
         let desktop = claude_mascot::desktop::DesktopMonitor::new();
         desktop.set_enabled(settings.desktop_perches);
         let ui_perches = claude_mascot::ui_perches::UiPerchMonitor::new();
         ui_perches.set_enabled(settings.ui_perches);
+        let typing = claude_mascot::typing::TypingMonitor::new();
         let mut world = platform::snapshot();
         desktop.apply(&mut world);
         world.ui_surfaces = ui_perches.snapshot(&world);
@@ -993,6 +1054,28 @@ mod native {
         let mut update_was_automatic = false;
         let mut pending_update = None;
         let mut declined_update: Option<String> = None;
+        let mut update_status = match claude_mascot::update_apply::last_msi_result() {
+            Some(result) if msi_mode && result["ok"].as_bool() != Some(true) => {
+                UpdateStatus::Failed(claude_mascot::language::update_result(Some(&result)))
+            }
+            _ => UpdateStatus::Unknown,
+        };
+        // An update found while the user does not want to be disturbed.
+        let mut waiting_offer = None;
+        let tray = TrayHost::new(&instance_name, &tray_tooltip(&settings))?;
+        if was_paused {
+            tray.announce(
+                claude_mascot::language::text("Your pets are hidden", "Питомцы спрятались"),
+                claude_mascot::language::text(
+                    "The pause is now called Do not disturb. Click this icon to bring them back.",
+                    "Пауза теперь называется «Не мешать». Нажми на этот значок, чтобы вернуть их.",
+                ),
+            );
+        }
+        if o.seconds.is_none() {
+            // Not worth stopping for: only a start by Windows is told apart by it.
+            let _ = settings::refresh_autostart();
+        }
         let roster = settings.startup_pets(o.pets_explicit.then_some(o.pets));
         let mut entries = Vec::with_capacity(roster.len());
         let positions = claude_mascot::company::positions(area, settings.scale, roster.len());
@@ -1000,7 +1083,6 @@ mod native {
             let mut entry = spawn(
                 Pet::new(saved.id, Skin::Claude, positions[index]),
                 &settings,
-                index == 0,
             )?;
             entry.pet.body_color = saved.color;
             if o.inspect {
@@ -1052,11 +1134,17 @@ mod native {
             }
         }
         let mut open_preferences = o.open_settings;
+        let mut focus_name = false;
         let mut next_id = entries.iter().map(|e| e.pet.id).max().unwrap_or(0) + 1;
         let start = Instant::now();
         let mut preferences_at = start;
         let mut previous = start;
         let mut world_at = start - Duration::from_secs(1);
+        // As if they were here: the first pass then stops the workers of pets
+        // that go on resting.
+        let mut presence = Presence::Here;
+        // Pets that come back may find another desktop than they left.
+        let mut look_for_lost = false;
         let mut pacer = claude_mascot::timing::FramePacer::new(start, settings.target_fps);
         let mut autostart = settings::autostart_enabled();
         let mut accumulator = 0.0;
@@ -1083,13 +1171,30 @@ mod native {
             previous = now;
             accumulator =
                 (accumulator + elapsed).min(claude_mascot::timing::MAX_CATCH_UP.as_secs_f64());
-            let hidden = settings.hide_fullscreen && world.fullscreen_active();
-            let interval = if hidden || settings.paused {
-                Duration::from_millis(250)
-            } else {
-                Duration::from_millis(33)
+            let previous_presence = presence;
+            presence = presence_of(&settings, &world);
+            let mut rest_is_over = false;
+            if presence != previous_presence {
+                // Nobody looks at icons and buttons while the pets rest.
+                let looking = presence != Presence::Resting;
+                desktop.set_enabled(settings.desktop_perches && looking);
+                ui_perches.set_enabled(settings.ui_perches && looking);
+                look_for_lost |= previous_presence == Presence::Resting;
+                // Or a clock that is set back would hide them again.
+                if previous_presence == Presence::Resting {
+                    rest_is_over = settings.dnd.take().is_some();
+                }
+                for e in entries.iter_mut().filter(|_| !presence.here()) {
+                    finish_pointer_drag(&mut e.drag, &mut e.pet, None);
+                }
+            }
+            let returned = presence.here() && std::mem::take(&mut look_for_lost);
+            let interval = match presence {
+                Presence::Here => Duration::from_millis(33),
+                Presence::Fullscreen => Duration::from_millis(250),
+                Presence::Resting => Duration::from_secs(1),
             };
-            if now.duration_since(world_at) >= interval {
+            if returned || now.duration_since(world_at) >= interval {
                 world = platform::snapshot();
                 desktop.apply(&mut world);
                 world.ui_surfaces = ui_perches.snapshot(&world);
@@ -1104,12 +1209,33 @@ mod native {
                 world.cursor = cursor;
                 cursor_samples += 1;
             }
-            for event in updates.poll() {
+            let mut update_events = updates.poll();
+            if presence.here() {
+                update_events.extend(waiting_offer.take());
+            }
+            for event in update_events {
                 match event {
+                    UpdateEvent::Checked {
+                        release: Some(release),
+                        manual: false,
+                    } if presence == Presence::Resting
+                        && !(msi_mode
+                            && settings.auto_updates
+                            && settings.auto_install_updates) =>
+                    {
+                        update_status = UpdateStatus::Available(release.version.clone());
+                        waiting_offer = Some(UpdateEvent::Checked {
+                            release: Some(release),
+                            manual: false,
+                        });
+                    }
                     UpdateEvent::Checked {
                         release: Some(release),
                         manual,
                     } => {
+                        if !update_in_progress {
+                            update_status = UpdateStatus::Available(release.version.clone());
+                        }
                         if !update_in_progress
                             && (manual || declined_update.as_deref() != Some(&release.version))
                         {
@@ -1120,6 +1246,7 @@ mod native {
                                         && settings.auto_install_updates;
                                     if automatic || update_dialog(&claude_mascot::localized_format!("Version {} is available. Installed: {}.\n\nDownload, install and restart your pet? Your settings will be kept.", "Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.",release.version,env!("CARGO_PKG_VERSION")),true) {
                                         update_in_progress = true;
+                                        update_status = UpdateStatus::Downloading(release.version.clone());
                                         update_was_automatic = automatic;
                                         updates.request_download_with_mode(release, !automatic);
                                         entries[0].pet.bubble = Some(claude_mascot::language::text("Downloading update…", "Скачиваю обновление…").into());
@@ -1134,19 +1261,35 @@ mod native {
                     }
                     UpdateEvent::Checked {
                         release: None,
-                        manual: true,
+                        manual,
                     } => {
-                        let status = claude_mascot::localized_format!("Version {} installed. No newer Windows release was found. Installation type: {}.", "Установлена версия {}. Более новой опубликованной Windows-версии не найдено. Режим установки: {}.", env!("CARGO_PKG_VERSION"), if msi_mode { "MSI" } else { "portable" });
-                        update_dialog(&status, false);
+                        update_status = latest_now();
+                        // The settings window says it where the user has clicked.
+                        if manual && preferences.as_ref().is_none_or(|panel| !panel.is_visible()) {
+                            update_dialog(
+                                &claude_mascot::localized_format!(
+                                    "Version {} is the latest one.",
+                                    "Версия {} последняя.",
+                                    env!("CARGO_PKG_VERSION")
+                                ),
+                                false,
+                            );
+                        }
                     }
                     UpdateEvent::Downloaded(staged) => {
                         if update_in_progress {
+                            if let UpdateStatus::Downloading(version) = &update_status {
+                                update_status = UpdateStatus::Ready(version.clone());
+                            }
                             pending_update = Some(staged);
                         }
                     }
                     UpdateEvent::Error { message, manual } => {
                         update_in_progress = false;
-                        if manual {
+                        update_status = UpdateStatus::Failed(message.clone());
+                        if manual && preferences.as_ref().is_some_and(|panel| panel.is_visible()) {
+                            // The settings window shows it.
+                        } else if manual {
                             update_dialog(
                                 &claude_mascot::localized_format!(
                                     "Could not update the app:\n{message}",
@@ -1165,14 +1308,22 @@ mod native {
                             entries[0].pet.bubble_time = 3.0;
                         }
                     }
-                    _ => {}
                 }
             }
             let mut commands = Vec::new();
+            let mut show_pets = false;
+            // The tray menu is the menu of the first pet.
+            for event in tray.take_events() {
+                match event {
+                    TrayEvent::Command(id) => commands.push((0, id)),
+                    TrayEvent::ShowPets => show_pets = true,
+                    TrayEvent::Quit => commands.push((0, cmd::EXIT)),
+                }
+            }
             for (i, e) in entries.iter_mut().enumerate() {
                 for input in e.host.take_events() {
                     match input {
-                        InputEvent::Quit => commands.push((i, 30)),
+                        InputEvent::Quit => commands.push((i, cmd::REMOVE_PET)),
                         InputEvent::Command(id) => commands.push((i, id)),
                         InputEvent::DoubleClick => {
                             e.drag = None;
@@ -1217,10 +1368,12 @@ mod native {
             let mut remove = Vec::new();
             let mut spawn_skins = Vec::new();
             let mut rebuild = false;
-            let mut save = false;
+            let mut save = rest_is_over;
             let mut language_changed = false;
             let mut distinct_colors = false;
             let mut load_company = None;
+            let mut return_all = false;
+            let mut return_pet = None;
             if let Some(panel) = preferences.as_mut() {
                 use claude_mascot::preferences::PreferencesEvent::*;
                 for event in panel.poll() {
@@ -1263,12 +1416,8 @@ mod native {
                                 save = true;
                             }
                         }
-                        RenamePet(name) => {
-                            settings.pet_names.insert(entries[selected].pet.id, name);
-                            panel.company_message(claude_mascot::language::text(
-                                "Pet renamed.",
-                                "Имя питомца изменено.",
-                            ));
+                        RenamePet(id, name) => {
+                            settings.pet_names.insert(id, name);
                             save = true;
                         }
                         SaveCompany(name) => {
@@ -1290,21 +1439,21 @@ mod native {
                             {
                                 *existing = company;
                                 panel.company_message(claude_mascot::language::text(
-                                    "Group updated.",
-                                    "Набор обновлён.",
+                                    "The company is saved anew.",
+                                    "Компания обновлена.",
                                 ));
                                 save = true;
                             } else if settings.company_sets.len() < 8 {
                                 settings.company_sets.push(company);
                                 panel.company_message(claude_mascot::language::text(
-                                    "Group saved.",
-                                    "Набор сохранён.",
+                                    "The company is saved.",
+                                    "Компания сохранена.",
                                 ));
                                 save = true;
                             } else {
                                 panel.company_message(claude_mascot::language::text(
-                                    "You can save up to 8 groups.",
-                                    "Можно сохранить до 8 наборов.",
+                                    "There is room for 8 companies.",
+                                    "Помещается 8 компаний.",
                                 ));
                             }
                         }
@@ -1312,8 +1461,8 @@ mod native {
                             load_company = settings.company_sets.get(index).cloned();
                             if load_company.is_none() {
                                 panel.company_message(claude_mascot::language::text(
-                                    "This group no longer exists.",
-                                    "Набор больше не существует.",
+                                    "This company is gone.",
+                                    "Такой компании больше нет.",
                                 ));
                             }
                         }
@@ -1321,14 +1470,14 @@ mod native {
                             if index < settings.company_sets.len() {
                                 settings.company_sets.remove(index);
                                 panel.company_message(claude_mascot::language::text(
-                                    "Group deleted.",
-                                    "Набор удалён.",
+                                    "The company is deleted.",
+                                    "Компания удалена.",
                                 ));
                                 save = true;
                             } else {
                                 panel.company_message(claude_mascot::language::text(
-                                    "This group no longer exists.",
-                                    "Набор больше не существует.",
+                                    "This company is gone.",
+                                    "Такой компании больше нет.",
                                 ));
                             }
                         }
@@ -1344,31 +1493,11 @@ mod native {
                                 save = true;
                             }
                         }
-                        ReturnAll => {
-                            let area = world.area_at(world.cursor);
-                            let positions = claude_mascot::company::positions(
-                                area,
-                                settings.scale,
-                                entries.len(),
-                            );
-                            for (entry, position) in entries.iter_mut().zip(positions) {
-                                entry.drag = None;
-                                entry.pet.drag_to(position);
-                                entry.pet.release(Vec2::default());
-                            }
-                            // Rescue is a relocation, not a swept physical impact.
-                            contacts = claude_mascot::contacts::ContactCoordinator::new();
-                            social = claude_mascot::social::SocialCoordinator::new();
-                            social.enabled = settings.social_enabled;
-                            social.frequency = settings.effective_frequencies().social;
-                            behavior = BehaviorCoordinator::new(behavior_settings(
-                                settings.personal_space_min,
-                                settings.personal_space_max,
-                            ));
-                        }
+                        ReturnPet => return_pet = Some(entries[selected].pet.id),
+                        ReturnAll => return_all = true,
                         ToggleUiPerches(value) => {
                             settings.ui_perches = value;
-                            ui_perches.set_enabled(value);
+                            ui_perches.set_enabled(value && presence != Presence::Resting);
                             world.ui_surfaces = ui_perches.snapshot(&world);
                             save = true;
                         }
@@ -1407,8 +1536,8 @@ mod native {
                             settings.quiet_mode = value;
                             save = true;
                         }
-                        TogglePaused(value) => {
-                            settings.paused = value;
+                        ToggleAvoidTyping(value) => {
+                            settings.avoid_typing = value;
                             save = true;
                         }
                         ToggleAutoUpdates(value) => {
@@ -1422,16 +1551,70 @@ mod native {
                         }
                         ToggleDesktop(value) => {
                             settings.desktop_perches = value;
-                            desktop.set_enabled(value);
+                            desktop.set_enabled(value && presence != Presence::Resting);
                             world = platform::snapshot();
                             desktop.apply(&mut world);
                             world.ui_surfaces = ui_perches.snapshot(&world);
                             save = true;
                         }
-                        ChooseColor => commands.push((selected, 188)),
-                        ResetColor => commands.push((selected, 180)),
+                        ChooseColor => commands.push((selected, cmd::CHOOSE_COLOR)),
                         RunAction(action) => commands.push((selected, action)),
+                        RunForAnyone(action) => {
+                            let any = settings::unix_now() as usize ^ frames as usize;
+                            commands.push((any % entries.len(), action));
+                        }
                     }
+                }
+            }
+            return_all |= commands.iter().any(|&(_, id)| id == cmd::RETURN_ALL);
+            // Whoever asks for something wants to see it.
+            let wanted = show_pets
+                || return_all
+                || return_pet.is_some()
+                || load_company.is_some()
+                || !spawn_skins.is_empty()
+                || commands.iter().any(|&(_, id)| cmd::needs_pets(id));
+            if wanted && settings.dnd.take().is_some() {
+                save = true;
+            }
+            if return_all || return_pet.is_some() || show_pets || returned {
+                let mut lost: Vec<_> = entries
+                    .iter_mut()
+                    .filter(|e| {
+                        return_all
+                            || return_pet == Some(e.pet.id)
+                            || !claude_mascot::company::within_reach(
+                                &world.work_areas,
+                                e.pet.pos,
+                                settings.scale,
+                            )
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    let positions = claude_mascot::company::positions(
+                        world.area_at(world.cursor),
+                        settings.scale,
+                        lost.len(),
+                    );
+                    for (entry, position) in lost.iter_mut().zip(positions) {
+                        entry.drag = None;
+                        entry.pet.drag_to(position);
+                        entry.pet.release(Vec2::default());
+                    }
+                    // Rescue is a relocation, not a swept physical impact.
+                    contacts = claude_mascot::contacts::ContactCoordinator::new();
+                    social = claude_mascot::social::SocialCoordinator::new();
+                    social.enabled = settings.social_enabled;
+                    social.frequency = settings.effective_frequencies().social;
+                    behavior = BehaviorCoordinator::new(behavior_settings(
+                        settings.personal_space_min,
+                        settings.personal_space_max,
+                    ));
+                }
+            }
+            if show_pets {
+                for e in entries.iter_mut().filter(|e| e.drag.is_none()) {
+                    e.pet.command(Command::Wave, &world);
                 }
             }
             let friend_count = entries.len();
@@ -1440,16 +1623,38 @@ mod native {
                     continue;
                 };
                 match c {
-                    49 => {
+                    cmd::SETTINGS => {
                         selected_pet_id = e.pet.id;
                         open_preferences = true;
                     }
-                    189 => {
+                    cmd::NAME_AND_COLOR => {
+                        selected_pet_id = e.pet.id;
+                        open_preferences = true;
+                        focus_name = true;
+                    }
+                    cmd::REST_HALF_HOUR..=cmd::REST_OPEN_END => {
+                        let rest = match c {
+                            cmd::REST_HALF_HOUR => Rest::HalfHour,
+                            cmd::REST_HOUR => Rest::Hour,
+                            cmd::REST_TOMORROW => Rest::Tomorrow,
+                            _ => Rest::OpenEnd,
+                        };
+                        settings.dnd =
+                            Some(rest.from(settings::unix_now(), platform::local_seconds));
+                        save = true;
+                    }
+                    // Done above, for all pets at once.
+                    cmd::RETURN_ALL => {}
+                    cmd::ANY_SCENE => {
+                        let scene = e.pet.surprise();
+                        e.pet.command(Command::Activity(scene), &world);
+                    }
+                    cmd::DISTINCT_COLORS => {
                         distinct_colors = true;
                         save = true;
                     }
-                    180..=188 => {
-                        let color = if c == 188 {
+                    cmd::FIRST_COLOR..=cmd::CHOOSE_COLOR => {
+                        let color = if c == cmd::CHOOSE_COLOR {
                             e.host.choose_body_color(e.pet.body_color)
                         } else {
                             claude_mascot::palette::PRESETS
@@ -1463,104 +1668,106 @@ mod native {
                             save = true;
                         }
                     }
-                    1..=5 => {
+                    cmd::WALK..=cmd::CHASE => {
                         let command = match c {
-                            1 => Command::Wander,
-                            2 => Command::Sit,
-                            3 => Command::Sleep,
-                            4 => Command::Climb,
+                            cmd::WALK => Command::Wander,
+                            cmd::SIT => Command::Sit,
+                            cmd::SLEEP => Command::Sleep,
+                            cmd::CLIMB => Command::Climb,
                             _ => Command::Chase,
                         };
                         e.pet.command(command, &world);
                     }
-                    20 => {
+                    cmd::ADD_PET => {
                         spawn_skins.push(Skin::Claude);
                         save = true;
                     }
-                    30 => {
+                    cmd::REMOVE_PET => {
                         remove.push(i);
                         save = true;
                     }
-                    31 => running = false,
-                    platform::RESUME_COMMAND_ID if settings.paused => {
-                        settings.paused = false;
+                    cmd::EXIT => running = false,
+                    cmd::BRING_BACK if settings.dnd.is_some() => {
+                        settings.dnd = None;
                         save = true;
                     }
-                    41 => {
+                    cmd::TOGGLE_HIDE_FULLSCREEN => {
                         settings.hide_fullscreen = !settings.hide_fullscreen;
                         save = true;
                     }
-                    42 => {
+                    cmd::TOGGLE_AUTOSTART => {
                         settings::set_autostart(!autostart)?;
                         autostart = !autostart;
                     }
-                    43 => {
+                    cmd::TOGGLE_BUBBLES => {
                         settings.show_bubbles = !settings.show_bubbles;
                         save = true;
                     }
-                    45 => {
+                    cmd::TOGGLE_FRIENDS => {
                         settings.social_enabled = !settings.social_enabled;
                         save = true;
                     }
-                    46 => {
+                    cmd::TOGGLE_ACTIVITIES => {
                         settings.auto_activities = !settings.auto_activities;
                         save = true;
                     }
-                    47 => {
+                    cmd::TOGGLE_REACTIONS => {
                         settings.auto_reactions = !settings.auto_reactions;
                         save = true;
                     }
-                    48 => {
+                    cmd::TOGGLE_DESKTOP => {
                         settings.desktop_perches = !settings.desktop_perches;
-                        desktop.set_enabled(settings.desktop_perches);
+                        desktop
+                            .set_enabled(settings.desktop_perches && presence != Presence::Resting);
                         // Refresh immediately so removed icon supports disappear on the next step.
                         world = platform::snapshot();
                         desktop.apply(&mut world);
                         world.ui_surfaces = ui_perches.snapshot(&world);
                         save = true;
                     }
-                    85..=87 => {
+                    cmd::SPACING_CLOSE..=cmd::SPACING_WIDE => {
                         let (min, max) = match c {
-                            85 => (12.0, 48.0),
-                            87 => (48.0, 144.0),
+                            cmd::SPACING_CLOSE => (12.0, 48.0),
+                            cmd::SPACING_WIDE => (48.0, 144.0),
                             _ => (24.0, 96.0),
                         };
                         settings.personal_space_min = min;
                         settings.personal_space_max = max;
                         save = true;
                     }
-                    70 => {
+                    cmd::JUMP => {
                         e.drag = None;
                         e.pet.dragging = false;
                         e.pet.jump();
                     }
-                    71 => e.pet.pet(),
-                    72 => e.pet.command(Command::Dance, &world),
-                    73 => e.pet.command(Command::Wave, &world),
-                    74 => e.pet.command(Command::Laptop, &world),
-                    75 => e.pet.command(Command::Stretch, &world),
-                    76 => e.pet.command(Command::LookAround, &world),
-                    90..=99 => {
+                    cmd::PET => e.pet.pet(),
+                    cmd::DANCE => e.pet.command(Command::Dance, &world),
+                    cmd::WAVE => e.pet.command(Command::Wave, &world),
+                    cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
+                    cmd::STRETCH => e.pet.command(Command::Stretch, &world),
+                    cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
+                    cmd::PLAY_ANY..=cmd::PLAY_FIGHT => {
                         use claude_mascot::social::SocialKind;
                         let kind = match c {
-                            91 => Some(SocialKind::Greeting),
-                            92 => Some(SocialKind::HighFive),
-                            93 => Some(SocialKind::DanceTogether),
-                            94 => Some(SocialKind::ShareLaptop),
-                            95 => Some(SocialKind::Comfort),
-                            96 => Some(SocialKind::Tag),
-                            97 => Some(SocialKind::Tower),
-                            98 => Some(SocialKind::Leapfrog),
-                            99 => Some(SocialKind::RoughPlay),
+                            cmd::PLAY_GREETING => Some(SocialKind::Greeting),
+                            cmd::PLAY_HIGH_FIVE => Some(SocialKind::HighFive),
+                            cmd::PLAY_DANCE => Some(SocialKind::DanceTogether),
+                            cmd::PLAY_LAPTOP => Some(SocialKind::ShareLaptop),
+                            cmd::PLAY_COMFORT => Some(SocialKind::Comfort),
+                            cmd::PLAY_TAG => Some(SocialKind::Tag),
+                            cmd::PLAY_TOWER => Some(SocialKind::Tower),
+                            cmd::PLAY_LEAPFROG => Some(SocialKind::Leapfrog),
+                            cmd::PLAY_FIGHT => Some(SocialKind::RoughPlay),
                             _ => None,
                         };
                         e.pet.command(Command::Wander, &world);
-                        let prompt = if !settings.social_enabled {
-                            claude_mascot::language::text(
-                                "Enable interactions in Friends",
-                                "включи взаимодействия в меню друзей",
-                            )
-                        } else if friend_count < 2 {
+                        if !settings.social_enabled {
+                            // Games of their own stay off. This one was asked for.
+                            settings.social_enabled = true;
+                            settings.frequencies.social = 0;
+                            save = true;
+                        }
+                        let prompt = if friend_count < 2 {
                             claude_mascot::language::text(
                                 "Invite another Claude :)",
                                 "позови ещё одного Клода :)",
@@ -1570,66 +1777,52 @@ mod native {
                         };
                         e.pet.bubble = Some(prompt.into());
                         e.pet.bubble_time = 2.0;
-                        if settings.social_enabled && friend_count > 1 {
+                        if friend_count > 1 {
                             e.pet
                                 .speak(claude_mascot::dialogue::SpeechEvent::SocialInvite, 2.0);
                             social.request_for(e.pet.id, kind);
                         }
                     }
-                    100..=177 => {
-                        if let Some(activity) =
-                            claude_mascot::activities::ActivityId::new((c - 100) as usize)
-                        {
-                            e.pet.command(Command::Activity(activity), &world);
-                        }
-                    }
-                    50..=52 => {
+                    cmd::SCALE_SMALL..=cmd::SCALE_LARGE => {
                         settings.scale = match c {
-                            50 => 0.75,
-                            52 => 1.5,
+                            cmd::SCALE_SMALL => 0.75,
+                            cmd::SCALE_LARGE => 1.5,
                             _ => 1.0,
                         };
                         rebuild = true;
                         save = true;
                     }
-                    80..=84 => {
+                    cmd::FPS_30..=cmd::FPS_240 => {
                         settings.target_fps = match c {
-                            80 => 30,
-                            81 => 60,
-                            82 => 120,
-                            83 => 144,
+                            cmd::FPS_30 => 30,
+                            cmd::FPS_60 => 60,
+                            cmd::FPS_120 => 120,
+                            cmd::FPS_144 => 144,
                             _ => 240,
                         };
                         pacer.set_fps(now, settings.target_fps);
                         save = true;
                     }
-                    60 => {
+                    cmd::CHECK_UPDATES => {
                         if !update_in_progress {
+                            update_status = UpdateStatus::Checking;
                             updates.request_check();
                         }
                     }
-                    61 => {
+                    cmd::TOGGLE_AUTO_UPDATES => {
                         settings.auto_updates = !settings.auto_updates;
                         updates.set_enabled(settings.auto_updates && o.seconds.is_none());
                         save = true;
                     }
-                    62 => {
+                    cmd::TOGGLE_AUTO_INSTALL => {
                         settings.auto_install_updates = !settings.auto_install_updates;
                         save = true;
                     }
-                    63 => {
-                        let result = claude_mascot::update_apply::last_msi_result();
-                        let message = claude_mascot::language::update_result(result.as_ref());
-                        update_dialog(
-                            &claude_mascot::localized_format!(
-                                "Installed version: {}.\n\n{message}",
-                                "Установлена версия {}.\n\n{message}",
-                                env!("CARGO_PKG_VERSION")
-                            ),
-                            false,
-                        );
+                    _ => {
+                        if let Some(activity) = cmd::scene_of(c) {
+                            e.pet.command(Command::Activity(activity), &world);
+                        }
                     }
-                    _ => {}
                 }
             }
             if let Some(company) = load_company {
@@ -1641,7 +1834,6 @@ mod native {
                     let mut entry = spawn(
                         Pet::new(saved.id, Skin::Claude, positions[index]),
                         &settings,
-                        false,
                     )?;
                     entry.pet.body_color = saved.color;
                     if o.inspect {
@@ -1650,10 +1842,6 @@ mod native {
                     replacement.push(entry);
                 }
                 entries = replacement;
-                entries[0].host = host(&settings, true)?;
-                if o.inspect {
-                    entries[0].host.expose_for_inspection()?;
-                }
                 selected_pet_id = entries[0].pet.id;
                 next_id = entries.iter().map(|e| e.pet.id).max().unwrap_or(0) + 1;
                 settings.pet_names = company.names;
@@ -1668,8 +1856,8 @@ mod native {
                 ));
                 if let Some(panel) = preferences.as_mut() {
                     panel.company_message(claude_mascot::language::text(
-                        "Group loaded.",
-                        "Набор загружен.",
+                        "Here they are.",
+                        "Вот они.",
                     ));
                 }
                 remove.clear();
@@ -1678,24 +1866,11 @@ mod native {
             }
             remove.sort_unstable();
             remove.dedup();
-            let removed_tray = remove.contains(&0);
             for i in remove.into_iter().rev() {
                 entries.remove(i);
             }
             if entries.is_empty() {
                 break;
-            }
-            if removed_tray {
-                for (i, e) in entries.iter_mut().enumerate() {
-                    e.host = host(&settings, i == 0)?;
-                    if o.inspect {
-                        e.host.expose_for_inspection()?;
-                    }
-                    e.drag = None;
-                    if e.pet.dragging {
-                        e.pet.release(Vec2::default());
-                    }
-                }
             }
             if rebuild {
                 for e in &mut entries {
@@ -1725,7 +1900,6 @@ mod native {
                             ),
                         ),
                         &settings,
-                        false,
                     )?);
                     let color = claude_mascot::palette::unused_color(
                         entries[..entries.len() - 1]
@@ -1752,14 +1926,12 @@ mod native {
                 settings.save(&o.config)?;
             }
             if language_changed {
-                // Rebuild labels only after dispatch has finished, never from
-                // inside the combo box callback. Leave the simulation running.
-                preferences = None;
-                entries[0].host.refresh_tray_language();
+                if let Some(panel) = preferences.as_mut() {
+                    panel.retranslate();
+                }
                 for e in &mut entries {
                     e.pet.bubble = None;
                 }
-                open_preferences = true;
             }
             if open_preferences {
                 if preferences.is_none() {
@@ -1771,9 +1943,15 @@ mod native {
                     }
                 }
                 if let Some(panel) = preferences.as_mut() {
-                    panel.show(panel_state(&settings, &entries, selected_pet_id, autostart));
-                    if language_changed {
-                        panel.focus_language();
+                    panel.show(panel_state(
+                        &settings,
+                        &entries,
+                        selected_pet_id,
+                        autostart,
+                        &update_status,
+                    ));
+                    if std::mem::take(&mut focus_name) {
+                        panel.focus_name();
                     }
                 }
                 open_preferences = false;
@@ -1782,13 +1960,24 @@ mod native {
                 if panel.is_visible()
                     && (save || now.duration_since(preferences_at) >= Duration::from_millis(200))
                 {
-                    panel.sync(panel_state(&settings, &entries, selected_pet_id, autostart));
+                    panel.sync(panel_state(
+                        &settings,
+                        &entries,
+                        selected_pet_id,
+                        autostart,
+                        &update_status,
+                    ));
                     preferences_at = now;
                 }
             }
             if update_was_automatic && (!settings.auto_updates || !settings.auto_install_updates) {
                 pending_update = None;
                 update_in_progress = false;
+                if let UpdateStatus::Downloading(version) | UpdateStatus::Ready(version) =
+                    &update_status
+                {
+                    update_status = UpdateStatus::Available(version.clone());
+                }
             }
             if let Some(staged) = pending_update.as_ref().filter(|_| {
                 !entries.iter().any(|e| e.drag.is_some())
@@ -1814,6 +2003,7 @@ mod native {
                     Err(e) => {
                         update_in_progress = false;
                         pending_update = None;
+                        update_status = UpdateStatus::Failed(e.clone());
                         update_dialog(
                             &claude_mascot::localized_format!(
                                 "Could not start the update: {e}",
@@ -1835,8 +2025,12 @@ mod native {
                 entry.pet.display_scale = settings.scale;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
-            let hidden = settings.hide_fullscreen && world.fullscreen_active();
-            if settings.paused || hidden {
+            typing.set_enabled(settings.avoid_typing && presence != Presence::Resting);
+            world.typing = typing.zone();
+            // The commands above may have sent the pets away or called them back.
+            // The next pass does what a change needs; this one only draws it.
+            let here = presence_of(&settings, &world).here();
+            if !here {
                 accumulator = 0.0;
             } else {
                 while accumulator >= 1.0 / claude_mascot::timing::SIMULATION_HZ as f64 {
@@ -1875,43 +2069,13 @@ mod native {
             } else {
                 last_drag_frame = None;
             }
+            tray.set_menu_state(menu_state(&settings, &entries[0].pet, entries.len()));
+            tray.set_tooltip(&tray_tooltip(&settings));
+            let pets = entries.len();
             for e in &mut entries {
-                e.host.set_menu_state(MenuState {
-                    auto_updates: settings.auto_updates,
-                    auto_install_updates: settings.auto_install_updates,
-                    selected_action: match e.pet.state {
-                        claude_mascot::engine::State::Sit => 2,
-                        claude_mascot::engine::State::Sleep => 3,
-                        claude_mascot::engine::State::Climb => 4,
-                        claude_mascot::engine::State::Dance => 72,
-                        claude_mascot::engine::State::Wave => 73,
-                        claude_mascot::engine::State::Laptop => 74,
-                        claude_mascot::engine::State::Stretch => 75,
-                        claude_mascot::engine::State::LookAround => 76,
-                        claude_mascot::engine::State::Activity => {
-                            e.pet.activity.map_or(1, |id| 100 + id.0 as u16)
-                        }
-                        _ if e.pet.chase => 5,
-                        _ => 1,
-                    },
-                    paused: settings.paused,
-                    hide_fullscreen: settings.hide_fullscreen,
-                    autostart,
-                    chase: e.pet.chase,
-                    scale: settings.scale,
-                    target_fps: settings.target_fps,
-                    show_bubbles: settings.show_bubbles,
-                    social_enabled: settings.social_enabled,
-                    auto_activities: settings.auto_activities,
-                    auto_reactions: settings.auto_reactions,
-                    desktop_perches: settings.desktop_perches,
-                    personal_space_min: settings.personal_space_min,
-                    personal_space_max: settings.personal_space_max,
-                    body_color: e.pet.body_color,
-                    satisfaction: e.pet.satisfaction.clamp(0.0, 100.0).round() as u8,
-                });
-                e.host.set_visible(!hidden);
-                if hidden {
+                e.host.set_menu_state(menu_state(&settings, &e.pet, pets));
+                e.host.set_visible(here);
+                if !here {
                     e.pet.note_desktop_hidden();
                 } else if render_due {
                     let frame =
@@ -1919,7 +2083,7 @@ mod native {
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
                     e.host.present(&frame.pixels, x, y)?;
-                    e.pet.note_desktop_presented(settings.paused);
+                    e.pet.note_desktop_presented(false);
                     presented_frames += 1;
                     if e.pet.state == claude_mascot::engine::State::Activity {
                         activity_presented_frames += 1;
@@ -1942,7 +2106,7 @@ mod native {
                 frames += 1;
                 pacer.advance(render_at);
             }
-            if hidden || settings.paused {
+            if !here {
                 NativeHost::wait(100);
             } else {
                 NativeHost::wait_precise(pacer.time_until_due(Instant::now()));

@@ -63,6 +63,14 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
 | 40 | Costume | 12 | |
 | 41 | Green globe | 30 | |
 
+## Answers to a scene (2026-12-23)
+
+Seven scenes of an audience in `rig/scenes/audience.rs`, chosen by `Answer::to`: marshmallow
+(9), cheering with flags (7, 16, 18, 26, 36, 39), dancing along (1, 11), applause (3, 8, 10,
+12, 17, 21, 25, 40, 41), worry (5, 6, 15, 33, 34, 35), sniffing (4, 22, 23), hushing (29, 32).
+The other scenes are only looked at. `examples/audience_gif.rs` films them from the real
+simulation.
+
 ## Design (reviewed by the advisor, 2026-12-22)
 
 - **Rig.** A new `rig` module: a rich `Pose` (tilt, squash, lift, four feet, two hands, eyes

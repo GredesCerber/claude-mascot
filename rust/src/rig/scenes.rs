@@ -1,11 +1,12 @@
 //! The table of redrawn scenes. A scene is a pure function of its own time.
 use super::draw::{Body, Brush};
 use super::{coffee, Pins, Pose};
-use crate::activities::ActivityId;
+use crate::activities::{ActivityId, Answer};
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
 // The scenes are ported one by one; the last one uses the last helper.
+mod audience;
 mod banner;
 mod barbell;
 mod blocks;
@@ -158,7 +159,16 @@ pub(super) fn drawing(id: ActivityId) -> Option<&'static Scene> {
     SCENES.iter().find(|scene| scene.id == id)
 }
 
-/// The scene this pet plays, if any.
+/// What a friend shows who watches a scene.
+pub(super) fn answer(answer: Answer) -> &'static Scene {
+    audience::drawing(answer)
+}
+
+/// The scene this pet plays, or its answer to one, if any.
 pub(super) fn of(p: &Pet) -> Option<&'static Scene> {
-    drawing(p.activity.filter(|_| p.state == State::Activity)?)
+    match p.state {
+        State::Activity => drawing(p.activity?),
+        State::Watch => Some(answer(p.watch?.1)),
+        _ => None,
+    }
 }

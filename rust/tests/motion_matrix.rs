@@ -1,5 +1,5 @@
 use claude_mascot::{
-    activities::{visible, CATALOG},
+    activities::{visible, Answer, CATALOG},
     engine::{Pet, Skin, State},
     render::Renderer,
     Vec2,
@@ -28,7 +28,7 @@ fn every_state_renders_at_min_default_and_max_scale() {
             State::Dance | State::Wave | State::Laptop | State::Stretch | State::LookAround => {
                 "gesture"
             }
-            State::Social | State::Activity => "scene",
+            State::Social | State::Activity | State::Watch => "scene",
         }
     }
 
@@ -57,6 +57,7 @@ fn every_state_renders_at_min_default_and_max_scale() {
         State::LookAround,
         State::Social,
         State::Activity,
+        State::Watch,
         State::Dizzy,
     ];
     let mut render = Renderer::new().unwrap();
@@ -65,6 +66,7 @@ fn every_state_renders_at_min_default_and_max_scale() {
             let mut pet = Pet::new(id, Skin::Claude, Vec2::default());
             pet.state = state;
             pet.activity = (state == State::Activity).then_some(CATALOG[0].id);
+            pet.watch = (state == State::Watch).then_some((9, Answer::Cheer));
             for scale in [0.75, 1.0, 3.0] {
                 pet.display_scale = scale;
                 for (time, velocity) in [(0.0, -360.0), (0.25, 0.0), (0.75, 360.0)] {

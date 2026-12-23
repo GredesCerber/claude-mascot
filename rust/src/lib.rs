@@ -13,20 +13,30 @@ pub mod engine;
 pub(crate) mod exploration;
 pub(crate) mod exploration_climb;
 pub(crate) mod exploration_descent;
+#[cfg(windows)]
+mod gdi;
 pub mod language;
 pub(crate) mod leapfrog;
 #[cfg(windows)]
 pub mod media;
+pub mod menu;
+#[cfg(windows)]
+mod native_menu;
 pub mod palette;
 #[cfg(windows)]
 pub mod platform;
 #[cfg(windows)]
 pub mod preferences;
+pub mod presence;
 pub mod render;
 pub(crate) mod rig;
 pub mod settings;
 pub mod social;
+mod stage;
 pub mod timing;
+#[cfg(windows)]
+pub mod tray;
+pub mod typing;
 #[cfg(windows)]
 pub mod update;
 #[cfg(windows)]
@@ -107,6 +117,8 @@ pub struct World {
     pub idle_seconds: f64,
     /// Populated only by a media provider, never inferred as actual playback from a title.
     pub video_window: Option<usize>,
+    /// Where the user types right now, if the pets should keep clear of it.
+    pub typing: Option<Rect>,
 }
 impl Default for World {
     fn default() -> Self {
@@ -118,6 +130,7 @@ impl Default for World {
             cursor: Vec2::default(),
             idle_seconds: 0.0,
             video_window: None,
+            typing: None,
         }
     }
 }
@@ -169,3 +182,5 @@ mod tests {
 
 #[cfg(windows)]
 pub mod ui_perches;
+#[cfg(windows)]
+mod visual_styles;

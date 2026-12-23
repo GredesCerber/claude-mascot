@@ -1,0 +1,63 @@
+{
+  "language": "ru",
+  "version": 1,
+  "skin": "Claude",
+  "scale": 1.25,
+  "target_fps": 120,
+  "hide_fullscreen": false,
+  "show_bubbles": false,
+  "show_mood": true,
+  "social_enabled": true,
+  "auto_activities": false,
+  "auto_reactions": true,
+  "desktop_perches": false,
+  "ui_perches": true,
+  "personal_space_min": 32.0,
+  "personal_space_max": 112.0,
+  "body_color": 14251863,
+  "pet_appearances": [
+    {
+      "id": 2,
+      "color": 14251863
+    },
+    {
+      "id": 5,
+      "color": 6534810
+    }
+  ],
+  "pet_names": {
+    "2": "Ginger",
+    "5": "Мятный"
+  },
+  "company_sets": [
+    {
+      "name": "Friends",
+      "pets": [
+        {
+          "id": 2,
+          "color": 14251863
+        },
+        {
+          "id": 5,
+          "color": 6534810
+        }
+      ],
+      "names": {
+        "2": "Ginger"
+      }
+    }
+  ],
+  "activity_intensity": 75,
+  "frequencies": {
+    "wandering": 25,
+    "social": 100,
+    "exploration": 50,
+    "cursor": 0,
+    "speech": 75
+  },
+  "quiet_mode": true,
+  "paused": true,
+  "auto_updates": false,
+  "auto_install_updates": false,
+  "update_repo": "GredesCerber/claude-mascot"
+}

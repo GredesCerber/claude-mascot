@@ -60,21 +60,31 @@ The built-in updater applies to portable installs; see [updates](docs/updates.md
 ## Controls
 
 Click to pet, drag with the left button to carry, release quickly to throw,
-double-click to jump. Right-click the pet or its tray icon for the native menu.
-Choose **Open settings…** in the context menu for the modeless control window, or launch
-with `--settings`. The window applies preferences immediately and contains
-color, frame rate, scale, activity intensity, personal space, display/behavior
-switches, the complete activity catalog and quick commands. Closing it leaves
-the pets running. Intensity changes optional behavior frequency, not FPS.
+double-click to jump. Right-click a pet for its menu, click the tray icon for the menu of
+all pets. Choose **Settings…** for the modeless control window, or launch with `--settings`.
+Every change applies immediately. Closing the window leaves the pets running.
 
-| Menu | Actions |
+| Menu of a pet | Actions |
 | --- | --- |
-| Activities | Jump, pet, dance, wave, laptop, stretch, look around |
-| Activities → All activities (41) | All scenes grouped by mood, code, workshop, nature, food, celebration, adventure, reflection and sport |
-| Behavior | Wander, sit, sleep, climb, chase the cursor |
-| Friends | Invite another Claude (up to eight), remove the selected pet |
-| Friends → Group activities | Greeting, high-five, dance together, share a laptop, comfort a friend, tag, group tower, leapfrog, friendly rough play |
-| Settings | Scale, speech, fullscreen hiding, startup, frame rate |
+| Pet, Show a scene | A stroke; a random scene, none of the last few |
+| What to do | Dance, wave, jump, walk, sit, sleep, climb a window, chase the mouse, laptop, stretch, look around |
+| What to do → All scenes | All 41 scenes by group |
+| Play together | Group tower, high five, tag, leapfrog, dance, shared laptop, comfort, rough play, greeting, or their own choice |
+| Do not disturb | Hide all pets for 30 minutes, an hour, until 8:00 of the next morning, or until you bring them back |
+| Name and color…, Call another pet, Remove this pet | Up to eight pets; the last one stays |
+
+The tray menu has *Do not disturb*, *Bring everyone back on screen*, *Build a tower* and
+*Call another pet*. While the pets rest, *Bring the pets back* comes first and the tooltip
+tells until when. A deadline survives a restart; starting the program by hand, a second
+start while it runs, and any command for a pet end the rest. Update offers wait for it.
+
+The window has five sections: Pets, Activities, Character, Desktop and Program. Ctrl+Tab
+goes through them, Ctrl+F searches the scenes. The controls are those of Windows, so the
+keyboard and screen readers work; a high-contrast theme replaces the program's colors.
+
+**Keep clear of the place where I type** (Desktop, on by default) reads the rectangle of
+the text caret, never text, keys or window titles, and only while there is input. Pets that
+cover it take one walk to the side. Programs that do not report a caret change nothing.
 
 Laptop opens for 1 second, types for 8 seconds and closes for 1 second.
 Stretch lasts 2.5 seconds; look around lasts 2 seconds. These activities can
@@ -89,7 +99,7 @@ With user reactions enabled, nearby cursor movement can invite a short chase;
 this ends automatically and never attaches the pet to the cursor. Explorer focus
 or folder navigation can draw a brief glance and greeting. Desktop icon perches
 use cached public UI Automation geometry; labels and paths are not collected.
-Both features have separate menu switches. High jumps respect monitor headroom.
+Both features have switches of their own in the settings window. High jumps respect monitor headroom.
 Explicit Sit or Sleep suppresses autonomous exploration; choose Wander to resume.
 Rough throws reduce session-only satisfaction; petting helps it recover faster.
 
@@ -97,9 +107,8 @@ Friendly scenes require two available pets close together on the same floor or
 window top. Each pet belongs to at most one pair. Drag, a new command, jumping,
 loss of support or removal of either pet interrupts the scene. Pair selection
 uses a 10 Hz scheduler and fixed-size storage; active poses advance with physics.
-No full pet objects are cloned each step. Disable friend interactions under
-Friends, or disable random activities under Settings. Manual activities remain
-available when random activities are disabled. Nearby gaze relaxes to neutral
+No full pet objects are cloned each step. Games and random scenes can be set to
+*Never* under Character. Manual activities remain available then. Nearby gaze relaxes to neutral
 when the cursor moves away, and does not override closed/blinking eyes.
 Tag and leapfrog require a sufficiently wide shared runway. A tower gathers all
 available pets on one support (up to eight), forms through real jumps, then
@@ -112,7 +121,7 @@ dancing and comfort work from a distance; they do not pull pets into contact.
 Safe ordinary encounters can trigger a jump over a friend. Strong throws use
 body contacts and pass part of their velocity to the other pet. See
 [behavior and contact](docs/behavior-model.md). Custom spacing is saved with
-`--spacing 32:112`; the context menu also offers three presets.
+`--spacing 32:112`; the Desktop section also offers three presets.
 
 Each live pet can be recolored independently. Presets and a system color picker
 derive matching limb/shadow/highlight colors while preserving Claude's geometry.
@@ -135,15 +144,13 @@ Actual frame rate depends on desktop load and hardware.
 
 ## Settings and migration
 
-English is the default. Open **Settings → System & FPS → Language / Язык**
-to switch to **Русский** or back to **English**. The change takes effect
-immediately and is saved. Gallery search understands both languages.
+English is the default. Open **Settings → Program → Language** to switch to
+**Русский** or back to **English**. The change takes effect immediately and is
+saved. Gallery search understands both languages.
 
-
-On first launch with no saved profile, the mascot starts unpaused. Installed
-copies and downloaded executables share the same per-user preferences; a
-saved pause is kept after an update or reinstall. While paused, right-click
-the mascot or its tray icon and choose **Resume** / **Продолжить**.
+Installed copies and downloaded executables share the same per-user preferences.
+Up to 0.18 there was a pause that froze the pets in view; a profile saved with it
+opens as *Do not disturb* without an end, and a notification says how to end it.
 
 Preferences: `%LOCALAPPDATA%\claude-mascot-rust\settings.json`,
 separate from Python. Legacy pet selections now load as Claude.

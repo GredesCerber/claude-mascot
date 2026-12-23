@@ -48,6 +48,8 @@ struct Body {
     tag: bool,
     /// The other one of a game of leapfrog.
     mate: Option<u64>,
+    /// Walking out of the typing zone.
+    aside: bool,
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
@@ -124,6 +126,7 @@ impl ContactCoordinator {
                 left_tower: p.has_left_tower(),
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
                 mate: mate(p),
+                aside: p.aside.is_some(),
                 supported: p.socially_supported(world),
                 loose: loose(p),
             });
@@ -136,6 +139,17 @@ impl ContactCoordinator {
                 // The tower itself is no pile of contacts. Whoever has jumped
                 // off it is a body like any other.
                 if a.mate == Some(b.id) && b.mate == Some(a.id) {
+                    continue;
+                }
+                // Pets that make way walk past each other: nobody is shoved
+                // back into the zone or held in it.
+                let calm = |p: Body| !p.dragged && p.state != State::Thrown;
+                if (a.aside || b.aside) && calm(a) && calm(b) {
+                    continue;
+                }
+                // A game of tag runs past a scene instead of pushing it along.
+                let plays = |p: Body| p.state == State::Activity;
+                if a.tag && plays(b) || b.tag && plays(a) {
                     continue;
                 }
                 let friends = a.tower && b.tower;

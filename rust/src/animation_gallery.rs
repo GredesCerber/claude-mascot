@@ -1,5 +1,6 @@
-//! Native, virtualized animation-card gallery. Previews never update the pets'
-//! simulation: only visible cards render, on the 12Hz pose clock.
+//! Native animation-card gallery. It is as high as all its cards and scrolls with
+//! the page around it. Previews never update the pets' simulation: only the
+//! cards in view render, on the 12Hz pose clock.
 use crate::{
     activities::{self, CATALOG},
     engine::{Pet, Skin, State},
@@ -19,7 +20,6 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
-        Controls::{SetScrollInfo, SetWindowTheme},
         Input::KeyboardAndMouse::{GetFocus, SetFocus},
         WindowsAndMessaging::*,
     },
@@ -30,11 +30,18 @@ const CLASS: &[u16] = &[
 ];
 const TIMER: usize = 1;
 pub(crate) const CHANGED: u32 = 0x400;
-const BG: u32 = 0x302B27;
-const CARD: u32 = 0x252220;
+const BG: u32 = 0x252220;
+const CARD: u32 = 0x302B27;
+const LIT_CARD: u32 = 0x3A322D;
 const TEXT: u32 = 0xF3EDE2;
 const MUTED: u32 = 0xB8AFA4;
 const ACCENT: u32 = 0xD97757;
+/// The part of a scene that a card shows: left, top, width, height. Only far
+/// sparks and notes fall outside.
+const PICTURE: [usize; 4] = [25, 40, 230, 182];
+const CARD_W: f64 = 158.0;
+const CARD_H: f64 = 154.0;
+const PICTURE_H: f64 = 122.0;
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
@@ -50,19 +57,20 @@ struct Layout {
 }
 impl Layout {
     fn new(width: i32, dpi: f64) -> Self {
-        let gap = (12.0 * dpi).round() as i32;
-        let columns = ((width - gap).max(1) / (250.0 * dpi).round() as i32).max(1) as usize;
-        let card_w = ((width - gap * (columns as i32 + 1)) / columns as i32).max(1);
+        let gap = (10.0 * dpi).round() as i32;
+        let narrowest = (CARD_W * dpi).round() as i32;
+        let columns = ((width + gap) / (narrowest + gap)).max(1);
         Self {
-            columns,
-            card_w,
-            card_h: (208.0 * dpi).round() as i32,
+            columns: columns as usize,
+            card_w: ((width - gap * (columns - 1)) / columns).max(1),
+            card_h: (CARD_H * dpi).round() as i32,
             gap,
         }
     }
-    fn bounds(self, row: usize, scroll: i32) -> RECT {
-        let x = self.gap + (row % self.columns) as i32 * (self.card_w + self.gap);
-        let y = self.gap + (row / self.columns) as i32 * (self.card_h + self.gap) - scroll;
+    /// Where a card is, from the top of the gallery.
+    fn bounds(self, row: usize) -> RECT {
+        let x = (row % self.columns) as i32 * (self.card_w + self.gap);
+        let y = (row / self.columns) as i32 * (self.card_h + self.gap);
         RECT {
             left: x,
             top: y,
@@ -71,11 +79,10 @@ impl Layout {
         }
     }
     fn total(self, count: usize) -> i32 {
-        count.div_ceil(self.columns) as i32 * (self.card_h + self.gap) + self.gap
+        // One row stays for the words that nothing was found.
+        count.div_ceil(self.columns).max(1) as i32 * (self.card_h + self.gap) - self.gap
     }
-    fn hit(self, x: i32, y: i32, scroll: i32, count: usize) -> Option<usize> {
-        let x = x - self.gap;
-        let y = y + scroll - self.gap;
+    fn hit(self, x: i32, y: i32, count: usize) -> Option<usize> {
         if x < 0 || y < 0 {
             return None;
         }
@@ -90,9 +97,9 @@ impl Layout {
         let index = row as usize * self.columns + column as usize;
         (index < count).then_some(index)
     }
-    fn visible(self, count: usize, scroll: i32, height: i32) -> std::ops::Range<usize> {
-        let first = (scroll / (self.card_h + self.gap)).max(0) as usize * self.columns;
-        let end = ((scroll + height) / (self.card_h + self.gap) + 1).max(0) as usize * self.columns;
+    fn visible(self, count: usize, top: i32, height: i32) -> std::ops::Range<usize> {
+        let first = (top / (self.card_h + self.gap)).max(0) as usize * self.columns;
+        let end = ((top + height) / (self.card_h + self.gap) + 1).max(0) as usize * self.columns;
         first.min(count)..end.min(count)
     }
 }
@@ -161,9 +168,9 @@ struct GalleryState {
     pets: Vec<Pet>,
     items: Vec<usize>,
     selected: Option<usize>,
-    scroll: i32,
     width: i32,
-    height: i32,
+    /// The part in view: its top and its height.
+    view: (i32, i32),
     pet_id: u64,
     color: u32,
     start: Instant,
@@ -210,9 +217,8 @@ impl AnimationGallery {
             pets,
             items: activities::visible().map(|spec| spec.id.index()).collect(),
             selected: Some(0),
-            scroll: 0,
             width: w,
-            height: h,
+            view: (0, h),
             pet_id: 1,
             color: 0xD97757,
             start: Instant::now(),
@@ -231,7 +237,7 @@ impl AnimationGallery {
                     "Галерея анимаций",
                 ))
                 .as_ptr(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
                 x,
                 y,
                 w,
@@ -252,16 +258,43 @@ impl AnimationGallery {
         state.borrow_mut().hwnd = hwnd;
         unsafe {
             state.borrow().update_accessible_name();
-            SetWindowTheme(hwnd, wide("DarkMode_Explorer").as_ptr(), null());
         }
         Ok(Self { hwnd, state })
     }
     pub fn hwnd(&self) -> HWND {
         self.hwnd
     }
+    /// How high the gallery must be to show this many cards.
+    pub fn height_for(width: i32, dpi: f64, count: usize) -> i32 {
+        Layout::new(width, dpi).total(count)
+    }
+    /// Which part of the gallery the page around it shows.
+    pub fn set_view(&mut self, top: i32, height: i32) {
+        let mut state = self.state.borrow_mut();
+        if state.view != (top, height) {
+            state.view = (top, height);
+            unsafe {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+        }
+    }
+    /// Where the selected card is, from the top of the gallery.
+    pub fn selected_bounds(&self) -> Option<RECT> {
+        let state = self.state.borrow();
+        let row = state
+            .items
+            .iter()
+            .position(|&i| Some(i) == state.selected)?;
+        Some(state.layout().bounds(row))
+    }
+    #[cfg(test)]
     pub fn selected(&self) -> Option<usize> {
         self.state.borrow().selected
     }
+    pub fn items(&self) -> Vec<usize> {
+        self.state.borrow().items.clone()
+    }
+    #[cfg(test)]
     pub fn item_count(&self) -> usize {
         self.state.borrow().items.len()
     }
@@ -281,10 +314,7 @@ impl AnimationGallery {
             state.selected = state.items.first().copied();
             state.selected_at = Instant::now();
         }
-        state.scroll = 0;
         unsafe {
-            state.update_scroll();
-            state.ensure_selected_visible();
             state.update_accessible_name();
             InvalidateRect(self.hwnd, null(), 0);
         }
@@ -292,8 +322,9 @@ impl AnimationGallery {
     pub fn set_display(&mut self, dpi: f64, font: HFONT) {
         let mut state = self.state.borrow_mut();
         state.font = font;
+        state.dpi = dpi;
         unsafe {
-            state.reflow(dpi);
+            InvalidateRect(self.hwnd, null(), 0);
         }
     }
     pub fn set_pet(&mut self, pet_id: u64, color: u32) {
@@ -313,9 +344,6 @@ impl AnimationGallery {
         unsafe {
             self.state.borrow_mut().set_active(active);
         }
-    }
-    pub fn restart_selected(&mut self) -> Option<usize> {
-        unsafe { self.state.borrow_mut().restart_selected() }
     }
     pub fn take_runs(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.state.borrow_mut().runs)
@@ -342,63 +370,6 @@ impl GalleryState {
         } else {
             KillTimer(self.hwnd, TIMER);
         }
-    }
-    unsafe fn reflow(&mut self, dpi: f64) {
-        // A pixel offset refers to different cards when the column count changes.
-        // Follow a visible selection, but respect scrolling away from it to browse.
-        let old = self.layout();
-        let selected = self
-            .selected
-            .and_then(|id| self.items.iter().position(|&item| item == id))
-            .filter(|&row| {
-                let rect = old.bounds(row, self.scroll);
-                rect.bottom > 0 && rect.top < self.height
-            });
-        let row = selected.unwrap_or_else(|| {
-            old.visible(self.items.len(), self.scroll, self.height)
-                .start
-        });
-        let top = old.bounds(row, self.scroll).top;
-        let mut offset = (top as f64 * dpi / self.dpi).round() as i32;
-        self.dpi = dpi;
-        self.update_scroll();
-        let layout = self.layout();
-        if selected.is_some() {
-            offset = offset.clamp(0, (self.height - layout.card_h).max(0));
-        }
-        let target = layout.bounds(row, 0).top - offset;
-        if target != self.scroll {
-            self.scroll_to(target);
-        } else {
-            InvalidateRect(self.hwnd, null(), 0);
-        }
-    }
-    unsafe fn update_scroll(&mut self) {
-        // A native scrollbar can change client width synchronously. Reconcile
-        // that geometry here because reentrant callbacks are borrow-guarded.
-        for _ in 0..2 {
-            let mut rect: RECT = std::mem::zeroed();
-            GetClientRect(self.hwnd, &mut rect);
-            self.width = rect.right;
-            self.height = rect.bottom;
-            let total = self.layout().total(self.items.len());
-            self.scroll = self.scroll.clamp(0, (total - self.height).max(0));
-            let info = SCROLLINFO {
-                cbSize: size_of::<SCROLLINFO>() as u32,
-                fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-                nMin: 0,
-                nMax: (total - 1).max(0),
-                nPage: self.height.max(1) as u32,
-                nPos: self.scroll,
-                nTrackPos: 0,
-            };
-            SetScrollInfo(self.hwnd, SB_VERT, &info, 1);
-        }
-    }
-    unsafe fn scroll_to(&mut self, to: i32) {
-        self.scroll = to;
-        self.update_scroll();
-        InvalidateRect(self.hwnd, null(), 0);
     }
     unsafe fn select(&mut self, id: usize, reset: bool) {
         if !self.items.contains(&id) {
@@ -439,23 +410,9 @@ impl GalleryState {
         );
         SetWindowTextW(self.hwnd, wide(&name).as_ptr());
     }
-    unsafe fn ensure_selected_visible(&mut self) {
-        if let Some(row) = self
-            .selected
-            .and_then(|id| self.items.iter().position(|i| *i == id))
-        {
-            let rect = self.layout().bounds(row, self.scroll);
-            if rect.top < 0 {
-                self.scroll_to(self.scroll + rect.top);
-            } else if rect.bottom > self.height {
-                self.scroll_to(self.scroll + rect.bottom - self.height);
-            }
-        }
-    }
     unsafe fn restart_selected(&mut self) -> Option<usize> {
         let id = self.selected?;
         self.select(id, true);
-        self.ensure_selected_visible();
         Some(id)
     }
     unsafe fn play_selected(&mut self) {
@@ -476,7 +433,7 @@ impl GalleryState {
         };
         let cols = self.layout().columns;
         let page =
-            (self.height / (self.layout().card_h + self.layout().gap)).max(1) as usize * cols;
+            (self.view.1 / (self.layout().card_h + self.layout().gap)).max(1) as usize * cols;
         let next = match key {
             0x25 => row.saturating_sub(1),
             0x27 => row + 1,
@@ -496,10 +453,10 @@ impl GalleryState {
         };
         let id = self.items[next.min(self.items.len() - 1)];
         self.select(id, true);
-        self.ensure_selected_visible();
     }
     unsafe fn paint(&mut self, dc: HDC) {
-        if !self.buffer.resize(dc, self.width, self.height) {
+        let (view_top, view_height) = self.view;
+        if !self.buffer.resize(dc, self.width, view_height) {
             return;
         }
         let target = self.buffer.dc;
@@ -509,7 +466,7 @@ impl GalleryState {
                 left: 0,
                 top: 0,
                 right: self.width,
-                bottom: self.height,
+                bottom: view_height,
             },
             BG,
         );
@@ -520,8 +477,8 @@ impl GalleryState {
             text(
                 target,
                 crate::language::text(
-                    "No matches. Try a different name.",
-                    "Ничего не найдено. Попробуйте другое название.",
+                    "Nothing found. Try another word.",
+                    "Ничего не нашлось. Попробуй другое слово.",
                 ),
                 RECT {
                     left: 16,
@@ -534,18 +491,15 @@ impl GalleryState {
             );
         }
         let elapsed = self.start.elapsed().as_secs_f64();
-        for row in layout.visible(self.items.len(), self.scroll, self.height) {
+        for row in layout.visible(self.items.len(), view_top, view_height) {
             let id = self.items[row];
             let spec = &CATALOG[id];
-            let rect = layout.bounds(row, self.scroll);
-            fill(target, rect, CARD);
-            let border = CreateSolidBrush(rgb(if self.selected == Some(id) {
-                ACCENT
-            } else {
-                0x514940
-            }));
-            FrameRect(target, &rect, border);
-            DeleteObject(border as HGDIOBJ);
+            let mut rect = layout.bounds(row);
+            rect.top -= view_top;
+            rect.bottom -= view_top;
+            let focused = self.selected == Some(id) && GetFocus() == self.hwnd;
+            let card = if focused { LIT_CARD } else { CARD };
+            fill(target, rect, card);
             let phase = if self.selected == Some(id) {
                 self.selected_at.elapsed().as_secs_f64()
             } else {
@@ -568,37 +522,37 @@ impl GalleryState {
             };
             let frame = self.renderer.frame(pet, false);
             self.pixels.clear();
-            for &pixel in &frame.pixels {
+            let [left, top, width, height] = PICTURE;
+            let rows = frame.pixels.chunks(WIDTH).skip(top).take(height);
+            for &pixel in rows.flat_map(|row| &row[left..left + width]) {
                 let a = pixel >> 24;
                 let inv = 255 - a;
-                let r = ((pixel >> 16) & 255) + ((CARD >> 16) & 255) * inv / 255;
-                let g = ((pixel >> 8) & 255) + ((CARD >> 8) & 255) * inv / 255;
-                let b = (pixel & 255) + (CARD & 255) * inv / 255;
+                let r = ((pixel >> 16) & 255) + ((card >> 16) & 255) * inv / 255;
+                let g = ((pixel >> 8) & 255) + ((card >> 8) & 255) * inv / 255;
+                let b = (pixel & 255) + (card & 255) * inv / 255;
                 self.pixels.push(0xFF000000 | (r << 16) | (g << 8) | b);
             }
             let mut info: BITMAPINFO = std::mem::zeroed();
             info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            info.bmiHeader.biWidth = WIDTH as i32;
-            info.bmiHeader.biHeight = -(HEIGHT as i32);
+            info.bmiHeader.biWidth = width as i32;
+            info.bmiHeader.biHeight = -(height as i32);
             info.bmiHeader.biPlanes = 1;
             info.bmiHeader.biBitCount = 32;
             info.bmiHeader.biCompression = BI_RGB;
-            let pad = (12.0 * self.dpi).round() as i32;
-            let picture_h = (148.0 * self.dpi).round() as i32;
+            let pad = (10.0 * self.dpi).round() as i32;
+            let picture_h = (PICTURE_H * self.dpi).round() as i32;
+            let picture_w = picture_h * width as i32 / height as i32;
             SetStretchBltMode(target, COLORONCOLOR);
-            let picture_w =
-                (picture_h * WIDTH as i32 / HEIGHT as i32).min((layout.card_w - pad * 2).max(1));
-            let scaled_height = picture_w * HEIGHT as i32 / WIDTH as i32;
             StretchDIBits(
                 target,
                 rect.left + (layout.card_w - picture_w) / 2,
-                rect.top + pad + (picture_h - scaled_height) / 2,
+                rect.top + (2.0 * self.dpi) as i32,
                 picture_w,
-                scaled_height,
+                picture_h,
                 0,
                 0,
-                WIDTH as i32,
-                HEIGHT as i32,
+                width as i32,
+                height as i32,
                 self.pixels.as_ptr().cast::<c_void>(),
                 &info,
                 DIB_RGB_COLORS,
@@ -609,42 +563,35 @@ impl GalleryState {
                 spec.title(),
                 RECT {
                     left: rect.left + pad,
-                    top: rect.top + picture_h + pad,
+                    top: rect.top + picture_h,
                     right: rect.right - pad,
-                    bottom: rect.top + picture_h + pad + (23.0 * self.dpi) as i32,
+                    bottom: rect.bottom,
                 },
                 TEXT,
-                DT_SINGLELINE | DT_END_ELLIPSIS,
+                DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX,
             );
-            text(
-                target,
-                &crate::localized_format!(
-                    "{} · {:.1} s",
-                    "{} · {:.1} с",
-                    spec.group.label(),
-                    spec.duration
-                ),
-                RECT {
-                    left: rect.left + pad,
-                    top: rect.top + picture_h + pad + (25.0 * self.dpi) as i32,
-                    right: rect.right - pad,
-                    bottom: rect.bottom - pad / 2,
-                },
-                MUTED,
-                DT_SINGLELINE | DT_END_ELLIPSIS,
-            );
-            if self.selected == Some(id) && GetFocus() == self.hwnd {
-                let focus = RECT {
-                    left: rect.left + 3,
-                    top: rect.top + 3,
-                    right: rect.right - 3,
-                    bottom: rect.bottom - 3,
-                };
-                DrawFocusRect(target, &focus);
+            if focused {
+                let border = CreateSolidBrush(rgb(ACCENT));
+                for inset in 0..(2.0 * self.dpi).round() as i32 {
+                    let mut frame = rect;
+                    InflateRect(&mut frame, -inset, -inset);
+                    FrameRect(target, &frame, border);
+                }
+                DeleteObject(border as HGDIOBJ);
             }
         }
         SelectObject(target, previous_font);
-        BitBlt(dc, 0, 0, self.width, self.height, target, 0, 0, SRCCOPY);
+        BitBlt(
+            dc,
+            0,
+            view_top,
+            self.width,
+            view_height,
+            target,
+            0,
+            0,
+            SRCCOPY,
+        );
     }
 }
 unsafe fn fill(dc: HDC, rect: RECT, color: u32) {
@@ -701,8 +648,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     s.hwnd = hwnd;
     match msg {
         WM_SIZE => {
-            let dpi = s.dpi;
-            s.reflow(dpi);
+            s.width = (lparam as u32 & 65535) as i32;
+            InvalidateRect(hwnd, null(), 0);
             0
         }
         WM_SHOWWINDOW => {
@@ -730,14 +677,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             SetFocus(hwnd);
             let x = (lparam as u32 & 65535) as i16 as i32;
             let y = (lparam as u32 >> 16) as i16 as i32;
-            if let Some(row) = s.layout().hit(x, y, s.scroll, s.items.len()) {
-                let id = s.items[row];
-                if msg == WM_LBUTTONDBLCLK {
-                    s.selected = Some(id);
-                    s.play_selected();
-                } else {
-                    s.select(id, true);
-                }
+            // One click plays. The second one of a double click asks for nothing new.
+            if let (WM_LBUTTONDOWN, Some(row)) = (msg, s.layout().hit(x, y, s.items.len())) {
+                s.selected = Some(s.items[row]);
+                s.play_selected();
             }
             0
         }
@@ -762,30 +705,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 DLGC_WANTARROWS as LRESULT
             }
         }
-        WM_MOUSEWHEEL => {
-            let delta = ((wparam >> 16) as i16) as i32;
-            let next = s.scroll - (delta as f64 * s.dpi * 0.75).round() as i32;
-            s.scroll_to(next);
-            0
-        }
-        WM_VSCROLL => {
-            let mut info: SCROLLINFO = std::mem::zeroed();
-            info.cbSize = size_of::<SCROLLINFO>() as u32;
-            info.fMask = SIF_TRACKPOS;
-            GetScrollInfo(hwnd, SB_VERT, &mut info);
-            let next = match (wparam & 65535) as i32 {
-                SB_LINEUP => s.scroll - (36.0 * s.dpi) as i32,
-                SB_LINEDOWN => s.scroll + (36.0 * s.dpi) as i32,
-                SB_PAGEUP => s.scroll - s.height,
-                SB_PAGEDOWN => s.scroll + s.height,
-                SB_TOP => 0,
-                SB_BOTTOM => s.layout().total(s.items.len()),
-                SB_THUMBTRACK | SB_THUMBPOSITION => info.nTrackPos,
-                _ => s.scroll,
-            };
-            s.scroll_to(next);
-            0
-        }
         WM_SETFOCUS | WM_KILLFOCUS => {
             InvalidateRect(hwnd, null(), 0);
             0
@@ -798,7 +717,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        _ => {
+            // Windows sends WM_SIZE from in here.
+            drop(s);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
     }
 }
 #[cfg(test)]
@@ -868,6 +791,7 @@ mod tests {
                 let (w, h) = ((300.0 * dpi) as i32, (250.0 * dpi) as i32);
                 MoveWindow(hwnd, 0, 0, w, h, 0);
                 gallery.set_display(dpi, null_mut());
+                gallery.set_view(0, h);
                 let mut output = Buffer::default();
                 let source = GetDC(hwnd);
                 assert!(!source.is_null());
@@ -877,11 +801,11 @@ mod tests {
 
                 // Sample only the picture inside the final BitBlt, never the title or focus ring.
                 let mut s = gallery.state.borrow_mut();
-                let card = s.layout().bounds(0, s.scroll);
+                let card = s.layout().bounds(0);
                 let sample = || {
                     let mut colors = Vec::new();
-                    for y in (16..156).step_by(4) {
-                        for x in (-80..80).step_by(4) {
+                    for y in (4..122).step_by(4) {
+                        for x in (-72..72).step_by(4) {
                             let px = (card.left + card.right) / 2 + (x as f64 * dpi) as i32;
                             let py = card.top + (y as f64 * dpi) as i32;
                             let color = GetPixel(output.dc, px, py);
@@ -922,36 +846,25 @@ mod tests {
     }
 
     #[test]
-    fn double_click_queues_the_filtered_tile_after_scrolling_and_reflow() {
+    fn a_click_plays_the_filtered_card_once_wherever_the_page_stands() {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
         unsafe {
             let (parent, mut gallery) = hidden_gallery();
             let hwnd = gallery.hwnd();
-            assert_eq!(IsWindowVisible(hwnd), 0);
             EnableWindow(hwnd, 0); // Send window messages without transferring input focus.
-            MoveWindow(hwnd, 0, 0, 900, 420, 0);
-            gallery.set_display(1.0, null_mut());
-            assert_eq!(gallery.state.borrow().layout().columns, 3);
             let items: Vec<_> = cards().into_iter().rev().collect();
-            let row = 16;
-            let previous = items[row];
-            let intended = items[row + 1];
-            assert_ne!(intended, row + 1);
-            gallery.select(previous);
-            gallery.set_items(items);
+            gallery.set_items(items.clone());
             gallery.set_display(1.5, null_mut());
+            let height = AnimationGallery::height_for(900, 1.5, items.len());
+            MoveWindow(hwnd, 0, 0, 900, height, 0);
+            gallery.set_view(700, 400);
+            assert_eq!(gallery.state.borrow().layout().columns, 3);
+            let row = 17;
+            gallery.select(items[row]);
+            let card = gallery.selected_bounds().unwrap();
+            assert!(card.bottom <= height && card.top >= 700, "{}", card.top);
+            gallery.select(items[0]);
 
-            let (x, y) = {
-                let state = gallery.state.borrow();
-                assert_eq!(state.layout().columns, 2);
-                assert!(state.scroll > 0);
-                assert_eq!(state.selected, Some(previous));
-                let rect = state.layout().bounds(row + 1, state.scroll);
-                let x = (rect.left + rect.right) / 2;
-                let y = (rect.top + rect.bottom) / 2;
-                assert!(0 < x && x < state.width && 0 < y && y < state.height);
-                (x, y)
-            };
             let click = |msg, x: i32, y: i32| {
                 let position = ((y as u32) << 16) | (x as u32 & 0xffff);
                 SendMessageW(
@@ -961,75 +874,19 @@ mod tests {
                     position as LPARAM,
                 );
             };
-            // Single click only selects. The second down in a double click is WM_LBUTTONDBLCLK.
+            let (x, y) = ((card.left + card.right) / 2, (card.top + card.bottom) / 2);
+            // A double click sends these three.
             click(WM_LBUTTONDOWN, x, y);
             click(WM_LBUTTONUP, x, y);
-            assert_eq!(gallery.selected(), Some(intended));
-            assert!(gallery.state.borrow().runs.is_empty());
             click(WM_LBUTTONDBLCLK, x, y);
-            click(WM_LBUTTONUP, x, y);
-
             // A filter change before the receiver consumes the event cannot reinterpret its ID.
-            gallery.set_items(vec![previous]);
-            assert_eq!(gallery.selected(), Some(previous));
-            assert_eq!(gallery.take_runs(), vec![intended]);
+            gallery.set_items(vec![items[0]]);
+            assert_eq!(gallery.take_runs(), vec![items[row]]);
             assert!(gallery.take_runs().is_empty());
 
-            // A message in the outer gutter must not launch the newly selected card.
-            click(WM_LBUTTONDBLCLK, 1, 60);
+            // Between the cards nothing is played.
+            click(WM_LBUTTONDOWN, card.right + 2, 60);
             assert!(gallery.take_runs().is_empty());
-            drop(gallery);
-            DestroyWindow(parent);
-        }
-    }
-
-    #[test]
-    fn gallery_reflow_keeps_the_current_card_in_view_without_restarting_it() {
-        unsafe {
-            let (parent, mut gallery) = hidden_gallery();
-            let items: Vec<_> = cards().into_iter().rev().collect();
-            let row = 17;
-            let id = items[row];
-            gallery.select(id);
-            gallery.set_items(items);
-            let since = gallery.state.borrow().selected_at;
-            for (width, dpi) in [(900, 1.0), (900, 1.5), (400, 1.5), (400, 1.0)] {
-                MoveWindow(gallery.hwnd(), 0, 0, width, 420, 0);
-                gallery.set_display(dpi, null_mut());
-                let state = gallery.state.borrow();
-                let rect = state.layout().bounds(row, state.scroll);
-                assert!(
-                    rect.top >= 0 && rect.bottom <= state.height,
-                    "at width {width} dpi {dpi}: card {}..{}, viewport {}",
-                    rect.top,
-                    rect.bottom,
-                    state.height
-                );
-                assert_eq!(state.selected, Some(id));
-                assert_eq!(state.selected_at, since);
-                assert!(state.runs.is_empty());
-            }
-            // Browsing away from the selection must not snap back to that selection.
-            SendMessageW(gallery.hwnd(), WM_VSCROLL, SB_TOP as usize, 0);
-            MoveWindow(gallery.hwnd(), 0, 0, 900, 420, 0);
-            assert_eq!(gallery.state.borrow().scroll, 0);
-            gallery.state.borrow_mut().scroll_to(500);
-            let anchor = {
-                let state = gallery.state.borrow();
-                let first = state
-                    .layout()
-                    .visible(state.items.len(), state.scroll, state.height)
-                    .start;
-                (first, state.layout().bounds(first, state.scroll).top)
-            };
-            MoveWindow(gallery.hwnd(), 0, 0, 400, 420, 0);
-            let state = gallery.state.borrow();
-            assert_eq!(state.layout().bounds(anchor.0, state.scroll).top, anchor.1);
-            drop(state);
-            gallery.set_items(Vec::new());
-            MoveWindow(gallery.hwnd(), 0, 0, 900, 420, 0);
-            assert_eq!(gallery.state.borrow().scroll, 0);
-            assert_eq!(gallery.selected(), None);
             drop(gallery);
             DestroyWindow(parent);
         }
@@ -1062,10 +919,11 @@ mod tests {
             let last = *cards().last().unwrap();
             gallery.select(last);
             gallery.set_items(cards());
-            let state = gallery.state.borrow();
-            let rect = state.layout().bounds(cards().len() - 1, state.scroll);
-            assert!(rect.bottom <= state.height);
-            drop(state);
+            let bottom = gallery.selected_bounds().unwrap().bottom;
+            assert_eq!(
+                bottom,
+                AnimationGallery::height_for(300, 1.0, cards().len())
+            );
             let mut name = [0u16; 256];
             let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
             assert!(String::from_utf16_lossy(&name[..n as usize]).contains(CATALOG[last].title()));
@@ -1081,11 +939,12 @@ mod tests {
             }
             let old = Instant::now() - std::time::Duration::from_secs(2);
             gallery.state.borrow_mut().selected_at = old;
-            assert_eq!(gallery.restart_selected(), Some(last));
+            assert_eq!(gallery.state.borrow_mut().restart_selected(), Some(last));
             assert!(gallery.state.borrow().selected_at > old);
             assert!(gallery.take_runs().is_empty());
             gallery.set_items(Vec::new());
-            assert_eq!(gallery.restart_selected(), None);
+            assert_eq!(gallery.state.borrow_mut().restart_selected(), None);
+            assert!(gallery.selected_bounds().is_none());
             assert!(gallery.take_runs().is_empty());
             let n = GetWindowTextW(gallery.hwnd(), name.as_mut_ptr(), name.len() as i32);
             assert!(String::from_utf16_lossy(&name[..n as usize]).contains("no matches"));
@@ -1094,23 +953,25 @@ mod tests {
         }
     }
     #[test]
-    fn card_hit_testing_respects_gaps_and_scroll() {
+    fn card_hit_testing_respects_gaps() {
         let l = Layout::new(570, 1.0);
-        assert_eq!(l.columns, 2);
-        assert_eq!(l.hit(20, 20, 0, 78), Some(0));
-        assert_eq!(l.hit(l.card_w + 25, 20, 0, 78), Some(1));
-        assert_eq!(l.hit(2, 20, 0, 78), None);
-        assert_eq!(l.hit(20, l.card_h + 15, 0, 78), None);
-        assert_eq!(l.hit(20, 20, l.card_h + l.gap, 78), Some(2));
+        assert_eq!(l.columns, 3);
+        assert_eq!(l.hit(20, 20, 78), Some(0));
+        assert_eq!(l.hit(l.card_w + 25, 20, 78), Some(1));
+        assert_eq!(l.hit(l.card_w + 2, 20, 78), None);
+        assert_eq!(l.hit(20, l.card_h + 2, 78), None);
+        assert_eq!(l.hit(20, l.card_h + l.gap + 5, 78), Some(3));
+        assert_eq!(l.hit(20, l.card_h + l.gap + 5, 3), None);
     }
     #[test]
-    fn rendering_window_is_bounded_even_for_a_large_catalog() {
+    fn only_cards_in_view_are_painted() {
         for dpi in [1.0, 1.5, 2.0] {
-            let l = Layout::new((570.0 * dpi) as i32, dpi);
+            let l = Layout::new((700.0 * dpi) as i32, dpi);
+            assert_eq!(l.columns, 4);
             let visible = l.visible(78, 1800, (360.0 * dpi) as i32);
-            assert!(visible.len() <= 8);
+            assert!(visible.len() <= 16);
             assert!(visible.end <= 78);
-            assert_eq!(l.hit(-1, -1, 0, 78), None);
+            assert_eq!(l.hit(-1, -1, 78), None);
         }
     }
 }

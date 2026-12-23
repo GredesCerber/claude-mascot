@@ -76,6 +76,105 @@ const MERGED: &[(u8, &[u8])] = &[
     (76, &[4, 14, 35]),
 ];
 
+/// How far a scene reaches along the floor, behind the pet and ahead of it, in
+/// pixels at 100%. Measured on the pictures at the height of a friend's body;
+/// a few sparks may go farther. `rig::scenes::tests` compares it with them.
+#[rustfmt::skip]
+const REACH: &[(u8, u8, u8)] = &[
+    (0, 67, 43), (1, 40, 57), (2, 54, 56), (6, 73, 79), (7, 76, 90), (8, 79, 121),
+    (12, 103, 129), (13, 82, 81), (18, 118, 111), (19, 48, 113), (20, 63, 62), (21, 93, 88),
+    (22, 79, 99), (25, 43, 119), (26, 38, 103), (27, 43, 129), (28, 50, 81), (30, 41, 115),
+    (33, 124, 123), (34, 48, 83), (37, 69, 50), (38, 39, 48), (39, 45, 84), (42, 87, 115),
+    (43, 61, 119), (44, 124, 123), (50, 38, 110), (54, 68, 117), (56, 62, 89), (58, 92, 114),
+    (59, 64, 110), (60, 38, 109), (61, 38, 140), (62, 141, 124), (64, 76, 124), (68, 111, 100),
+    (72, 43, 96), (73, 116, 60), (74, 86, 127), (75, 51, 41), (76, 64, 69),
+];
+
+/// The floor a scene takes: behind the pet and ahead of it, at 100%.
+pub fn reach(id: ActivityId) -> (f64, f64) {
+    let id = id.shown();
+    REACH
+        .iter()
+        .find(|&&(scene, ..)| scene == id.0)
+        .map_or((38.0, 38.0), |&(_, behind, ahead)| {
+            (behind.into(), ahead.into())
+        })
+}
+
+/// What a friend does who watches a scene; `rig::scenes::audience` draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Toasts one over the fire.
+    Marshmallow,
+    Cheer,
+    Groove,
+    Applause,
+    Worry,
+    Sniff,
+    Hush,
+}
+
+impl Answer {
+    pub const ALL: [Self; 7] = [
+        Self::Marshmallow,
+        Self::Cheer,
+        Self::Groove,
+        Self::Applause,
+        Self::Worry,
+        Self::Sniff,
+        Self::Hush,
+    ];
+
+    /// To a scene that asks for one. The others are only looked at.
+    pub fn to(scene: ActivityId) -> Option<Self> {
+        Some(match scene.shown().0 {
+            33 => Self::Marshmallow,
+            7 | 8 | 21 | 44 | 73 | 75 => Self::Cheer,
+            39 | 76 => Self::Groove,
+            2 | 6 | 12 | 30 | 34 | 38 | 43 | 58 | 62 => Self::Applause,
+            0 | 20 | 22 | 27 | 28 | 64 => Self::Worry,
+            1 | 19 | 50 => Self::Sniff,
+            54 | 61 => Self::Hush,
+            _ => return None,
+        })
+    }
+
+    /// When there is something to answer: seconds into the scene.
+    pub fn cue(scene: ActivityId) -> f64 {
+        match scene.shown().0 {
+            // The barbell goes up at last.
+            44 => 2.9,
+            // The trick goes wrong first, and then there is a flower.
+            2 => 4.1,
+            // Lift-off.
+            58 => 3.2,
+            // It shines for good.
+            38 => 3.9,
+            // Something climbs out of the flask.
+            43 => 1.9,
+            // The camera looks the other way.
+            62 => 3.6,
+            // Here comes the wind.
+            75 => 2.2,
+            // The pirouette begins to stagger.
+            28 => 3.4,
+            _ => 0.9,
+        }
+    }
+
+    pub const fn duration(self) -> f64 {
+        match self {
+            Self::Marshmallow => 5.0,
+            Self::Cheer => 3.6,
+            Self::Groove => 4.4,
+            Self::Applause => 3.3,
+            Self::Worry => 3.7,
+            Self::Sniff => 3.9,
+            Self::Hush => 3.4,
+        }
+    }
+}
+
 /// The scenes that can be seen and chosen, in the order of the catalog.
 pub fn visible() -> impl Iterator<Item = &'static ActivitySpec> + Clone {
     CATALOG

@@ -348,3 +348,69 @@ fn every_visible_scene_has_exactly_one_drawing() {
         assert_eq!(drawn, usize::from(visible), "{}", spec.slug);
     }
 }
+
+/// The table that keeps friends out of a scene has to know how wide it is.
+#[test]
+fn every_scene_keeps_to_the_floor_it_says_it_takes() {
+    let mut renderer = crate::render::Renderer::new().unwrap();
+    for spec in crate::activities::visible() {
+        let mut ends = [Vec::new(), Vec::new()];
+        for frame in 0..(spec.duration * 12.0) as usize {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+            p.state = State::Activity;
+            p.activity = Some(spec.id);
+            p.time = frame as f64 / 12.0;
+            p.state_time = p.time;
+            let picture = renderer.frame(&p, false);
+            // As high as a friend stands, and more than a stray spark.
+            let solid = |x: &usize| {
+                let column = (146..HEIGHT).filter(|y| picture.pixels[y * WIDTH + x] >> 24 != 0);
+                column.count() >= 12
+            };
+            let left = (0..WIDTH).find(solid).unwrap_or(140);
+            let right = (0..WIDTH).rev().find(solid).unwrap_or(140);
+            ends[0].push(140.0 - left as f64);
+            ends[1].push(right as f64 - 140.0);
+        }
+        let (behind, ahead) = crate::activities::reach(spec.id);
+        for (ends, says) in ends.iter_mut().zip([behind, ahead]) {
+            ends.sort_by(f64::total_cmp);
+            // All but the widest moments, one in twenty.
+            let seen = ends[(ends.len() - 1) * 19 / 20].max(38.0);
+            assert!(
+                (seen - 1.0..seen + 8.0).contains(&says),
+                "{} takes {seen}, the table says {says}",
+                spec.slug
+            );
+        }
+    }
+}
+
+#[test]
+fn every_answer_starts_and_ends_at_rest_and_stays_in_the_picture() {
+    use crate::activities::Answer;
+    let mut renderer = crate::render::Renderer::new().unwrap();
+    for answer in Answer::ALL {
+        let scene = super::answer(answer);
+        assert_eq!((scene.pose)(0.0), Pose::NEUTRAL, "{answer:?}");
+        assert_eq!((scene.pose)(answer.duration()), Pose::NEUTRAL, "{answer:?}");
+        let mut seen = BTreeSet::new();
+        for frame in 0..(answer.duration() * 60.0) as usize {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+            p.state = State::Watch;
+            p.watch = Some((2, answer));
+            p.time = frame as f64 / 60.0;
+            p.state_time = p.time;
+            let picture = renderer.frame(&p, false);
+            let edge = (0..WIDTH)
+                .flat_map(|x| [(x, 0), (x, HEIGHT - 1)])
+                .chain((0..HEIGHT).flat_map(|y| [(0, y), (WIDTH - 1, y)]));
+            for (x, y) in edge {
+                let there = picture.pixels[y * WIDTH + x] >> 24 != 0;
+                assert!(!there, "{answer:?} at {:.2} touches ({x}, {y})", p.time);
+            }
+            seen.insert(picture.pixels.clone());
+        }
+        assert!(seen.len() > 60, "{answer:?} moves");
+    }
+}

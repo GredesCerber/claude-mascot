@@ -206,10 +206,11 @@ jobs:
             if (!$p.WaitForExit(30000)) { $p.Kill(); throw "$step launch timed out on runner" }
             if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $trace)) { throw "$step launch failed" }
             $r = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
-            if ($r.version -ne $artifact.version -or $r.exit -ne 'clean' -or $r.presented_frames -lt 1) { throw "$step did not render and exit cleanly at version $($artifact.version)" }
+            if ($r.version -ne $artifact.version -or $r.exit -ne 'clean') { throw "$step did not exit cleanly at version $($artifact.version)" }
             if ($paused) {
-              if ($r.physics_steps -ne 0 -or $r.target_fps -ne 120) { throw 'Explicit pause or profile FPS changed during upgrade/launch' }
-            } elseif ($r.physics_steps -lt 1 -or $r.behavior_decisions -lt 1) {
+              # A pause saved by 0.18 or older is "do not disturb": the pets stay hidden.
+              if ($r.physics_steps -ne 0 -or $r.presented_frames -ne 0 -or $r.target_fps -ne 120) { throw 'A saved pause no longer hides the pets, or the profile FPS changed during upgrade/launch' }
+            } elseif ($r.presented_frames -lt 1 -or $r.physics_steps -lt 1 -or $r.behavior_decisions -lt 1) {
               throw 'Fresh install did not start in Play'
             }
             Note "$step version=$($r.version) physics=$($r.physics_steps) frames=$($r.presented_frames) fps=$($r.target_fps)"

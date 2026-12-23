@@ -7,7 +7,7 @@
 //!
 //! Units are sprite pixels at 100%, x forward (the drawer mirrors), y up.
 //! Values stay fractional; only `draw` rounds.
-use crate::activities::ActivityId;
+use crate::activities::{ActivityId, Answer};
 use crate::engine::{corner_ease, ClimbFinish, Pet, State};
 use crate::Vec2;
 
@@ -304,6 +304,7 @@ impl Spring {
 struct Drawn {
     state: State,
     activity: Option<ActivityId>,
+    answer: Option<Answer>,
     /// Carried by the pointer.
     held: bool,
     /// Flies over a friend.
@@ -321,6 +322,10 @@ impl Drawn {
                 state => drawn_as(state),
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
+            answer: p
+                .watch
+                .filter(|_| p.state == State::Watch)
+                .map(|(_, answer)| answer),
             held: p.dragging,
             leaps: scenes::social::leaps(p),
         }
@@ -591,7 +596,9 @@ fn target(p: &Pet) -> Pose {
         State::Hold => acts::hold(p),
         State::Sit => rest::sit(p),
         State::Sleep => rest::sleep(p),
-        State::Activity => scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time)),
+        State::Activity | State::Watch => {
+            scenes::of(p).map_or(Pose::NEUTRAL, |s| (s.pose)(p.state_time))
+        }
         _ => calm::pose(p).unwrap_or(Pose::NEUTRAL),
     };
     if stands(p.state) && !rest::rests(p.state) {
