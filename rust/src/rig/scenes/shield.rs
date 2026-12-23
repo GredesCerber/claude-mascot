@@ -272,7 +272,7 @@ fn front(stage: &mut Stage<'_, '_>) {
             (6.02, 0.8, Out),
             (6.1, 0.87, In),
             (6.16, 0.87, Both),
-            (6.28, 0.5, Out),
+            (6.27, 0.5, Out),
         ];
         let away = [(6.2, 0.0, Both), (6.52, 250.0, In)];
         let y = at.y + (FLOOR - at.y) * part(t, CRUSH, 5.76) - sample(t, &away);
