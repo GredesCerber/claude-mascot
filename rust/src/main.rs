@@ -1060,7 +1060,7 @@ mod native {
         let failed_update =
             claude_mascot::update_apply::failed_version(last_result.as_ref()).map(str::to_owned);
         let mut update_status = match last_result {
-            Some(result) if result["ok"].as_bool() != Some(true) => {
+            Some(result) if failed_update.is_some() => {
                 UpdateStatus::Failed(claude_mascot::language::update_result(Some(&result)))
             }
             _ => UpdateStatus::Unknown,

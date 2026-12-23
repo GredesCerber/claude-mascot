@@ -310,6 +310,8 @@ pub fn failed_version(result: Option<&serde_json::Value>) -> Option<&str> {
     result
         .filter(|r| r["ok"].as_bool() != Some(true))
         .and_then(|r| r["version"].as_str())
+        // It runs: Windows has finished the installation at a restart.
+        .filter(|version| *version != env!("CARGO_PKG_VERSION"))
 }
 
 pub fn last_msi_result() -> Option<serde_json::Value> {
@@ -354,7 +356,7 @@ fn replace_in_steps(
         return Err(format!("Copied update failed verification: {error}"));
     }
 
-    let backup = unique_path(parent, "mascot-backup", "exe");
+    let mut backup = unique_path(parent, "mascot-backup", "exe");
     let kept = copy_create_new(target, &backup, MAX_EXECUTABLE_SIZE).and_then(|()| {
         if hash_file(&backup)? == hash_file(target)? {
             Ok(())
@@ -369,7 +371,10 @@ fn replace_in_steps(
         return Err(format!("Cannot preserve current executable: {e}"));
     }
     if let Err(refused) = move_over(&temp, target) {
+        // Something may still hold the copy, a virus scanner for one: another
+        // name, then.
         let _ = fs::remove_file(&backup);
+        backup = unique_path(parent, "mascot-backup", "exe");
         if let Err(error) = swap(&temp, target, &backup, pause) {
             let _ = fs::remove_file(&temp);
             return Err(format!("{error} (in one step: {refused})"));
@@ -750,6 +755,8 @@ mod tests {
         assert_eq!(failed_version(Some(&result(false))), Some("1.2.3"));
         assert_eq!(failed_version(Some(&result(true))), None);
         assert_eq!(failed_version(None), None);
+        let own = serde_json::json!({"ok": false, "version": env!("CARGO_PKG_VERSION")});
+        assert_eq!(failed_version(Some(&own)), None);
         // As written by earlier versions, or damaged.
         let odd = serde_json::json!({"ok": false, "error": "x"});
         assert_eq!(failed_version(Some(&odd)), None);
