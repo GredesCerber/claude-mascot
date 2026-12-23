@@ -370,7 +370,7 @@ fn replace_in_steps(
     }
     if let Err(refused) = move_over(&temp, target) {
         let _ = fs::remove_file(&backup);
-        if let Err(error) = swap(&temp, target, &backup) {
+        if let Err(error) = swap(&temp, target, &backup, pause) {
             let _ = fs::remove_file(&temp);
             return Err(format!("{error} (in one step: {refused})"));
         }
@@ -380,9 +380,10 @@ fn replace_in_steps(
 }
 
 /// A running file can be renamed, but not replaced.
-fn swap(temp: &Path, target: &Path, backup: &Path) -> Result<(), String> {
+fn swap(temp: &Path, target: &Path, backup: &Path, pause: &mut dyn FnMut()) -> Result<(), String> {
     move_no_replace(target, backup)
         .map_err(|e| format!("Cannot preserve current executable: {e}"))?;
+    pause();
     let Err(error) = move_no_replace(temp, target) else {
         return Ok(());
     };
