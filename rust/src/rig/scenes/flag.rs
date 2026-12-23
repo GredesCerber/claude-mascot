@@ -133,7 +133,7 @@ fn pet(stage: &mut Stage<'_, '_>) {
     let turn = turn + leaning;
     // The hands stay at the pole: the middle hangs on them.
     let reach = 12.0;
-    let arm = 30.0 + reach - 5.0;
+    let arm = 25.0 + reach - 5.0;
     let hung = Vec2::new(GRIP.x + arm * turn.sin(), GRIP.y + arm * turn.cos());
     let side = if t < 5.0 { 140.0 + 4.0 } else { 150.0 };
     let stood = Vec2::new(side, FLOOR - 30.0);
@@ -158,7 +158,7 @@ fn pet(stage: &mut Stage<'_, '_>) {
             Vec2::new(hung.x + x * cos - r * sin, hung.y - x * sin - r * cos)
         };
         for x in [-35.0, 35.0] {
-            let hand = at(x, 30.0 + reach - 7.0);
+            let hand = at(x, 25.0 + reach - 7.0);
             let rgb = stage.palette.body & 0xFF_FFFF;
             stage.brush.bar(POLE - 5.0, hand.y - 5.0, 10, 10, rgb);
         }

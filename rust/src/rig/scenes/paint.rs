@@ -211,18 +211,42 @@ impl Brush<'_> {
         turn: f64,
         cell: impl Fn(f64, f64) -> Option<u32>,
     ) {
+        self.cells(2, (x, y), r, turn, cell);
+    }
+
+    /// The same on single pixels: the pet itself is not made of 2 px cells.
+    pub(super) fn figure(
+        &mut self,
+        x: f64,
+        y: f64,
+        r: f64,
+        turn: f64,
+        cell: impl Fn(f64, f64) -> Option<u32>,
+    ) {
+        self.cells(1, (x, y), r, turn, cell);
+    }
+
+    fn cells(
+        &mut self,
+        size: i32,
+        (x, y): (f64, f64),
+        r: f64,
+        turn: f64,
+        cell: impl Fn(f64, f64) -> Option<u32>,
+    ) {
         let (x, y) = (px(x), px(y));
         let (cos, sin) = (turn.cos(), turn.sin());
-        let n = (r / 2.0) as i32 + 1;
+        let n = (r / f64::from(size)) as i32 + 1;
+        let middle = |i: i32| f64::from(size) * (f64::from(i) + 0.5);
         for j in -n..n {
             for i in -n..n {
-                let (u, v) = (f64::from(2 * i + 1), f64::from(2 * j + 1));
-                let bottom = y - 2 * j;
+                let (u, v) = (middle(i), middle(j));
+                let bottom = y - size * j;
                 if bottom > GROUND {
                     continue;
                 }
                 if let Some(rgb) = cell(u * cos + v * sin, v * cos - u * sin) {
-                    self.rect(x + 2 * i, bottom - 2, 2, 2, 0xFF00_0000 | rgb);
+                    self.rect(x + size * i, bottom - size, size, size, 0xFF00_0000 | rgb);
                 }
             }
         }

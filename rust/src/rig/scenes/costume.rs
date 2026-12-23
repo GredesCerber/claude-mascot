@@ -246,8 +246,7 @@ fn mirror(stage: &mut Stage<'_, '_>) {
         },
         ..Doll::STANDING
     };
-    // The double is a little taller than the pet at rest.
-    let sq = 0.93 * pose.sq.clamp(0.8, 1.2);
+    let sq = pose.sq.clamp(0.8, 1.2);
     let palette = stage.palette;
     let colors = [
         palette.body,
@@ -256,7 +255,7 @@ fn mirror(stage: &mut Stage<'_, '_>) {
         palette.eyes,
     ];
     let at = Vec2::new(double, FLOOR - 30.0 * sq - up);
-    stage.brush.shape(at.x, at.y, 60.0, 0.0, |u, v| {
+    stage.brush.figure(at.x, at.y, 60.0, 0.0, |u, v| {
         let (x, y) = (at.x + u, at.y - v);
         let inside = x > clip.0 && x < clip.1 && y < clip.2 && y > clip.2 - 94.0;
         let cell = doll.cell(u, v / sq).filter(|_| inside)?;
