@@ -15,6 +15,7 @@ pub(super) const SCENE: Scene = Scene {
     id: 64,
     pose,
     holds: |t| [false, (1.1..1.16).contains(&t)],
+    hides: |t| [false, SLAP.0 <= t && t < SLAP.1],
     behind,
     front,
     ..Scene::BARE
@@ -81,7 +82,7 @@ const RUN_X: &[Key] = &[(1.14, 214.0, Both), (1.3, 232.0, Out), (1.86, 232.0, Bo
     (1.98, 214.0, Both), (2.1, 188.0, Both), (2.6, 188.0, Both), (2.98, 84.0, Both),
     (3.42, 84.0, Both)];
 #[rustfmt::skip]
-const RUN_Y: &[Key] = &[(1.14, 150.0, Both), (1.3, 98.0, Out3), (1.86, 98.0, Both),
+const RUN_Y: &[Key] = &[(1.14, 150.0, Both), (1.3, 113.0, Out3), (1.86, 113.0, Both),
     (1.98, 68.0, Both), (2.1, 74.0, In), (2.6, 74.0, Both), (2.72, 60.0, Out),
     (2.98, 207.0, In), (3.42, 207.0, Both)];
 /// The first touch, the jump past it, the landing on it.
@@ -214,10 +215,12 @@ fn button(stage: &mut Stage<'_, '_>) {
     }
 }
 
+const SLAP: (f64, f64) = (4.6, 5.14);
+
 /// The hand comes down on the head from above, where the rig does not reach.
 fn slap(stage: &mut Stage<'_, '_>) {
     let (t, head, hand) = (stage.t, stage.head(), stage.palm(1));
-    if !(4.6..5.14).contains(&t) {
+    if !(SLAP.0..SLAP.1).contains(&t) {
         return;
     }
     let down = head.y - 16.0;
@@ -245,36 +248,41 @@ fn slap(stage: &mut Stage<'_, '_>) {
     let rgb = stage.palette.body & 0xFF_FFFF;
     let long = px(hand.y + 5.0 - y).max(8);
     let b = &mut *stage.brush;
-    b.bar(edge, y - 4.0, 8, long, rgb);
-    b.bar(x - 6.0, y - 4.0, px(edge + 8.0 - x + 6.0), 8, rgb);
+    b.bar(edge, y - 5.0, 10, long, rgb);
+    b.bar(x - 6.0, y - 5.0, px(edge + 10.0 - x + 6.0), 10, rgb);
+}
+
+/// The button is in front of the pet. Kicked, it goes up behind its back and
+/// comes out over the head.
+fn ahead(t: f64) -> bool {
+    t >= 2.6 && !(KICKED..KICKED + 0.13).contains(&t)
 }
 
 fn behind(stage: &mut Stage<'_, '_>) {
     card(stage.brush, stage.t);
-    if stage.t < 2.6 {
+    if !ahead(stage.t) {
         button(stage);
     }
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
     let (t, head) = (stage.t, stage.head());
-    if t >= 2.6 {
+    if ahead(t) {
         button(stage);
+    }
+    if let Some(u) = life(t, TOUCHED, 0.25) {
+        for k in 0..5 {
+            let (sin, cos) = (2.0 * fan(k, 5)).sin_cos();
+            let ray = |r: f64| Vec2::new(212.0 + r * cos, 152.0 - r * sin);
+            let (from, to) = (ray(12.0 + 8.0 * u), ray(17.0 + 8.0 * u));
+            stage.brush.line(from, to, 2, 0x9FAABC);
+        }
     }
     if (0.98..1.5).contains(&t) {
         stage.arm(1);
     }
     slap(stage);
     let b = &mut *stage.brush;
-    for (at, x, y) in [(TOUCHED, 212.0, 152.0), (1.84, 226.0, 104.0)] {
-        if let Some(u) = life(t, at, 0.25) {
-            for k in 0..5 {
-                let (sin, cos) = (2.0 * fan(k, 5)).sin_cos();
-                let ray = |r: f64| Vec2::new(x + r * cos, y - r * sin);
-                b.line(ray(12.0 + 8.0 * u), ray(17.0 + 8.0 * u), 2, 0x9FAABC);
-            }
-        }
-    }
     b.kick(84.0, FLOOR, (t - KICKED) / 0.3, 40.0, 6);
     if (DONE..5.2).contains(&t) {
         b.burst(
