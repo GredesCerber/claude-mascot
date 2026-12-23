@@ -128,7 +128,7 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.19.0 (2026-12-23).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.20.0 (2026-12-24).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
@@ -137,8 +137,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 9 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI and portable ZIP, 34 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 644 tests, CI on Windows plus a headless Linux simulation |
+| Delivery | Install script that sets up Python | MSI and portable ZIP, 35 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 669 tests, CI on Windows plus a headless Linux simulation |
 
 **Main pieces of work**
 
@@ -166,7 +166,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 **Timeline.** First Rust build 2026-11-04 · own release and update channel v0.7.1
 on 2026-11-09 · settings and gallery search v0.12.0 on 2026-11-11 · authored timelines
 for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 2026-12-17 ·
-all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23.
+all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
+reviewed updates v0.20.0 on 2026-12-24.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,

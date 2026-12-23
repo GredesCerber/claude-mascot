@@ -21,7 +21,7 @@ the same place.
 No way was found for a stranger on the network, a pull request from a fork or
 another user of the computer to put code into an update.
 
-## Found and fixed after 0.19.0
+## Found in 0.19.0, fixed in 0.20.0
 
 | Finding | Weight | Now |
 | --- | --- | --- |

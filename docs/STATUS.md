@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-23
+Updated: 2026-12-24
 
 ## Reforge: merged, released as 0.18.0
 
@@ -26,15 +26,23 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## After 0.19.0: two draft pull requests (2026-12-23)
+## Updates, crowds, settings sections: released as 0.20.0
+
+The owner approved the merge and the release (2026-12-24).
 
 - PR #43, updates: the portable EXE is replaced without a gap, folders of finished
   updates are cleaned up, a version that failed silently is asked about, stricter
-  release workflow. A whole portable update by the new helper was run in a folder of
-  its own; an MSI update by it was not. `rust-release.yml` has not run since.
+  release workflow.
+- PR #46, the rest of the review: libraries from the Windows folder only, silent
+  installation from the own repository only. Findings and what remains:
+  `rust/docs/security-review.md`.
 - PR #44, crowds: a runner leaps over friends or stops instead of pushing them. Eight
   pets on 1920 px: 368 -> about 16 px of pushing a minute.
-- Neither is merged. Both need the owner's yes, and so does a release.
+- PR #45, settings: a section appears whole. Creating its controls still takes 0.15-0.5 s.
+- Not tried: an MSI update by the new helper (the first one is 0.20.0 to the next version),
+  Windows 10, a power cut during an update.
+- To propose to the owner: a rule for `rust-v*` tags, immutable releases, protection of
+  `main`; signing (#18).
 - Next, waiting for the owner: when a pet takes hold of a window edge, while it is
   held or after it is let go.
 
@@ -120,6 +128,8 @@ has no API for it).
 
 ## Releases
 
+- 0.20.0 (2026-12-24, owner's yes): PRs #43 to #46, reviewed updates, runners that leap,
+  settings sections that appear whole. MSI gate on `main` before the tag.
 - 0.19.0 (2026-12-23, owner's yes): PR #41, new menus and settings, do not disturb, room for
   scenes. MSI gate on `main` before the tag. winget still waits for the CLA (0.17.1).
 - 0.18.1 (2026-12-23, owner's yes): PR #40, a shaken cursor lets go of the pet again.
