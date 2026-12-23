@@ -242,8 +242,23 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
    looks around it follows the habit of its temperament instead (`acts::fidget`).
 5. Done: the old drawing is removed. Frames of all 41 scenes and of the base states were
    byte-identical before and after.
-6. After the merge of the social branch: `Laptop` belongs to `calm` only without a `social`; its
-   pair version has its own drawing.
+6. Done: the social branch is merged; the one laptop of a shared game belongs to the game.
+
+## Known weak spots
+
+Seen in the frame reviews and left on purpose; none of them is a fault that anybody would notice.
+
+- A jump that is not commanded by a crouch has little anticipation. Sitting down and falling
+  asleep have one way each.
+- Tall towers: every pet sinks by 2 or 3 px only, there is no more room under the picture.
+- A pet carries a much larger one by stretching; from about twice its size no test covers it.
+- Tag: the hand is on the friend's back exactly only for pets of about the same size.
+- On a floor hardly wider than the pets some still bounce off a head on their way down.
+- The drawn double of the scenes (7, 12, 28, 50, 73, 75) has no soft lean or squash of single
+  parts; it is shown only in fast moments and in the mirror.
+- Error window: the text vanishes as the window shuts. Ghost: the falling cloth becomes the
+  costume in one frame. Barbell: the bar touches the eyes in the deepest crouch. Laboratory: the
+  cork appears in the hand. Peek: the hind part hangs beside the window.
 
 ## Batches
 
@@ -251,9 +266,9 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 2. Run, Chase, Approach, Crouch, Climb, Ledge, drag, Thrown, Dizzy, the balance reaction,
    props of interrupted scenes. Done; Peek is left to batch 3, where it is listed.
 3. Sit, Sleep, Wave, Dance, Stretch, LookAround, Peek, Laptop, Happy. Done.
-4. Social play and the tower.
-5. Scenes 1-12 (without Coffee).
-6. The other scenes, eight to ten at a time.
+4. Social play and the tower. Done.
+5. Scenes 1-12 (without Coffee). Done.
+6. The other scenes. Done.
 7. Removal of the old code (done), README images, app icon check, docs. The catalog is not
    renumbered.
 

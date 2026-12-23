@@ -7,17 +7,19 @@ Updated: 2026-12-23
 All animation is redone for the same character, and 78 scenes become 41 (owner,
 2026-12-22). Decisions, scene list, design, batches and open work: [reforge.md](reforge.md).
 
-- On `reforge`: batches 1 and 2 with their faults fixed, sitting, sleeping, four ways over
-  the rim of a window, and all 41 scenes (merged from `reforge-cloud`). The owner accepted
-  the climbs, sitting and sleeping on 2026-12-23 and has the GIFs of everything else.
-- In work on `reforge`: the engine follows the finish of a climb, then Dance, Wave, Laptop,
-  Stretch, LookAround, Peek and Happy with variants.
-- In work on `reforge-social` (cloud session, owner's request of 2026-12-23): batch 4, what
-  the pets do together, and the tower. It owns `rust/src/rig/social*`.
+- Drawn and merged: every movement of one pet, four ways over the rim of a window, all 41
+  scenes, everything the pets do together, two or three ways each. The 37 merged scenes are
+  hidden (`MERGED` in `activities.rs`; their slugs still work) and the old drawing is gone.
+- The owner accepted the climbs, sitting and sleeping on 2026-12-23. He has the GIFs of all the
+  rest since that morning and has not answered yet.
+- Checked by frame reviews of all 41 scenes and all games; faults that anybody would see are
+  fixed. Not done: somebody watching the running app for a while.
+- In work: leftovers of the code review and a long random run of the engine
+  (`reforge-last-check`).
+- Next: README images from the new renderer (`settings-gallery.png` still says 78 of 78), then the
+  owner decides about `main`.
 - `reforge-work/` holds prototypes, notes and GIFs (26 MB). Remove it and squash the merge
   before anything goes to `main`, so that they stay out of its history.
-- `life_cycle_roams_rests_naps_and_roams_again` depends on luck: any new length of a scene can
-  break it. It needs several seeds or a walk without scenes (`reforge-work/NOTES.md`).
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
