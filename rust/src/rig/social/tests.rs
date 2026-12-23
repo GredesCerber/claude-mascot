@@ -836,3 +836,35 @@ fn a_turn_in_a_game_that_breaks_off_comes_upright() {
         }
     }
 }
+
+/// The pet that was pushed laughs about it when it is on its feet again, and
+/// not at every stop on its way.
+#[test]
+fn a_pet_that_was_pushed_laughs_about_it_once() {
+    let day = Company::new(&[(1000.0, 1.0), (1400.0, 1.0)]);
+    let mut p = day.pets[0].clone();
+    let mut plain = p.clone();
+    p.rig_after(After::Rolled);
+    let mut laughs = Vec::new();
+    for n in 0..240 * 8 {
+        // Up again after a second, then short walks with short stops.
+        let t = n % 240;
+        let state = match n {
+            0..=239 => State::Dizzy,
+            _ if t < 170 => State::Idle,
+            _ => State::Walk,
+        };
+        for p in [&mut p, &mut plain] {
+            if p.state != state {
+                p.set_state_for_test(state);
+            }
+            p.state_duration = 100.0;
+            p.update(STEP, &day.world);
+        }
+        let second = n / 240;
+        if p.state == State::Idle && shown(&p) != shown(&plain) && laughs.last() != Some(&second) {
+            laughs.push(second);
+        }
+    }
+    assert_eq!(laughs, [1], "laughs in these seconds");
+}

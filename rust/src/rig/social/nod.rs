@@ -13,8 +13,10 @@ pub(crate) enum After {
     Leapt,
     /// It pushed the other one.
     Pushed,
-    /// It was pushed: once it is on its feet again and can see.
+    /// It was pushed, and is not on its feet yet.
     Rolled,
+    /// The same as soon as it stands and can see.
+    Risen,
     /// The weight of a tower is gone.
     Relief,
     /// The tower came apart under it.
@@ -84,7 +86,9 @@ fn lasts(after: After) -> (f64, State) {
         After::Laugh => (1.3, State::Idle),
         After::Leapt => (1.6, State::Idle),
         After::Pushed => (2.5, State::Idle),
-        After::Rolled => (1.3, State::Idle),
+        // Whoever cannot get up for so long has forgotten what was so funny.
+        After::Rolled => (9.0, State::Idle),
+        After::Risen => (1.3, State::Idle),
         After::Relief => (1.5, State::Idle),
         After::Falls => (3.0, State::Fall),
     }
@@ -120,11 +124,7 @@ pub(super) fn overlay(p: &Pet, pose: &mut Pose) {
         return;
     };
     let (length, state) = lasts(after);
-    let t = match after {
-        // Its clock starts when it has got up.
-        After::Rolled => p.state_time,
-        _ => p.time - at,
-    };
+    let t = p.time - at;
     if p.state != state || !(0.0..length).contains(&t) {
         return;
     }
@@ -137,7 +137,8 @@ pub(super) fn overlay(p: &Pet, pose: &mut Pose) {
             giggle(pose, t, leap::LANDING, 1.5, p.id);
         }
         After::Pushed => rough::done(t, variant(p, Action::Shove) % WAYS, pose),
-        After::Rolled => {
+        After::Rolled => {}
+        After::Risen => {
             let up = hold(t, 0.05, 0.4, 0.1);
             for hand in &mut pose.hands {
                 hand.y += 20.0 * up;
@@ -201,12 +202,12 @@ impl Play {
     pub(super) fn forget(&mut self, p: &Pet) {
         if let Some((after, at)) = self.after {
             let (length, state) = lasts(after);
-            let past = match after {
-                After::Rolled => p.state == state && p.state_time > length || p.time - at > 9.0,
-                _ => p.time - at > length,
-            };
-            if past || p.social.is_some() || p.dragging {
+            // Laughs once, and not at every stop on its way.
+            let missed = after == After::Risen && p.state != state;
+            if missed || p.time - at > length || p.social.is_some() || p.dragging {
                 self.after = None;
+            } else if after == After::Rolled && p.state == state {
+                self.after = Some((After::Risen, p.time - p.state_time));
             }
         }
     }
