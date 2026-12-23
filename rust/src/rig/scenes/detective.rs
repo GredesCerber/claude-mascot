@@ -4,7 +4,7 @@ use super::cast::{Act, Mood, Tracks};
 use super::paint::{life, Art, Colors, ALARM};
 use super::{Scene, Stage};
 use crate::rig::draw::px;
-use crate::rig::keys::{sample, Ease, Key};
+use crate::rig::keys::{part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
 use std::f64::consts::TAU;
@@ -24,7 +24,7 @@ pub(in crate::rig) const SCENE: Scene = Scene {
 #[rustfmt::skip]
 const ACT: Tracks = Tracks {
     end: 6.6,
-    x: &[(2.45, 0.0, Both), (3.0, 20.0, Lin), (3.72, 20.0, Both), (4.0, -4.0, Out),
+    x: &[(2.45, 0.0, Both), (3.0, 14.0, Lin), (3.72, 14.0, Both), (4.0, -4.0, Out),
         (5.7, -4.0, Both), (6.1, 0.0, Both)],
     sq: &[(0.42, 1.0, Both), (0.47, 0.8, Out), (0.6, 1.06, Both), (0.75, 1.0, Both),
         (0.9, 1.0, Both), (2.45, 1.0, Both), (2.9, 0.9, Both), (3.6, 0.9, Both),
@@ -98,7 +98,7 @@ const FEDORA: [&str; 12] = [
     "...KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK...",
     "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
 ];
-const FELT: Colors = &[(b'K', 0x4A3A33), (b'H', 0x7A6358), (b'R', 0xC99A4B)];
+const FELT: Colors = &[(b'K', 0x77594A), (b'H', 0xA98A76), (b'R', 0xC99A4B)];
 const BUG: [&str; 4] = ["......X.X", ".GGLG.GG.", "GGGGGGGKG", "DGDGDGGG."];
 /// The same bug through the lens.
 pub(super) const FACE: [&str; 10] = [
@@ -150,7 +150,7 @@ fn lens(stage: &mut Stage<'_, '_>) {
     b.line(on(-5.0), on(12.0), 4, 0x9A6A3F);
     b.disc(x, y, R, 0x6B7A8C);
     b.disc(x, y, R - 4.0, 0xD5ECF5);
-    if (1.12..2.55).contains(&t) {
+    if (1.05..2.45).contains(&t) {
         // Its own eye, enormous.
         b.disc(x, y, R - 4.0, stage.palette.highlight);
         let ink = stage.palette.eyes;
@@ -191,11 +191,9 @@ fn trap(stage: &mut Stage<'_, '_>) {
     } else {
         0.0
     };
-    let raised = if runs {
-        6.0 + (t * 32.0).sin().abs() * 3.0
-    } else {
-        2.0 * f64::from((4.6..4.9).contains(&t))
-    };
+    // First it peeps out, then it gets up and goes.
+    let up = part(t, 4.86, 5.0);
+    let raised = 2.0 * part(t, 4.58, 4.62) + up * (4.0 + 3.0 * (t * 32.0).sin().abs());
     if raised > 0.0 {
         for k in 0..4 {
             let k = f64::from(k);
@@ -208,7 +206,7 @@ fn trap(stage: &mut Stage<'_, '_>) {
         &[(4.30, 0.7, Both), (4.42, 1.12, Both), (4.55, 1.0, Both)],
     );
     let hat = Art::new(&FEDORA, FELT).row(12.0).size(1.0, sq);
-    let hat = hat.turn(if runs { -0.12 } else { 0.0 });
+    let hat = hat.turn(-0.12 * up);
     b.art(x + shiver, FLOOR - raised, &hat);
     if runs {
         b.kick(x - 34.0, FLOOR, ((t - 4.95) * 3.2).fract(), 12.0, 4);
@@ -257,9 +255,9 @@ fn front(stage: &mut Stage<'_, '_>) {
     let size = sample(
         t,
         &[
-            (3.70, 0.0, Both),
-            (3.80, 1.2, Out),
-            (3.90, 1.0, Both),
+            (3.84, 0.0, Both),
+            (3.94, 1.2, Out),
+            (4.02, 1.0, Both),
             (4.35, 1.0, Both),
             (4.42, 0.0, In),
         ],
