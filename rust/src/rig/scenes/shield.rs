@@ -256,7 +256,13 @@ fn front(stage: &mut Stage<'_, '_>) {
             .map(|&hit| rock(hit))
             .sum();
         let turn = if turn.abs() > 0.03 { turn } else { 0.0 };
-        shield(stage.brush, at.x, at.y, turn, 0.55 + 0.45 * sample(t, DRAWN));
+        shield(
+            stage.brush,
+            at.x,
+            at.y,
+            turn,
+            0.55 + 0.45 * sample(t, DRAWN),
+        );
         stage.arm(1);
     } else if (CRUSH..6.7).contains(&t) {
         // Pressed into a pancake, which springs off.
