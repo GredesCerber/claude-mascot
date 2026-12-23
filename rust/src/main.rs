@@ -144,11 +144,8 @@ fn options() -> Result<Options, String> {
             "--activity" => {
                 let slug = args.next().ok_or("--activity needs a scene slug")?;
                 o.activity = Some(
-                    claude_mascot::activities::CATALOG
-                        .iter()
-                        .find(|spec| spec.slug == slug)
-                        .ok_or("Unknown activity slug")?
-                        .id,
+                    claude_mascot::activities::ActivityId::from_slug(&slug)
+                        .ok_or("Unknown activity slug")?,
                 );
             }
             "--check-updates" => o.check_updates = true,
@@ -455,7 +452,7 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
         serde_json::to_vec_pretty(&events).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    let catalog: Vec<_> = claude_mascot::activities::CATALOG.iter().map(|scene|
+    let catalog: Vec<_> = claude_mascot::activities::visible().map(|scene|
         serde_json::json!({"id":scene.id.0,"source":format!("{}.svg",scene.slug),
             "title":scene.title(),"category":scene.group.label(),
             "duration_seconds":scene.duration,"phrase":scene.caption(),"phrases":claude_mascot::activity_dialogue::lines()[scene.id.index()],"menu_command":100+scene.id.0 as u16})
@@ -532,7 +529,7 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
                 .save_png(&dir.join(format!("Claude-{state:?}-{phase:.1}.png")))?;
         }
     }
-    for scene in &claude_mascot::activities::CATALOG {
+    for scene in claude_mascot::activities::visible() {
         for phase in [0.4, scene.duration * 0.5, scene.duration * 0.92] {
             let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
             pet.state = State::Activity;
@@ -972,6 +969,7 @@ mod native {
             settings.skin = s;
         }
         let mut renderer = Renderer::new()?;
+        renderer.in_window = true;
         let desktop = claude_mascot::desktop::DesktopMonitor::new();
         desktop.set_enabled(settings.desktop_perches);
         let ui_perches = claude_mascot::ui_perches::UiPerchMonitor::new();

@@ -1,13 +1,6 @@
-//! Catalog of timed activities and their dispatch to authored animations.
-//!
-//! Scenes 0..75 are drawn by their timelines in `pack_actions`, the three
-//! extra scenes by `showcase`. Everything is procedural pixel art; the app
-//! loads no image files.
+//! Catalog of timed activities. `rig::scenes` draws them. Everything is
+//! procedural pixel art; the app loads no image files.
 
-use crate::render::Canvas;
-use crate::Vec2;
-
-const SCENE_COUNT: usize = 75;
 const ACTIVITY_COUNT: usize = 78;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,6 +30,57 @@ impl ActivityId {
             3.8
         }
     }
+    /// The scene that took this one in, if it was merged into another.
+    pub fn retired_into(self) -> Option<Self> {
+        MERGED
+            .iter()
+            .find(|(_, absorbed)| absorbed.contains(&self.0))
+            .map(|&(scene, _)| Self(scene))
+    }
+    /// The scene to play when this one is asked for: itself, or the one that
+    /// took it in. Old menu commands and slugs keep working this way.
+    pub fn shown(self) -> Self {
+        self.retired_into().unwrap_or(self)
+    }
+    /// The scene to play for a slug, also for the slug of a merged scene.
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        let spec = CATALOG.iter().find(|spec| spec.slug == slug)?;
+        Some(spec.id.shown())
+    }
+}
+
+/// Scenes that were redrawn, each with the scenes that were merged into it.
+/// The merged ones keep their IDs and slugs, but nothing offers or picks them.
+/// `docs/reforge.md` has the same table with the names.
+const MERGED: &[(u8, &[u8])] = &[
+    (0, &[29, 31]),
+    (2, &[15, 17, 40]),
+    (7, &[32]),
+    (13, &[70]),
+    (20, &[23, 45]),
+    (21, &[24, 47]),
+    (25, &[46, 57]),
+    (27, &[55]),
+    (34, &[9, 51]),
+    (38, &[16, 66, 67]),
+    (42, &[52]),
+    (44, &[77]),
+    (54, &[36, 53]),
+    (60, &[41]),
+    (61, &[5]),
+    (64, &[11, 48]),
+    (68, &[71]),
+    (73, &[3, 69]),
+    (74, &[10, 49, 65]),
+    (75, &[63]),
+    (76, &[4, 14, 35]),
+];
+
+/// The scenes that can be seen and chosen, in the order of the catalog.
+pub fn visible() -> impl Iterator<Item = &'static ActivitySpec> + Clone {
+    CATALOG
+        .iter()
+        .filter(|spec| spec.id.retired_into().is_none())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,6 +151,12 @@ impl ActivitySpec {
     pub fn caption(&self) -> &'static str {
         crate::language::text(self.phrase_en, self.phrase)
     }
+    /// The scenes that were merged into this one.
+    pub fn absorbed(&self) -> impl Iterator<Item = &'static ActivitySpec> + '_ {
+        CATALOG
+            .iter()
+            .filter(|spec| spec.id.retired_into() == Some(self.id))
+    }
 }
 macro_rules! entry {
     ($index:literal, $slug:literal, $title_en:literal, $title:literal, $group:ident, $phrase_en:literal, $phrase:literal, $duration:literal) => {
@@ -123,7 +173,7 @@ macro_rules! entry {
     };
 }
 
-/// Stable IDs: 75 authored scenes, followed by the three showcase activities.
+/// Stable IDs, also of the scenes that were merged into others.
 pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         0,
@@ -131,9 +181,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Angry laptop",
         "Сердитый ноутбук",
         Coding,
-        "Typing furious code!",
-        "Печатаю сердитый код!",
-        3.8
+        "Why won't you work?!",
+        "Почему ты не работаешь?!",
+        7.4
     ),
     entry!(
         1,
@@ -148,12 +198,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         2,
         "angry-powerful-lightning",
-        "Lightning boost",
-        "Молния энергии",
+        "Wizard",
+        "Волшебник",
         Mood,
-        "What a jolt!",
-        "Вот это заряд!",
-        3.4
+        "And now, a trick!",
+        "А сейчас будет фокус!",
+        7.4
     ),
     entry!(
         3,
@@ -191,29 +241,29 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Green shield",
         "Зелёный щит",
         Security,
-        "Holding my shield tight!",
-        "Держу щит крепко!",
-        3.8
+        "Ready for the worst!",
+        "Готов к худшему!",
+        7.0
     ),
     entry!(
         7,
         "artboard-25cla",
-        "Quick steps",
-        "Быстрые шаги",
+        "Dash",
+        "Рывок",
         Strength,
-        "One step at a time!",
-        "Шаг за шагом!",
-        3.6
+        "On your marks... wait, my eyes!",
+        "На старт... стойте, а глаза?",
+        6.7
     ),
     entry!(
         8,
         "artboard-25cla2",
-        "Pixel game",
-        "Пиксельная игра",
+        "Video game",
+        "Видеоигра",
         Coding,
-        "Time for some pixels!",
-        "Поиграю в пиксели!",
-        3.9
+        "Jump! Jump! Ju... oops.",
+        "Прыг! Прыг! Пры... ой.",
+        6.9
     ),
     entry!(
         9,
@@ -248,22 +298,22 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         12,
         "artboard-2cla3",
-        "Blue suit",
-        "Синий костюм",
+        "Ghost costume",
+        "Костюм привидения",
         Mood,
-        "Trying a new look!",
-        "Сегодня новый образ!",
-        3.9
+        "Boo! Is it scary?",
+        "Бу! Страшно?",
+        6.9
     ),
     entry!(
         13,
         "artboard-3cla",
-        "Two bubbles",
-        "Два пузырька",
+        "Chatterbox",
+        "Болтун",
         Coding,
-        "Chatting with bubbles!",
-        "Поговорю с пузырьками!",
-        3.8
+        "Bla-bla, and then, bla-bla...",
+        "Бла-бла, а потом ещё бла-бла...",
+        6.7
     ),
     entry!(
         14,
@@ -311,49 +361,49 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Hourglass",
         "Песочные часы",
         Reflection,
-        "Just one more moment!",
-        "Подожду ещё миг!",
-        3.9
+        "Stop. Once more, without the crash.",
+        "Стоп. Ещё раз, но без вазы на полу.",
+        7.0
     ),
     entry!(
         19,
         "baking-steaming-pie",
-        "Pixel pie",
-        "Пирог из пикселей",
+        "Pie",
+        "Пирог",
         Food,
-        "The pie is almost ready!",
-        "Пирог почти готов!",
-        4.2
+        "Only one slice. A small one.",
+        "Только один кусочек. Маленький.",
+        6.9
     ),
     entry!(
         20,
         "broken-heart-sad",
-        "Sad heart",
-        "Грустное сердечко",
+        "Broken heart",
+        "Разбитое сердце",
         Mood,
-        "This heart needs a hug.",
-        "Обниму сердечко.",
-        3.7
+        "A bandage helps too!",
+        "Пластырь тоже помогает!",
+        7.0
     ),
     entry!(
         21,
         "building-colorful-blocks",
-        "Colorful blocks",
-        "Цветные кубики",
+        "Building blocks",
+        "Кубики",
         Building,
-        "One block at a time!",
-        "Сложу кубик к кубику!",
-        4.0
+        "Nobody breathe. The roof is next.",
+        "Не дышать. Осталась крыша.",
+        7.0
     ),
     entry!(
         22,
         "confusion-spiral-pixel",
-        "Spiral of thoughts",
-        "Спираль мыслей",
+        "Tangle of thoughts",
+        "Клубок мыслей",
         Reflection,
-        "Untangling a thought!",
-        "Распутаю эту мысль!",
-        3.8
+        "Everything is tangled... wait!",
+        "Всё запуталось... хотя стоп!",
+        6.7
     ),
     entry!(
         23,
@@ -378,12 +428,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         25,
         "debugging-system-bugs",
-        "Pixel debugging",
-        "Пиксельная отладка",
+        "Detective",
+        "Сыщик",
         Coding,
-        "Spot the bug in my drawing!",
-        "Ищу жучка в рисунке!",
-        4.0
+        "Somewhere here there's a bug...",
+        "Где-то здесь жучок...",
+        6.6
     ),
     entry!(
         26,
@@ -391,9 +441,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Pair programming",
         "Парное программирование",
         Coding,
-        "Coding together!",
-        "Пишем код вместе!",
-        4.1
+        "Let me explain this to the duck.",
+        "Сейчас объясню это утке.",
+        6.9
     ),
     entry!(
         27,
@@ -401,19 +451,19 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Plug and socket",
         "Вилка и розетка",
         Coding,
-        "Checking my pixel plug!",
-        "Проверю соединение на рисунке!",
-        3.1
+        "One more step... just one!",
+        "Ещё чуть-чуть... всего шаг!",
+        7.0
     ),
     entry!(
         28,
         "dizzy-failed-state",
-        "Dizzy glitch",
-        "Головокружительный сбой",
+        "Pirouette",
+        "Пируэт",
         Error,
-        "Catching my breath!",
-        "Нужно отдышаться!",
-        3.7
+        "Perfect! Floor, stand still.",
+        "Идеально! Пол, стой смирно.",
+        6.9
     ),
     entry!(
         29,
@@ -428,12 +478,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         30,
         "examining-green-globe",
-        "Green orb",
-        "Зелёный шар",
+        "Globe",
+        "Глобус",
         Reflection,
-        "Taking a closer look!",
-        "Рассмотрю шар поближе!",
-        3.7
+        "Spin, little planet!",
+        "Крутись, планетка!",
+        7.0
     ),
     entry!(
         31,
@@ -461,19 +511,19 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Calm in the flames",
         "Спокойствие в огне",
         Mood,
-        "Slow, steady breaths.",
-        "Дышу ровно и спокойно.",
-        4.0
+        "This is fine.",
+        "Всё нормально.",
+        7.2
     ),
     entry!(
         34,
         "growing-pixel-nature",
-        "Pixel greenery",
-        "Пиксельная зелень",
+        "Growing a plant",
+        "Росток",
         Nature,
-        "Let it grow!",
-        "Пусть всё растёт!",
-        4.1
+        "It only grows when I do not look.",
+        "Растёт, только когда не смотришь.",
+        7.0
     ),
     entry!(
         35,
@@ -501,29 +551,29 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Green leaf",
         "Зелёный лист",
         Nature,
-        "Holding this leaf gently.",
-        "Бережно держу листочек.",
-        3.7
+        "Come here, little leaf!",
+        "Иди сюда, листик!",
+        7.0
     ),
     entry!(
         38,
         "idea-lightbulb-pixel",
-        "Light bulb moment",
+        "Light bulb idea",
         "Лампочка идеи",
         Reflection,
-        "I think I've got it!",
-        "Кажется, придумал!",
-        4.0
+        "One tap and it lights up!",
+        "Стукнул разок — и горит!",
+        6.6
     ),
     entry!(
         39,
         "in-constant-loop",
-        "Ring of pixels",
-        "Кольцо пикселей",
-        Coding,
-        "Pixel by pixel!",
-        "Пиксель за пикселем!",
-        3.8
+        "Headphones",
+        "Наушники",
+        Mood,
+        "My foot's tapping along!",
+        "Лапка сама отбивает ритм!",
+        7.2
     ),
     entry!(
         40,
@@ -548,32 +598,32 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         42,
         "it-depends-sign",
-        "Dependency sign",
-        "Знак зависимости",
+        "It depends",
+        "Как посмотреть",
         Reflection,
-        "It depends on context!",
-        "Тут всё зависит от контекста!",
-        3.8
+        "Yes. No. It depends.",
+        "Да. Нет. Как посмотреть.",
+        6.9
     ),
     entry!(
         43,
         "lab-science-testing",
-        "Pixel lab",
-        "Пиксельная лаборатория",
+        "Laboratory",
+        "Лаборатория",
         Building,
-        "Setting up an experiment!",
-        "Ставлю опыт на стол!",
-        3.9
+        "Hm. It is copying me.",
+        "Хм. Оно меня передразнивает.",
+        6.9
     ),
     entry!(
         44,
         "lifting-heavy-barbell",
-        "Pixel barbell",
-        "Пиксельная штанга",
+        "Barbell",
+        "Штанга",
         Strength,
-        "Lifting on three!",
-        "Подниму на счёт три!",
-        4.1
+        "One... two... and lift!",
+        "Раз... два... взяли!",
+        7.6
     ),
     entry!(
         45,
@@ -628,12 +678,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         50,
         "nature-growth-mushrooms",
-        "Pixel mushrooms",
-        "Пиксельные грибочки",
+        "Mushroom trampoline",
+        "Гриб-батут",
         Nature,
-        "My mushrooms are growing!",
-        "Грибочки подрастают!",
-        4.1
+        "Higher! Even higher!",
+        "Выше! Ещё выше!",
+        6.9
     ),
     entry!(
         51,
@@ -668,12 +718,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         54,
         "reading-data-document",
-        "Reading a document",
-        "Чтение документа",
+        "Pop-up book",
+        "Книжка-раскладушка",
         Coding,
-        "Reading a pixel page!",
-        "Читаю пиксельную страницу!",
-        3.8
+        "Page two is better not seen!",
+        "Вторую страницу лучше не видеть!",
+        6.9
     ),
     entry!(
         55,
@@ -688,12 +738,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         56,
         "repairing-with-tools",
-        "Repair tools",
-        "Инструменты ремонта",
+        "Repair",
+        "Ремонт",
         Building,
-        "Fixing my toy!",
-        "Починю игрушечную деталь!",
-        4.0
+        "Three leaks, two hands. And a head!",
+        "Три течи, две руки. И голова!",
+        7.0
     ),
     entry!(
         57,
@@ -708,32 +758,32 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         58,
         "rocket-launch-success",
-        "Pixel rocket",
-        "Пиксельная ракета",
+        "Rocket launch",
+        "Запуск ракеты",
         Celebration,
-        "Three, two, one, lift off!",
-        "Три, два, один, полёт!",
-        4.1
+        "Three lamps, and hold on tight!",
+        "Три лампочки — и держись!",
+        7.2
     ),
     entry!(
         59,
         "secure-access-padlock",
-        "Lock and key",
-        "Замочек с ключом",
+        "Padlock and key",
+        "Замок и ключ",
         Security,
-        "Locking my padlock!",
-        "Закрою замочек!",
-        3.9
+        "Occupied? In a padlock?",
+        "Занято? В замке?",
+        7.0
     ),
     entry!(
         60,
         "server-stack-pixel",
         "Server stack",
-        "Стопка серверов",
+        "Стойка серверов",
         Security,
-        "Counting my blocks!",
-        "Считаю стопку кубиков!",
-        3.9
+        "There, there. All green again.",
+        "Ну-ну. Опять зелёный.",
+        7.0
     ),
     entry!(
         61,
@@ -741,19 +791,19 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Deep sleep",
         "Крепкий сон",
         Mood,
-        "Sleeping quietly...",
-        "Тихо сплю...",
-        4.2
+        "Wake me up. Try it.",
+        "Разбудите меня. Попробуйте.",
+        7.0
     ),
     entry!(
         62,
         "stealth-ninja-security",
-        "Silent ninja",
-        "Тихий ниндзя",
+        "Ninja",
+        "Ниндзя",
         Security,
-        "Tiptoeing across pixels!",
-        "Тихо ступаю по пикселям!",
-        3.9
+        "Freeze... and vanish!",
+        "Замри... и исчезни!",
+        7.0
     ),
     entry!(
         63,
@@ -768,12 +818,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         64,
         "system-error-alert",
-        "Pink card",
-        "Розовая карточка",
+        "Error window",
+        "Окно с ошибкой",
         Error,
-        "Studying this card.",
-        "Смотрю на карточку.",
-        3.8
+        "Where did that button go?",
+        "Куда делась эта кнопка?",
+        6.6
     ),
     entry!(
         65,
@@ -808,12 +858,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         68,
         "tracking-multiple-locations",
-        "Map markers",
-        "Точки на карте",
+        "Treasure map",
+        "Карта сокровищ",
         Reflection,
-        "Marking the map!",
-        "Поставлю точки на карту!",
-        3.9
+        "The treasure must be near.",
+        "Клад где-то рядом.",
+        7.0
     ),
     entry!(
         69,
@@ -848,12 +898,12 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         72,
         "welcome-pixel-banner",
-        "Welcome",
-        "Добро пожаловать",
+        "Welcome sign",
+        "Табличка",
         Celebration,
-        "Good to see you!",
-        "Рад тебя видеть!",
-        3.2
+        "Good to see you! My arm is tired.",
+        "Рад видеть! Рука устала.",
+        6.3
     ),
     entry!(
         73,
@@ -861,39 +911,39 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
         "Green check mark",
         "Зелёная галочка",
         Celebration,
-        "Done, check it off!",
-        "Готово, ставлю галочку!",
-        3.9
+        "Done! And now the slide.",
+        "Готово! А теперь с горки.",
+        6.9
     ),
     entry!(
         74,
         "writing-software-code",
-        "Pixel code",
-        "Пиксельный код",
+        "Writing code",
+        "Пишет код",
         Coding,
-        "Typing pixel code!",
-        "Печатаю пиксельный код!",
-        3.9
+        "Ten lines. Almost there!",
+        "Десять строк. Почти готово!",
+        6.9
     ),
     entry!(
         75,
         "pixel-flag-waver",
-        "Flag wave",
-        "Махать флагом",
+        "Flag",
+        "Флаг",
         Celebration,
-        "Raising our flag!",
-        "Поднимаю наш флаг!",
-        6.0
+        "A little wind, please.",
+        "Мне бы немного ветра.",
+        7.0
     ),
     entry!(
         76,
         "pixel-confetti-stomp",
-        "Confetti stomp",
-        "Топать с конфетти",
+        "Confetti party",
+        "Праздник с конфетти",
         Celebration,
-        "A party on both feet!",
-        "Праздник на обе лапки!",
-        5.0
+        "The party buried me!",
+        "Праздник накрыл с головой!",
+        7.0
     ),
     entry!(
         77,
@@ -907,21 +957,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     ),
 ];
 
-/// Draw props and cosmetic effects for one activity. The caller draws its
-/// canonical Claude body separately; this function never paints a mascot.
-pub fn draw_activity(canvas: &mut Canvas, id: ActivityId, elapsed: f64, facing: f64, _gaze: Vec2) {
-    if (SCENE_COUNT..ACTIVITY_COUNT).contains(&id.index()) {
-        crate::showcase::draw(canvas, id.index(), elapsed, facing, id.duration());
-        return;
-    }
-    // Every scene is drawn by its authored timeline in `pack_actions`.
-    crate::pack_actions::draw(canvas, id.index(), elapsed, facing, id.duration());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::{FEET_X, FEET_Y, UNIT};
 
     #[test]
     fn catalog_has_stable_imported_ids_and_appended_procedural_entries() {
@@ -938,119 +976,37 @@ mod tests {
     }
 
     #[test]
-    fn activity_layer_never_draws_a_mascot_body_or_face() {
-        let mut canvas = Canvas::new(280, 240);
-        for (i, spec) in CATALOG.iter().enumerate() {
-            let mut has_props = false;
-            for phase in 0..=12 {
-                let t = spec.duration * f64::from(phase) / 12.0;
-                canvas.clear();
-                draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
-                crate::pack_actions::draw_foreground(&mut canvas, i, t, 1.0, spec.duration);
-                assert!(
-                    !canvas.pixels.contains(&0xFFD97757),
-                    "scene {} drew source body orange at phase {phase}",
-                    spec.slug
-                );
-                has_props |= canvas.pixels.iter().any(|&p| p != 0);
-            }
-            assert!(has_props, "scene {} has no prop/effect activity", spec.slug);
-        }
-    }
-
-    #[test]
-    fn sleepy_scene_leaves_anticipation_empty_and_adds_zs_only_in_the_sleep_hold() {
-        let spec = &CATALOG[5];
-        assert_eq!(spec.slug, "artboard-24cla2");
-        let mut canvas = Canvas::new(280, 240);
-        for (t, expected) in [
-            (0.0, false),
-            (1.2, false),
-            (spec.duration * 0.5, true),
-            (spec.duration, false),
-        ] {
-            canvas.clear();
-            draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
-            crate::pack_actions::draw_foreground(
-                &mut canvas,
-                spec.id.index(),
-                t,
-                1.0,
-                spec.duration,
+    fn every_scene_is_either_visible_or_merged_into_a_visible_one() {
+        let shown: Vec<_> = visible().map(|spec| spec.id).collect();
+        assert_eq!(shown.len(), 41);
+        let merged: Vec<_> = MERGED.iter().flat_map(|(_, absorbed)| *absorbed).collect();
+        assert_eq!(merged.len(), 37);
+        for spec in &CATALOG {
+            let times = merged.iter().filter(|&&&id| id == spec.id.0).count();
+            assert_eq!(
+                times,
+                usize::from(!shown.contains(&spec.id)),
+                "{}",
+                spec.slug
             );
-            assert_eq!(canvas.pixels.iter().any(|&px| px != 0), expected, "t={t}");
+            assert!(shown.contains(&spec.id.shown()), "{}", spec.slug);
+            assert_eq!(ActivityId::from_slug(spec.slug), Some(spec.id.shown()));
+            assert_eq!(spec.id.retired_into().is_some(), spec.id.shown() != spec.id);
         }
+        assert_eq!(
+            visible().map(|spec| spec.absorbed().count()).sum::<usize>(),
+            37
+        );
+        assert_eq!(ActivityId::from_slug("no-such-scene"), None);
     }
 
     #[test]
-    fn animated_accents_change_without_moving_the_floor_anchor() {
-        let id = ActivityId::new(19).unwrap(); // pie steam
-        let mut first = Canvas::new(280, 240);
-        let mut second = Canvas::new(280, 240);
-        draw_activity(&mut first, id, 1.0, 1.0, Vec2::default());
-        draw_activity(&mut second, id, 1.5, 1.0, Vec2::default());
-        assert_ne!(first.pixels, second.pixels);
-        for i in [0, 19, 44, 57, 66, 72] {
-            let mut canvas = Canvas::new(280, 240);
-            draw_activity(&mut canvas, ActivityId(i), 1.2, 1.0, Vec2::new(0.4, -0.2));
-            assert_eq!(canvas.pixels.len(), 280 * 240);
-            assert!(
-                canvas.pixels.iter().any(|&p| p != 0),
-                "{} should already have a back-layer prop",
-                CATALOG[i as usize].slug
-            );
-        }
-    }
-
-    #[test]
-    fn animated_greenery_starts_in_the_paw_then_roots_at_the_planter_rim() {
-        let spec = &CATALOG[34];
-        assert_eq!(spec.slug, "growing-pixel-nature");
-        let mut back = Canvas::new(280, 240);
-        let mut front = Canvas::new(280, 240);
-        let draw = |back: &mut Canvas, front: &mut Canvas, t| {
-            back.clear();
-            front.clear();
-            draw_activity(back, spec.id, t, 1.0, Vec2::new(0.4, -0.2));
-            crate::pack_actions::draw_foreground(front, 34, t, 1.0, spec.duration);
-        };
-
-        draw(&mut back, &mut front, 1.2);
-        assert!(
-            back.pixels.iter().all(|&p| p == 0),
-            "no stem while the paw carries the planter"
-        );
-        assert!(
-            front.pixels.contains(&0xFFEBA984),
-            "the carried planter has an opaque rim"
-        );
-
-        draw(&mut back, &mut front, 2.1);
-        let x = (FEET_X + 14.5 * UNIT) as usize;
-        let rim_row = (FEET_Y - 4.0 * UNIT) as usize;
-        assert_eq!(
-            back.pixels[(rim_row - 1) * back.width + x],
-            0xFF559A72,
-            "the stem touches the rim"
-        );
-        assert_eq!(
-            front.pixels[rim_row * front.width + x],
-            0xFFEBA984,
-            "the rim stays at the planted support"
-        );
-        assert_eq!(
-            back.pixels[rim_row * back.width + x],
-            0,
-            "the stem does not sink through the rim"
-        );
-    }
-
-    #[test]
-    fn every_catalog_scene_has_multiple_held_poses_and_clears_both_prop_layers() {
+    fn every_visible_scene_has_several_poses() {
         use std::hash::{Hash, Hasher};
         let mut renderer = crate::render::Renderer::new().unwrap();
-        for spec in &CATALOG {
-            let mut pet = crate::engine::Pet::new(1, crate::engine::Skin::Claude, Vec2::default());
+        for spec in visible() {
+            let at = crate::Vec2::default();
+            let mut pet = crate::engine::Pet::new(1, crate::engine::Skin::Claude, at);
             pet.state = crate::engine::State::Activity;
             pet.activity = Some(spec.id);
             pet.time = 1.0;
@@ -1066,26 +1022,6 @@ mod tests {
                 "{} has too few genuine poses: {}",
                 spec.slug,
                 poses.len()
-            );
-            let mut props = Canvas::new(280, 240);
-            draw_activity(
-                &mut props,
-                spec.id,
-                spec.duration + 0.1,
-                1.0,
-                Vec2::default(),
-            );
-            crate::pack_actions::draw_foreground(
-                &mut props,
-                spec.id.index(),
-                spec.duration + 0.1,
-                1.0,
-                spec.duration,
-            );
-            assert!(
-                props.pixels.iter().all(|p| *p == 0),
-                "{} leaves props after ending",
-                spec.slug
             );
         }
     }

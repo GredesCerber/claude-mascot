@@ -7,7 +7,7 @@ read it first.
 ## What this is
 
 A native Windows 10/11 desktop pet written in Rust: up to 8 pixel Claudes walk, climb
-windows, play together and run 78 animated activities. It started from
+windows, play together and run 41 animated activities. It started from
 [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot) (Python/PyQt6,
 10 commits) and is developed independently by GredesCerber. Unofficial community project,
 not affiliated with Anthropic.

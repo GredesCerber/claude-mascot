@@ -2,10 +2,10 @@
 pub const ACTIVITY_LINES: [&[&str]; 78] = [
     // angry-at-laptop
     &[
-        "Печатаю сердитый код!",
-        "Код сердится вместе со мной",
-        "Ну что за строчка такая!",
-        "Сейчас договоримся, ноутбук",
+        "Почему ты не работаешь?!",
+        "Печатать сильнее не помогло.",
+        "Стоило отвернуться, и всё прошло.",
+        "Мы помирились. На сегодня.",
     ],
     // angry-pixel-coffee
     &[
@@ -16,10 +16,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // angry-powerful-lightning
     &[
-        "Вот это заряд!",
-        "Искра проскочила!",
-        "Меня сегодня не остановить",
-        "Лапки заряжены",
+        "А сейчас будет фокус!",
+        "Абра... кадабра?",
+        "Почти получилось",
+        "Та-дам! Цветочек!",
     ],
     // api-success-pixel
     &[
@@ -44,24 +44,24 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-24cla3
     &[
-        "Держу щит крепко!",
-        "Щит больше меня!",
-        "За этим щитом уютно",
-        "Крабик на страже",
+        "Готов к худшему!",
+        "И это было худшее?",
+        "Снег на лице не считается.",
+        "Снежинка попалась тяжёлая.",
     ],
     // artboard-25cla
     &[
-        "Шаг за шагом!",
-        "Топ-топ-топ!",
-        "Лапки, не отставайте",
-        "Пройдусь туда и обратно",
+        "На старт... стойте, а глаза?",
+        "Глаза отстали.",
+        "Один поймал!",
+        "Всё снова на месте.",
     ],
     // artboard-25cla2
     &[
-        "Поиграю в пиксели!",
-        "Ещё один раунд!",
-        "Сейчас будет рекорд",
-        "Ну давай, пиксели!",
+        "Прыг! Прыг! Пры... ой.",
+        "Прыжок был. Только не у героя.",
+        "Кнопку, оказывается, тоже надо жать.",
+        "Осталось две жизни. Хватит.",
     ],
     // artboard-25cla3
     &[
@@ -86,17 +86,17 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-2cla3
     &[
-        "Сегодня новый образ!",
-        "Как вам мой костюм?",
-        "Сегодня я нарядный",
-        "Синий мне идёт?",
+        "Бу! Страшно?",
+        "Напугал сам себя.",
+        "Кто это был в зеркале?",
+        "Это же я. Привет, я.",
     ],
     // artboard-3cla
     &[
-        "Поговорю с пузырьками!",
-        "Есть что обсудить",
-        "Пузырёк, твоя очередь",
-        "Лапками много не расскажешь",
+        "Бла-бла, а потом ещё бла-бла...",
+        "Наговорил лишнего.",
+        "Слова бывают тяжёлыми.",
+        "Давай немного помолчим.",
     ],
     // artboard-3cla2
     &[
@@ -128,38 +128,38 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-4cla3
     &[
-        "Подожду ещё миг!",
-        "Песочек пересыпается",
-        "Минутка терпения",
-        "Часы, ну не спешите",
+        "Стоп. Ещё раз, но без вазы на полу.",
+        "Вазу лучше отодвинуть.",
+        "Отмотал назад.",
+        "Никто ничего не видел.",
     ],
     // baking-steaming-pie
     &[
-        "Пирог почти готов!",
-        "Чувствуешь, как пахнет?",
-        "Только не обжечь лапки",
-        "Кому кусочек пирога?",
+        "Только один кусочек. Маленький.",
+        "Пахнет хорошей идеей.",
+        "Остальному было одиноко.",
+        "Извините. Это пирог.",
     ],
     // broken-heart-sad
     &[
-        "Обниму сердечко.",
-        "Сердечко, держись",
-        "Мне бы дружескую лапку",
-        "Ничего, и это пройдёт",
+        "Пластырь тоже помогает!",
+        "Сердечко… треснуло",
+        "Сейчас сложу половинки.",
+        "Как новое, только с пластырем!",
     ],
     // building-colorful-blocks
     &[
-        "Сложу кубик к кубику!",
-        "А сверху ещё один кубик",
-        "Главное, чтобы не упало",
-        "Моя цветная стройка",
+        "Не дышать. Осталась крыша.",
+        "Рухнуло... аккуратно?",
+        "Так и было задумано. Честно.",
+        "Башню я перенёс. Сам.",
     ],
     // confusion-spiral-pixel
     &[
-        "Распутаю эту мысль!",
-        "Мысли завязались узлом",
-        "Так, распутаем по одной",
-        "Голова кругом от идей",
+        "Всё запуталось... хотя стоп!",
+        "Потянул за одну ниточку.",
+        "И это вся мысль?",
+        "Меня осенило. Прямо по голове.",
     ],
     // crying-sad-reaction
     &[
@@ -177,31 +177,31 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // debugging-system-bugs
     &[
-        "Ищу жучка в рисунке!",
-        "Где спрятался жучок?",
-        "Этот баг только на картинке",
-        "Жучок, выходи знакомиться",
+        "Где-то здесь жучок...",
+        "Ага, вот ты где!",
+        "Под шляпу его!",
+        "Эй, моя шляпа!",
     ],
     // developer-pair-programming-scene
     &[
-        "Пишем код вместе!",
-        "Вместе веселее писать",
-        "Давай подумаем над строчкой",
-        "Лапку к клавиатуре!",
+        "Сейчас объясню это утке.",
+        "Вот тут у нас... ой. ОЙ!",
+        "Утка, ты гений.",
+        "Кажется, она знала с самого начала.",
     ],
     // disconnected-plug-pixel
     &[
-        "Проверю соединение на рисунке!",
-        "Куда же делась розетка?",
-        "Вилка ищет свой домик",
-        "Шнурочек, не путайся",
+        "Ещё чуть-чуть... всего шаг!",
+        "Опять провод короткий.",
+        "Ой. Я же на нём стою.",
+        "И стал свет.",
     ],
     // dizzy-failed-state
     &[
-        "Нужно отдышаться!",
-        "Всё немного кружится",
-        "Постойте, где тут верх?",
-        "Передышка для головы",
+        "Идеально! Пол, стой смирно.",
+        "Кто наклонил комнату?",
+        "Пять оборотов и четыре звезды.",
+        "Одна звезда теперь моя.",
     ],
     // error-state-pixel
     &[
@@ -212,10 +212,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // examining-green-globe
     &[
-        "Рассмотрю шар поближе!",
-        "Какой круглый и зелёный",
-        "Поверну другой стороной",
-        "Хочу рассмотреть поближе",
+        "Крутись, планетка!",
+        "Там кто-то живёт.",
+        "А кто крутит нашу?",
+        "Эй, там, наверху!",
     ],
     // failed-process-error
     &[
@@ -233,17 +233,17 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // fine-under-pressure
     &[
-        "Дышу ровно и спокойно.",
-        "Я спокоен. Почти",
-        "Главное, не суетиться",
-        "Вдох, выдох, лапки на месте",
+        "Всё нормально.",
+        "Всё горит. Зато чай удался.",
+        "Один взгляд, и огонь передумал.",
+        "Спокойствие тоже огнетушитель.",
     ],
     // growing-pixel-nature
     &[
-        "Пусть всё растёт!",
-        "Ещё один зелёный листик",
-        "Растите, маленькие",
-        "Как тут всё зазеленело",
+        "Растёт, только когда не смотришь.",
+        "Я не смотрю. Расти давай.",
+        "Вода, терпение и одна хитрость.",
+        "У него мои глаза!",
     ],
     // happy-pixel-celebrating
     &[
@@ -261,24 +261,24 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // holding-green-leaf
     &[
-        "Бережно держу листочек.",
-        "Листочек почти как зонтик",
-        "Какой зелёный друг",
-        "Держу за самый краешек",
+        "Иди сюда, листик!",
+        "Перестал ловить, и он прилетел.",
+        "Посидел у меня на голове.",
+        "Ветер забрал его обратно.",
     ],
     // idea-lightbulb-pixel
     &[
-        "Кажется, придумал!",
-        "О, лампочка загорелась!",
-        "Есть идея!",
-        "А если попробовать вот так?",
+        "Стукнул разок — и горит!",
+        "Ой, идея погасла…",
+        "Ну-ка, потрясу лампочку.",
+        "Вот и идея вернулась!",
     ],
     // in-constant-loop
     &[
-        "Пиксель за пикселем!",
-        "И снова тот же кружок",
-        "Кругом, ещё кругом",
-        "Дежавю у крабика",
+        "Лапка сама отбивает ритм!",
+        "В наушниках моя любимая песня!",
+        "Раз, два, три, прыжок!",
+        "Ой, ещё одна нотка!",
     ],
     // in-glowing-aura
     &[
@@ -296,24 +296,24 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // it-depends-sign
     &[
-        "Тут всё зависит от контекста!",
-        "Смотря с какой стороны",
-        "А тут есть нюанс",
-        "Надо сначала подумать",
+        "Да. Нет. Как посмотреть.",
+        "Даже весы пожали плечами.",
+        "Яблоко как яблоко. Или нет?",
+        "Подержу. Вот теперь точно.",
     ],
     // lab-science-testing
     &[
-        "Ставлю опыт на стол!",
-        "Что получится в колбочке?",
-        "Маленький опыт для крабика",
-        "Лабораторные лапки готовы",
+        "Хм. Оно меня передразнивает.",
+        "Не повторяй. Не повторяй.",
+        "Быстро учится. Даже подозрительно.",
+        "А теперь обратно в колбу.",
     ],
     // lifting-heavy-barbell
     &[
-        "Подниму на счёт три!",
+        "Раз... два... взяли!",
         "Ух, тяжёлая штука!",
-        "Раз, два... поднимаю!",
-        "Лапки станут сильнее",
+        "Не идёт... а теперь идёт!",
+        "Лапки становятся сильнее",
     ],
     // love-cloud-pixel
     &[
@@ -352,10 +352,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // nature-growth-mushrooms
     &[
-        "Грибочки подрастают!",
-        "Только посмотри на грибочки",
-        "Маленький грибной лес",
-        "Какой у грибка зонтик",
+        "Выше! Ещё выше!",
+        "Какой оттуда вид!",
+        "Вернулся со шляпой.",
+        "У природы отличные пружины.",
     ],
     // planting-small-trees
     &[
@@ -380,10 +380,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // reading-data-document
     &[
-        "Читаю пиксельную страницу!",
-        "Так, что на этой страничке?",
-        "Интересные пиксельные буквы",
-        "Перелистну ещё разок",
+        "Вторую страницу лучше не видеть!",
+        "Перевернул не глядя.",
+        "На третьей странице котик.",
+        "В очках всё страшнее.",
     ],
     // refresh-sync-pixel
     &[
@@ -394,10 +394,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // repairing-with-tools
     &[
-        "Починю игрушечную деталь!",
-        "Где мой маленький ключик?",
-        "Деталька, держись крепче",
-        "Мастер с лапками прибыл",
+        "Три течи, две руки. И голова!",
+        "Надо просто держать. Всегда.",
+        "Ой. Тут, оказывается, кран.",
+        "Починил! На пол не смотрите.",
     ],
     // reviewing-long-data-log
     &[
@@ -408,38 +408,38 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // rocket-launch-success
     &[
-        "Три, два, один, полёт!",
-        "Крабья ракета на старте!",
-        "Обратный отсчёт пошёл",
-        "Летим к пиксельным звёздам",
+        "Три лампочки — и держись!",
+        "Зажигание… я не смотрю!",
+        "Уже? Можно подглядеть?",
+        "Пока-пока, ракета!",
     ],
     // secure-access-padlock
     &[
-        "Закрою замочек!",
-        "Ключик подошёл к замочку",
-        "Щёлк, закрыто!",
-        "У игрушечного замка свой ключ",
+        "Занято? В замке?",
+        "Там кто-то моргнул.",
+        "В следующий раз постучу.",
+        "Извините! Не та дверь!",
     ],
     // server-stack-pixel
     &[
-        "Считаю стопку кубиков!",
-        "Один кубик, два кубика",
-        "Не собьюсь со счёта",
-        "Какая ровная стопка",
+        "Ну-ну. Опять зелёный.",
+        "Теперь все хотят на ручки.",
+        "Идите сюда, все сразу.",
+        "Главное для сервера: ласка.",
     ],
     // sleeping-soundly
     &[
-        "Тихо сплю...",
-        "Снюсь сам себе крабиком",
-        "Тс-с, крабьи сны",
-        "Лапки тоже отдыхают",
+        "Разбудите меня. Попробуйте.",
+        "Будильник сдался первым.",
+        "Он ушёл в моём колпаке.",
+        "Ещё пять минуточек.",
     ],
     // stealth-ninja-security
     &[
-        "Тихо ступаю по пикселям!",
+        "Замри... и исчезни!",
         "Меня почти не видно",
         "Тихо-тихо, на лапочках",
-        "Тень маленького крабика",
+        "Тук-тук. Угадай, кто?",
     ],
     // success-achievement-milestone
     &[
@@ -450,10 +450,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // system-error-alert
     &[
-        "Смотрю на карточку.",
-        "Карточка просит внимания",
-        "Розовый сигнал на рисунке",
-        "Что тут за пометка?",
+        "Куда делась эта кнопка?",
+        "Она не хочет, чтобы её нажали.",
+        "Нашлась. На моей голове.",
+        "Ошибка закрыта. Вручную.",
     ],
     // system-monitoring-dashboard
     &[
@@ -478,10 +478,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // tracking-multiple-locations
     &[
-        "Поставлю точки на карту!",
-        "Здесь точка, и ещё вот здесь",
-        "Составляю пиксельный маршрут",
-        "Карта для крабьих прогулок",
+        "Клад где-то рядом.",
+        "Искал везде. Почти.",
+        "Карта была вверх ногами.",
+        "Крестик был там, где я стоял.",
     ],
     // trending-up-pixel
     &[
@@ -506,36 +506,36 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // welcome-pixel-banner
     &[
-        "Рад тебя видеть!",
-        "Заходи, я уже тут!",
-        "Рад компании!",
-        "Устраивайся поудобнее",
+        "Рад видеть! Рука устала.",
+        "Табличка помашет за меня.",
+        "Дай пять!",
+        "Работает без перерыва.",
     ],
     // with-success-checkmark
     &[
-        "Готово, ставлю галочку!",
-        "Галочка на своём месте",
-        "Вот теперь готово!",
-        "Маленькое дело сделано",
+        "Готово! А теперь с горки.",
+        "Одним махом.",
+        "Лучшая часть готовой задачи.",
+        "Ещё раз? Нужна новая задача.",
     ],
     // writing-software-code
     &[
-        "Печатаю пиксельный код!",
-        "Клавиши сами не нажмутся",
-        "Лапки печатают историю",
-        "Ещё одна строчка кода",
+        "Десять строк. Почти готово!",
+        "Удалить. Удалить. Удалить.",
+        "Одна строка, зато верная.",
+        "Лучший код тот, что я удалил.",
     ],
     &[
-        "Поднимаю наш флаг!",
-        "Ветер в пикселях",
-        "Маленький флаг, большое настроение",
-        "Всем видно?",
+        "Мне бы немного ветра.",
+        "Хватит! Хватит ветра!",
+        "Я просил ветерок.",
+        "Флаг из меня вышел лучше.",
     ],
     &[
-        "Праздник на обе лапки!",
-        "Конфетти направо! Теперь налево!",
-        "Топ-топ, ура!",
-        "Ещё горсточку радости",
+        "Праздник накрыл с головой!",
+        "Раз, два… дёргаю верёвочку!",
+        "Бумаги больше, чем меня?",
+        "Откопайте, я тут!",
     ],
     &[
         "Ещё два повторения!",
@@ -547,10 +547,10 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
 const ENGLISH: [&[&str]; 78] = [
     // angry-at-laptop
     &[
-        "Typing angry code!",
-        "My code is grumpy too",
-        "What kind of line is that?",
-        "Let's talk, laptop",
+        "Why won't you work?!",
+        "Typing harder did not help.",
+        "I looked away, and it passed.",
+        "We made up. For today.",
     ],
     // angry-pixel-coffee
     &[
@@ -561,10 +561,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // angry-powerful-lightning
     &[
-        "What a jolt!",
-        "There goes a spark!",
-        "Nothing can stop me today",
-        "Claws all charged",
+        "And now, a trick!",
+        "Abra... cadabra?",
+        "It almost worked",
+        "Ta-da! A flower!",
     ],
     // api-success-pixel
     &[
@@ -589,24 +589,24 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-24cla3
     &[
-        "Holding my shield tight!",
-        "This shield's bigger than me!",
-        "It's cozy behind this shield",
-        "Little crab on guard",
+        "Ready for the worst!",
+        "That was the worst?",
+        "Snow does not count as a face.",
+        "It was a very heavy snowflake.",
     ],
     // artboard-25cla
     &[
-        "One step at a time!",
-        "Tap, tap, tap!",
-        "Keep up, little feet",
-        "I'll walk there and back",
+        "On your marks... wait, my eyes!",
+        "The eyes could not keep up.",
+        "Caught one!",
+        "Everything back in place.",
     ],
     // artboard-25cla2
     &[
-        "Time for pixel games!",
-        "One more round!",
-        "Here comes a high score",
-        "Come on, pixels!",
+        "Jump! Jump! Ju... oops.",
+        "I jumped. The hero did not.",
+        "You have to press the button, too.",
+        "Two lives left. Plenty.",
     ],
     // artboard-25cla3
     &[
@@ -631,17 +631,17 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-2cla3
     &[
-        "A new look today!",
-        "How do you like my outfit?",
-        "I'm all dressed up today",
-        "Does blue suit me?",
+        "Boo! Is it scary?",
+        "I scared myself.",
+        "Who was that in the mirror?",
+        "It is just me. Hello, me.",
     ],
     // artboard-3cla
     &[
-        "Let's talk in bubbles!",
-        "We've got things to discuss",
-        "Your turn, little bubble",
-        "Claws can only say so much",
+        "Bla-bla, and then, bla-bla...",
+        "I said too much.",
+        "Words can be heavy.",
+        "Let us be silent for a moment.",
     ],
     // artboard-3cla2
     &[
@@ -673,38 +673,38 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-4cla3
     &[
-        "I'll wait one more moment!",
-        "The sand's trickling down",
-        "A little patience",
-        "No rush, little clock",
+        "Stop. Once more, without the crash.",
+        "Now the vase stands further away.",
+        "I took it back.",
+        "Nobody saw anything.",
     ],
     // baking-steaming-pie
     &[
-        "The pie's almost ready!",
-        "Can you smell it?",
-        "Careful not to burn my claws",
-        "Who wants a slice?",
+        "Only one slice. A small one.",
+        "It smells like a good idea.",
+        "The rest was lonely.",
+        "Pardon me. That was the pie.",
     ],
     // broken-heart-sad
     &[
-        "I'll hug this little heart.",
-        "Hang in there, little heart",
-        "I could use a friendly claw",
-        "It's okay. This will pass",
+        "A bandage helps too!",
+        "My heart… it cracked",
+        "I'll put the halves together.",
+        "Good as new, only with a bandage!",
     ],
     // building-colorful-blocks
     &[
-        "Block by block!",
-        "And one more on top",
-        "Just don't fall",
-        "My colorful little build",
+        "Nobody breathe. The roof is next.",
+        "It fell over... tidily?",
+        "That was the plan. Exactly the plan.",
+        "I moved the tower. By hand.",
     ],
     // confusion-spiral-pixel
     &[
-        "I'll untangle this thought!",
-        "My thoughts are all knotted up",
-        "One loose end at a time",
-        "My head's spinning with ideas",
+        "Everything is tangled... wait!",
+        "I pulled one thread.",
+        "And that was the whole thought?",
+        "It hit me. On the head.",
     ],
     // crying-sad-reaction
     &[
@@ -722,31 +722,31 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // debugging-system-bugs
     &[
-        "Looking for a bug in the picture!",
-        "Where's that little bug hiding?",
-        "This bug's just in the picture",
-        "Come on out, little bug",
+        "Somewhere here there's a bug...",
+        "Aha, there you are!",
+        "Under the hat with you!",
+        "Hey, my hat!",
     ],
     // developer-pair-programming-scene
     &[
-        "Let's code together!",
-        "Writing code is more fun together",
-        "Let's think through this line",
-        "Claws to the keyboard!",
+        "Let me explain this to the duck.",
+        "So here we... oh. OH!",
+        "Duck, you are a genius.",
+        "I have a feeling it knew.",
     ],
     // disconnected-plug-pixel
     &[
-        "I'll check the plug in the picture!",
-        "Where did the outlet go?",
-        "The plug's looking for its home",
-        "Don't get tangled, little cord",
+        "One more step... just one!",
+        "The cord is too short. Again.",
+        "Oh. I am standing on it.",
+        "And there was light.",
     ],
     // dizzy-failed-state
     &[
-        "I need to catch my breath!",
-        "Everything's spinning a bit",
-        "Wait, which way is up?",
-        "A little break for my head",
+        "Perfect! Floor, stand still.",
+        "Who tipped the room over?",
+        "I counted five turns and four stars.",
+        "One star is mine now.",
     ],
     // error-state-pixel
     &[
@@ -757,10 +757,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // examining-green-globe
     &[
-        "Let's look at this ball up close!",
-        "So round and green",
-        "I'll turn it around",
-        "I want a closer look",
+        "Spin, little planet!",
+        "Somebody lives up there.",
+        "And who is spinning ours?",
+        "Hello up there!",
     ],
     // failed-process-error
     &[
@@ -778,17 +778,17 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // fine-under-pressure
     &[
-        "Breathing slow and steady.",
-        "I'm calm. Mostly",
-        "No need to rush",
-        "In, out, claws steady",
+        "This is fine.",
+        "It all burns. But the tea is good.",
+        "One look. The fire thinks better of it.",
+        "Calm is a kind of fire extinguisher.",
     ],
     // growing-pixel-nature
     &[
-        "Let it all grow!",
-        "Another little green leaf",
-        "Grow, little ones",
-        "Look how green it is now",
+        "It only grows when I do not look.",
+        "I am not looking. Go on.",
+        "Water, patience and one trick.",
+        "It has my eyes!",
     ],
     // happy-pixel-celebrating
     &[
@@ -806,24 +806,24 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // holding-green-leaf
     &[
-        "Holding the leaf gently.",
-        "This leaf is almost an umbrella",
-        "Hello, little green friend",
-        "Holding it by the very edge",
+        "Come here, little leaf!",
+        "I stopped chasing it, and it came.",
+        "It sat on my head for a while.",
+        "The wind wants it back.",
     ],
     // idea-lightbulb-pixel
     &[
-        "I think I've got it!",
-        "Oh, the light bulb lit up!",
-        "I've got an idea!",
-        "What if I try it this way?",
+        "One tap and it lights up!",
+        "Oops, my idea went out…",
+        "I'll give the bulb a shake.",
+        "My idea's back!",
     ],
     // in-constant-loop
     &[
-        "One pixel at a time!",
-        "Here goes that same circle again",
-        "Round and round we go",
-        "Crab déjà vu",
+        "My foot's tapping along!",
+        "My favorite song is on!",
+        "One, two, three, jump!",
+        "Oops, one more note!",
     ],
     // in-glowing-aura
     &[
@@ -841,23 +841,23 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // it-depends-sign
     &[
-        "It all depends on the context!",
-        "Depends how you look at it",
-        "There's a little nuance here",
-        "Better think it through first",
+        "Yes. No. It depends.",
+        "Even the scales are shrugging.",
+        "An apple is an apple. Or is it?",
+        "I will hold it. Now it is exact.",
     ],
     // lab-science-testing
     &[
-        "Setting up my experiment!",
-        "What's brewing in the flask?",
-        "A little crab experiment",
-        "My lab claws are ready",
+        "Hm. It is copying me.",
+        "Do not do that. Do not do that.",
+        "It learns fast. Suspiciously fast.",
+        "Back into the flask, please.",
     ],
     // lifting-heavy-barbell
     &[
-        "I'll lift on three!",
+        "One... two... and lift!",
         "Whew, that's heavy!",
-        "One, two... lift!",
+        "It won't budge... now it does!",
         "My claws are getting stronger",
     ],
     // love-cloud-pixel
@@ -897,10 +897,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // nature-growth-mushrooms
     &[
-        "The mushrooms are growing!",
-        "Just look at those mushrooms",
-        "A little mushroom forest",
-        "What a cap on that mushroom",
+        "Higher! Even higher!",
+        "What a view from up there.",
+        "I came back with a hat.",
+        "Nature has excellent springs.",
     ],
     // planting-small-trees
     &[
@@ -925,10 +925,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // reading-data-document
     &[
-        "Reading a pixel page!",
-        "Now, what's on this page?",
-        "Interesting little pixel letters",
-        "I'll turn the page again",
+        "Page two is better not seen!",
+        "I turned it without looking.",
+        "The cat is on page three.",
+        "With glasses everything is scarier.",
     ],
     // refresh-sync-pixel
     &[
@@ -939,10 +939,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // repairing-with-tools
     &[
-        "I'll fix this toy part!",
-        "Where's my little wrench?",
-        "Hold on tight, little part",
-        "The crab repair crew is here",
+        "Three leaks, two hands. And a head!",
+        "I only need to hold it. Forever.",
+        "Oh. There was a tap.",
+        "Fixed! Nobody look at the floor.",
     ],
     // reviewing-long-data-log
     &[
@@ -953,38 +953,38 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // rocket-launch-success
     &[
-        "Three, two, one, liftoff!",
-        "Crab rocket ready to launch!",
-        "The countdown's started",
-        "Off to the pixel stars",
+        "Three lamps, and hold on tight!",
+        "Ignition… I'm not looking!",
+        "Is it off yet? May I peek?",
+        "Bye, little rocket!",
     ],
     // secure-access-padlock
     &[
-        "I'll lock it up!",
-        "The little key fits",
-        "Click, all locked!",
-        "This toy lock has its own key",
+        "Occupied? In a padlock?",
+        "Something blinked in there.",
+        "I will knock next time.",
+        "Sorry! Wrong door!",
     ],
     // server-stack-pixel
     &[
-        "Counting a stack of blocks!",
-        "One block, two blocks",
-        "Hope I don't lose count",
-        "That's a tidy stack",
+        "There, there. All green again.",
+        "Now they all want a hug.",
+        "Come here, all of you.",
+        "Uptime is mostly hugs.",
     ],
     // sleeping-soundly
     &[
-        "Sleeping quietly...",
-        "I'm a crab in my own dream",
-        "Shh, crab dreams",
-        "My claws are resting too",
+        "Wake me up. Try it.",
+        "The alarm clock gave up first.",
+        "It went away in my cap.",
+        "Five more minutes.",
     ],
     // stealth-ninja-security
     &[
-        "Stepping softly on the pixels!",
+        "Freeze... and vanish!",
         "You can barely see me",
         "Very quiet, on little feet",
-        "The shadow of a little crab",
+        "Tap-tap. Guess who?",
     ],
     // success-achievement-milestone
     &[
@@ -995,10 +995,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // system-error-alert
     &[
-        "Looking at the card.",
-        "This card needs attention",
-        "A pink signal in the picture",
-        "What's that little mark?",
+        "Where did that button go?",
+        "It does not want to be pressed.",
+        "Found it. It was on my head.",
+        "Error closed. By hand.",
     ],
     // system-monitoring-dashboard
     &[
@@ -1023,10 +1023,10 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // tracking-multiple-locations
     &[
-        "I'll mark some spots on the map!",
-        "One dot here, another over here",
-        "Plotting a pixel route",
-        "A map for little crab walks",
+        "The treasure must be near.",
+        "I looked everywhere. Almost.",
+        "The map was upside down.",
+        "X marks the place where I stood.",
     ],
     // trending-up-pixel
     &[
@@ -1051,36 +1051,36 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // welcome-pixel-banner
     &[
-        "Good to see you!",
-        "Come on in, I'm already here!",
-        "Glad to have company!",
-        "Make yourself comfortable",
+        "Good to see you! My arm is tired.",
+        "The sign waves for me.",
+        "High five!",
+        "It works without a break.",
     ],
     // with-success-checkmark
     &[
-        "Done! Check mark time!",
-        "The check mark's in place",
-        "Now it's ready!",
-        "One little job done",
+        "Done! And now the slide.",
+        "Painted at one go.",
+        "The best part of a finished task.",
+        "Once more? Then a new task.",
     ],
     // writing-software-code
     &[
-        "Typing pixel code!",
-        "The keys won't press themselves",
-        "My claws are typing a story",
-        "One more line of code",
+        "Ten lines. Almost there!",
+        "Delete. Delete. Delete.",
+        "One line, and it is the right one.",
+        "The best code is the code I removed.",
     ],
     &[
-        "Raising our flag!",
-        "Wind in the pixels",
-        "Little flag, big cheer",
-        "Can everyone see?",
+        "A little wind, please.",
+        "Enough! Enough wind!",
+        "I asked for a breeze.",
+        "I was the better flag.",
     ],
     &[
-        "A party for both claws!",
-        "Confetti to the right! Now the left!",
-        "Tap, tap, hooray!",
-        "Another handful of joy",
+        "The party buried me!",
+        "One, two… pull the string!",
+        "Is there more paper than me?",
+        "Dig me out, I'm in here!",
     ],
     &[
         "Two more reps!",

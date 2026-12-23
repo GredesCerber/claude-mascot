@@ -18,6 +18,19 @@ const TUMBLE_VERTICAL_SPEED: f64 = 950.0;
 /// The receiving body's own velocity change must also be meaningful, so a
 /// heavy (scaled-up) pet barely moved by a light one stays on its feet.
 const TUMBLE_MIN_DV: f64 = 240.0;
+/// Overlap of a body that comes down on a head, not against a side.
+const GRAZE: f64 = 10.0;
+/// The contact box is wider than the body by the arms. Nothing stands on arms:
+/// a body that overlaps by less than this from above falls past.
+const ARMS: f64 = 16.0;
+/// Bodies that got into each other come apart at this speed, not at once.
+const PART: f64 = 600.0;
+/// A body that lands on a head slower than this stays there and has to slide.
+const RESTING: f64 = 90.0;
+/// How fast it slides off.
+const SLIDE: f64 = 220.0;
+/// How fast the one below moves aside meanwhile, unless it rests.
+const MAKE_ROOM: f64 = 90.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Body {
@@ -28,11 +41,19 @@ struct Body {
     scale: f64,
     dragged: bool,
     state: State,
+    /// Belongs to a tower, and stands or waits for it.
     tower: bool,
+    /// Has jumped off a finished one, which still counts it in.
+    left_tower: bool,
     tag: bool,
+    /// The other one of a game of leapfrog.
+    mate: Option<u64>,
     supported: bool,
+    /// In the air on its own account, not for a game.
+    loose: bool,
 }
 
+#[derive(Clone)]
 pub struct ContactCoordinator {
     previous: [Option<(u64, Vec2)>; CAP],
     pub contact_count: u64,
@@ -100,8 +121,11 @@ impl ContactCoordinator {
                 dragged: p.dragging,
                 state: p.state,
                 tower: p.social.is_some_and(|s| s.kind == SocialKind::Tower),
+                left_tower: p.has_left_tower(),
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
+                mate: mate(p),
                 supported: p.socially_supported(world),
+                loose: loose(p),
             });
         }
         for i in 0..count {
@@ -109,7 +133,13 @@ impl ContactCoordinator {
                 let (Some(a), Some(b)) = (bodies[i], bodies[j]) else {
                     continue;
                 };
-                if a.tower && b.tower {
+                // The tower itself is no pile of contacts. Whoever has jumped
+                // off it is a body like any other.
+                if a.mate == Some(b.id) && b.mate == Some(a.id) {
+                    continue;
+                }
+                let friends = a.tower && b.tower;
+                if friends && !(a.left_tower && b.left_tower && (a.supported || b.supported)) {
                     continue;
                 }
                 let Some(hit) = contact(a, b) else {
@@ -147,9 +177,11 @@ impl ContactCoordinator {
                     new_a.y -= impulse * n.y * inv_a;
                     new_b.x += impulse * n.x * inv_b;
                     new_b.y += impulse * n.y * inv_b;
-                    strong = impact >= 260.0
-                        || matches!(a.state, State::Thrown) && impact >= 150.0
-                        || matches!(b.state, State::Thrown) && impact >= 150.0;
+                    // Nobody gets hurt on the way down from a good tower.
+                    strong = !friends
+                        && (impact >= 260.0
+                            || matches!(a.state, State::Thrown) && impact >= 150.0
+                            || matches!(b.state, State::Thrown) && impact >= 150.0);
                     if strong {
                         self.strong_impacts = self.strong_impacts.saturating_add(1);
                     }
@@ -158,7 +190,7 @@ impl ContactCoordinator {
                     } else {
                         TUMBLE_SIDE_SPEED
                     };
-                    if impact >= threshold && impulse.is_finite() {
+                    if !friends && impact >= threshold && impulse.is_finite() {
                         // Spin follows the push each body receives. A purely
                         // vertical hit rolls away from the other body.
                         let side = if b.pos.x > a.pos.x || (b.pos.x == a.pos.x && a.id < b.id) {
@@ -196,23 +228,28 @@ impl ContactCoordinator {
                             pb.contact_position(hit.at_b, world, HALF_WIDTH * b.scale);
                         }
                     } else if hit.penetration > 0.0 {
-                        let correction = (hit.penetration - 0.05).max(0.0) / inv_sum;
-                        pa.contact_position(
-                            Vec2::new(
-                                a.pos.x - n.x * correction * inv_a,
-                                a.pos.y - n.y * correction * inv_a,
-                            ),
-                            world,
-                            HALF_WIDTH * a.scale,
-                        );
-                        pb.contact_position(
-                            Vec2::new(
-                                b.pos.x + n.x * correction * inv_b,
-                                b.pos.y + n.y * correction * inv_b,
-                            ),
-                            world,
-                            HALF_WIDTH * b.scale,
-                        );
+                        let deep = (hit.penetration - 0.05).max(0.0);
+                        let deep = deep.min(PART.max(1.2 * normal_speed.abs()) * dt);
+                        let (inv_a, inv_b) = if undisturbed(a, b, &bodies, world) {
+                            (0.0, 1.0)
+                        } else if undisturbed(b, a, &bodies, world) {
+                            (1.0, 0.0)
+                        } else {
+                            (inv_a, inv_b)
+                        };
+                        let correction = deep / (inv_a + inv_b);
+                        for (p, body, other, way) in [
+                            (&mut *pa, a, b, -correction * inv_a),
+                            (&mut *pb, b, a, correction * inv_b),
+                        ] {
+                            let half = HALF_WIDTH * body.scale;
+                            if !vertical && body.supported && other.loose {
+                                p.shift_on_support(n.x * way, world, half);
+                                continue;
+                            }
+                            let to = Vec2::new(body.pos.x + n.x * way, body.pos.y + n.y * way);
+                            p.contact_position(to, world, half);
+                        }
                     }
                     if normal_speed < 0.0 {
                         if inv_a > 0.0 {
@@ -220,6 +257,26 @@ impl ContactCoordinator {
                         }
                         if inv_b > 0.0 {
                             pb.contact_impact(new_b, strong, knock_b);
+                        }
+                    }
+                    if vertical && normal_speed.abs() < RESTING {
+                        // Nobody lives on somebody's head.
+                        let (upper, lower, top, under) = if n.y > 0.0 {
+                            (a, b, pa, pb)
+                        } else {
+                            (b, a, pb, pa)
+                        };
+                        if upper.loose && !upper.supported {
+                            let (side, room) = way_off(upper, lower, &bodies, world);
+                            top.vel.x = side * upper.vel.x.abs().max(SLIDE * upper.scale.sqrt());
+                            // It needs a gap: they pass each other. Whoever
+                            // rests only gives way if there is no other.
+                            let gives = !(rests(lower.state) && room);
+                            if gives && lower.supported && !under.dragging && under.social.is_none()
+                            {
+                                let step = -side * MAKE_ROOM * lower.scale.sqrt() * dt;
+                                under.shift_on_support(step, world, HALF_WIDTH * lower.scale);
+                            }
                         }
                     }
                 }
@@ -230,8 +287,11 @@ impl ContactCoordinator {
                         body.vel = if pa.dragging { a.vel } else { pa.vel };
                         body.state = pa.state;
                         body.tower = pa.social.is_some_and(|s| s.kind == SocialKind::Tower);
+                        body.left_tower = pa.has_left_tower();
                         body.tag = pa.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.mate = mate(pa);
                         body.supported = pa.socially_supported(world);
+                        body.loose = loose(pa);
                         bodies[i] = Some(body);
                     }
                 }
@@ -242,8 +302,11 @@ impl ContactCoordinator {
                         body.vel = if pb.dragging { b.vel } else { pb.vel };
                         body.state = pb.state;
                         body.tower = pb.social.is_some_and(|s| s.kind == SocialKind::Tower);
+                        body.left_tower = pb.has_left_tower();
                         body.tag = pb.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.mate = mate(pb);
                         body.supported = pb.socially_supported(world);
+                        body.loose = loose(pb);
                         bodies[j] = Some(body);
                     }
                 }
@@ -282,9 +345,18 @@ fn contact(a: Body, b: Body) -> Option<Hit> {
     let oy = ay + by - dy.abs();
     if ox > 0.0 && oy > 0.0 {
         let horizontal_motion = (a.vel.x - b.vel.x).abs() >= (a.vel.y - b.vel.y).abs();
+        let small = a.scale.min(b.scale);
+        let level = a.supported && b.supported;
+        // Falls past: nothing at first, and then it is a friend at its side.
+        let past = !level && ox < ARMS * small;
+        if past && oy < GRAZE * small {
+            return None;
+        }
+        let graze = oy < GRAZE * small && ox > oy;
         if (a.supported && b.supported)
-            || ((a.supported || b.supported) && horizontal_motion)
+            || ((a.supported || b.supported) && horizontal_motion && !graze)
             || ox <= oy
+            || past
         {
             Some(Hit {
                 normal: Vec2::new(
@@ -356,6 +428,12 @@ fn swept_hit(a: Body, b: Body, hx: f64, hy: f64) -> Option<Hit> {
     if !(0.0..=1.0).contains(&enter) || normal == Vec2::default() {
         return None;
     }
+    if normal.y != 0.0 {
+        let aside = (start.x + delta.x * enter).abs();
+        if hx - aside < ARMS * a.scale.min(b.scale) {
+            return None;
+        }
+    }
     let ta = Vec2::new(
         a.old.x + (a.pos.x - a.old.x) * enter,
         a.old.y + (a.pos.y - a.old.y) * enter,
@@ -371,6 +449,96 @@ fn swept_hit(a: Body, b: Body, hx: f64, hy: f64) -> Option<Hit> {
         at_a: ta,
         at_b: tb,
     })
+}
+
+fn mate(p: &Pet) -> Option<u64> {
+    let game = p.social.filter(|s| s.kind == SocialKind::Leapfrog)?;
+    Some(game.partner_id)
+}
+
+fn loose(p: &Pet) -> bool {
+    matches!(p.state, State::Fall | State::Jump | State::Thrown)
+        && !p.dragging
+        && p.social_motion.is_none()
+        && p.social.is_none_or(|s| s.kind == SocialKind::Tower)
+}
+
+fn rests(state: State) -> bool {
+    matches!(state, State::Sit | State::Sleep)
+}
+
+type Bodies = [Option<Body>; CAP];
+
+/// Whether `body` has room at `x` among those who stand where `level` does: no
+/// wall, and no friend. Between two of them it would push without end.
+fn free(x: f64, body: Body, level: Body, all: &Bodies, world: &World) -> bool {
+    let half = HALF_WIDTH * body.scale;
+    let taken = beside(level, body, all).any(|c| {
+        (c.pos.x - x).abs() < HALF_WIDTH * (c.scale + body.scale) - ARMS * c.scale.min(body.scale)
+    });
+    !taken
+        && world.work_areas.iter().any(|area| {
+            x - half >= area.x - 1.0
+                && x + half <= area.right() + 1.0
+                && (area.y..=area.bottom() + 1.0).contains(&body.pos.y)
+        })
+}
+
+/// All that stand as high as `level`, itself included, but not `body`.
+fn beside(level: Body, body: Body, all: &Bodies) -> impl Iterator<Item = &Body> {
+    all.iter().flatten().filter(move |c| {
+        let high = HALF_HEIGHT * c.scale.min(level.scale);
+        c.id != body.id && (c.pos.y - level.pos.y).abs() < high
+    })
+}
+
+/// The place for one body right at the side of another one.
+fn next_to(other: Body, body: Body, side: f64) -> f64 {
+    other.pos.x + side * HALF_WIDTH * (body.scale + other.scale)
+}
+
+/// How far it is for `upper` over the heads to the next free place.
+fn way(upper: Body, lower: Body, side: f64, all: &Bodies, world: &World) -> Option<f64> {
+    beside(lower, upper, all)
+        .filter(|c| (c.pos.x - lower.pos.x) * side >= 0.0)
+        .map(|c| next_to(*c, upper, side))
+        .filter(|x| free(*x, upper, lower, all, world))
+        .map(|x| (x - upper.pos.x).abs())
+        .min_by(f64::total_cmp)
+}
+
+/// Whether `body` lies or sits there while `other` comes down beside it, and
+/// has room to do so: then the whole way is up to that one.
+fn undisturbed(body: Body, other: Body, all: &Bodies, world: &World) -> bool {
+    let side = (other.pos.x - body.pos.x).signum();
+    rests(body.state)
+        && body.supported
+        && other.loose
+        && free(next_to(body, other, side), other, body, all, world)
+}
+
+/// Where a body goes that lies on another one: on the way it already has, or
+/// the shorter one, as long as there is a free place at the end of it. And
+/// whether there is one at all.
+fn way_off(upper: Body, lower: Body, all: &Bodies, world: &World) -> (f64, bool) {
+    let dx = upper.pos.x - lower.pos.x;
+    let moves = upper.vel.x.abs() >= 40.0;
+    let side = if moves {
+        upper.vel.x.signum()
+    } else if dx.abs() > 2.0 {
+        dx.signum()
+    } else if (upper.id ^ lower.id) & 1 == 0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let [there, back] = [side, -side].map(|side| way(upper, lower, side, all, world));
+    match (there, back) {
+        (Some(there), Some(back)) if !moves && back + 1.0 < there => (-side, true),
+        (Some(_), _) => (side, true),
+        (None, Some(_)) => (-side, true),
+        (None, None) => (side, false),
+    }
 }
 
 fn is_tag_pair(a: Body, b: Body) -> bool {

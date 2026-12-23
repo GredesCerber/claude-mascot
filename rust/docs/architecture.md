@@ -15,9 +15,10 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | preferences.rs | Modeless native controls, bubble-style theme and settings events |
 | palette.rs | User-selected body colors with consistent shading and readable eyes |
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |
-| activities.rs | Props adapted from all 75 illustrations, Russian catalog, bounded decorative timelines and accents |
+| activities.rs | Catalog of scenes: stable IDs, slugs, titles, durations, and which entry was merged into which scene |
+| rig/ | The animated body: a pose per state, hand-offs, springs, scenes, games, and the drawer |
 | dialogue.rs / activity_dialogue.rs | Contextual phrase banks, independent speech RNG, recent-line history and chatter cooldowns |
-| render.rs | Procedural Claude/laptop pixels, gestures, cached fonts, transparent BGRA and PNG previews |
+| render.rs | Canvas, composition of a frame, body rotation, cached fonts and bubbles, transparent BGRA and PNG previews |
 | platform.rs | Win32 windows, DPI, alpha hit testing, bounded message pump, capture, menus, tray |
 | desktop.rs | Dedicated UIA worker, bounded cached desktop-icon geometry, stale-cache expiry |
 | main.rs | Fixed-step simulation, frame deadlines, input routing, visibility and lifecycle |
@@ -72,13 +73,10 @@ expire after three seconds, and expose no names or paths. Icon surfaces are
 below real windows in the world snapshot. Leap strength adapts to the requested
 height while reserving headroom for the scaled body.
 
-Activity props are drawn by code in `pack_actions` and `showcase.rs`; the app
-loads no image files for them. The renderer always draws the
-canonical Claude for every activity, sharing body proportions, palette, eye
-geometry and scale; only gestures, expression and accessories vary. This keeps
-artwork variations from changing the pet's style.
+Activities are drawn by code in `rig/scenes/`; the app loads no image files for them.
+All of them pose the same body, so proportions, palette and eyes never vary.
 Catalog activities use one Activity state plus an ID,
-so the state machine does not need 75 duplicate branches. Preset start scenes
+so the state machine does not need a branch per scene. Preset start scenes
 can be selected with --activity SLUG; --pets 1..8 starts additional Claudes.
 
 Legacy Tagilla settings resolve to Claude. The retired custom_atlas key is

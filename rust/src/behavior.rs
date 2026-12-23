@@ -99,6 +99,8 @@ struct Entry {
     key: (Option<usize>, u64, i64),
     movable: bool,
     active: bool,
+    /// Walks because it makes room, not on its own account.
+    steered: bool,
     facing: f64,
 }
 #[derive(Clone, Copy, Default)]
@@ -111,6 +113,24 @@ struct Stored {
     steering: bool,
     hop_cooldown: f64,
     context_cooldown: f64,
+}
+
+/// A pet that makes room needs up to 7 px to stop, which changes both
+/// distances. Before it starts again they have to differ by twice as much.
+const BRAKES: f64 = 14.0;
+
+/// Whether somebody stands as near on the other side of `a` as `b` does, at the
+/// distance `d`.
+fn between(a: Entry, d: f64, b: Entry, all: &[Option<Entry>; CAP]) -> bool {
+    all.iter().flatten().any(|c| {
+        c.id != a.id
+            && c.id != b.id
+            && c.key.0 == a.key.0
+            && c.key.1 == a.key.1
+            && (c.key.2 - a.key.2).abs() <= 6
+            && (c.x - a.x) * (b.x - a.x) < 0.0
+            && (c.x - a.x).abs() < d + BRAKES * if a.steered { 1.0 } else { 2.0 }
+    })
 }
 
 pub struct BehaviorCoordinator {
@@ -209,6 +229,7 @@ impl BehaviorCoordinator {
                 key,
                 movable: !state_owned,
                 active,
+                steered: p.behavior_velocity.is_some(),
                 facing: p.facing,
             });
         }
@@ -363,6 +384,10 @@ impl BehaviorCoordinator {
                                 2.0,
                             );
                         }
+                    } else if between(a, d, b, &self.entries) {
+                        // Just as near to the one behind it: away from one is
+                        // towards the other, so it stays, or comes to a halt.
+                        steer = a.steered && a.active;
                     } else if d < center_gap || (was_steering && d < preferred - 2.0) {
                         steer = true;
                         let side = if a.x < b.x {

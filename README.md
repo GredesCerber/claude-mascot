@@ -38,14 +38,14 @@ several lineups and switch between them.
 | ![Claude typing on a laptop](docs/images/claude-laptop.png) | ![Four Claudes of different colors forming a tower](docs/images/claude-tower.png) |
 | Claude opens a laptop, types for a bit, then puts it away. | The pets jump up one at a time, then climb back down. |
 
-| Flag wave | Confetti | Two reps |
+| Flag in the wind | Confetti | Barbell |
 | :---: | :---: | :---: |
-| ![Claude waving a flag](docs/images/claude-flag.gif) | ![Claude stomping and tossing confetti](docs/images/claude-confetti.gif) | ![Claude lifting and lowering a dumbbell](docs/images/claude-workout.gif) |
+| ![Claude with a flag, then blown up the pole by the wind](docs/images/claude-flag.gif) | ![Claude with a party popper and a heap of confetti](docs/images/claude-confetti.gif) | ![Claude struggling with a barbell and lifting it](docs/images/claude-workout.gif) |
 
 ## What they do
 
 - **Live on your desktop.** Wander, rest, nap, dance, stretch, or pick from
-  78 animated activities, each with its own start, action and ending.
+  41 animated activities, each with its own start, action and ending.
 - **Notice you.** Watch the nearby cursor and wave back when you wiggle the mouse.
   Now and then they chase the cursor for one to three short runs, then rest.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
@@ -101,7 +101,7 @@ has its own confirmation flow. See [how updates work](rust/docs/updates.md) (in 
 
 Right-click a pet or the tray icon and choose **Open settings…**.
 
-| Gallery of 78 animations | Appearance |
+| Gallery of 41 animations | Appearance |
 | :---: | :---: |
 | ![Settings window with animated previews in the Gallery](docs/images/settings-gallery.png) | ![Settings window with pet color and size](docs/images/settings-appearance.png) |
 
@@ -118,7 +118,7 @@ Right-click a pet or the tray icon and choose **Open settings…**.
   never the text).
 - **System & FPS:** launch at startup, hide in fullscreen apps, frame limit from
   30 to 240 FPS, interface language (English by default, Russian available).
-- **Gallery:** browse all 78 animations with live previews in the selected pet's
+- **Gallery:** browse all 41 animations with live previews in the selected pet's
   color, search them, and play any of them.
 
 Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
@@ -134,7 +134,7 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32, ~42k lines plus ~6k lines of tests |
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
-| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 78 activities, 9 kinds of social play |
+| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 9 kinds of social play |
 | Interface | Right-click menu | Settings window, animation gallery with search, English and Russian |
 | Delivery | Install script that sets up Python | MSI and portable ZIP, 27 published releases, in-app updates with digest checks |
 | Quality | No tests or CI | 524 tests, CI on Windows plus a headless Linux simulation |
@@ -151,8 +151,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 - **Social play and physics.** Contacts, impulses, bounces and dizzy recovery; pair
   scheduling for up to eight pets; towers and leapfrog that run through the same
   coordinator as everything else ([social play](rust/docs/social-play.md)).
-- **78 authored animations.** Every scene is drawn in code with shared hand geometry
-  and its own start, action and ending; all of them were redrawn in 0.15.0.
+- **41 authored animations.** Every scene is drawn in code on one animated body and has
+  its own start, action and ending. They were merged from the 78 scenes of 0.17.
 - **Release pipeline.** Tag-driven GitHub Actions build the EXE, MSI and ZIP, publish
   SHA256SUMS and verify asset digests. The app installs updates itself: the portable EXE
   is replaced with rollback on failure, MSI upgrades go through Windows Installer and

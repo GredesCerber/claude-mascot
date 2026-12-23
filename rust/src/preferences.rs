@@ -1,6 +1,6 @@
 //! Modeless native preferences window. It owns only controls and a small event
 //! queue; the application frame loop remains the sole message pump.
-use crate::activities::CATALOG;
+use crate::activities::{self, CATALOG};
 use crate::animation_gallery::{AnimationGallery, CHANGED as GALLERY_CHANGED};
 use crate::settings::Frequencies;
 use std::ffi::c_void;
@@ -1520,33 +1520,40 @@ fn gallery_search_key(text: &str) -> String {
 
 fn matching_activities(query: &str) -> Vec<usize> {
     // Titles and groups are fixed in both languages, independent of the UI locale.
-    static INDEX: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    // A scene is also found by the names of those that were merged into it.
+    static INDEX: OnceLock<Vec<(usize, String, String)>> = OnceLock::new();
     let index = INDEX.get_or_init(|| {
-        CATALOG
-            .iter()
+        activities::visible()
             .map(|spec| {
-                let text = gallery_search_key(&format!(
+                let mut text = format!(
                     "{} {} {} {}",
                     spec.group.label_ru(),
                     spec.title_ru,
                     spec.group.label_en(),
                     spec.title_en
-                ));
-                let joined = spec.title_en.to_ascii_lowercase().replace([' ', '-'], "");
-                (text, joined)
+                );
+                let mut joined = spec.title_en.to_ascii_lowercase();
+                for old in spec.absorbed() {
+                    // A line break keeps a term from spanning two names.
+                    text += &format!("\n{}\n{}", old.title_ru, old.title_en);
+                    joined += &format!("\n{}", old.title_en.to_ascii_lowercase());
+                }
+                let joined = joined.replace([' ', '-'], "");
+                (spec.id.index(), gallery_search_key(&text), joined)
             })
             .collect()
     });
     let key = gallery_search_key(query);
     let terms = key.split_whitespace();
     let find = |allow_joined: bool| {
-        (0..index.len())
-            .filter(|&i| {
-                let (text, joined) = &index[i];
+        index
+            .iter()
+            .filter(|(_, text, joined)| {
                 terms
                     .clone()
                     .all(|term| text.contains(term) || (allow_joined && joined.contains(term)))
             })
+            .map(|&(id, ..)| id)
             .collect::<Vec<_>>()
     };
     // Accept "checkmark" and "onscreen" without polluting ordinary substring results.
@@ -1571,7 +1578,7 @@ unsafe fn update_activity_status(s: &mut WindowState) {
                 "{} of {} · {:.1} s",
                 "{} из {} · {:.1} с",
                 count,
-                CATALOG.len(),
+                activities::visible().count(),
                 CATALOG[id].duration
             )
         } else {
@@ -2729,7 +2736,7 @@ mod tests {
                 assert_eq!(panel.poll(), vec![PreferencesEvent::SetLanguage(to)]);
                 for query in ["dumbbell", "гантель"] {
                     filter_activities(&mut panel.state, query);
-                    assert_eq!(panel.state.activity_items, vec![77]);
+                    assert_eq!(panel.state.activity_items, vec![44]); // the barbell
                 }
             }
         }
@@ -3117,9 +3124,10 @@ mod tests {
     }
     #[test]
     fn gallery_search_keeps_literal_hits_for_all_titles_and_substrings() {
-        for (id, spec) in CATALOG.iter().enumerate() {
+        for spec in &CATALOG {
             for title in [spec.title_ru, spec.title_en] {
-                assert!(matching_activities(title).contains(&id), "{title}");
+                let shown = spec.id.shown().index();
+                assert!(matching_activities(title).contains(&shown), "{title}");
             }
         }
         let has_title = |title: &str| {
@@ -3127,8 +3135,8 @@ mod tests {
                 .iter()
                 .any(|&id| CATALOG[id].title_en == title)
         };
-        assert!(has_title("Tiny trees"));
-        assert!(!has_title("Blue suit")); // "es" only spans the space in "bluesuit".
+        assert!(has_title("Growing a plant")); // It took in the "Tiny trees".
+        assert!(!has_title("Welcome sign")); // "es" only spans the space in "welcomesign".
     }
 
     #[test]
@@ -3141,11 +3149,12 @@ mod tests {
                 ("зеленый щит", "Green shield"),
                 ("ЗЕЛЁНЫЙ щит", "Green shield"),
                 ("  nature  зеленый    лист ", "Green leaf"),
-                ("пузырек мыслей", "Thought bubble"),
-                ("on-screen note", "On-screen note"),
-                ("onscreen note", "On-screen note"),
+                // Names of merged scenes lead to the scene that took them in.
+                ("пузырек мыслей", "Light bulb idea"),
+                ("on-screen note", "Error window"),
+                ("onscreen note", "Error window"),
                 ("checkmark", "Green check mark"),
-                ("lightbulb", "Light bulb moment"),
+                ("lightbulb", "Light bulb idea"),
             ] {
                 set_text(search, query);
                 let expected = CATALOG
@@ -3174,7 +3183,10 @@ mod tests {
             SendMessageW(clear, BM_CLICK, 0, 0);
             assert_eq!(GetWindowTextLengthW(search), 0);
             assert_ne!(GetWindowLongW(clear, GWL_STYLE) as u32 & WS_DISABLED, 0);
-            assert_eq!(panel.state.activity_items.len(), CATALOG.len());
+            assert_eq!(
+                panel.state.activity_items.len(),
+                activities::visible().count()
+            );
             assert!(panel.poll().is_empty());
         }
     }
@@ -3198,7 +3210,7 @@ mod tests {
                 ID_PET as usize | ((CBN_SELCHANGE as usize) << 16),
                 combo as LPARAM,
             );
-            filter_activities(&mut panel.state, "green orb");
+            filter_activities(&mut panel.state, "globe");
             let second = panel.state.gallery.as_ref().unwrap().selected().unwrap();
             SendMessageW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), BM_CLICK, 0, 0);
             assert_eq!(
@@ -3229,7 +3241,7 @@ mod tests {
             SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x23, 0);
             assert_eq!(
                 panel.state.gallery.as_ref().unwrap().selected(),
-                Some(CATALOG.len() - 1)
+                activities::visible().last().map(|spec| spec.id.index())
             );
             SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x24, 0);
             assert_eq!(panel.state.gallery.as_ref().unwrap().selected(), Some(0));
@@ -3239,7 +3251,7 @@ mod tests {
     fn filtered_activity_runs_catalog_identity_and_empty_search_is_safe() {
         let mut panel = PreferencesWindow::new().unwrap();
         unsafe {
-            let target = CATALOG.len() - 1;
+            let target = activities::visible().last().unwrap().id.index();
             filter_activities(&mut panel.state, CATALOG[target].title_ru);
             assert!(panel.state.activity_items.contains(&target));
             panel.state.gallery.as_mut().unwrap().select(target);
@@ -3258,7 +3270,10 @@ mod tests {
             handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
             assert!(panel.poll().is_empty());
             filter_activities(&mut panel.state, "");
-            assert_eq!(panel.state.activity_items.len(), CATALOG.len());
+            assert_eq!(
+                panel.state.activity_items.len(),
+                activities::visible().count()
+            );
         }
     }
     #[test]
@@ -3550,7 +3565,7 @@ mod tests {
             assert_eq!(SendMessageW(panel.state.fps_combo, CB_GETCURSEL, 0, 0), 2);
             assert_eq!(
                 panel.state.gallery.as_ref().unwrap().item_count(),
-                CATALOG.len()
+                activities::visible().count()
             );
             assert!(
                 GetDlgItem(panel.hwnd, 110).is_null(),

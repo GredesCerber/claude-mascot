@@ -33,6 +33,8 @@ pub enum SocialKind {
 
 /// Distance at which the rough-play charge stops just short of body contact.
 const ROUGH_PLAY_REACH: f64 = 80.0;
+/// A catch so late in a game of tag ends it.
+const LAST_CATCH: f64 = 1.6;
 /// Square-up pause before the rough-play charge.
 const ROUGH_PLAY_SQUARE_UP: f64 = 0.8;
 
@@ -109,6 +111,11 @@ struct TowerGroup {
     active_vx: f64,
     horizontal_started: bool,
     scales: [f64; CAP],
+    /// When everybody landed on the tower and jumped off, for the picture.
+    landed: [f64; CAP],
+    left: [f64; CAP],
+    /// When the one in the air will land.
+    due: [f64; CAP],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +123,103 @@ enum TowerPhase {
     Forming,
     Holding,
     Dismounting,
+}
+impl TowerGroup {
+    /// Sideways speed with which level `k` jumps off a finished tower. Every
+    /// one gets a landing place of its own, to both sides in turn as long as
+    /// there is room, the higher ones further out.
+    fn leaves(&self, k: usize) -> f64 {
+        let up = |k: usize| 330.0 * self.scales[k];
+        let time = |k: usize| {
+            let height = self.support.y - self.height(k);
+            (up(k) + (up(k) * up(k) + 2.0 * GRAVITY * height).sqrt()) / GRAVITY
+        };
+        // The last place taken on the left and on the right, and whose it is.
+        let mut taken: [Option<(f64, usize)>; 2] = [None; 2];
+        let mut side = usize::from(self.direction > 0.0);
+        let mut place = 0.0;
+        for level in 1..=k {
+            let next = |side: usize| match taken[side] {
+                Some((at, who)) => at + 39.0 * (self.scales[who] + self.scales[level]),
+                // As far as it always was, so that it clears the ones below.
+                None => 310.0 * time(level),
+            };
+            let room = |side: usize| {
+                let edge = if side == 0 {
+                    self.stack_x - self.support.x
+                } else {
+                    self.support.right() - self.stack_x
+                };
+                edge - 38.0 * self.scales[level] - next(side)
+            };
+            if room(side) < 0.0 && room(1 - side) > room(side) {
+                side = 1 - side;
+            }
+            place = next(side);
+            taken[side] = Some((place, level));
+            if level < k {
+                side = 1 - side;
+            }
+        }
+        // Fast enough to be clear of the next head before it sinks to it.
+        let speed = (place / time(k)).clamp(265.0, 600.0);
+        if side == 0 {
+            -speed
+        } else {
+            speed
+        }
+    }
+
+    /// Where the feet of level `k` stand.
+    fn height(&self, k: usize) -> f64 {
+        let rise = |two: &[f64]| 55.0 * two[0].max(two[1]);
+        self.support.y - self.scales[..=k].windows(2).map(rise).sum::<f64>()
+    }
+
+    /// Tell every member what the whole tower looks like.
+    fn show(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize) {
+        for k in 1..self.len {
+            let Some(p) = find(refs, n, self.ids[k]).and_then(|i| refs[i].as_deref()) else {
+                return;
+            };
+            if let Some(SocialMotion::Leap { target, .. }) = p.social_motion {
+                if self.due[k].is_infinite() {
+                    let fall = p.vel.y * p.vel.y + 2.0 * GRAVITY * (target.y - p.pos.y);
+                    let time = (fall.max(0.0).sqrt() - p.vel.y) / GRAVITY;
+                    self.due[k] = self.formation_time + time;
+                }
+            }
+        }
+        let mut stack = crate::rig::Stack {
+            due: self.due,
+            len: self.len,
+            scales: self.scales,
+            ..crate::rig::Stack::EMPTY
+        };
+        for k in 0..self.len {
+            let Some(p) = find(refs, n, self.ids[k]).and_then(|i| refs[i].as_deref()) else {
+                return;
+            };
+            stack.sides[k] = if p.facing < 0.0 { -1.0 } else { 1.0 };
+            let up = k == 0 || matches!(p.social_motion, Some(SocialMotion::Perch { .. }));
+            if up && self.landed[k].is_infinite() {
+                self.landed[k] = self.formation_time;
+            } else if !up && self.landed[k].is_finite() && self.left[k].is_infinite() {
+                self.left[k] = self.formation_time;
+            }
+        }
+        (stack.landed, stack.left) = (self.landed, self.left);
+        for k in 0..self.len {
+            let Some(p) = find(refs, n, self.ids[k]).and_then(|i| refs[i].as_deref_mut()) else {
+                return;
+            };
+            p.left_tower = self.left[k].is_finite();
+            p.rig_stack(crate::rig::Stack { level: k, ..stack });
+            if let Some(social) = &mut p.social {
+                social.elapsed = self.formation_time;
+            }
+        }
+    }
 }
 impl Default for Pair {
     fn default() -> Self {
@@ -172,6 +276,7 @@ struct Encounter {
 }
 
 /// Fixed-size social scheduler. Pet identity is always resolved by stable id.
+#[derive(Clone)]
 pub struct SocialCoordinator {
     pub enabled: bool,
     /// Autonomous social frequency: 0 disables starts; 50 preserves the default.
@@ -349,8 +454,12 @@ impl SocialCoordinator {
             let Some(j) = find(&refs, count, scene.partner_id) else {
                 continue;
             };
-            let peer = refs[j].as_deref().unwrap().pos;
+            let (peer, size) = {
+                let p = refs[j].as_deref().unwrap();
+                (p.pos, p.display_scale)
+            };
             let p = refs[i].as_deref_mut().unwrap();
+            p.rig_meet(size);
             p.social.as_mut().unwrap().partner_offset =
                 Vec2::new(peer.x - p.pos.x, peer.y - p.pos.y);
         }
@@ -418,10 +527,18 @@ impl SocialCoordinator {
                     continue;
                 }
                 pair.elapsed += dt;
+                for i in [ai, bi].into_iter().flatten() {
+                    if let Some(s) = refs[i].as_deref_mut().and_then(|p| p.social.as_mut()) {
+                        s.elapsed = pair.elapsed;
+                    }
+                }
                 let jumper_id = pair.upper;
                 let croucher_id = if jumper_id == pair.a { pair.b } else { pair.a };
                 let landed=find(refs,n,jumper_id).is_some_and(|i|matches!(refs[i].as_deref().unwrap().social_motion,Some(SocialMotion::Perch{owner_id,..}) if owner_id==croucher_id));
                 if landed {
+                    for i in [ai, bi].into_iter().flatten() {
+                        refs[i].as_deref_mut().unwrap().rig_landed(pair.elapsed);
+                    }
                     if let Some(i) = find(refs, n, jumper_id) {
                         let p = refs[i].as_deref_mut().unwrap();
                         p.social_motion = None;
@@ -504,6 +621,7 @@ impl SocialCoordinator {
                             let jumper = refs[i].as_deref_mut().unwrap();
                             jumper.prepare_leapfrog(target, other_id, arc);
                         }
+                        show_leap(refs, n, [next, other_id], target, arc, pair.elapsed);
                     }
                 }
                 if pair.elapsed >= pair.duration {
@@ -577,7 +695,16 @@ impl SocialCoordinator {
                     // Catch before physical body contacts keep the actors apart.
                     let catch_distance =
                         84.0 * pa.display_scale.max(pb.display_scale).clamp(0.5, 3.0);
-                    if (pa.pos.x - pb.pos.x).abs() <= catch_distance && pair.phase <= 0.0 {
+                    // The last catch is the end of the game, not of a chase
+                    // that has only just begun.
+                    let last = pair.elapsed > pair.duration - LAST_CATCH;
+                    let caught = (pa.pos.x - pb.pos.x).abs() <= catch_distance && pair.phase <= 0.0;
+                    if caught && last {
+                        self.pairs[ix] = None;
+                        self.finish_pair(pair, refs, n, world, true);
+                        continue;
+                    }
+                    if caught {
                         pair.chaser = if pair.chaser == pair.a {
                             pair.b
                         } else {
@@ -744,8 +871,10 @@ impl SocialCoordinator {
             if let Some(p) = refs[ai].as_deref_mut() {
                 p.vel = Vec2::default();
                 p.squash = p.squash.max(0.4);
+                p.rig_after(crate::rig::After::Pushed);
             }
             if let Some(p) = refs[bi].as_deref_mut() {
+                p.rig_after(crate::rig::After::Rolled);
                 p.play_knock(direction);
             }
             return;
@@ -901,6 +1030,9 @@ impl SocialCoordinator {
             active_vx: 0.0,
             horizontal_started: false,
             scales: std::array::from_fn(|k| scales.get(k).copied().unwrap_or(1.0)),
+            landed: [f64::INFINITY; CAP],
+            left: [f64::INFINITY; CAP],
+            due: [f64::INFINITY; CAP],
         };
         if !tower_path_fits(refs, n, &group) {
             if manual {
@@ -944,6 +1076,27 @@ impl SocialCoordinator {
             group.active_target = target;
             group.next_upper = 2;
         }
+        let ways: Vec<_> = chosen[1..len]
+            .iter()
+            .map(|id| {
+                find(refs, n, *id)
+                    .and_then(|i| refs[i].as_deref())
+                    .and_then(|p| p.rig_last_way(SocialKind::Tower))
+            })
+            .collect();
+        let way = refs[base_i]
+            .as_deref()
+            .unwrap()
+            .rig_choose(SocialKind::Tower, &ways, 0.0);
+        for &id in &chosen[..len] {
+            if let Some(p) = find(refs, n, id).and_then(|i| refs[i].as_deref_mut()) {
+                p.rig_play(SocialKind::Tower, way, false);
+                if id != chosen[0] {
+                    p.facing = if p.pos.x < stack_x { 1.0 } else { -1.0 };
+                }
+            }
+        }
+        group.show(refs, n);
         self.tower = Some(group);
         let intensity = chosen[..len]
             .iter()
@@ -1089,11 +1242,10 @@ impl SocialCoordinator {
                 g.clear_wait += dt;
                 if g.dismounting > 0 {
                     let just_launched = g.ids[g.dismounting + 1];
+                    // The next one may be the larger one of the two.
+                    let clear = 80.0 * g.scales[g.dismounting + 1].max(g.scales[g.dismounting]);
                     if find(refs, n, just_launched).is_some_and(|i| {
-                        refs[i].as_deref().unwrap().pos.x - g.stack_x
-                            >= 80.0 * refs[i].as_deref().unwrap().display_scale.clamp(0.5, 3.0)
-                            || g.stack_x - refs[i].as_deref().unwrap().pos.x
-                                >= 80.0 * refs[i].as_deref().unwrap().display_scale.clamp(0.5, 3.0)
+                        (refs[i].as_deref().unwrap().pos.x - g.stack_x).abs() >= clear
                     }) {
                         g.clear_wait = 0.0;
                         self.launch_tower_top(g, refs, n);
@@ -1142,6 +1294,7 @@ impl SocialCoordinator {
                 });
             }
         }
+        g.show(refs, n);
         self.tower = Some(g);
     }
 
@@ -1154,7 +1307,7 @@ impl SocialCoordinator {
             let p = refs[i].as_deref_mut().unwrap();
             let scale = p.display_scale.clamp(0.5, 3.0);
             p.social_motion = None;
-            p.vel = Vec2::new(g.direction * 310.0, -330.0 * scale);
+            p.vel = Vec2::new(g.leaves(g.dismounting), -330.0 * scale);
             p.state = State::Jump;
             p.state_time = 0.0;
         }
@@ -1168,9 +1321,12 @@ impl SocialCoordinator {
         world: &World,
         completed: bool,
     ) {
+        let area = world.area_at(Vec2::new(g.stack_x, g.support.y - 1.0));
+        let mut side = g.direction;
         for k in 0..g.len {
             if let Some(i) = find(refs, n, g.ids[k]) {
                 let p = refs[i].as_deref_mut().unwrap();
+                let perched = matches!(p.social_motion, Some(SocialMotion::Perch { .. }));
                 let expected_partner = if k == 0 { g.ids[1] } else { g.ids[k - 1] };
                 let owned = p.social.is_some_and(|s| {
                     s.kind == SocialKind::Tower && s.partner_id == expected_partner
@@ -1180,6 +1336,25 @@ impl SocialCoordinator {
                     p.social = None;
                     if p.state == State::Social {
                         p.set_social_end(world);
+                        if p.state == State::Fall && perched && !p.dragging {
+                            p.rig_after(crate::rig::After::Falls);
+                            // It topples to both sides in turn, never into a wall.
+                            let room = 130.0 * p.display_scale.clamp(0.5, 3.0);
+                            let free = |side: f64| {
+                                let x = p.pos.x + side * room;
+                                x >= area.x && x <= area.right()
+                            };
+                            if !free(side) && free(-side) {
+                                side = -side;
+                            }
+                            p.topple(side, k);
+                            if p.state == State::Thrown {
+                                p.rig_after(crate::rig::After::Rolled);
+                            }
+                            side = -side;
+                        } else if k == 0 {
+                            p.rig_after(crate::rig::After::Relief);
+                        }
                     }
                 }
             }
@@ -1228,6 +1403,14 @@ impl SocialCoordinator {
                 },
             });
             pet.facing = if target_x < pet.pos.x { -1.0 } else { 1.0 };
+            if pausing || !chasing && pet.state == State::Social {
+                // Caught, or with its back to the wall: it looks at the other.
+                pet.facing = if other_x < pet.pos.x { -1.0 } else { 1.0 };
+            }
+            pet.rig_tag(crate::rig::Tag {
+                chasing,
+                pause: if chasing { pair.phase } else { 0.0 },
+            });
         }
     }
 
@@ -1624,6 +1807,7 @@ impl SocialCoordinator {
             });
             pet.vel = Vec2::default();
             pet.facing = facing;
+            pet.rig_coming();
             pet.state = State::Social;
             pet.state_time = 0.0;
         }
@@ -1842,6 +2026,17 @@ impl SocialCoordinator {
         } else {
             0.0
         };
+        let way = {
+            let partner = refs[j].as_deref().unwrap().rig_last_way(kind);
+            let sizes = [i, j].map(|i| refs[i].as_deref().unwrap().display_scale);
+            let far = (ax - bx).abs() / (sizes[0] + sizes[1]).max(0.1);
+            refs[i]
+                .as_deref()
+                .unwrap()
+                .rig_choose(kind, &[partner], far)
+        };
+        let mood = |i: usize| refs[i].as_deref().unwrap().satisfaction;
+        let low = if mood(i) < mood(j) { i } else { j };
         for (idx, role, partner, other_x) in [
             (i, SocialRole::Initiator, b_id, bx),
             (j, SocialRole::Partner, a_id, ax),
@@ -1857,6 +2052,7 @@ impl SocialCoordinator {
             });
             p.vel = Vec2::default();
             p.facing = if p.pos.x < other_x { 1.0 } else { -1.0 };
+            p.rig_play(kind, way, idx == low);
             p.set_social_state(kind, role, duration, world);
             if kind == SocialKind::Tower && role == SocialRole::Initiator {
                 p.bubble = None;
@@ -1925,6 +2121,7 @@ impl SocialCoordinator {
                         .unwrap()
                         .prepare_leapfrog(target, b_id, arc);
                 }
+                show_leap(refs, CAP, [a_id, b_id], target, arc, 0.0);
             }
         }
         let intensity = (refs[i].as_deref().unwrap().activity_intensity as f64
@@ -2034,6 +2231,16 @@ impl SocialCoordinator {
             }
         }
         if completed && matches!(p.kind, SocialKind::Tag | SocialKind::Leapfrog) {
+            for id in [p.a, p.b] {
+                if let Some(i) = find(refs, n, id) {
+                    let pet = refs[i].as_deref_mut().unwrap();
+                    pet.rig_after(if p.kind == SocialKind::Leapfrog && id == p.upper {
+                        crate::rig::After::Leapt
+                    } else {
+                        crate::rig::After::Laugh
+                    });
+                }
+            }
             if let Some(i) = find(refs, n, p.a) {
                 let pet = refs[i].as_deref_mut().unwrap();
                 if pet.bubble.is_none() && pet.socially_supported(world) {
@@ -2042,6 +2249,17 @@ impl SocialCoordinator {
             }
         }
         if completed {
+            let pets = [p.a, p.b].map(|id| find(refs, n, id));
+            if let [Some(a), Some(b)] = pets {
+                let other = refs[b].as_deref().unwrap().rig_last_sign();
+                let way = refs[a].as_deref().unwrap().rig_choose_sign(other);
+                for i in [a, b] {
+                    let pet = refs[i].as_deref_mut().unwrap();
+                    if pet.sign_off.is_some() {
+                        pet.rig_sign(way);
+                    }
+                }
+            }
             for id in [p.a, p.b] {
                 if let Some(i) = find(refs, n, id) {
                     if let Some(pet) = refs[i].as_deref_mut() {
@@ -2106,6 +2324,39 @@ fn approach_path_clear(refs: &[Option<&mut Pet>; CAP], n: usize, a: Approach, fr
             || p.pos.x < lo - 42.0 * (p.display_scale + actor.display_scale)
             || p.pos.x > hi + 42.0 * (p.display_scale + actor.display_scale)
     })
+}
+/// For the picture: who jumps, since when, and for how long. Both look at each
+/// other when it starts.
+fn show_leap(
+    refs: &mut [Option<&mut Pet>; CAP],
+    n: usize,
+    [jumper, croucher]: [u64; 2],
+    target: Vec2,
+    arc: crate::leapfrog::Arc,
+    at: f64,
+) {
+    let Some(rise) = find(refs, n, jumper)
+        .and_then(|i| refs[i].as_deref())
+        .map(|p| target.y - p.pos.y)
+    else {
+        return;
+    };
+    let root = (arc.launch * arc.launch + 2.0 * GRAVITY * rise)
+        .max(0.0)
+        .sqrt();
+    let flight = (arc.launch + root) / GRAVITY;
+    for (id, side) in [(jumper, 1.0), (croucher, -1.0)] {
+        if let Some(p) = find(refs, n, id).and_then(|i| refs[i].as_deref_mut()) {
+            p.facing = side * arc.vx.signum();
+            p.rig_jump(crate::rig::Jump {
+                mine: id == jumper,
+                at,
+                flight,
+                over: arc.over,
+                landed: None,
+            });
+        }
+    }
 }
 fn active_marker(p: &Pet, pair: Pair, id: u64, other: u64) -> bool {
     p.social.is_some_and(|s| {
@@ -2553,8 +2804,6 @@ impl Pet {
         } else {
             State::Social
         };
-        // Bypasses set_state, so drop the drawing-only rise it would clear.
-        self.rest_exit = None;
         self.state_time = 0.0;
         self.state_duration = d;
     }
@@ -2622,7 +2871,6 @@ impl Pet {
         } else {
             State::Fall
         };
-        self.rest_exit = None;
         self.state_time = 0.0;
         self.state_duration = 0.0;
     }

@@ -1,7 +1,7 @@
 //! Native, virtualized animation-card gallery. Previews never update the pets'
 //! simulation: only visible cards render, on the 12Hz pose clock.
 use crate::{
-    activities::CATALOG,
+    activities::{self, CATALOG},
     engine::{Pet, Skin, State},
     render::{Renderer, HEIGHT, WIDTH},
     Vec2,
@@ -208,7 +208,7 @@ impl AnimationGallery {
             font,
             renderer,
             pets,
-            items: (0..CATALOG.len()).collect(),
+            items: activities::visible().map(|spec| spec.id.index()).collect(),
             selected: Some(0),
             scroll: 0,
             width: w,
@@ -273,7 +273,10 @@ impl AnimationGallery {
     }
     pub fn set_items(&mut self, items: Vec<usize>) {
         let mut state = self.state.borrow_mut();
-        state.items = items.into_iter().filter(|i| *i < CATALOG.len()).collect();
+        state.items = items
+            .into_iter()
+            .filter(|i| activities::visible().any(|spec| spec.id.index() == *i))
+            .collect();
         if !state.selected.is_some_and(|id| state.items.contains(&id)) {
             state.selected = state.items.first().copied();
             state.selected_at = Instant::now();
@@ -801,6 +804,33 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Catalog indices of the cards, first to last.
+    fn cards() -> Vec<usize> {
+        activities::visible().map(|spec| spec.id.index()).collect()
+    }
+    #[test]
+    fn merged_scenes_have_no_card() {
+        unsafe {
+            let (parent, mut gallery) = hidden_gallery();
+            assert_eq!(gallery.item_count(), cards().len());
+            gallery.set_items((0..CATALOG.len() + 1).collect());
+            assert_eq!(gallery.state.borrow().items, cards());
+            // The arrow keys step over them.
+            for (key, order) in [
+                (0x27, cards()),
+                (0x25, cards().into_iter().rev().collect::<Vec<_>>()),
+            ] {
+                for id in order {
+                    assert_eq!(gallery.selected(), Some(id));
+                    gallery.state.borrow_mut().key(key);
+                }
+            }
+            gallery.set_items(vec![4]);
+            assert_eq!(gallery.selected(), None);
+            drop(gallery);
+            DestroyWindow(parent);
+        }
+    }
     unsafe fn hidden_gallery() -> (HWND, AnimationGallery) {
         let parent = CreateWindowExW(
             0,
@@ -902,7 +932,7 @@ mod tests {
             MoveWindow(hwnd, 0, 0, 900, 420, 0);
             gallery.set_display(1.0, null_mut());
             assert_eq!(gallery.state.borrow().layout().columns, 3);
-            let items: Vec<_> = (0..CATALOG.len()).rev().step_by(2).collect();
+            let items: Vec<_> = cards().into_iter().rev().collect();
             let row = 16;
             let previous = items[row];
             let intended = items[row + 1];
@@ -957,7 +987,7 @@ mod tests {
     fn gallery_reflow_keeps_the_current_card_in_view_without_restarting_it() {
         unsafe {
             let (parent, mut gallery) = hidden_gallery();
-            let items: Vec<_> = (0..CATALOG.len()).step_by(2).collect();
+            let items: Vec<_> = cards().into_iter().rev().collect();
             let row = 17;
             let id = items[row];
             gallery.select(id);
@@ -1029,11 +1059,11 @@ mod tests {
                 );
                 assert_ne!(code & DLGC_WANTMESSAGE as isize, 0);
             }
-            let last = CATALOG.len() - 1;
+            let last = *cards().last().unwrap();
             gallery.select(last);
-            gallery.set_items((0..CATALOG.len()).collect());
+            gallery.set_items(cards());
             let state = gallery.state.borrow();
-            let rect = state.layout().bounds(last, state.scroll);
+            let rect = state.layout().bounds(cards().len() - 1, state.scroll);
             assert!(rect.bottom <= state.height);
             drop(state);
             let mut name = [0u16; 256];
