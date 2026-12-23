@@ -9,15 +9,15 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Light bulb | 38 | The falling bulb tumbles around its middle and lands in the hand; the hand dips before the toss, and the bulb goes to the head in one arc, without the stop of 0.15 s. |
 | Broken heart | 20 | The crack is dark instead of a view of the body, the broken halves are plum, the arms reach out for them, the plaster is held by its end. |
 | Confetti party | 76 | The string ends in a toggle for the fist, runs behind the eyes and flies off after the shot; the heap lifts the hat off the head instead of swallowing it. |
-| Rocket launch | 58 | Twice the size: a pocket rocket that grows on the pad in a kick of dust; the pet staggers back in the gust instead of sliding. |
+| Rocket launch | 58 | Twice the size: a pocket rocket that grows on the pad in a kick of dust; the pet staggers back in the gust instead of sliding, and its eyes follow the launch. |
 | Calm in the fire | 33 | The mug slides out from behind the back into the hand and goes back the same way. |
 | Angry laptop | 0 | As drafted; the lamp on the lid is a readable sign, so it does not mirror. |
 | Plug and socket | 27 | The foot that holds the cord down is drawn on it and is the one that lets go; the pull throws the pet back in a hop. |
 | Pair programming | 26 | The ticks in the bubble are readable signs. |
 | Video game | 8 | A bigger pad with a clear cross and buttons; it follows the hands up and down. |
-| Writing code | 74 | The keyboard is wider than the pet and lies under the hands; the deleted lines fall inside the screen. |
+| Writing code | 74 | The keyboard is wider than the pet and lies under the hands; it is drawn out from behind the monitor, because it could not hide behind the back; the deleted lines fall inside the screen. |
 | Laboratory | 43 | The flask slides out from behind the side of the body, never over the head; the hand reaches the tube by itself. |
-| Building blocks | 21 | The blocks come from behind the back; the tower leaves block by block, the roof first. |
+| Building blocks | 21 | The blocks come from behind the back; the tower tips over in one piece before it flies over the pet; it leaves block by block, the roof first. |
 | Repair | 56 | The frame is 14 px narrower so that both hands reach the joints; the dropped wrench lies on the floor until the water takes it. |
 | Server stack | 60 | As drafted; the units fall ill in the order in which they noticed the stroking. |
 | Pie | 19 | The whole pie is eaten as it stood, without the first slice; the empty dish flies up like the other props instead of sinking into the floor. |
@@ -26,21 +26,21 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 | Padlock and key | 59 | The key is thrown out over the head and off the canvas instead of vanishing in the air. |
 | Green shield | 6 | Green instead of blue, so that the catalog title stays true; the hand is on the shield; every snowball throws the pet back in a small hop; the flattened shield springs off instead of sinking. |
 | Flag | 75 | In the wind the pet is the drawn double, with both hands on the pole; the flag flies up at the end instead of sinking. |
-| Welcome sign | 72 | The palm on the sign bends row by row when it waves, so that the fingers stay apart; the pet steps up to the post to plant it. |
+| Welcome sign | 72 | The palm on the sign bends row by row when it waves, so that the fingers stay apart; the pet steps up to the post to plant it; the sign falls from above and flies up again instead of coming out of the floor and sinking. |
 | It depends | 42 | The hand holds the end of the beam itself, not the string under it. |
 | Pop-up book | 54 | The hand cannot reach as far as in the prototype: the pet walks backwards to the book and turns the page behind its back. |
-| Treasure map | 68 | The map unfolds from the right hand and is folded back into it; the cross is drawn stroke by stroke; it spins free when it is turned the right way up. |
+| Treasure map | 68 | The map unfolds from the right hand and is folded back into it; the cross is drawn stroke by stroke; it is thrown up to turn it the right way up. |
 | Hourglass | 18 | The rewind starts where the pet stands and plays its way back to the dance; the sand flows up meanwhile, and as much of it as came down; the pet walks up to the vase to push it away. |
 | Deep sleep | 61 | The cap is taken by its pompom and tossed over the clock; the clock walks away in it. |
 | Tangle of thoughts | 22 | The heap of thread is reeled off upwards at the end instead of shrinking. |
 | Pirouette | 28 | While it lies on its side the pet is the drawn double; the last star lands on its hand. |
 | Error window | 64 | The button has eyes instead of a check mark: a mark would be mirrored with the pet, and so it is alive. |
-| Green check mark | 73 | The somersault is done by the drawn double. |
+| Green check mark | 73 | The ride down the stroke and the somersault are done by the drawn double, turned to the slope. |
 | Dash | 7 | The run off and on the canvas is the drawn double; one eye flies past the head, is caught by the hand and pushed back in. |
 | Green leaf | 37 | Green instead of red, so that the catalog title stays true; from the head it slips into the hand, and the wind takes it out of there. |
 | Chatterbox | 13 | Rid of the load the pet springs up and knocks the leaking bubble away with its head. |
 | Ghost costume | 12 | The pet in the mirror is the drawn double; the cloth flies up at the end instead of sinking into the floor. |
-| Globe | 30 | The pet turns its back while the ground spins it; the ground is drawn above the floor line. |
+| Globe | 30 | The pet turns its back while the ground spins it; the ground is drawn above the floor line; the giant looks through a magnifier that comes down whole, instead of being cut off by the edge. |
 
 ## Replaced tests
 
@@ -70,6 +70,31 @@ Branch `reforge-cloud`. One commit per scene; the local session reads this file 
 - `tests/animation_frames.rs`: the question mark of 7 is listed as a sign.
 - `preferences.rs`, Gallery search: "Welcome sign" replaces "Blue suit" as the title in which "es" only spans a space, because scene 12 has a new title. `gallery_replay_precedes_a_pet_switch_in_the_same_frame` looks for "globe" instead of "green orb", the old title of scene 30. That test only runs on Windows, so 497a24e failed there; the next commit repairs it.
 
+## Frame review of all 41 scenes (2026-12-23)
+
+Every frame was reviewed at 25 fps; the faults were fixed on `reforge-scene-fixes`, one commit
+per scene. What a new scene should know:
+
+- **Walks.** `Act::steps(&[(from, to)])` takes the way from the `x` track, `Act::stride` a way
+  given by hand. The pairs of legs take turns and the two feet of a pair go together, so they never
+  meet; the last step ends where the feet belong. A sway of the body belongs in `shake`, not in
+  `x`, which takes the soles along.
+- **The drawn double** (`doll.rs`) is as tall as the pet and drawn on single pixels. `reach` is
+  given for each arm.
+- **Props from behind the back** start where the body hides all of them, slide out beside it with
+  the hand, change from `behind` to `front` when they are clear of it, and go back the same way.
+- **Out of the mouth**, not out of the hand: sighs and burps start under the eyes and drift aside.
+- Slight turns (below 0.16 rad) and signs that grow are painted on single pixels.
+- Soot beyond 1 runs off from the head down (`rig/draw.rs`).
+
+New checks for the whole table in `scenes/tests.rs`: `scenes_walk_on_four_feet` (pairs apart, no
+slide on all fours) and `no_prop_comes_or_goes_at_once` (60 pictures a second; dust and flashes are
+excepted, and a few named moments in `AT_ONCE`).
+
+Left as they are: the text of the error window goes while the window shuts (0.16 s); the first
+picture of the ghost costume after the falling cloth; a yellow bit of the bell through the night
+cap; the bar over the lower eyes in the deepest crouch of the barbell.
+
 ## Checks
 
 Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene the full
@@ -86,7 +111,6 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 
 ## Still weak
 
-- Quick small steps cross the feet for a frame or two (leaf 37, costume 12, dash 7).
 - The drawn double (7, 12, 28, 50, 73, 75) has no soft lean or squash of single parts; it is only
   shown in fast moments and in the mirror.
 - The commits a400f39 to 2d53bf2 have one failing test, `animated_accents_change_without_moving_the_floor_anchor`;
@@ -94,6 +118,8 @@ Per scene: fmt, clippy, all library tests, `animation_frames`; every third scene
 
 ## Changes in files of the other session
 
+- `rig/draw.rs` (own commit): `Pose.soot` from 1 to 2 is soot that runs off; the legs are clean last.
+  Values up to 1 work as before.
 - `rig/draw.rs` (own commit): `Pose.slim` below zero makes the body fatter, down to -2.5 (1.6 times).
   Values from 0 to 1 work as before.
 
