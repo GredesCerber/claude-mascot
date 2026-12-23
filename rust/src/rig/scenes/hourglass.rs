@@ -196,8 +196,9 @@ fn bulb(d: f64) -> f64 {
     grid(3.0 + 17.0 * (d / 22.0).min(1.0).powf(0.8))
 }
 
-/// `up` from the middle; `top` is the share of sand over the neck.
-fn cell(x: f64, up: f64, top: f64, stream: Option<f64>) -> Option<u32> {
+/// `up` from the middle; `top` is the share of sand over the neck. `slid`, 0 to
+/// 1, is how far the sand has come to the other end of its bulb, turned over.
+fn cell(x: f64, up: f64, top: f64, slid: f64, stream: Option<f64>) -> Option<u32> {
     let (side, d) = (x.abs(), up.abs());
     if (27.0..35.0).contains(&d) && side < 26.0 {
         return Some(WOOD[usize::from((up > 0.0 && d >= 33.0) || (up < 0.0 && d < 29.0))]);
@@ -212,13 +213,16 @@ fn cell(x: f64, up: f64, top: f64, stream: Option<f64>) -> Option<u32> {
     let row = (d / 2.0).floor() * 2.0;
     if side < half - 2.0 {
         if up > 0.0 {
-            let high = 22.0 * top;
-            if row < high {
+            let low = slid * (27.0 - 22.0 * 0.45);
+            let high = 22.0 * top + slid * (27.0 - 22.0 * top);
+            if row >= low && row < high {
                 return Some(SAND[usize::from(row + 2.0 >= high)]);
             }
         } else {
-            let from = 27.0 - 22.0 * (1.25 - top);
-            if row > from && side < grid((row - from) * 1.6) + 2.0 {
+            let from = (27.0 - 22.0 * (1.25 - top)) * (1.0 - slid);
+            let to = 27.0 - 9.4 * slid;
+            let heap = grid((row - from) * 1.6) + 2.0 + 20.0 * slid;
+            if row >= from && row < to && side < heap {
                 return Some(SAND[0]);
             }
             if let Some(phase) = stream {
@@ -253,12 +257,17 @@ fn hourglass(b: &mut Brush<'_>, t: f64) {
     } else {
         1.0 - 0.55 * part(t, 0.5, 3.15)
     };
+    let slid = if turned {
+        0.0
+    } else {
+        Both.at(part(t, 3.42, 3.56))
+    };
     // It rolls over its corners.
     let high = 35.0 * turn.cos().abs() + 26.0 * turn.sin().abs();
     let flows = (0.5..6.2).contains(&t) && !(3.2..3.6).contains(&t);
     let stream = flows.then_some(if rewinds { -30.0 * t } else { 25.0 * t });
     b.shape(PLACE, foot - high, 44.0, turn, |x, up| {
-        cell(x, up, top, stream)
+        cell(x, up, top, slid, stream)
     });
     if rewinds {
         let art = Art::new(&BACK, &[(b'X', 0x5C9CFA)]).sign();
@@ -266,9 +275,9 @@ fn hourglass(b: &mut Brush<'_>, t: f64) {
     }
 }
 
-/// Where the vase stands on the table.
+/// Where the vase stands on the table. It is pulled away from the edge.
 fn vase_at(t: f64) -> f64 {
-    sample(t, &[(5.06, VASE_X, Both), (5.3, VASE_X - 8.0, Both)])
+    sample(t, &[(5.06, VASE_X, Both), (5.3, VASE_X + 5.0, Both)])
 }
 
 fn vase(b: &mut Brush<'_>, t: f64, down: f64) {
@@ -286,14 +295,17 @@ fn vase(b: &mut Brush<'_>, t: f64, down: f64) {
             (1.86, 1.8, In),
         ];
         let u = part(t, 1.6, 1.86);
-        let y = table - 14.0 * (1.0 - u) + 22.0 * u * u;
+        let y = table - 14.0 * (1.0 - u) + 28.0 * u * u;
         b.art(VASE_X - 24.0 * u, y, &art.row(7.0).turn(sample(t, &rock)));
     } else {
         let u = ((t - 1.86) / 0.36).min(1.0);
         for i in 0..12 {
             let angle = PI * (i as f64 + 0.5) / 12.0;
-            let x = VASE_X - 24.0 + (16.0 + 26.0 * chance(i, 0)) * u * angle.cos() * 1.2;
-            let high = (14.0 + 34.0 * chance(i, 2)) * 3.2 * u * (1.0 - u) * angle.sin();
+            // They fly apart from where they were in the vase.
+            let far = 12.0 + (8.0 + 26.0 * chance(i, 0)) * u;
+            let x = VASE_X - 24.0 + far * angle.cos() * 1.2;
+            let whole = 14.0 * chance(i, 3) * (1.0 - u).powi(2);
+            let high = whole + (14.0 + 34.0 * chance(i, 2)) * 3.2 * u * (1.0 - u) * angle.sin();
             let art = Art::new(SHARDS[i % 4], BLUE).size(1.2, 1.2);
             b.art(x.max(18.0), FLOOR - 5.0 - high, &art);
         }
