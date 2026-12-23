@@ -6,7 +6,7 @@ use claude_mascot::{
     contacts::ContactCoordinator,
     engine::{Command, Pet, Skin, State},
     settings::Settings,
-    social::SocialCoordinator,
+    social::{SocialCoordinator, SocialKind},
     Rect, Vec2, World,
 };
 
@@ -356,8 +356,14 @@ fn a_quiet_or_busy_friend_does_not_answer() {
         |p| p.activity_intensity = 0,
         |p| p.command(Command::Sleep, &world(1920.0)),
     ];
+    let w = world(1920.0);
+    let mut idle = audience("in-constant-loop", 2, |_| {});
+    let answers = (0..(8.0 * HZ) as usize).any(|_| {
+        idle.step(&w);
+        idle.pets[1].state == State::Watch
+    });
+    assert!(answers, "this very friend would answer");
     for change in cases {
-        let w = world(1920.0);
         let mut desk = audience("in-constant-loop", 2, change);
         for _ in 0..(8.0 * HZ) as usize {
             desk.step(&w);
@@ -394,4 +400,25 @@ fn an_answer_ends_when_the_friend_is_picked_up_or_the_fire_goes_out() {
     desk.step(&w);
     assert_eq!(desk.pets[1].state, State::Idle);
     assert_eq!(desk.pets[1].watch, None);
+}
+
+#[test]
+fn a_watching_friend_joins_a_game_that_the_user_asks_for() {
+    let w = world(1920.0);
+    let mut desk = audience("in-constant-loop", 2, |_| {});
+    desk.pets.push(pet(30, 1150.0));
+    desk.social.enabled = true;
+    for _ in 0..(8.0 * HZ) as usize {
+        desk.step(&w);
+        if desk.pets[1].state == State::Watch {
+            break;
+        }
+    }
+    assert_eq!(desk.pets[1].state, State::Watch);
+    desk.social.request_for(30, Some(SocialKind::HighFive));
+    let joined = (0..(2.5 * HZ) as usize).any(|_| {
+        desk.step(&w);
+        desk.pets[1].social.is_some()
+    });
+    assert!(joined, "it leaves the scene for the game");
 }

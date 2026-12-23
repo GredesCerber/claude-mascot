@@ -2457,7 +2457,9 @@ fn tower_eligible(
                 | State::Wave
                 | State::Stretch
                 | State::Dance
+                | State::Watch
         )
+        && (manual || p.state != State::Watch)
         && !s
             .pairs
             .iter()
@@ -2478,7 +2480,9 @@ fn free_eligible(
 ) -> bool {
     let p = refs[i].as_deref().unwrap();
     available_on_support(p, w)
-        && matches!(p.state, State::Idle | State::Walk | State::Happy)
+        && (matches!(p.state, State::Idle | State::Walk | State::Happy)
+            // An answer to a scene can be left for a game that was asked for.
+            || manual && p.state == State::Watch)
         && (manual || willing_to_socialize(p) && !p.keeping_clear(w))
         && !s.pairs.iter().flatten().any(|x| x.a == p.id || x.b == p.id)
         && !s.tower.is_some_and(|g| g.ids[..g.len].contains(&p.id))

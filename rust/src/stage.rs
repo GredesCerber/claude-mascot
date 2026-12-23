@@ -259,8 +259,8 @@ pub(crate) fn direct(slots: &mut [Option<&mut Pet>], world: &World) {
     }
 }
 
-/// Two scenes in one place: the one that nobody asked for ends, or the later
-/// pet's. Two that the user ordered both play.
+/// Two scenes in one place: the one that nobody asked for ends, or that of the
+/// pet with the higher id. Two that the user ordered both play.
 fn end_collisions(facts: &mut Facts, slots: &mut [Option<&mut Pet>]) {
     for i in 0..CAP {
         for j in i + 1..CAP {
@@ -383,7 +383,10 @@ fn seat_audience(facts: &mut Facts, slots: &mut [Option<&mut Pet>], world: &Worl
         let mut watchers = 0;
         let mut newest = f64::INFINITY;
         for slot in slots.iter_mut().take(count).flatten() {
-            let Some((_, answer)) = slot.watch.filter(|w| w.0 == id) else {
+            let Some((_, answer)) = slot
+                .watch
+                .filter(|w| w.0 == id && slot.state == State::Watch)
+            else {
                 continue;
             };
             if answer == Answer::Marshmallow && playing.is_none() {
@@ -431,7 +434,9 @@ fn seat_audience(facts: &mut Facts, slots: &mut [Option<&mut Pet>], world: &Worl
                             ) > 0.0
                     })
             });
-            if alone && p.watch_cooldown <= 0.0 && p.cares_to_watch(world) {
+            // Nor through the place where the user types.
+            let clear = !p.sweeps_typing(world, Vec2::new(x, feet.y), 0.0);
+            if alone && clear && p.watch_cooldown <= 0.0 && p.cares_to_watch(world) {
                 p.watch_cooldown = 0.0;
                 p.walk_aside(x);
                 facts[j] = Some(Fact { x, ..friend });

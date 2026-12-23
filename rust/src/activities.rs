@@ -144,6 +144,20 @@ impl Answer {
         match scene.shown().0 {
             // The barbell goes up at last.
             44 => 2.9,
+            // The trick goes wrong first, and then there is a flower.
+            2 => 4.1,
+            // Lift-off.
+            58 => 3.2,
+            // It shines for good.
+            38 => 3.9,
+            // Something climbs out of the flask.
+            43 => 1.9,
+            // The camera looks the other way.
+            62 => 3.6,
+            // Here comes the wind.
+            75 => 2.2,
+            // The pirouette begins to stagger.
+            28 => 3.4,
             _ => 0.9,
         }
     }
