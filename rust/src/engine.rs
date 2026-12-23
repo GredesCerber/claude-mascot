@@ -248,18 +248,8 @@ pub struct Pet {
     pub(crate) sampled_walk_distance: f64,
     // Last walk pose on a natural stop. Visual-only, never used by physics.
     pub(crate) walk_idle_distance: Option<f64>,
-    // Visual-only (elapsed, duration) of a solo beat interrupted by sitting.
-    pub(crate) sit_from_dance: Option<(f64, f64)>,
     /// Presentation-only: begin the natural wake stretch low, on planted paws.
     pub(crate) wake_stretch: bool,
-    /// Unfinished visual stance after a grounded Chase stop or reversal.
-    pub(crate) chase_plant: Option<crate::render::ChasePlant>,
-    /// Render-only entry shape; no change to the Sleep clock or its cancellation.
-    pub(crate) sleep_origin: Option<crate::render::SleepOrigin>,
-    /// Outgoing seat height and eyelids for drawing only.
-    pub(crate) rest_exit: Option<crate::render::RestExit>,
-    /// Rendering handoff only; an explicit Sit command still acts immediately.
-    pub(crate) sleep_to_sit: Option<crate::render::SleepToSit>,
     /// Pose hand-offs and inertia of the drawing. Never read by the simulation.
     pub(crate) rig: crate::rig::Memory,
     settling_to_sleep: bool,
@@ -440,12 +430,7 @@ impl Pet {
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
             walk_idle_distance: None,
-            sit_from_dance: None,
             wake_stretch: false,
-            chase_plant: None,
-            sleep_origin: None,
-            rest_exit: None,
-            sleep_to_sit: None,
             rig: crate::rig::Memory::default(),
             settling_to_sleep: false,
             reaction_scan: 0.0,
@@ -532,10 +517,7 @@ impl Pet {
         let before = gait(self);
         let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
             .then_some((self.walk_distance, self.facing));
-        let chase_before =
-            (dt > 0. && self.state == State::Chase && !self.dragging && self.walk_distance > 1.)
-                .then(|| crate::render::ChaseFootprint::of(self));
-        let (x, y, facing, surface) = (self.pos.x, self.pos.y, self.facing, self.surface_id);
+        let x = self.pos.x;
         let time = self.time;
         self.update_frame(dt, world);
         if self.dragging {
@@ -565,29 +547,6 @@ impl Pet {
             self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
         } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
             self.walk_idle_distance = None;
-        }
-        // Preserve the outgoing painted support, not its movement. Loss
-        // of support, jumps, a competing pose and layout shifts own the sprite.
-        if chase_before.is_some() || self.chase_plant.is_some() {
-            let stable_chase_ground = matches!(self.state, State::Chase | State::Idle)
-                && !self.dragging
-                && self.social.is_none()
-                && self.balance_pose().is_none()
-                && self.surface_id == surface
-                && self.pos.y == y
-                && (self.pos.x - x).abs() <= 400. * dt;
-            if !stable_chase_ground {
-                self.chase_plant = None;
-            } else if let Some(before) =
-                chase_before.filter(|_| self.state == State::Idle || self.facing != facing)
-            {
-                self.chase_plant = Some(before.plant(self.time));
-            } else if self
-                .chase_plant
-                .is_some_and(|plant| !plant.active(self.time))
-            {
-                self.chase_plant = None;
-            }
         }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
@@ -965,7 +924,6 @@ impl Pet {
         self.placement_look = false;
         self.return_nod_started = None;
         self.walk_idle_distance = None;
-        self.chase_plant = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -3650,13 +3608,6 @@ impl Pet {
         if self.state != state {
             self.rig_leave(state);
             self.manual_climb = None;
-            self.rest_exit = crate::render::RestExit::capture(self, state);
-            // Both poses must be sampled before either old handoff is lost.
-            let sleep_origin =
-                (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));
-            self.sleep_to_sit = (self.state == State::Sleep && state == State::Sit)
-                .then(|| crate::render::SleepToSit::capture(self));
-            self.sleep_origin = sleep_origin;
         }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {
@@ -3675,11 +3626,6 @@ impl Pet {
             if self.state == State::Hold {
                 self.hold_offset = None;
             }
-            self.sit_from_dance = (self.state == State::Dance
-                && state == State::Sit
-                && !self.dragging
-                && self.social.is_none())
-            .then_some((self.state_time, self.state_duration));
             self.climbing_from_below = false;
             self.corner_rollover = false;
             self.climb_finish = None;

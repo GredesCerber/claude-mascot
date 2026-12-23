@@ -2553,8 +2553,6 @@ impl Pet {
         } else {
             State::Social
         };
-        // Bypasses set_state, so drop the drawing-only rise it would clear.
-        self.rest_exit = None;
         self.state_time = 0.0;
         self.state_duration = d;
     }
@@ -2622,7 +2620,6 @@ impl Pet {
         } else {
             State::Fall
         };
-        self.rest_exit = None;
         self.state_time = 0.0;
         self.state_duration = 0.0;
     }
