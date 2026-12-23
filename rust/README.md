@@ -22,7 +22,7 @@ impulses, ordinary jump-over avoidance, leapfrog and group towers of up to eight
 It includes varied window/landing selection, deliberate approaches to window edges,
 a 0.22-second pixel crouch before exploration jumps, voluntary ledge descent,
 desktop-icon perches, adaptive jumps, cursor/Explorer reactions,
-78 activities (75 source concepts and three additional scenes) and nine friendly social activities.
+41 activities (merged from the 78 of version 0.17) and nine friendly social activities.
 Hard hits now produce bounded tumbling, bounces and a short dizzy recovery.
 Floating windows can be reached by a hop to their side followed by climbing;
 safe routes are chosen randomly rather than by shortest distance. Covered desktop
@@ -70,7 +70,7 @@ the pets running. Intensity changes optional behavior frequency, not FPS.
 | Menu | Actions |
 | --- | --- |
 | Activities | Jump, pet, dance, wave, laptop, stretch, look around |
-| Activities → All activities (78) | All pack scenes grouped by mood, code, workshop, nature, food, celebration, adventure, reflection and sport |
+| Activities → All activities (41) | All scenes grouped by mood, code, workshop, nature, food, celebration, adventure, reflection and sport |
 | Behavior | Wander, sit, sleep, climb, chase the cursor |
 | Friends | Invite another Claude (up to eight), remove the selected pet |
 | Friends → Group activities | Greeting, high-five, dance together, share a laptop, comfort a friend, tag, group tower, leapfrog, friendly rough play |

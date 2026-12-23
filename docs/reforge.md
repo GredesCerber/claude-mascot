@@ -19,11 +19,12 @@ process at a time on the laptop.
 ## Scenes
 
 The first twelve are redone first. "Absorbs" lists catalog IDs that disappear into a scene;
-their slugs keep working as aliases for `--activity`.
+their slugs keep working as aliases for `--activity`. The code has the same table in
+`MERGED` (`rust/src/activities.rs`), and a test keeps that one complete.
 
 | # | Scene | Built from | Absorbs |
 | --- | --- | --- | --- |
-| 1 | Headphones and dancing notes | new | 39 |
+| 1 | Headphones and dancing notes | new, in entry 39 | |
 | 2 | Detective with a magnifier finds a bug | 25 | 46, 57 |
 | 3 | Wizard: wand, sparks, a trick that misfires | 2 | 15, 17, 40 |
 | 4 | Coffee: sleepy, sip, wide awake | 1 | |
@@ -84,9 +85,12 @@ their slugs keep working as aliases for `--activity`.
   engine's world plant positions. Sub-cell tilt and squash are the approved look, unlike the
   old whole-cell, 15-degree steps.
 - **Migration.** New and old drawing are dispatched per state and per scene; the old code goes
-  at the end. All 78 IDs stay until then, with `retired_into` hiding merged scenes from the
-  menu, the Gallery and automatic choice. The last PR renumbers, replaces the literal `78`
-  and adds slug aliases.
+  at the end. The catalog keeps all 78 entries with their IDs and slugs, nothing is renumbered.
+  `activities::visible()` gives the 41 that the menu, the Gallery, the previews and automatic
+  choice know; `ActivityId::retired_into` tells where another one went, and
+  `Command::Activity` plays that scene. Gallery search also finds a scene by the names of
+  what it absorbed. Automatic choice remembers the last eight scenes (four of 78 before) and
+  never takes the group of the last one.
 
 ## Code map (batches 1 and 2)
 

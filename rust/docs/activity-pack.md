@@ -1,6 +1,10 @@
 # Pixel activities
 
-The catalog contains 78 activities with stable IDs 0–77. Scenes 0–74 have authored
+The catalog contains 78 entries with stable IDs 0–77. 41 of them can be seen and
+chosen; the other 37 were merged into these (`MERGED` in `activities.rs`, table in
+[reforge.md](../../docs/reforge.md)). A merged entry keeps its ID and slug: a menu
+command or `--activity` that names it plays the scene that took it in, and the search in
+the Gallery finds that scene by the old names too. Scenes 0–74 have authored
 start/action/end sequences in `src/pack_actions/` (`simple.rs`, `advanced.rs` and the
 gallery modules); scenes 75–77 (flag, confetti stomp, dumbbell workout) live in
 `showcase.rs`. Everything is procedural pixel art drawn by the renderer: the app
