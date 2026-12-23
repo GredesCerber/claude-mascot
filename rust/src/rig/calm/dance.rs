@@ -141,7 +141,7 @@ fn robot(t: f64) -> Pose {
     let mut n = ((t - 0.1) / STEP).clamp(0.0, 6.38);
     if t > HANGS {
         let again = ((t - HANGS) / 0.17).fract();
-        n -= 0.27 * (again / 0.2).min(1.0) * (1.0 - ((again - 0.2) / 0.45).clamp(0.0, 1.0));
+        n -= 0.36 * (again / 0.2).min(1.0) * (1.0 - ((again - 0.2) / 0.45).clamp(0.0, 1.0));
         act.lids[0] *= if again < 0.5 { 0.4 } else { 1.0 };
     }
     let at = |i: usize| match i {

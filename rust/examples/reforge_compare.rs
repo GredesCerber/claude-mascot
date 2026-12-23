@@ -448,6 +448,10 @@ fn clips() -> Vec<Clip> {
             }
         }),
         act("idle-habits", 3.4, habit),
+        act("land-soft", 2.4, |tick, p, _| {
+            p.show_variant(Some(0));
+            topple(tick, p);
+        }),
         act("land-heavy", 2.4, |tick, p, _| {
             p.show_variant(Some(1));
             topple(tick, p);
