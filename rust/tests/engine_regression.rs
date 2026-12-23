@@ -1920,3 +1920,28 @@ fn a_climb_never_leads_off_the_screen() {
         assert!(climbs && p.pos.y == 200.0, "{x}: {:?} {:?}", p.state, p.pos);
     }
 }
+
+/// Somebody drags the window down on which a pet climbs. It lets go when its
+/// feet come to the floor.
+#[test]
+fn a_climber_is_not_pulled_under_the_floor() {
+    let mut w = world();
+    w.windows = vec![window(1, Rect::new(300.0, 200.0, 400.0, 480.0))];
+    let mut p = resting_on(&w, Vec2::new(240.0, 698.0), Command::Climb);
+    while p.state != State::Climb {
+        p.update(1.0 / 240.0, &w);
+        assert!(p.time < 9.0);
+    }
+    for _ in 0..240 {
+        p.update(1.0 / 240.0, &w);
+    }
+    assert_eq!(p.state, State::Climb);
+    for n in 0..480 {
+        if n % 4 == 0 && n < 240 {
+            w.windows[0].rect.y += 8.0;
+        }
+        p.update(1.0 / 240.0, &w);
+        assert!(p.pos.y <= 700.0, "{n}: {:?} {:?}", p.state, p.pos);
+    }
+    assert_eq!(p.pos.y, 700.0);
+}

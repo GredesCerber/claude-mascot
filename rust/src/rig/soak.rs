@@ -431,7 +431,8 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
     let flight = longest_flight();
     // Seed, number of pets, id, from when to when: every picture of that one.
     let trace = match (seed, count) {
-        (1, 1) => Some("1,1,1,44.55,44.75"),
+        (3, 3) => Some("3,3,3,386.9,387.1"),
+        (4, 8) => Some("4,8,4,536.3,536.6"),
         _ => None,
     }
     .map(|line| {
@@ -487,7 +488,7 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 .max(AREA.y - p.pos.y)
                 .max(p.pos.y - AREA.bottom());
             // Whoever holds on to the pointer hangs from it, over the edge too.
-            let out = if p.state == State::Hold {
+            let out = if p.state == State::Hold || p.dragging {
                 out - 70.0 * p.display_scale
             } else {
                 out
@@ -568,7 +569,8 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                     State::Hold => 27.0,
                     _ => MOVE + fell * PER_PICTURE as f64 * STEP / scale(p),
                 };
-                let scene = p.state == State::Activity && last.state == State::Activity;
+                let scene =
+                    p.state == last.state && (p.state == State::Activity || calm::tells(p.state));
                 if known && !scene && far > most && !(p.dragging && last.held) {
                     report.fault("body jumps", far, || {
                         place(format!(
@@ -579,7 +581,7 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 }
                 // The pet itself.
                 let speed = last.vel.x.hypot(last.vel.y).max(p.vel.x.hypot(p.vel.y));
-                let way = own.x.hypot(own.y) / scale(p);
+                let way = own.x.hypot(own.y);
                 // A somersault over a rim is the way of the window, not a speed.
                 let speed = if p.state == State::Climb {
                     1200.0

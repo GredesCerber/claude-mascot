@@ -2197,6 +2197,7 @@ impl Pet {
                 let area = world.area_at(Vec2::new(x, self.pos.y));
                 if world.windows[i].fullscreen
                     || travel != 0.0 && !(area.x..=area.right()).contains(&x)
+                    || dy > 0.0 && self.pos.y + dy > area.bottom()
                     || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
                     || (grip_y > current.bottom()
                         && (!self.climbing_from_below || current.h < old.h))

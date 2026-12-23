@@ -379,7 +379,8 @@ impl BehaviorCoordinator {
                         }
                     } else if between(a, d, b, &self.entries) {
                         // Just as near to the one behind it: away from one is
-                        // towards the other, so it stays.
+                        // towards the other, so it stays, or comes to a halt.
+                        steer = was_steering && a.active;
                     } else if d < center_gap || (was_steering && d < preferred - 2.0) {
                         steer = true;
                         let side = if a.x < b.x {
