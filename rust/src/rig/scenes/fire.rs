@@ -242,9 +242,9 @@ fn front(stage: &mut Stage<'_, '_>) {
         b.bar(x - 6.0, y, 4, 4, ORANGE);
         b.bar(x - 14.0, y - 2.0 - 2.0 * u * u, 4, 2, RED);
     }
-    for i in 0..34 {
+    for i in 0..28 {
         let length = 0.9 + 0.5 * chance(i, 0);
-        if let Some(u) = life(t, 1.6 + 0.11 * i as f64, length).filter(|_| t < 5.9) {
+        if let Some(u) = life(t, 1.6 + 0.11 * i as f64, length) {
             let x = 24.0 + 236.0 * chance(i, 2) + 8.0 * (u * 7.0 + i as f64).sin();
             let y = 178.0 - 130.0 * u * (0.5 + 0.5 * chance(i, 3));
             let size = if u < 0.4 { 4 } else { 2 };
