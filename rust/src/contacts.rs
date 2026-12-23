@@ -46,6 +46,8 @@ struct Body {
     /// Has jumped off a finished one, which still counts it in.
     left_tower: bool,
     tag: bool,
+    /// The other one of a game of leapfrog.
+    mate: Option<u64>,
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
@@ -120,6 +122,7 @@ impl ContactCoordinator {
                 tower: p.social.is_some_and(|s| s.kind == SocialKind::Tower),
                 left_tower: p.has_left_tower(),
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
+                mate: mate(p),
                 supported: p.socially_supported(world),
                 loose: loose(p),
             });
@@ -131,6 +134,9 @@ impl ContactCoordinator {
                 };
                 // The tower itself is no pile of contacts. Whoever has jumped
                 // off it is a body like any other.
+                if a.mate == Some(b.id) && b.mate == Some(a.id) {
+                    continue;
+                }
                 let friends = a.tower && b.tower;
                 if friends && !(a.left_tower && b.left_tower && (a.supported || b.supported)) {
                     continue;
@@ -284,6 +290,7 @@ impl ContactCoordinator {
                         body.tower = pa.social.is_some_and(|s| s.kind == SocialKind::Tower);
                         body.left_tower = pa.has_left_tower();
                         body.tag = pa.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.mate = mate(pa);
                         body.supported = pa.socially_supported(world);
                         body.loose = loose(pa);
                         bodies[i] = Some(body);
@@ -298,6 +305,7 @@ impl ContactCoordinator {
                         body.tower = pb.social.is_some_and(|s| s.kind == SocialKind::Tower);
                         body.left_tower = pb.has_left_tower();
                         body.tag = pb.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.mate = mate(pb);
                         body.supported = pb.socially_supported(world);
                         body.loose = loose(pb);
                         bodies[j] = Some(body);
@@ -439,6 +447,11 @@ fn swept_hit(a: Body, b: Body, hx: f64, hy: f64) -> Option<Hit> {
         at_a: ta,
         at_b: tb,
     })
+}
+
+fn mate(p: &Pet) -> Option<u64> {
+    let game = p.social.filter(|s| s.kind == SocialKind::Leapfrog)?;
+    Some(game.partner_id)
 }
 
 fn loose(p: &Pet) -> bool {

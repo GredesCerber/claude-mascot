@@ -20,13 +20,15 @@ pub(super) const DUET: Duet = Duet {
     kind: SocialKind::ShareLaptop,
     pose,
     behind: |stage, cue| {
-        if cue.lead && !on_the_floor(cue.t) {
+        if cue.lead && !in_front(cue.t) {
             laptop(stage, cue);
         }
     },
     front: |stage, cue| {
-        if cue.lead && on_the_floor(cue.t) {
+        if cue.lead && in_front(cue.t) {
             laptop(stage, cue);
+            // The hand that holds it lies on it.
+            stage.arm(1);
         }
         extras(stage, cue);
     },
@@ -34,9 +36,10 @@ pub(super) const DUET: Duet = Duet {
 };
 
 const END: f64 = 10.0;
-/// Out from behind the back and into it again.
-const OUT: (f64, f64) = (0.25, 0.75);
-const AWAY: (f64, f64) = (9.2, 9.65);
+/// A hand goes behind the back, comes out with the case and puts it down.
+const OUT: [f64; 3] = [0.2, 0.46, 0.76];
+/// And the other way round.
+const AWAY: [f64; 3] = [9.18, 9.46, 9.72];
 /// Half the width of the case, and where a hand takes it.
 const HALF: f64 = 25.0;
 const EDGE: f64 = 7.0;
@@ -44,13 +47,55 @@ const EDGE: f64 = 7.0;
 /// The moments of the stories.
 const SLIP: f64 = 2.3;
 const SCARE: f64 = 5.7;
-const SHUT: f64 = 6.12;
+const SHUT: f64 = 6.28;
 const WRONG: [f64; 2] = [2.3, 3.4];
 const RIGHT: f64 = 5.1;
 const SNAP: f64 = 5.9;
 
-fn on_the_floor(t: f64) -> bool {
-    (0.5..9.45).contains(&t)
+fn in_front(t: f64) -> bool {
+    (OUT[1]..AWAY[1]).contains(&t)
+}
+
+/// Middle of the case, ahead of the feet of its owner, and its height: behind
+/// the back, held out in the hand, on the floor.
+fn carried(cue: &Cue) -> Vec2 {
+    let t = cue.t;
+    let out = rise(t, OUT[0], OUT[1]) - rise(t, AWAY[1], AWAY[2]);
+    let down = rise(t, OUT[1], OUT[2]) - rise(t, AWAY[0], AWAY[1]);
+    let mix = |a: Vec2, b: Vec2, k: f64| Vec2::new(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
+    let held = mix(Vec2::new(2.0, 26.0), Vec2::new(59.0, 27.0), out);
+    mix(held, Vec2::new(spot(cue), 0.0), down)
+}
+
+/// How far the lid is open.
+#[rustfmt::skip]
+fn lid(cue: &Cue) -> f64 {
+    let t = cue.t;
+    let open = sample(t, &[(0.86, 0.0, Both), (1.14, 1.0, Over), (8.88, 1.0, Both),
+        (9.12, 0.0, Both)]);
+    let shut = match cue.way {
+        FILM => sample(t, &[(SHUT - 0.1, 1.0, Both), (SHUT, 0.0, In), (9.0, 0.0, Both)]),
+        HELP => 1.0,
+        _ => sample(t, &[(SNAP, 1.0, Both), (SNAP + 0.1, 0.0, Both), (7.62, 0.0, Both),
+            (7.9, 1.0, Over)]),
+    };
+    open.min(shut)
+}
+
+/// Whether the hand of the owner moves it: 0 to 1.
+fn on_the_lid(cue: &Cue) -> f64 {
+    let t = cue.t;
+    let own = match cue.way {
+        FILM => hold(t, SHUT - 0.17, 7.3, 0.07),
+        HELP => 0.0,
+        _ => hold(t, 7.55, 8.1, 0.08),
+    };
+    let closes = if cue.way == FILM {
+        0.0
+    } else {
+        hold(t, 8.7, 9.2, 0.12)
+    };
+    hold(t, 0.8, 1.34, 0.08).max(own).max(closes)
 }
 
 /// Seated from here to there; a jump of fright lifts them off it.
@@ -231,7 +276,13 @@ fn spot(cue: &Cue) -> f64 {
 fn pose(cue: &Cue) -> Pose {
     let (t, lead) = (cue.t, cue.lead);
     let table = [&WATCHING, &HELPING, &PULLING][cue.way];
-    let mut act = Act::at(t, &table[usize::from(!lead)]);
+    // After the crash one of them needs a little longer for everything.
+    let slow = if cue.way > HELP && !lead {
+        0.24 * hold(t, 6.35, 8.8, 0.3)
+    } else {
+        0.0
+    };
+    let mut act = Act::at(t - slow, &table[usize::from(!lead)]);
     let sits = seat(cue);
     // In a hop up to the laptop, in a hop back.
     let late = if lead { 0.0 } else { 0.12 };
@@ -248,7 +299,7 @@ fn pose(cue: &Cue) -> Pose {
     let (mut off, mut long) = (0.0, 1.0);
     // How firmly the front hand holds the edge.
     let mut grip = if lead {
-        hold(t, 0.55, 9.6, 0.2)
+        hold(t, 0.12, 9.8, 0.16)
     } else {
         hold(t, 1.0, 9.25, 0.3)
     };
@@ -257,29 +308,19 @@ fn pose(cue: &Cue) -> Pose {
     let mut cheeks = 0.0;
     match cue.way {
         FILM => {
-            laugh(&mut act, t, 2.4 + 0.5 * late, 3.4 + late);
-            laugh(&mut act, t, 7.5 + late, 8.8);
+            laugh(&mut act, t, 2.4 + 1.5 * late, 3.4 + late, !lead);
+            laugh(&mut act, t, 7.5 + 1.5 * late, 8.8, !lead);
             let fright = SCARE + 0.3 * late;
-            hop(
-                &mut act,
-                t,
-                fright + 0.03,
-                fright + 0.38,
-                if lead { 19.0 } else { 23.0 },
-            );
+            let high = if lead { 19.0 } else { 23.0 };
+            spring(&mut act, t, (fright + 0.03, fright + 0.38), high, 0.0);
             let shock = hold(t, fright, 6.5, 0.07);
             act.crouch *= 1.0 - 0.8 * bump(t, fright, fright + 0.42);
             act.up[0] +=
                 24.0 * shock * (1.0 - rise(t, 6.05, 6.3)) - 4.0 * rise(t, 6.05, 6.3) * shock;
             act.up[1] += 24.0 * shock * (1.0 - rise(t, 6.05, 6.3));
-            grip *= 1.0 - hold(t, fright - 0.02, if lead { 6.2 } else { 7.6 }, 0.09);
+            grip *= 1.0 - hold(t, fright - 0.02, if lead { 6.2 } else { 7.6 }, 0.07);
             if (6.2..7.05).contains(&t) {
                 act.shake += 0.9 * (t * 62.0).sin();
-            }
-            if lead {
-                // A hand on the lid, just in case.
-                high += 5.0 * hold(t, 6.0, 7.3, 0.12);
-                inside += 7.0 * hold(t, 6.0, 7.3, 0.12);
             }
         }
         HELP => {
@@ -287,14 +328,22 @@ fn pose(cue: &Cue) -> Pose {
                 let busy = hold(t, 1.2, WRONG[0], 0.1)
                     + 1.5 * hold(t, 2.65, WRONG[1], 0.1)
                     + 0.8 * hold(t, 7.2, 8.9, 0.15);
-                high += 2.6 * busy * (t * 24.0).sin().abs();
+                high += 4.5 * busy * (t * 24.0).sin().abs();
+                act.up[0] += 5.0 * busy * (t * 24.0).cos().abs() - 3.0 * busy;
                 act.lean += 0.012 * busy * (t * 24.0).sin();
                 inside += 9.0 * busy.min(1.0);
                 // No idea.
                 let think = hold(t, 3.62, 4.95, 0.2);
                 grip *= 1.0 - think;
-                act.over[1] += 17.0 * think;
-                act.up[1] += (3.0 + 1.5 * (t * 6.0).sin()) * think;
+                act.over[1] += (18.0 + 1.5 * (t * 6.0).sin()) * think;
+                under_the_eyes(&mut act, 1);
+                // Hands off my keys.
+                let miffed = hold(t, 7.72, 8.12, 0.07);
+                act.look.x += 3.0 * miffed;
+                act.look.y -= 3.0 * miffed;
+                if miffed > 0.4 {
+                    act.mood = [Flat; 2];
+                }
                 hop(&mut act, t, 5.42, 5.66, 13.0);
                 hop(&mut act, t, 5.86, 6.06, 9.0);
             } else {
@@ -309,10 +358,13 @@ fn pose(cue: &Cue) -> Pose {
                         (4.86, 13.0, Out),
                         (5.0, 0.0, In),
                         (5.3, 0.0, Both),
+                        (7.4, 0.0, Both),
+                        (7.54, 13.0, Out),
+                        (7.66, 0.0, In),
                     ],
                 );
                 high += press;
-                inside += 9.0 * hold(t, 4.7, 5.35, 0.12);
+                inside += 9.0 * (hold(t, 4.7, 5.35, 0.12) + hold(t, 7.3, 7.95, 0.12));
                 hop(&mut act, t, 5.5, 5.72, 10.0);
                 hop(&mut act, t, 5.92, 6.12, 12.0);
             }
@@ -339,11 +391,11 @@ fn pose(cue: &Cue) -> Pose {
             // Nothing left to hold on to.
             hop(&mut act, t, SNAP + 0.02, SNAP + 0.3, 9.0);
             #[rustfmt::skip]
-            let thrown = sample(t, &[(SNAP, 0.0, Both), (SNAP + 0.3, -17.0, Out),
+            let thrown = sample(t - slow, &[(SNAP, 0.0, Both), (SNAP + 0.3, -17.0, Out),
                 (7.2, -17.0, Both), (7.5, 0.0, Both)]);
             act.x += thrown;
             act.lean -= 0.3 * hold(t, SNAP, SNAP + 0.55, 0.1);
-            act.steps(&[(7.2, 7.5)]);
+            act.steps(&[(7.2 + slow, 7.5 + slow)]);
             grip *= 1.0 - hold(t, SNAP - 0.01, 7.62, 0.06);
             for side in [0, 1] {
                 act.up[side] += 22.0 * hold(t, SNAP, SNAP + 0.5, 0.1);
@@ -353,8 +405,20 @@ fn pose(cue: &Cue) -> Pose {
         }
     }
     let ahead = if lead { off } else { -off * cue.peer };
-    let edge = spot(cue) + ahead - HALF * long * size + 3.0 + inside * size;
-    let at = Vec2::new(CX + edge, GROUND - high * size);
+    let mut middle = Vec2::new(spot(cue), 0.0);
+    if lead {
+        middle = carried(cue);
+        // Opened and closed by hand, at the upper corner of the lid.
+        let lifts = on_the_lid(cue);
+        high += (EDGE + 28.0 * lid(cue) + 1.0 - high) * lifts;
+        inside += 5.0 * lifts;
+        // Behind the back a hand is short.
+        let hidden = 1.0 - rise(t, 0.3, OUT[1]) + rise(t, AWAY[1], 9.62);
+        act.arm[1] *= 1.0 - 0.7 * hold(t, 0.06, 0.4, 0.12).max(hold(t, 9.52, 9.9, 0.1));
+        grip *= 1.0 - hidden.clamp(0.0, 1.0);
+    }
+    let edge = middle.x + ahead - HALF * long * size + 3.0 + inside * size;
+    let at = Vec2::new(CX + edge, GROUND - middle.y - high * size);
     act.touch(1, at, grip.clamp(0.0, 1.0));
     let mut pose = act.pose();
     pose.cheeks = cheeks;
@@ -371,22 +435,15 @@ const GREEN: u32 = 0x4DB56A;
 /// The case with its lid, wherever the story has taken it.
 fn laptop(stage: &mut Stage<'_, '_>, cue: &Cue) {
     let t = cue.t;
-    if !(OUT.0..AWAY.1).contains(&t) {
+    if !(OUT[0]..AWAY[2]).contains(&t) {
         return;
     }
-    let way = rise(t, OUT.0, OUT.1) - rise(t, AWAY.0, AWAY.1);
-    let mut x = CX + spot(cue) * way;
-    let mut y = GROUND;
-    #[rustfmt::skip]
-    let mut lid = sample(t, &[(0.82, 0.0, Both), (1.1, 1.0, Over), (8.95, 1.0, Both),
-        (9.15, 0.0, In)]);
+    let at = carried(cue);
+    let (mut x, mut y) = (CX + at.x, GROUND - at.y);
+    let lid = lid(cue);
     let (mut long, mut turn) = (1.0, 0.0);
     match cue.way {
         FILM => {
-            // Slammed; nobody knows by whom.
-            #[rustfmt::skip]
-            let shut = sample(t, &[(SHUT - 0.1, 1.0, Both), (SHUT, 0.0, In), (9.0, 0.0, Both)]);
-            lid = lid.min(shut);
             y -= 5.0 * bump(t, SCARE, SCARE + 0.16) + 3.0 * bump(t, SHUT, SHUT + 0.12);
         }
         HELP => y -= 3.0 * bump(t, RIGHT, RIGHT + 0.14),
@@ -400,10 +457,6 @@ fn laptop(stage: &mut Stage<'_, '_>, cue: &Cue) {
                 turn = 2.0 * PI * Lin.at(u);
             }
             y -= 9.0 * bump(t, 6.55, 6.73) + 3.0 * bump(t, 6.73, 6.83);
-            #[rustfmt::skip]
-            let shut = sample(t, &[(SNAP, 1.0, Both), (SNAP + 0.1, 0.0, Both),
-                (7.62, 0.0, Both), (7.9, 1.0, Over)]);
-            lid = lid.min(shut);
         }
     }
     let half = f64::from(px(HALF * long));

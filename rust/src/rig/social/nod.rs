@@ -9,6 +9,8 @@ use std::f64::consts::PI;
 pub(crate) enum After {
     /// Out of breath and happy.
     Laugh,
+    /// The same after a last leap, which has to land first.
+    Leapt,
     /// It pushed the other one.
     Pushed,
     /// It was pushed: once it is on its feet again and can see.
@@ -80,10 +82,30 @@ pub(in crate::rig) fn sign(p: &Pet, pose: &mut Pose) {
 fn lasts(after: After) -> (f64, State) {
     match after {
         After::Laugh => (1.3, State::Idle),
+        After::Leapt => (1.6, State::Idle),
         After::Pushed => (2.5, State::Idle),
         After::Rolled => (1.3, State::Idle),
         After::Relief => (1.5, State::Idle),
         After::Falls => (3.0, State::Fall),
+    }
+}
+
+/// Seconds since a last leap came down, and its way.
+fn leapt(p: &Pet) -> Option<(f64, usize)> {
+    let (after, at) = p.rig.play.after?;
+    let t = p.time - at;
+    let shows = after == After::Leapt && p.state == State::Idle && !p.dragging;
+    (shows && p.social.is_none() && t < 0.7).then(|| (t, variant(p, Action::Leapfrog) % WAYS))
+}
+
+pub(super) fn turn(p: &Pet) -> Option<Turn> {
+    let (t, way) = leapt(p)?;
+    Some(leap::flop(t, way)).filter(|turn| *turn != Turn::NONE)
+}
+
+pub(super) fn front(p: &Pet, stage: &mut Stage<'_, '_>) {
+    if let Some((t, way)) = leapt(p) {
+        leap::dust(stage, t, way);
     }
 }
 
@@ -102,14 +124,20 @@ pub(super) fn overlay(p: &Pet, pose: &mut Pose) {
         return;
     }
     match after {
-        After::Laugh => giggle(pose, t, 0.1, 1.2),
+        After::Laugh => giggle(pose, t, 0.1, 1.2, p.id),
+        After::Leapt => {
+            let way = variant(p, Action::Leapfrog) % WAYS;
+            let w = 1.0 - rise(t, leap::LANDING - 0.06, leap::LANDING + 0.04);
+            *pose = pose.zip(leap::landing(t, way), |a, b| a + (b - a) * w);
+            giggle(pose, t, leap::LANDING, 1.5, p.id);
+        }
         After::Pushed => rough::done(t, variant(p, Action::Shove) % WAYS, pose),
         After::Rolled => {
             let up = hold(t, 0.05, 0.4, 0.1);
             for hand in &mut pose.hands {
                 hand.y += 20.0 * up;
             }
-            giggle(pose, t, 0.2, 1.2);
+            giggle(pose, t, 0.2, 1.2, p.id);
         }
         After::Relief => {
             // Shoulders up, up, and down with a long breath.
@@ -149,9 +177,11 @@ pub(super) fn overlay(p: &Pet, pose: &mut Pose) {
     }
 }
 
-fn giggle(pose: &mut Pose, t: f64, from: f64, to: f64) {
+/// Nobody laughs in step with somebody else.
+fn giggle(pose: &mut Pose, t: f64, from: f64, to: f64, id: u64) {
     let k = hold(t, from, to, 0.12);
-    let w = (t * 34.0).sin();
+    let own = (id % 5) as f64;
+    let w = (t * (29.0 + 2.5 * own) + 1.9 * own).sin();
     pose.sq += 0.05 * k * w;
     pose.y += 1.2 * k * w;
     pose.lean -= 0.05 * k;

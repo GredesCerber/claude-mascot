@@ -4193,6 +4193,7 @@ mod responsive_engine_tests {
                     launch: 600.,
                     vx: 200.,
                     start_y: 600.,
+                    over: 0.2,
                 },
             );
             match action {

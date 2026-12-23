@@ -8,7 +8,11 @@
 use super::super::paint::{life, Puff};
 use super::*;
 use crate::rig::TOES;
+use crate::social::SocialMotion;
 use std::f64::consts::PI;
+
+/// The soles need so long to come down onto the head: no head gives way before.
+const TOUCH: f64 = 0.04;
 
 const CAP: usize = 8;
 const OLA: usize = 0;
@@ -39,6 +43,8 @@ pub(crate) struct Stack {
     pub sides: [f64; CAP],
     pub landed: [f64; CAP],
     pub left: [f64; CAP],
+    /// When whoever is in the air is going to land.
+    pub due: [f64; CAP],
 }
 
 impl Stack {
@@ -49,6 +55,7 @@ impl Stack {
         sides: [1.0; CAP],
         landed: [f64::INFINITY; CAP],
         left: [f64::INFINITY; CAP],
+        due: [f64::INFINITY; CAP],
     };
 
     /// When the last one stood on top.
@@ -60,7 +67,7 @@ impl Stack {
     /// How much of the weight of `k` is on the tower.
     fn there(&self, k: usize, t: f64) -> f64 {
         let since = |at: f64, long: f64| rise((t - at).max(-1.0), 0.0, long);
-        since(self.landed[k], 0.07) * (1.0 - since(self.left[k], 0.05))
+        since(self.landed[k] + TOUCH, 0.07) * (1.0 - since(self.left[k], 0.05))
     }
 
     /// How far `k` gives way under a heavy load, how much it stretches for a
@@ -102,6 +109,7 @@ fn stack(cue: &Cue) -> Stack {
         level: usize::from(!cue.lead),
         len: 2,
         landed: [0.0; CAP],
+        due: [0.0; CAP],
         ..Stack::EMPTY
     })
 }
@@ -140,7 +148,7 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     // Whoever lands sends a shock down through everybody below.
     for above in k + 1..s.len {
         let far = (above - k - 1) as f64;
-        let late = t - s.landed[above] - 0.035 * far;
+        let late = t - s.landed[above] - TOUCH - 0.035 * far;
         if (0.0..0.5).contains(&late) {
             press += 0.75 * share * 0.72_f64.powf(far) * shock(late);
         }
@@ -154,8 +162,11 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     act.crouch += 0.45 * press;
     // A larger pet stands higher than this one reaches: stretched, and then
     // with its arms.
+    // It gets ready for that before the weight is there.
     let there = if k + 1 < s.len {
-        s.there(k + 1, t)
+        let due = s.due[k + 1].min(s.landed[k + 1]);
+        rise((t - due).max(-1.0), -0.42, -0.12)
+            * (1.0 - rise((t - s.left[k + 1]).max(-1.0), 0.0, 0.12))
     } else {
         0.0
     };
@@ -169,7 +180,7 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     }
     // Eyes: up to whoever comes, otherwise into the distance.
     let next = (1..s.len).find(|&i| t < s.landed[i]);
-    let news = (1..s.len).any(|i| (0.0..0.35).contains(&(t - s.landed[i])));
+    let news = (1..s.len).any(|i| (TOUCH..0.35).contains(&(t - s.landed[i])));
     let formed = s.formed();
     let mut mood = Dot;
     if next.is_some_and(|i| i > k) {
@@ -204,13 +215,28 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
         }
     }
     let h = t - formed;
+    // Down before the jump off: the top one after the show, the next ones as
+    // soon as there is nobody on their head.
+    if k > 0 {
+        let load = if k + 1 == s.len {
+            rise(h, 2.36, 2.48)
+        } else {
+            rise((t - s.left[k + 1]).max(-1.0), 0.07, 0.2)
+        };
+        act.crouch += 5.0 * load;
+        act.sq -= 0.15 * load;
+        act.spread += 3.0 * load;
+        for side in [0, 1] {
+            act.up[side] -= (act.up[side] + 6.0) * load;
+        }
+    }
     if h > 0.0 {
         celebrate(&mut act, cue.way, s, k, h, top, &mut mood);
     }
     act.mood = [mood; 2];
     let mut pose = act.pose();
     if h > 0.0 && cue.way > WOBBLE && k + 1 == s.len {
-        pose.cheeks = hold(h, 1.2, 2.45, 0.2);
+        pose.cheeks = hold(h, 1.6, 2.45, 0.2);
     }
     pose
 }
@@ -292,9 +318,9 @@ fn celebrate(act: &mut Act, way: usize, s: &Stack, k: usize, h: f64, top: bool, 
                     *mood = Squeeze;
                 }
                 // Was that me?
-                let sorry = hold(h, 1.3, 2.4, 0.15);
+                let sorry = hold(h, 1.72, 2.36, 0.12);
                 act.over[1] += 20.0 * sorry;
-                act.up[1] -= 1.0 * sorry;
+                under_the_eyes(act, 1);
                 act.look.y += 3.5 * sorry;
                 act.look.x += 4.0 * sorry * (h * 6.0).sin();
             } else {
@@ -305,12 +331,15 @@ fn celebrate(act: &mut Act, way: usize, s: &Stack, k: usize, h: f64, top: bool, 
                 act.crouch += 3.0 * jolt * shock(late).max(0.0);
                 if (0.0..0.4).contains(&late) {
                     *mood = Squeeze;
-                } else if h > 1.3 && h < 2.42 {
+                } else if h > 1.7 && h < 2.35 {
                     *mood = Flat;
+                } else if h > 1.1 && h < 1.7 {
+                    act.open += 0.35;
                 }
-                let blame = hold(h, 1.3, 2.4, 0.15);
+                let blame = hold(h, 1.75, 2.35, 0.12);
                 act.look.y -= 4.0 * blame;
-                act.look.x += 3.0 * blame;
+                // Shaking their heads, one after the other.
+                act.look.x += 4.5 * blame * (h * 13.0 - 1.1 * level).sin();
                 if (0.1..sneeze).contains(&h) {
                     act.look.y -= 3.0 * rise(h, 0.1, 0.3);
                     act.open += 0.2;
@@ -337,6 +366,29 @@ fn aside(cue: &Cue, s: &Stack, k: usize) -> f64 {
         }
     }
     let h = t - s.formed();
+    if cue.way > WOBBLE && h > 1.0 {
+        // The recoil: for a moment it looks bad.
+        let far = if s.len == 2 {
+            8.0
+        } else {
+            (6.0 * level).min(20.0)
+        };
+        let size = sample(
+            h,
+            &[
+                (1.0, 0.0, Both),
+                (1.12, 1.0, Out),
+                (1.3, 0.9, Both),
+                (1.78, 0.0, Both),
+            ],
+        );
+        let back = -s.sides[s.len - 1];
+        x += back
+            * size
+            * far
+            * (level / (s.len as f64 - 1.0).max(1.0))
+            * ((h - 1.0) * 9.0 - 0.25 * level).sin();
+    }
     if cue.way == WOBBLE && h > 0.0 {
         let far = 22.0 * (level / (s.len as f64 - 1.0).max(1.0)).powf(1.2);
         let size = sample(
@@ -397,6 +449,28 @@ fn pose(cue: &Cue, s: &Stack) -> Pose {
     pose
 }
 
+/// Coming down on a head: it is lower than where the engine lands the pet, by
+/// all that gave way below. The picture goes there on the way.
+pub(super) fn overlay(p: &Pet, cue: &Cue, shown: &mut Pose) {
+    let (Some(s), Some(SocialMotion::Leap { target, .. })) = (cue.stack, p.social_motion) else {
+        return;
+    };
+    if p.vel.y <= 0.0 || s.level == 0 {
+        return;
+    }
+    let left = (target.y - p.pos.y) / scale(p);
+    let near = 1.0 - rise(left, 0.0, 60.0);
+    let mut there = s;
+    there.landed[s.level] = cue.t - 10.0;
+    let lands = pose(cue, &there);
+    // Standing it would have its soles here.
+    let low = lands.feet.iter().fold(0.0_f64, |low, foot| low.min(foot.y));
+    shown.y += low * near;
+    for foot in &mut shown.feet {
+        foot.y += low * near;
+    }
+}
+
 /// Not its turn yet: follows the building from the ground.
 fn waiting(cue: &Cue, s: &Stack) -> Pose {
     let t = cue.t;
@@ -413,7 +487,19 @@ fn waiting(cue: &Cue, s: &Stack) -> Pose {
     // The next one warms up.
     if s.level as f64 == built + 1.0 {
         let last = s.landed[1..s.level].iter().fold(0.0_f64, |a, b| a.max(*b));
-        let k = hold(t, last, last + 9.0, 0.2);
+        // It goes when the one before it stands.
+        let set = if s.level > 1 {
+            rise((t - s.due[s.level - 1]).max(-1.0), -0.2, -0.05)
+        } else {
+            0.0
+        };
+        act.crouch += 6.0 * set;
+        act.sq -= 0.17 * set;
+        act.spread += 3.0 * set;
+        let k = hold(t, last, last + 9.0, 0.2) * (1.0 - set);
+        for side in [0, 1] {
+            act.up[side] -= 8.0 * set;
+        }
         act.crouch += 3.0 * k * (t * 9.0).sin().abs();
         act.up[0] += 5.0 * k * (t * 9.0).sin();
         act.up[1] -= 5.0 * k * (t * 9.0).sin();

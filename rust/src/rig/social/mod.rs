@@ -12,7 +12,7 @@ use super::Stage;
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 use crate::render::{Canvas, FEET_X, FEET_Y};
-use crate::rig::draw::{Body, Brush};
+use crate::rig::draw::{hand, Body, Brush};
 use crate::rig::keys::{sample, Ease};
 use crate::rig::variants::{variant, Action};
 use crate::rig::{facing, scale, Pose, Turn};
@@ -237,6 +237,15 @@ fn smile_inside(pose: &mut Pose) {
     }
 }
 
+/// `under_the_eyes` for a finished pose.
+fn below_the_eyes(pose: &mut Pose, side: usize) {
+    let over = pose.over[side];
+    let down = (over / 10.0).clamp(0.0, 1.0);
+    let low = -(pose.look.y.max(0.0) + 7.0);
+    pose.hands[side].y += (low - pose.hands[side].y).min(0.0) * down;
+    pose.over[side] = 2.0 * (over - 10.0).max(0.0);
+}
+
 /// A hand on its way over the body goes under the eyes: first down, then in.
 fn under_the_eyes(act: &mut Act, side: usize) {
     let over = act.over[side];
@@ -244,6 +253,12 @@ fn under_the_eyes(act: &mut Act, side: usize) {
     let low = -(act.look.y.max(0.0) + 7.0);
     act.up[side] += (low - act.up[side]).min(0.0) * down;
     act.over[side] = 2.0 * (over - 10.0).max(0.0);
+    if down > 0.0 {
+        // A deep bow brings it to the ground, not under it.
+        let pose = act.pose();
+        let (_, y, _) = hand(&Body::of(&pose), &pose, side);
+        act.up[side] += (f64::from(y + 12) - GROUND).max(0.0);
+    }
 }
 
 /// A low body that leans keeps its corner on the ground, not under it.
@@ -272,6 +287,7 @@ pub(in crate::rig) fn overlay(p: &Pet, pose: &mut Pose) {
         SocialKind::Tag if p.state == State::Run => tag::overlay(p, &cue, pose),
         SocialKind::RoughPlay if p.state == State::Run => rough::charge(&cue, pose),
         SocialKind::Leapfrog if flies => leap::overlay(&cue, pose),
+        SocialKind::Tower if flies => tower::overlay(p, &cue, pose),
         _ => {}
     }
 }
@@ -283,7 +299,7 @@ pub(in crate::rig) fn turn(p: &Pet) -> Option<Turn> {
         (Some(social), _) if flies && social.kind == SocialKind::Leapfrog => {
             leap::turn(&cue_of(p, social))
         }
-        _ => return None,
+        _ => nod::turn(p)?,
     };
     if turn == Turn::NONE && flies {
         return None;
@@ -301,6 +317,18 @@ pub(crate) fn props(p: &Pet, canvas: &mut Canvas, front: bool) {
     if let Some(cue) = cue(p) {
         let pose = crate::rig::pose(p);
         paint(&cue, &pose, facing(p), p.body_color, canvas, front);
+    } else if front && p.rig.play.after.is_some() {
+        let pose = crate::rig::pose(p);
+        nod::front(
+            p,
+            &mut Stage {
+                brush: &mut Brush::melting(canvas, facing(p) < 0.0),
+                body: &Body::of(&pose),
+                pose: &pose,
+                t: p.time,
+                palette: &Palette::from_rgb(p.body_color),
+            },
+        );
     }
 }
 
@@ -468,6 +496,11 @@ fn wave(act: &mut Act, t: f64, side: usize, (from, to): (f64, f64), size: f64, h
 /// A hop with its crouch before and the give after it: off the ground between
 /// `from` and `to`.
 fn hop(act: &mut Act, t: f64, from: f64, to: f64, height: f64) {
+    spring(act, t, (from, to), height, 1.0);
+}
+
+/// The same with less of a crouch before it: a fright has none.
+fn spring(act: &mut Act, t: f64, (from, to): (f64, f64), height: f64, wind_up: f64) {
     let u = ((t - from) / (to - from)).clamp(0.0, 1.0);
     let arc = 4.0 * u * (1.0 - u);
     act.lift += height * arc;
@@ -488,7 +521,8 @@ fn hop(act: &mut Act, t: f64, from: f64, to: f64, height: f64) {
         (to + 0.04, 1.0, Out),
         (to + 0.22, 0.0, Both),
     ];
-    act.sq += size * (0.10 * sample(t, &push) - 0.16 * sample(t, &load) - 0.20 * sample(t, &give));
+    act.sq += size
+        * (0.10 * sample(t, &push) - 0.16 * wind_up * sample(t, &load) - 0.20 * sample(t, &give));
 }
 
 /// 0 to 1 between two moments, smoothly.
@@ -572,9 +606,14 @@ fn circling(stage: &mut Stage<'_, '_>, t: f64, k: f64) {
 }
 
 /// Shaken by laughter between two moments.
-fn laugh(act: &mut Act, t: f64, from: f64, to: f64) {
+/// Not in step with the other one, who laughs as `second`.
+fn laugh(act: &mut Act, t: f64, from: f64, to: f64, second: bool) {
     let k = hold(t, from, to, 0.12);
-    let w = (t * 34.0).sin();
+    let w = if second {
+        (t * 29.0 + 2.0).sin()
+    } else {
+        (t * 34.0).sin()
+    };
     act.sq += 0.045 * k * w;
     act.lift += 1.2 * k * w.max(0.0);
     act.lean -= 0.05 * k;

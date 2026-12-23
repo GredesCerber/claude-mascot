@@ -19,6 +19,15 @@ pub(super) const DUET: Duet = Duet {
             cornered(cue)
         }
     },
+    behind: |stage, cue| {
+        if cue.tag.chasing && cue.way >= PLANE && cue.t > PAUSE {
+            // Scraping hooves.
+            let t = PAUSE - cue.tag.pause;
+            stage
+                .brush
+                .kick(CX - 34.0, GROUND, (t - 0.42) / 0.28, 18.0, 5);
+        }
+    },
     front,
     ..Duet::BARE
 };
@@ -64,10 +73,9 @@ fn caught(cue: &Cue) -> Pose {
     act.mood = [Dot; 2];
     // Down into the start, weight behind the front feet.
     let set = rise(t, 0.36, 0.56);
-    let go = rise(t, 0.62, PAUSE);
-    act.crouch += 6.0 * set * (1.0 - go);
-    act.sq -= 0.12 * set * (1.0 - go);
-    act.lean += 0.20 * set - 0.05 * go;
+    act.crouch += 6.0 * set;
+    act.sq -= 0.12 * set;
+    act.lean += 0.20 * set;
     let mut spun = 0.0;
     match cue.way {
         GIGGLE => {
@@ -89,9 +97,9 @@ fn caught(cue: &Cue) -> Pose {
         }
         _ => {
             // Fingers on the line, like a sprinter.
-            act.up[1] -= 13.0 * set * (1.0 - go);
+            act.up[1] -= 13.0 * set;
             act.up[0] += 10.0 * set;
-            act.lean += 0.08 * set * (1.0 - go);
+            act.lean += 0.08 * set;
             if t > 0.34 {
                 act.mood = [Flat; 2];
             }
@@ -109,7 +117,15 @@ fn cornered(cue: &Cue) -> Pose {
     act.breath = 0.0;
     // The closer, the worse.
     let near = 1.0 - ((cue.gap - CATCH) / 170.0).clamp(0.0, 1.0);
-    act.look.x += 7.0;
+    // Until then it runs on the spot and looks for a way out.
+    let busy = 1.0 - rise(near, 0.35, 0.8);
+    let step = t * 21.0;
+    act.feet = [0.0, PI, 0.5, PI + 0.5].map(|late| 6.0 * busy * (step + late).sin().max(0.0));
+    act.lift += 1.5 * busy * (2.0 * step).sin().max(0.0);
+    act.lean -= 0.06 * busy;
+    act.up[0] += 7.0 * busy * step.sin();
+    act.up[1] -= 7.0 * busy * step.sin();
+    act.look.x += 7.0 - 13.0 * busy * hold((t * 0.9) % 1.0, 0.1, 0.5, 0.12);
     act.open += 0.35 * near;
     act.lean -= 0.12 * near;
     act.sq -= 0.10 * near;
@@ -122,16 +138,19 @@ fn cornered(cue: &Cue) -> Pose {
         }
         PLANE => {
             // Wings in front of the eyes: cannot be seen now.
-            act.look.x -= 7.0 * near;
+            let hides = rise(near, 0.5, 0.75);
             for side in [0, 1] {
-                act.over[side] += 20.0 * near;
-                act.up[side] += 7.0 * near;
+                act.over[side] += 24.0 * hides;
+                act.up[side] += (5.0 - act.up[side]) * hides;
             }
+            act.lean *= 1.0 - hides;
+            act.look.x *= 1.0 - hides;
+            act.open -= 0.5 * near;
         }
         _ => {
             act.up[1] += 12.0 * near;
             act.out[1] += 5.0 * near;
-            act.mood = [if near > 0.7 { Dot } else { Happy }; 2];
+            act.mood = [if near > 0.5 { Dot } else { Flat }; 2];
         }
     }
     act.pose()
@@ -184,9 +203,13 @@ pub(super) fn overlay(p: &Pet, cue: &Cue, pose: &mut Pose) {
         }
         _ => {
             // Bye-bye.
-            let w = (t * 16.0).sin();
-            pose.hands[0] = Vec2::new(2.0 + 2.5 * w, 21.0 + 3.0 * w);
+            let w = (t * 11.0).sin();
+            let wide = 0.5 + 0.5 * w;
+            pose.hands[0] = Vec2::new(-3.0 + 9.0 * wide, 25.0 - 11.0 * wide);
+            pose.arm[0] = 1.0 + 0.35 * wide;
+            // With a wink, and a skip now and then.
             pose.eyes_both(|eye| eye.flat = f64::from(laughing));
+            pose.eyes[0].happy = f64::from(laughing && w > 0.0);
         }
     }
     pose.open += 0.1;
@@ -206,12 +229,5 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
     stage.brush.bang(head.x, head.y - 5.0, k, ALARM);
     if cue.way == PLANE {
         circling(stage, t, hold(t, 0.2, 0.5, 0.05));
-    }
-    if cue.way >= PLANE {
-        // Scraping hooves.
-        let back = CX - 26.0;
-        stage
-            .brush
-            .kick(back - 8.0, GROUND, (t - 0.42) / 0.28, 18.0, 5);
     }
 }

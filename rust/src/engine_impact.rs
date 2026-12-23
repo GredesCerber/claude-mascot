@@ -391,6 +391,7 @@ mod tests {
             launch: 600.,
             vx: 200.,
             start_y: 800.,
+            over: 0.2,
         });
         assert!(pet.knock_back(Knock {
             direction: -1.,

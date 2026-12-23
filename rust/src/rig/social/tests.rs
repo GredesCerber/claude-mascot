@@ -3,7 +3,7 @@ use super::*;
 use crate::contacts::ContactCoordinator;
 use crate::engine::{Command, Skin};
 use crate::render::{Canvas, Renderer, HEIGHT, WIDTH};
-use crate::rig::draw::{hand, RIM};
+use crate::rig::draw::RIM;
 use crate::rig::{facing, pose as shown, TOES};
 use crate::social::{duration, SocialCoordinator};
 use crate::{Rect, World};
@@ -650,14 +650,14 @@ fn nothing_that_is_thrown_over_breaks_between_two_windows() {
             dance::WAVE,
             0xFFF2BC4B,
             60,
-            (0.86, 1.18),
+            (0.935, 1.1),
         ),
         (
             SocialKind::DanceTogether,
             dance::WAVE,
             0xFFF2BC4B,
             60,
-            (2.26, 2.58),
+            (2.385, 2.545),
         ),
     ] {
         for scales in [[1.0, 1.0], [0.75, 1.5], [2.0, 1.0]] {

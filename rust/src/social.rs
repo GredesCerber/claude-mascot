@@ -33,6 +33,8 @@ pub enum SocialKind {
 
 /// Distance at which the rough-play charge stops just short of body contact.
 const ROUGH_PLAY_REACH: f64 = 80.0;
+/// A catch so late in a game of tag ends it.
+const LAST_CATCH: f64 = 1.6;
 /// Square-up pause before the rough-play charge.
 const ROUGH_PLAY_SQUARE_UP: f64 = 0.8;
 
@@ -112,6 +114,8 @@ struct TowerGroup {
     /// When everybody landed on the tower and jumped off, for the picture.
     landed: [f64; CAP],
     left: [f64; CAP],
+    /// When the one in the air will land.
+    due: [f64; CAP],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +178,20 @@ impl TowerGroup {
 
     /// Tell every member what the whole tower looks like.
     fn show(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize) {
+        for k in 1..self.len {
+            let Some(p) = find(refs, n, self.ids[k]).and_then(|i| refs[i].as_deref()) else {
+                return;
+            };
+            if let Some(SocialMotion::Leap { target, .. }) = p.social_motion {
+                if self.due[k].is_infinite() {
+                    let fall = p.vel.y * p.vel.y + 2.0 * GRAVITY * (target.y - p.pos.y);
+                    let time = (fall.max(0.0).sqrt() - p.vel.y) / GRAVITY;
+                    self.due[k] = self.formation_time + time;
+                }
+            }
+        }
         let mut stack = crate::rig::Stack {
+            due: self.due,
             len: self.len,
             scales: self.scales,
             ..crate::rig::Stack::EMPTY
@@ -676,7 +693,16 @@ impl SocialCoordinator {
                     // Catch before physical body contacts keep the actors apart.
                     let catch_distance =
                         84.0 * pa.display_scale.max(pb.display_scale).clamp(0.5, 3.0);
-                    if (pa.pos.x - pb.pos.x).abs() <= catch_distance && pair.phase <= 0.0 {
+                    // The last catch is the end of the game, not of a chase
+                    // that has only just begun.
+                    let last = pair.elapsed > pair.duration - LAST_CATCH;
+                    let caught = (pa.pos.x - pb.pos.x).abs() <= catch_distance && pair.phase <= 0.0;
+                    if caught && last {
+                        self.pairs[ix] = None;
+                        self.finish_pair(pair, refs, n, world, true);
+                        continue;
+                    }
+                    if caught {
                         pair.chaser = if pair.chaser == pair.a {
                             pair.b
                         } else {
@@ -1004,6 +1030,7 @@ impl SocialCoordinator {
             scales: std::array::from_fn(|k| scales.get(k).copied().unwrap_or(1.0)),
             landed: [f64::INFINITY; CAP],
             left: [f64::INFINITY; CAP],
+            due: [f64::INFINITY; CAP],
         };
         if !tower_path_fits(refs, n, &group) {
             if manual {
@@ -2205,7 +2232,11 @@ impl SocialCoordinator {
             for id in [p.a, p.b] {
                 if let Some(i) = find(refs, n, id) {
                     let pet = refs[i].as_deref_mut().unwrap();
-                    pet.rig_after(crate::rig::After::Laugh);
+                    pet.rig_after(if p.kind == SocialKind::Leapfrog && id == p.upper {
+                        crate::rig::After::Leapt
+                    } else {
+                        crate::rig::After::Laugh
+                    });
                 }
             }
             if let Some(i) = find(refs, n, p.a) {
@@ -2319,6 +2350,7 @@ fn show_leap(
                 mine: id == jumper,
                 at,
                 flight,
+                over: arc.over,
                 landed: None,
             });
         }

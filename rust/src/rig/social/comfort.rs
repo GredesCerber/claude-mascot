@@ -258,7 +258,7 @@ fn pose(cue: &Cue) -> Pose {
         (_, true) => {
             under_the_eyes(&mut act, 0);
             under_the_eyes(&mut act, 1);
-            laugh(&mut act, t, 2.7, 3.5);
+            laugh(&mut act, t, 2.7, 3.5, true);
             hop(&mut act, t, 2.46, 2.6, 6.0);
         }
     }

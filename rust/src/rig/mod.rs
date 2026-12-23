@@ -343,6 +343,8 @@ struct HandOff {
     settle: bool,
     /// Sat on a rim: the soles are below the ground they will stand on.
     hung: bool,
+    /// Came down onto something in a game: no time to float.
+    alight: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -380,11 +382,21 @@ impl HandOff {
             run::BRAKE
         } else if self.about == Some(State::Run) {
             run::TURN
+        } else if self.alight {
+            0.06
         } else if self.settle {
             0.34
         } else {
             handoff_time(state)
         }
+    }
+}
+
+/// The clock of what a pet shows: a game has its own, whatever its states do.
+fn clock(p: &Pet) -> f64 {
+    match &p.social {
+        Some(social) if p.state == State::Social => social.elapsed,
+        _ => p.state_time,
     }
 }
 
@@ -428,7 +440,7 @@ impl Shown {
             facing: facing(p),
             turned: false,
             time: p.time,
-            clock: p.state_time,
+            clock: clock(p),
             x: p.pos.x,
             y: p.pos.y,
             gaze: p.gaze,
@@ -448,7 +460,7 @@ impl Shown {
         // A gait runs on distance and has no clock to restart.
         let now = Drawn::of(p);
         let one = self.finish && p.rig.finish.is_some();
-        let restarted = p.state_time < self.clock && !gait(now.state) && !one;
+        let restarted = clock(p) < self.clock && !gait(now.state) && !one;
         self.drawn != now || restarted
     }
 }
@@ -686,9 +698,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
     let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
-    // A game may also begin or go on right out of the air: no sole to keep.
-    let flew = p.state == State::Social && old.feet.iter().all(|foot| foot.y != 0.0);
-    let grounded = stands(p.state) && !flew;
+    let grounded = stands(p.state) && !from.alight;
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
@@ -1071,6 +1081,7 @@ impl Memory {
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
+            alight: next == State::Social && airborne(last.drawn.state),
         });
     }
 }

@@ -88,7 +88,11 @@ fn awaits(cue: &Cue) -> Pose {
     let k = rise(t, 0.06, 0.26);
     // How close the push is.
     let near = 1.0 - rise(cue.gap / cue.peer.max(1.0), 92.0, 165.0);
-    let near = near * rise(t, GO, GO + 0.1);
+    let mut near = near * rise(t, GO, GO + 0.1);
+    if cue.way > BULL {
+        // Only what it has seen can frighten it.
+        near *= rise(t, GO + 0.2, GO + 0.28);
+    }
     act.look.x = 7.0 * k;
     match cue.way {
         BOX => {
@@ -126,8 +130,19 @@ fn awaits(cue: &Cue) -> Pose {
 /// Both hands ahead while it runs; at the push they are on the friend's side.
 pub(super) fn charge(cue: &Cue, pose: &mut Pose) {
     let k = rise(cue.t, GO, GO + 0.12);
-    pose.lean += 0.06 * k;
-    push(cue.gap, cue.peer, k, pose);
+    if cue.way == BULL {
+        // Head first, with two horns.
+        pose.lean += 0.17 * k;
+        let left = cue.gap - 30.0 * cue.peer - 30.0;
+        pose.x += (left - pose.x).clamp(0.0, 24.0) * (1.0 - rise(left, 20.0, 60.0));
+        for hand in &mut pose.hands {
+            hand.x += (-2.0 - hand.x) * k;
+            hand.y += (21.0 - hand.y) * k;
+        }
+    } else {
+        pose.lean += 0.06 * k;
+        push(cue.gap, cue.peer, k, pose);
+    }
     let angry = f64::from(cue.way != 2);
     pose.eyes_both(|eye| {
         eye.angry = angry;
@@ -146,10 +161,15 @@ fn push(gap: f64, peer: f64, k: f64, pose: &mut Pose) {
 
 /// What the one who pushed does afterwards, `t` seconds later.
 pub(super) fn done(t: f64, way: usize, pose: &mut Pose) {
-    let push = 1.0 - rise(t, 0.10, 0.30);
+    // The hands stay where they hit, and come back with the body.
+    let push = if way == BULL {
+        0.0
+    } else {
+        1.0 - rise(t, 0.02, 0.2)
+    };
     pose.lean += 0.20 * push;
     pose.x += 5.0 * push;
-    pose.hands[1].y += 6.0 * push;
+    pose.hands[1].y += 3.0 * push;
     pose.hands[1].x += 4.0 * push;
     pose.arm[1] += 0.7 * push;
     pose.over[0] += 14.0 * push;
@@ -185,7 +205,7 @@ pub(super) fn done(t: f64, way: usize, pose: &mut Pose) {
     // Oh. A hand before the mouth.
     let oops = hold(t, 1.0, 1.5, 0.12);
     pose.over[1] += 19.0 * oops;
-    pose.hands[1].y -= 2.0 * oops;
+    below_the_eyes(pose, 1);
     pose.open += 0.3 * oops;
     pose.look.x += 6.0 * oops + 6.0 * laughs;
     if laughs > 0.4 {
@@ -227,6 +247,9 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
             }
         }
     }
+    if !cue.lead && cue.way == BULL {
+        cloth(stage, t);
+    }
     if cue.lead && cue.way > BULL {
         if let Some(u) = life(t, 0.12, 0.55) {
             // A tune, whistled.
@@ -242,4 +265,25 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
         let k = sample(t, &[(GO + 0.16, 0.0, Both), (GO + 0.26, 1.1, Out), (GO + 0.8, 1.0, Both)]);
         stage.brush.bang(head.x, head.y - 5.0, k, ALARM);
     }
+}
+
+/// Red, held out in the front hand; it waves, and the bull comes.
+fn cloth(stage: &mut Stage<'_, '_>, t: f64) {
+    let long = 13.0 * rise(t, 0.12, 0.34);
+    if long < 1.0 {
+        return;
+    }
+    let palm = stage.palm(1);
+    for row in 0..long as i32 {
+        let far = f64::from(row);
+        let sway = 0.55 * far.sqrt() * 2.4 * (t * 11.0 - 0.42 * far).sin();
+        let half = 7.0 + 0.25 * far;
+        let y = palm.y + 2.0 + 2.0 * far;
+        let x = palm.x + 4.0 + sway;
+        stage.brush.bar(x - half, y, 2 * half as i32, 2, 0xD7263D);
+        // One fold.
+        stage.brush.bar(x - half * 0.2 + sway, y, 4, 2, 0xA51B2E);
+    }
+    stage.brush.bar(palm.x - 5.0, palm.y, 18, 2, 0x8A5C3C);
+    stage.arm(1);
 }
