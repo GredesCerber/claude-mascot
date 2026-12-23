@@ -98,7 +98,7 @@ fn pose(t: f64) -> Pose {
         ],
     );
     act.tuck = 0.5;
-    act.steps(&[(5.98, 6.32)]);
+    act.steps(&[(1.0, 1.2), (4.1, 4.3), (5.96, 6.32)]);
     if (4.62..5.7).contains(&t) {
         act.shake = 0.7 * (t * 40.0).sin();
     }
@@ -114,7 +114,7 @@ fn pose(t: f64) -> Pose {
             ],
         );
         let x = RACK - 21.0 + 6.0 * (u * 17.0).sin();
-        act.touch(1, Vec2::new(x, FLOOR - UNIT * i as f64 - 12.0), reach);
+        act.touch(1, Vec2::new(x, FLOOR - UNIT * i as f64 - 24.0), reach);
     }
     act.pose()
 }
@@ -131,9 +131,9 @@ fn ill(t: f64, i: usize) -> bool {
 }
 
 fn unit(b: &mut Brush<'_>, x: f64, y: f64, red: bool, happy: bool, blink: bool) {
-    b.bar(x - 34.0, y - 24.0, 68, 22, 0x4E5B70);
+    b.bar(x - 34.0, y - 24.0, 68, 24, 0x4E5B70);
     b.bar(x - 34.0, y - 24.0, 68, 2, 0x8FA0B8);
-    b.bar(x - 34.0, y - 4.0, 68, 2, 0x364152);
+    b.bar(x - 34.0, y - 2.0, 68, 2, 0x364152);
     b.bar(x - 30.0, y - 19.0, 60, 12, 0x2C3646);
     for k in 0..5 {
         b.bar(x + 6.0 + f64::from(5 * k), y - 17.0, 2, 8, 0x5D6A80);

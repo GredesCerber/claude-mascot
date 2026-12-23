@@ -56,12 +56,12 @@ const ACT: Tracks = Tracks {
     ..Tracks::REST
 };
 #[rustfmt::skip]
-const WIDE: &[Key] = &[(0.4, 0.0, Both), (0.54, 36.0, Over), (0.95, 36.0, Both),
+const WIDE: &[Key] = &[(0.4, 0.0, Both), (0.54, 36.0, Both), (0.95, 36.0, Both),
     (1.07, 54.0, Over), (1.45, 54.0, Both), (1.571, 78.0, Over), (1.95, 78.0, Both),
     (2.07, 104.0, Over), (2.45, 104.0, Both), (2.57, 132.0, Over), (2.95, 132.0, Both),
     (3.07, 160.0, Over)];
 #[rustfmt::skip]
-const HIGH: &[Key] = &[(0.4, 0.0, Both), (0.54, 22.0, Over), (0.95, 22.0, Both),
+const HIGH: &[Key] = &[(0.4, 0.0, Both), (0.54, 22.0, Both), (0.95, 22.0, Both),
     (1.07, 28.0, Over), (1.45, 28.0, Both), (1.571, 38.0, Over), (1.95, 38.0, Both),
     (2.07, 48.0, Over), (2.45, 48.0, Both), (2.57, 62.0, Over), (2.95, 62.0, Both),
     (3.07, 78.0, Over)];
@@ -116,31 +116,35 @@ fn pose(t: f64) -> Pose {
     act.pose()
 }
 
-/// A bubble standing on (x, y).
-fn bubble(b: &mut Brush<'_>, x: f64, y: f64, w: f64, h: f64, tail: bool) {
+/// A bubble standing on (x, y), with so many rows of its tail.
+fn bubble(b: &mut Brush<'_>, x: f64, y: f64, w: f64, h: f64, tail: i32) {
     let (w, h) = (2 * px(w / 2.0), 2 * px(h / 2.0));
+    let (left, top) = (grid(x - f64::from(w / 2)), grid(y - f64::from(h)));
     if w < 12 || h < 12 {
+        // Still a speck, or a speck again.
+        b.bar(left, top, w, h, PAPER[1]);
         return;
     }
-    let (left, top) = (grid(x - f64::from(w / 2)), grid(y - f64::from(h)));
     for (g, rgb) in [(0, PAPER[1]), (2, PAPER[0])] {
         let (edge, half) = (f64::from(g), f64::from(g / 2));
         b.bar(left + edge, top + 4.0 + half, w - 2 * g, h - 8 - g, rgb);
         b.bar(left + 4.0 + half, top + edge, w - 8 - g, h - 2 * g, rgb);
     }
-    if tail {
-        for j in 0..5 {
-            let rgb = PAPER[usize::from(j > 3)];
-            let y = top + f64::from(h - 2 + 2 * j);
-            b.bar(x - 6.0 + f64::from(j), y, 12 - 2 * j, 2, rgb);
+    for j in 0..tail.clamp(0, 5) {
+        let (y, long) = (top + f64::from(h - 2 + 2 * j), 12 - 2 * j);
+        let left = x - 6.0 + f64::from(j);
+        b.bar(left - 2.0, y, long + 4, 2, PAPER[1]);
+        if j < 4 {
+            b.bar(left, y, long, 2, PAPER[0]);
         }
     }
 }
 
-/// Rows of gibberish, set once and for all.
-fn text(b: &mut Brush<'_>, left: f64, top: f64, w: f64, h: f64, n: usize) {
-    let (mut x, mut row) = (0, 0);
-    for i in 0..n {
+/// Rows of gibberish, set once and for all: place, length and number of every
+/// word that has been said and still shows.
+fn text(w: f64, h: f64, said: usize) -> Vec<(Vec2, i32, usize)> {
+    let (mut x, mut row, mut words) = (0, 0, Vec::new());
+    for i in 0..said {
         let long = 6 + 2 * (chance(i, 5) * 8.0) as i32;
         if f64::from(x + long) > w {
             x = 0;
@@ -148,10 +152,11 @@ fn text(b: &mut Brush<'_>, left: f64, top: f64, w: f64, h: f64, n: usize) {
         }
         let down = 9.0 * f64::from(row);
         if down < h {
-            b.bar(left + f64::from(x), top + down, long, 4, WORDS[i % 3 % 2]);
+            words.push((Vec2::new(f64::from(x), down), long, i));
         }
         x += long + 6;
     }
+    words
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
@@ -170,10 +175,13 @@ fn front(stage: &mut Stage<'_, '_>) {
             1.5 * (t * 4.0).sin()
         };
         let (x, y) = (MIDDLE + jar, head.y - gap + lies);
-        bubble(b, x, y, w, h, gap > 9.0);
+        bubble(b, x, y, w, h, px((gap - 1.0) / 2.0));
         if w > 24.0 {
             let said = sample(t, SAID) as usize;
-            text(b, x - w / 2.0 + 9.0, y - h + 9.0, w - 18.0, h - 14.0, said);
+            for (at, long, i) in text(w - 18.0, h - 18.0, said) {
+                let at = Vec2::new(x - w / 2.0 + 9.0 + at.x, y - h + 9.0 + at.y);
+                b.bar(at.x, at.y, long, 4, WORDS[i % 3 % 2]);
+            }
         }
     }
     if let Some(u) = life(t, POPS, 0.94) {
@@ -184,7 +192,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         let y = from + (20.0 - from) * In.at(u) - 20.0 * u + 16.0 * (u * 14.0).sin();
         // The head knocks it up first.
         let y = y.min(head.y + 2.0);
-        bubble(b, way(u), y, 160.0 * k, 78.0 * k, false);
+        bubble(b, way(u), y, 160.0 * k, 78.0 * k, 0);
         for j in 0..4 {
             let far = f64::from(j);
             let x = way(u - 0.03 * far) - 10.0 * far * (u * 9.0).cos();
@@ -192,14 +200,17 @@ fn front(stage: &mut Stage<'_, '_>) {
             b.disc(x, y, 4.0 - 0.7 * far, AIR[j as usize % 3]);
         }
     }
-    for i in 0..34 {
-        // And all the words rain down.
-        let from = POPS + 0.02 + 0.012 * i as f64;
-        if let Some(u) = life(t, from, 0.5 + 0.25 * chance(i, 0)) {
-            let y = 112.0 + 60.0 * chance(i, 1) - 14.0 * u + 130.0 * u * u;
+    if t > POPS && t < POPS + 0.9 {
+        // And all the words rain down from where they were.
+        let (w, h) = (sample(POPS, WIDE), sample(POPS, HIGH));
+        let top = f64::from(Body::of(&pose(POPS)).top) - sample(POPS, GAP) + 2.0 - h;
+        for (at, long, i) in text(w - 18.0, h - 18.0, sample(POPS, SAID) as usize) {
+            let u = (t - POPS) / (0.42 + 0.25 * chance(i, 0));
+            let x = MIDDLE - w / 2.0 + 9.0 + at.x;
+            let x = x + (x - MIDDLE) * 0.3 * u + 24.0 * (chance(i, 2) - 0.5) * u;
+            let y = top + 9.0 + at.y - 16.0 * u + 130.0 * u * u;
             if y < FLOOR - 5.0 {
-                let x = MIDDLE + 150.0 * (chance(i, 2) - 0.5) * (1.0 + 0.3 * u);
-                b.bar(x, y, 6 + 2 * (chance(i, 5) * 6.0) as i32, 4, WORDS[i % 2]);
+                b.bar(x, y, long, 4, WORDS[i % 3 % 2]);
             }
         }
     }
@@ -214,7 +225,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     let k = pop(t, 5.86, 6.42);
     if k > 0.1 {
-        bubble(b, head.x, head.y - 15.0, 30.0 * k, 18.0 * k, true);
+        bubble(b, head.x, head.y - 15.0, 30.0 * k, 18.0 * k, px(5.0 * k));
         if k > 0.9 {
             for i in [-1.0, 0.0, 1.0] {
                 b.bar(head.x - 2.0 + 7.0 * i, head.y - 26.0, 4, 4, WORDS[0]);

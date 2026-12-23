@@ -2,7 +2,7 @@
 use super::cast::{chance, Act, Mood, Tracks};
 use super::paint::{grid, life, Art, Puff};
 use super::{Scene, Stage};
-use crate::rig::draw::Brush;
+use crate::rig::draw::{Body, Brush};
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
@@ -109,6 +109,13 @@ const HOLES: [(f64, f64); 9] = [
     (24.0, 6.0),
 ];
 
+/// All of it, dish aside: from when to when it is pulled to the mouth.
+const PULL: (f64, f64) = (3.82, 4.06);
+
+fn pulled(t: f64) -> f64 {
+    Both.at(part(t, PULL.0, PULL.1))
+}
+
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.fat = sample(t, BELLY);
@@ -137,12 +144,16 @@ fn pose(t: f64) -> Pose {
     ];
     act.touch(1, Vec2::new(PLACE - 34.0, FLOOR - 16.0), sample(t, &take));
     let drag = [
-        (3.72, 0.0, Both),
-        (3.84, 1.0, Both),
-        (3.9, 1.0, Both),
+        (3.7, 0.0, Both),
+        (3.82, 1.0, Both),
+        (3.94, 1.0, Both),
         (4.04, 0.0, Both),
     ];
-    act.touch(1, Vec2::new(PLACE - 32.0, FLOOR - 14.0), sample(t, &drag));
+    // The hand goes with the pie as far as an arm at the side can.
+    let edge = PLACE - 24.0 - 71.0 * pulled(t);
+    let side = f64::from(Body::of(&act.pose()).right()) + 1.0;
+    let at = Vec2::new(edge.max(side), FLOOR - 14.0);
+    act.touch(1, at, sample(t, &drag));
     act.pose()
 }
 
@@ -222,22 +233,21 @@ fn front(stage: &mut Stage<'_, '_>) {
     let b = &mut *stage.brush;
     let floor = FLOOR + sample(t, DROP).min(0.0);
     if floor > 0.0 {
-        b.bar(PLACE - 40.0, floor - 4.0, 80, 2, 0xE1E8F0);
+        b.bar(PLACE - 40.0, floor - 4.0, 80, 2, 0xA9BACF);
         b.bar(PLACE - 30.0, floor - 2.0, 60, 2, 0x8CA3BF);
     }
-    if t < 3.86 {
+    if t < PULL.0 {
         b.shape(PLACE, floor - 2.0, 44.0, 0.0, |x, up| {
             pie(x, up + 2.0, 0, t > 1.98)
         });
     } else if t < 4.84 {
-        // All of it, dish aside.
-        let k = Over.at(part(t, 3.86, 4.06));
+        let k = pulled(t);
         let eaten = 9.0 * part(t, 4.12, 4.8);
         let chew = if k > 0.9 { 1.5 * (t * 60.0).sin() } else { 0.0 };
         let low = (mouth.y + 21.0).min(FLOOR - 2.0);
         // Without the first slice its middle is further to the right.
         let x = PLACE + (mouth.x - 5.0 - PLACE) * k + chew;
-        let y = FLOOR + (low - FLOOR) * k - 20.0 * (PI * k.clamp(0.0, 1.0)).sin();
+        let y = FLOOR + (low - FLOOR) * k - 4.0 * (PI * k).sin();
         b.shape(x, y, 44.0, 0.0, |x, up| pie(x, up, eaten as usize, true));
         stage.arm(1);
         stage.arm(0);
@@ -258,15 +268,14 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     let b = &mut *stage.brush;
     if (0.62..1.84).contains(&t) {
-        smell(b, t, Vec2::new(head.x + 36.0, head.y + 14.0));
+        smell(b, t, Vec2::new(head.x + 32.0, head.y + 4.0));
     }
     if (1.98..3.05).contains(&t) {
         let gone = (10.0 * sample(t, BITES)) as usize;
         let g = Both.at(part(t, 1.98, 2.24));
         let from = Vec2::new(PLACE - 32.0, FLOOR - 14.0);
         let x = from.x + (hand.x - 8.0 - from.x) * g;
-        let y = from.y + (hand.y - 1.0 - from.y) * g - 12.0 * (PI * g).sin();
-        stage.arm(1);
+        let y = from.y + (hand.y - 1.0 - from.y) * g - 4.0 * (PI * g).sin();
         let b = &mut *stage.brush;
         if gone < 10 {
             let colors = [
@@ -279,6 +288,8 @@ fn front(stage: &mut Stage<'_, '_>) {
             let slice = Art::new(&rows, &colors).col(5.0 - gone as f64);
             b.art(x, y, &slice.size(1.5, 1.5));
         }
+        stage.arm(1);
+        let b = &mut *stage.brush;
         for i in 0..6 {
             if let Some(v) = life(t, 2.42 + 0.09 * i as f64, 0.3) {
                 let x = head.x + 6.0 + 28.0 * (chance(i, 0) - 0.5) * v;
@@ -288,8 +299,8 @@ fn front(stage: &mut Stage<'_, '_>) {
         }
     }
     let b = &mut *stage.brush;
-    for (from, r) in [(5.42, 8.0), (5.74, 13.0)] {
-        // Excuse me.
+    for (from, r) in [(5.42, 7.0), (5.74, 11.0)] {
+        // Excuse me. Aside, under the eyes.
         let u = (t - from) / 0.45;
         let burp = Puff {
             r,
@@ -298,8 +309,8 @@ fn front(stage: &mut Stage<'_, '_>) {
             ..Puff::SMOKE
         };
         b.puff(
-            head.x + 6.0,
-            head.y + 16.0 - 26.0 * u.clamp(0.0, 1.0),
+            mouth.x + 10.0 + 46.0 * Out.at(u.clamp(0.0, 1.0)),
+            mouth.y + 10.0 - 30.0 * u * u,
             u,
             &burp,
         );

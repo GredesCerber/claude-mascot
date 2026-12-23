@@ -197,11 +197,11 @@ struct Clip {
 }
 
 fn batch(clip: &str) -> &'static str {
-    match clip {
+    match clip.split('-').next().unwrap_or(clip) {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
-        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "look"
-        | "peek" | "happy" => "b3",
-        "salto" | "vault" | "pull" | "clumsy" => "b2-climb",
+        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "land" | "stretch"
+        | "wake" | "look" | "peek" | "happy" => "b3",
+        "salto" | "vault" | "pull" | "clumsy" | "low" | "route" => "b2-climb",
         _ => "b2",
     }
 }
@@ -238,6 +238,57 @@ fn walking(p: &Pet) -> bool {
     p.state == State::Walk
 }
 
+/// One command half a second in.
+fn order(tick: usize, p: &mut Pet, w: &World, command: Command) {
+    if at(tick, 0.5) {
+        p.command(command, w);
+    }
+}
+
+/// Fast asleep at the start, woken by the returning user half a second in.
+fn doze(tick: usize, p: &mut Pet, w: &mut World) {
+    if tick == 0 {
+        w.idle_seconds = 900.0;
+        for _ in 0..1000 {
+            p.update(STEP, w);
+        }
+        (p.auto_activities, p.activity_intensity) = (true, 1);
+    } else if at(tick, 0.5) {
+        w.idle_seconds = 0.0;
+    } else if at(tick, 0.6) {
+        p.auto_activities = false;
+    }
+}
+
+/// At the corner of a window with a film, as the engine places the pet.
+fn watch(tick: usize, p: &mut Pet, w: &mut World) {
+    if tick == 0 {
+        p.surface = Some(0);
+        w.video_window = Some(7);
+    } else if at(tick, 0.5) {
+        p.state = State::Peek;
+        p.state_time = 0.0;
+    }
+}
+
+/// Idle for a while: what each temperament does every third time.
+fn habit(tick: usize, p: &mut Pet, w: &mut World) {
+    if tick == 0 {
+        let span = [111.0, 85.0, 144.0, 67.0][p.id as usize - 1];
+        p.time = (2.0 * span - 17.0 * (p.id as f64 - 1.0)) / 12.0 - 1.4;
+        for _ in 0..360 {
+            p.update(STEP, w);
+        }
+    }
+}
+
+fn topple(tick: usize, p: &mut Pet) {
+    if tick == 0 {
+        p.state = State::Fall;
+        p.pos.y -= 340.0;
+    }
+}
+
 fn climb_script(tick: usize, p: &mut Pet, w: &mut World) {
     if at(tick, 0.3) {
         p.command(Command::Climb, w);
@@ -256,7 +307,159 @@ fn clips() -> Vec<Clip> {
         window: Some(Rect::new(600.0, 850.0, 350.0, 190.0)),
         script: climb_script,
     };
+    let solo = Clip {
+        name: "solo",
+        seconds: 3.0,
+        size: (150, 130),
+        area: wide,
+        start: Vec2::new(960.0, FLOOR),
+        follow: false,
+        window: None,
+        script: |_, _, _| {},
+    };
+    let act = |name, seconds, script| Clip {
+        name,
+        seconds,
+        script,
+        size: (if seconds > 6.0 { 190 } else { 150 }, 130),
+        ..solo.clone()
+    };
     vec![
+        act("dance-groove", 4.0, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Dance);
+        }),
+        act("dance-robot", 4.0, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Dance);
+        }),
+        act("dance-disco", 4.0, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Dance);
+        }),
+        act("wave-friendly", 3.0, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Wave);
+        }),
+        act("wave-shy", 3.0, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Wave);
+        }),
+        act("wave-excited", 3.0, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Wave);
+        }),
+        act("laptop-quiet", 11.2, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Laptop);
+        }),
+        act("laptop-stuck", 11.2, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Laptop);
+        }),
+        act("laptop-triumph", 11.2, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Laptop);
+        }),
+        act("stretch-ceiling", 3.6, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Stretch);
+        }),
+        act("stretch-cat", 3.6, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Stretch);
+        }),
+        act("stretch-neck", 3.6, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Stretch);
+        }),
+        act("wake-sleepy", 4.4, |tick, p, w| {
+            p.show_variant(Some(0));
+            doze(tick, p, w);
+        }),
+        act("wake-startled", 4.4, |tick, p, w| {
+            p.show_variant(Some(1));
+            doze(tick, p, w);
+        }),
+        act("wake-lazy", 4.4, |tick, p, w| {
+            p.show_variant(Some(2));
+            doze(tick, p, w);
+        }),
+        act("look-curious", 3.0, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::LookAround);
+        }),
+        act("look-sailor", 3.0, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::LookAround);
+        }),
+        act("look-watched", 3.0, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::LookAround);
+        }),
+        act("happy-melt", 2.2, |tick, p, _| {
+            p.show_variant(Some(0));
+            if at(tick, 0.5) {
+                p.pet();
+            }
+        }),
+        act("happy-jump", 2.2, |tick, p, _| {
+            p.show_variant(Some(1));
+            if at(tick, 0.5) {
+                p.pet();
+            }
+        }),
+        act("happy-drum", 2.2, |tick, p, _| {
+            p.show_variant(Some(2));
+            if at(tick, 0.5) {
+                p.pet();
+            }
+        }),
+        Clip {
+            window: Some(Rect::new(984.0, FLOOR - 60.0, 260.0, 60.0)),
+            start: Vec2::new(960.0, FLOOR - 60.0),
+            ..act("peek-front", 9.2, |tick, p, w| {
+                p.show_variant(Some(0));
+                watch(tick, p, w);
+            })
+        },
+        Clip {
+            window: Some(Rect::new(676.0, FLOOR - 60.0, 260.0, 60.0)),
+            start: Vec2::new(960.0, FLOOR - 60.0),
+            ..act("peek-secret", 9.2, |tick, p, w| {
+                p.show_variant(Some(1));
+                watch(tick, p, w);
+            })
+        },
+        act("laptop-away", 6.4, |tick, p, w| {
+            // Called away twice, facing the other way: a walk, and a jump.
+            if tick == 0 {
+                p.facing = -1.0;
+            }
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Laptop);
+            if at(tick, 2.6) {
+                p.state = State::Walk;
+                p.state_time = 0.0;
+            } else if at(tick, 3.4) {
+                p.command(Command::Laptop, w);
+            } else if at(tick, 5.2) {
+                p.jump();
+            }
+        }),
+        act("idle-habits", 3.4, habit),
+        act("land-soft", 2.4, |tick, p, _| {
+            p.show_variant(Some(0));
+            topple(tick, p);
+        }),
+        act("land-heavy", 2.4, |tick, p, _| {
+            p.show_variant(Some(1));
+            topple(tick, p);
+        }),
+        act("land-rubber", 2.4, |tick, p, _| {
+            p.show_variant(Some(2));
+            topple(tick, p);
+        }),
         Clip {
             name: "idle",
             seconds: 6.0,
@@ -514,6 +717,40 @@ fn clips() -> Vec<Clip> {
             script: |tick, p, w| {
                 p.show_variant(Some(3));
                 climb_script(tick, p, w);
+            },
+            ..climb.clone()
+        },
+        Clip {
+            name: "low",
+            seconds: 3.5,
+            size: (200, 130),
+            // Its rim is below the raised hands.
+            window: Some(Rect::new(600.0, FLOOR - 45.0, 350.0, 80.0)),
+            ..climb.clone()
+        },
+        Clip {
+            name: "route",
+            seconds: 7.5,
+            size: (200, 340),
+            window: Some(Rect::new(600.0, FLOOR - 220.0, 350.0, 220.0)),
+            script: |tick, p, w| {
+                if tick > 0 {
+                    return;
+                }
+                // It goes exploring by itself: shown from the side it is on.
+                p.auto_activities = true;
+                p.activity_intensity = 100;
+                p.frequencies.exploration = 100;
+                p.frequencies.wandering = 100;
+                let on_the_right =
+                    |p: &Pet| p.state == State::Climb && !p.climb_front && p.facing > 0.0;
+                for _ in 0..5_000_000 {
+                    p.update(STEP, w);
+                    if on_the_right(p) {
+                        break;
+                    }
+                }
+                p.frequencies.wandering = 0;
             },
             ..climb.clone()
         },
@@ -794,7 +1031,10 @@ fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Resul
         })
         .collect::<Result<_>>()?;
     let (w, h) = (clip.size.0, clip.size.1);
-    let mut gif = Gif::new(&out.join("b1-idle-four.gif"), (w * 8, h * 4))?;
+    let mut gif = Gif::new(
+        &out.join(format!("{}-{}-four.gif", batch(clip.name), clip.name)),
+        (w * 8, h * 4),
+    )?;
     for n in 0..runs[0].len() {
         let mut sheet = Image::new(w * 8, h * 4, LIGHT);
         for (row, renderer) in renderers.iter_mut().enumerate() {
@@ -893,10 +1133,19 @@ fn main() -> Result<()> {
         }
     }
     if want("four") {
-        temperaments(&clips[0], out, &mut renderers)?;
+        for clip in clips.iter().filter(|clip| clip.name.starts_with("idle")) {
+            temperaments(clip, out, &mut renderers)?;
+        }
     }
     if want("scales") {
-        for name in ["walk", "jump", "run"] {
+        for name in [
+            "walk",
+            "jump",
+            "run",
+            "dance-disco",
+            "laptop-stuck",
+            "wake-startled",
+        ] {
             let clip = clips.iter().find(|clip| clip.name == name).unwrap();
             scales(clip, out, &font, &mut renderers)?;
         }

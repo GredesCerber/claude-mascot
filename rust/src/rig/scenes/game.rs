@@ -18,7 +18,7 @@ pub(super) const SCENE: Scene = Scene {
     holds: |t| [(1.0..5.6).contains(&t), (1.0..4.8).contains(&t)],
     behind,
     mid: |stage| {
-        if (0.72..=5.86).contains(&stage.t) {
+        if (OUT..IN).contains(&stage.t) {
             pad(stage);
         }
     },
@@ -49,24 +49,24 @@ const ACT: Tracks = Tracks {
     spread: &[(2.95, 0.0, Both), (3.2, 5.0, Both), (3.28, 5.0, Both), (3.36, 0.0, Both)],
     up: [
         &[(0.24, 0.0, Both), (0.36, 15.75, Out), (0.6, 0.0, Both), (0.95, -10.35, Both),
-            (1.6, -10.35, Both), (1.7, -3.75, Both), (2.0, -10.35, Both), (2.4, -10.35, Both),
-            (2.5, -2.25, Both), (2.86, -10.35, Both), (3.28, -6.75, Both), (3.42, -3.0, Out),
+            (1.6, -10.35, Both), (1.7, -8.0, Both), (2.0, -10.35, Both), (2.4, -10.35, Both),
+            (2.5, -7.5, Both), (2.86, -10.35, Both), (3.28, -10.35, Both), (3.42, -7.5, Out),
             (3.8, -10.35, Both), (5.6, -10.35, Both), (5.8, 0.0, Both)],
-        &[(0.24, 0.0, Both), (0.36, 15.75, Out), (0.6, -3.0, Both), (0.95, -10.35, Both),
-            (1.6, -10.35, Both), (1.7, -3.75, Both), (2.0, -10.35, Both), (2.4, -10.35, Both),
-            (2.5, -2.25, Both), (2.86, -10.35, Both), (3.28, -6.75, Both), (3.42, -3.0, Out),
+        &[(0.24, 0.0, Both), (0.36, 15.75, Out), (0.6, -10.0, Both), (0.95, -10.35, Both),
+            (1.6, -10.35, Both), (1.7, -8.0, Both), (2.0, -10.35, Both), (2.4, -10.35, Both),
+            (2.5, -7.5, Both), (2.86, -10.35, Both), (3.28, -10.35, Both), (3.42, -7.5, Out),
             (3.8, -10.35, Both), (4.82, -10.35, Both), (4.92, -0.75, Both), (5.0, -10.5, In),
-            (5.2, -10.35, Both), (5.66, -10.35, Both), (5.9, -3.75, Both), (6.1, 11.25, Out),
+            (5.2, -10.35, Both), (5.98, -10.35, Both), (6.1, 11.25, Out),
             (6.36, 0.0, Both)],
     ],
     over: [
-        &[(0.8, 0.0, Both), (0.95, 14.0, Both), (5.62, 14.0, Both), (5.76, 0.0, Both)],
-        &[(0.86, 0.0, Both), (0.97, 14.0, Both), (5.66, 14.0, Both), (5.76, 0.0, Both)],
+        &[(0.76, 0.0, Both), (0.92, 14.0, Both), (5.62, 14.0, Both), (5.76, 0.0, Both)],
+        &[(0.8, 0.0, Both), (0.95, 14.0, Both), (5.64, 14.0, Both), (5.8, 0.0, Both)],
     ],
     arm: [
         &[],
-        &[(0.54, 1.0, Both), (0.64, 0.3, Both), (0.72, 0.3, Both), (0.86, 1.0, Both),
-            (5.7, 1.0, Both), (5.88, 0.3, Both), (5.98, 0.3, Both), (6.1, 1.0, Both)],
+        &[(0.54, 1.0, Both), (0.62, 0.3, Both), (0.76, 1.0, Both), (5.84, 1.0, Both),
+            (5.96, 0.3, Both), (5.98, 0.3, Both), (6.1, 1.0, Both)],
     ],
     look: [
         &[(0.06, 0.0, Both), (0.2, 4.5, Both), (0.4, 5.0, Both), (3.8, 5.0, Both),
@@ -75,7 +75,7 @@ const ACT: Tracks = Tracks {
             (5.75, 2.5, Both), (6.1, 4.0, Both), (6.45, 0.0, Both)],
         &[(0.0, 0.0, Both), (0.08, -4.8, Both), (0.24, -4.8, Both), (0.44, 0.0, Both),
             (1.1, -1.2, Both), (3.3, -1.2, Both), (3.84, 0.0, Both), (4.46, -1.2, Both),
-            (4.56, 4.4, Both), (4.88, 4.4, Both), (5.02, -0.8, Both), (5.6, 0.0, Both),
+            (4.56, 3.0, Both), (4.88, 3.0, Both), (5.02, -0.8, Both), (5.6, 0.0, Both),
             (6.1, -3.2, Both), (6.32, -4.8, Both), (6.5, 0.0, Both)],
     ],
     open: &[(1.02, 1.0, Both), (1.1, 1.25, Both), (1.4, 1.1, Both), (4.12, 1.0, Both),
@@ -90,11 +90,16 @@ const ACT: Tracks = Tracks {
 const FALL: &[Key] = &[(0.02, -230.0, Both), (0.44, 0.0, In), (0.52, -8.0, Out), (0.6, 0.0, In),
     (5.98, 0.0, Both), (6.08, 4.0, Out), (6.36, -230.0, In)];
 #[rustfmt::skip]
-const HELD: &[Key] = &[(0.62, 0.0, Both), (0.95, 1.0, Over), (5.7, 1.0, Both), (5.95, 0.0, Both)];
+const DRAWN: &[Key] = &[(0.6, 0.0, Both), (0.78, 1.0, Both), (5.83, 1.0, Both), (5.98, 0.0, Both)];
+#[rustfmt::skip]
+const HELD: &[Key] = &[(OUT, 0.0, Both), (0.95, 1.0, Both), (5.64, 1.0, Both), (IN, 0.0, Both)];
+/// Beside the body the pad comes from behind it to the front, and goes back.
+const OUT: f64 = 0.79;
+const IN: f64 = 5.82;
 #[rustfmt::skip]
 const POWER: &[Key] = &[(1.0, 0.0, Both), (1.12, 1.0, Out), (5.72, 1.0, Both), (5.84, 0.0, Both)];
-/// Jumps of the hero, with the height of the box under it.
-const HOPS: [(f64, f64, f64); 2] = [(1.62, 2.04, 13.0), (2.4, 2.86, 18.0)];
+/// Jumps of the hero: long enough to clear the box under it.
+const HOPS: [(f64, f64, f64); 2] = [(1.53, 2.13, 17.5), (2.3, 2.96, 24.5)];
 const BOXES: [(f64, f64); 3] = [(1.83, 8.0), (2.63, 14.0), (LOST, 22.0)];
 /// The hero runs into the third box.
 const LOST: f64 = 3.5;
@@ -230,7 +235,7 @@ fn television(stage: &mut Stage<'_, '_>) {
         let up = 62.0 * v * (1.0 - v) + 10.0 * bump(t, 5.02, 5.28);
         b.art(x - 6.0 * v, y - up, &hero.turn(PI * Ease::Out.at(v)));
     } else {
-        let up: f64 = HOPS.iter().map(|&(a, z, h)| 1.35 * h * bump(t, a, z)).sum();
+        let up: f64 = HOPS.iter().map(|&(a, z, h)| h * bump(t, a, z).sqrt()).sum();
         b.art(x, y - f64::from(px(up / 2.0) * 2), &hero);
     }
     for k in 0..3 {
@@ -243,14 +248,18 @@ fn television(stage: &mut Stage<'_, '_>) {
 
 fn pad(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    let k = sample(t, HELD);
-    let (hand, body) = (stage.palm(1), stage.body);
-    let x = hand.x + 4.0;
+    // Out past the side with the hand on its horn, then over the belly.
+    let (out, k) = (sample(t, DRAWN), sample(t, HELD));
+    let body = stage.body;
+    let [back, front] = [0, 1].map(|side| stage.palm(side).y);
+    let side = f64::from(body.right());
+    let x = side - 25.0 + 47.0 * out;
     let x = x + (f64::from(body.center) - x) * k;
     // It goes up and down with the hands.
-    let held = (hand.y + stage.palm(0).y) / 2.0 + 1.0;
-    let y = hand.y + (held - hand.y) * k - 8.0 * (PI * k).sin();
-    let y = y.min(FLOOR - 14.0);
+    let y = front + ((back - front) / 2.0 + 1.0) * k;
+    let y = y
+        .min(FLOOR - 14.0)
+        .min(f64::from(body.bottom) - 10.0 + 6.0 * k);
     let art = Art::new(&PAD, BUTTONS);
     let art = if k > 0.9 { art.on(body) } else { art };
     stage.brush.art(x, y, &art);
@@ -258,7 +267,7 @@ fn pad(stage: &mut Stage<'_, '_>) {
 
 fn behind(stage: &mut Stage<'_, '_>) {
     television(stage);
-    if (0.6..0.72).contains(&stage.t) || (5.86..5.95).contains(&stage.t) {
+    if (0.6..OUT).contains(&stage.t) || (IN..5.98).contains(&stage.t) {
         pad(stage);
     }
 }
@@ -274,9 +283,9 @@ fn front(stage: &mut Stage<'_, '_>) {
         // One lonely click.
         for k in 0..3 {
             let angle = -0.3 + 0.6 * f64::from(k);
-            let r = 34.0 + 8.0 * Ease::Out.at(u);
+            let r = 22.0 + 8.0 * Ease::Out.at(u);
             let on = |r: f64| Vec2::new(x + 10.0 + r * angle.cos(), y - 10.0 - r * angle.sin());
-            b.line(on(r), on(r + 6.0), 2, 0xF2BC4B);
+            b.line(on(r), on(r + 6.0), 4, 0xF2BC4B);
         }
     }
 }

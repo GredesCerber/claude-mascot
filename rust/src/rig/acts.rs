@@ -3,10 +3,9 @@ use super::keys::{
     sample,
     Ease::{Both, Out},
 };
-use super::{facing, scale, Pose};
+use super::{facing, scale, variant, Action, Pose};
 pub(super) use crate::engine::corner_ease as ease;
 use crate::engine::{BalancePace, Pet, State, GRAVITY};
-use crate::social::{SocialRole, SIGN_OFF_DURATION};
 use crate::Vec2;
 use std::f64::consts::{PI, TAU};
 
@@ -54,24 +53,7 @@ pub(super) fn courtesy(p: &Pet, pose: &mut Pose) {
     if let Some(age) = p.returning_nod_age() {
         nod = 0.35 + 0.65 * (PI * age / (2.0 / 12.0)).sin();
     }
-    if let Some(cue) = p.sign_off.filter(|_| p.social.is_none()) {
-        let t = p.time - cue.started;
-        if (0.0..SIGN_OFF_DURATION).contains(&t) {
-            if cue.role == SocialRole::Partner {
-                let u = (t - 2.0 / 12.0) / (SIGN_OFF_DURATION - 2.0 / 12.0);
-                if u >= 0.0 {
-                    nod = (PI * u).sin().max(0.2);
-                    pose.eyes_both(|eye| eye.happy = 1.0);
-                }
-            } else {
-                let up = (PI * t / SIGN_OFF_DURATION).sin();
-                let front = usize::from(cue.direction * facing(p) >= 0.0);
-                pose.hands[front].y += 24.0 * up;
-                pose.hands[front].x += 2.0 * up;
-                pose.look.x += if front == 1 { 3.0 } else { -3.0 } * up;
-            }
-        }
-    }
+    super::scenes::social::nod::sign(p, pose);
     pose.sq -= 0.11 * nod;
     pose.y -= 1.5 * nod;
 }
@@ -122,6 +104,12 @@ pub(super) fn ambient(p: &Pet, pose: &mut Pose, calm: f64, room: f64) {
     let free = calm * (1.0 - (g.x.hypot(g.y) / 0.25).min(1.0));
     let span = [111.0, 85.0, 144.0, 67.0][profile];
     let beat = clock.rem_euclid(span);
+    // Every third time the pet has its own way of passing the time instead.
+    let habit = room >= 1.0 && (clock / span).floor().rem_euclid(3.0) == 2.0;
+    if habit {
+        fidget(profile, (beat - 9.0) / 12.0, free, pose);
+    }
+    let free = if habit { 0.0 } else { free };
     let ahead = free * pulse(beat, 9.0, [8.0, 5.0, 13.0, 9.0][profile], 1.9);
     let back = free * pulse(beat, span / 2.0, [6.0, 7.0, 9.0, 11.0][profile], 1.9);
     let side = ahead - back;
@@ -160,6 +148,52 @@ pub(super) fn ambient(p: &Pet, pose: &mut Pose, calm: f64, room: f64) {
     pose.lean += 0.022 * g.x * calm * room;
     pose.x += 1.5 * g.x * calm * room;
     pose.sq -= 0.02 * g.y * calm;
+}
+
+/// Two seconds of idleness: a tilted head over something curious, a foot that
+/// cannot wait, a deep dreamy breath, a tune.
+fn fidget(profile: usize, t: f64, size: f64, pose: &mut Pose) {
+    let on = size * pulse(t, 0.0, 1.7, 0.16);
+    if on <= 0.0 {
+        return;
+    }
+    match profile {
+        0 => {
+            // The eyes first; the head thinks about it for a moment.
+            let tilt = size * pulse(t, 0.4, 1.1, 0.25);
+            pose.look.x += 4.0 * on;
+            pose.look.y -= 2.5 * on;
+            pose.lean += 0.10 * tilt;
+            pose.skew += 0.08 * tilt;
+            pose.x += 1.5 * tilt;
+        }
+        1 => {
+            // Tap. Tap, tap.
+            for from in [0.35, 0.80, 1.05] {
+                let u = ((t - from) / 0.19).clamp(0.0, 1.0);
+                pose.feet[3].y += 5.0 * size * (PI * u).sin();
+            }
+            pose.look.x += 3.5 * on;
+            pose.look.y += 1.5 * on;
+            pose.eyes_both(|eye| eye.flat = on);
+            pose.sq -= 0.02 * on;
+        }
+        2 => {
+            let deep = size * (0.5 - 0.5 * (TAU * (t / 1.8).clamp(0.0, 1.0)).cos());
+            pose.sq += 0.05 * deep;
+            pose.look.y -= 2.0 * deep;
+            pose.open *= 1.0 - size * pulse(t, 0.45, 0.85, 0.3);
+            for hand in &mut pose.hands {
+                hand.y += 3.0 * deep;
+            }
+        }
+        _ => {
+            let beat = (TAU * t / 0.62).sin();
+            pose.lean += 0.045 * on * beat;
+            pose.x += 1.6 * on * beat;
+            pose.eyes_both(|eye| eye.happy = on);
+        }
+    }
 }
 
 /// The window was pulled away underneath: the body stays behind, the arms
@@ -395,20 +429,51 @@ pub(super) fn land(p: &Pet) -> Pose {
         0.0
     };
     let hit = (p.rig.impact.max(seen).clamp(0.0, 1.0) / 0.85).min(1.0);
-    // Compress as fast as the fall was, over three pictures; hold the weight
-    // for a moment, overshoot, settle.
+    // Compress as fast as the fall was, over three pictures. Then hold the
+    // weight for a moment, overshoot, settle; or stay down and heave it up
+    // again; or bounce on the knees, less and less.
     let down = sink(p);
-    let c = sample(
-        t,
-        &[
-            (0.0, 0.0, Both),
-            (down, 1.0, Out),
-            (down + 0.035, 0.94, Both),
-            (0.21, -0.42, Both),
-            (0.33, 0.14, Both),
-            (0.45, 0.0, Both),
-        ],
-    );
+    let way = variant(p, Action::Land);
+    // It takes a real fall to be flattened.
+    let (heavy, rubber) = (way == 1 && hit > 0.5, way == 2);
+    let c = if heavy {
+        sample(
+            t,
+            &[
+                (0.0, 0.0, Both),
+                (down, 1.12, Out),
+                (0.18, 1.04, Both),
+                (0.36, 0.30, Both),
+                (0.47, -0.10, Both),
+                (0.54, 0.0, Both),
+            ],
+        )
+    } else if rubber {
+        sample(
+            t,
+            &[
+                (0.0, 0.0, Both),
+                (down, 1.0, Out),
+                (0.17, -0.62, Both),
+                (0.26, 0.48, Both),
+                (0.35, -0.26, Both),
+                (0.44, 0.12, Both),
+                (0.52, 0.0, Both),
+            ],
+        )
+    } else {
+        sample(
+            t,
+            &[
+                (0.0, 0.0, Both),
+                (down, 1.0, Out),
+                (down + 0.035, 0.94, Both),
+                (0.21, -0.42, Both),
+                (0.33, 0.14, Both),
+                (0.45, 0.0, Both),
+            ],
+        )
+    };
     let press = c.max(0.0);
     pose.sq = 1.0 - hit * if c > 0.0 { 0.23 } else { 0.20 } * c;
     pose.y = hit * (-9.5 * press + 1.5 * (-c).max(0.0));
@@ -420,19 +485,43 @@ pub(super) fn land(p: &Pet) -> Pose {
     };
     pose.lean = 0.05 * (vx / 100.0).clamp(-1.0, 1.0) * hit * press;
     // Arms arrive last: still up at the touch, slapped down, then a small lift.
-    let arm = sample(
-        t,
-        &[
-            (0.0, 0.9, Both),
-            (0.10, -0.42, Both),
-            (0.17, -0.38, Both),
-            (0.29, 0.42, Both),
-            (0.42, 0.0, Both),
-        ],
-    );
+    let arm = if heavy {
+        sample(
+            t,
+            &[
+                (0.0, 0.9, Both),
+                (0.10, -0.55, Both),
+                (0.34, -0.50, Both),
+                (0.52, 0.0, Both),
+            ],
+        )
+    } else if rubber {
+        sample(
+            t,
+            &[
+                (0.0, 0.9, Both),
+                (0.09, -0.40, Both),
+                (0.20, 0.85, Both),
+                (0.30, -0.20, Both),
+                (0.39, 0.35, Both),
+                (0.50, 0.0, Both),
+            ],
+        )
+    } else {
+        sample(
+            t,
+            &[
+                (0.0, 0.9, Both),
+                (0.10, -0.42, Both),
+                (0.17, -0.38, Both),
+                (0.29, 0.42, Both),
+                (0.42, 0.0, Both),
+            ],
+        )
+    };
     let wide = 4.0 * press;
     pose.hands = [Vec2::new(wide * hit, 13.0 * arm * hit); 2];
-    let shut = f64::from(hit > 0.55 && t < 0.15);
+    let shut = f64::from(hit > 0.55 && t < if heavy { 0.34 } else { 0.15 });
     pose.eyes_both(|eye| eye.squeeze = shut);
     pose.look.y = hit
         * sample(
@@ -484,12 +573,6 @@ pub(super) fn outgoing(p: &Pet) -> Pose {
         State::Run | State::Chase if !p.dragging => {
             pose.feet = crate::render::run_feet(p).map(|(x, y)| Vec2::new(x, y));
         }
-        State::Happy => {
-            pose.eyes_both(|eye| eye.happy = 1.0);
-            pose.cheeks = 1.0;
-            pose.hands = [Vec2::new(0.0, 15.0); 2];
-        }
-        State::Sit | State::Peek => pose.cheeks = 1.0,
         _ => {}
     }
     pose

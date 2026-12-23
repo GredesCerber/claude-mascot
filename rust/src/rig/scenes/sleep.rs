@@ -258,8 +258,8 @@ fn front(stage: &mut Stage<'_, '_>) {
     let nose = Vec2::new(head.x, stage.eye(1).y + 17.0);
     let b = &mut *stage.brush;
     if (1.3..WAKES).contains(&t) {
-        let r = (3.0 + 8.5 * snore(t)) * part(t, 1.3, 1.9);
-        bubble(b, nose.x + r * 0.5, nose.y - r * 0.4, r);
+        let r = (3.0 + 7.0 * snore(t)) * part(t, 1.3, 1.9);
+        bubble(b, nose.x + r * 0.2, nose.y + 1.0 - r * 0.2, r);
     }
     if (WAKES..6.12).contains(&t) {
         let u = (t - WAKES) / 0.18;
@@ -271,6 +271,6 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     if (5.1..6.0).contains(&t) {
         let r = 2.0 + 4.0 * (0.5 - 0.5 * (TAU * (t - 5.1) / 0.9).cos());
-        bubble(b, 224.0 + r * 0.5, FLOOR - 14.0, r);
+        bubble(b, sample(t, CLOCK) + 3.0 + r * 0.4, FLOOR - 15.0, r);
     }
 }

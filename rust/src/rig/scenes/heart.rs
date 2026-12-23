@@ -62,8 +62,8 @@ const ACT: Tracks = Tracks {
     ],
     look: [
         &[(2.36, 0.0, Both), (2.5, -4.0, Both), (2.9, -4.0, Both), (3.05, 4.0, Both),
-            (3.4, 4.0, Both), (3.55, 0.0, Both), (4.4, 0.0, Both), (4.5, 4.5, Both),
-            (4.8, 4.5, Both), (4.95, 0.0, Both)],
+            (3.4, 4.0, Both), (3.55, 0.0, Both), (4.4, 0.0, Both), (4.5, 3.0, Both),
+            (4.8, 3.0, Both), (4.95, 0.0, Both)],
         &[(0.02, 0.0, Both), (0.12, -4.8, Both), (0.4, -3.2, Both), (0.75, 2.0, Both),
             (1.95, 2.4, Both), (2.36, 4.0, Both), (3.6, 4.0, Both), (3.74, 4.0, Both),
             (4.1, 2.0, Both), (4.98, 2.4, Both), (5.3, 0.0, Both), (6.26, 0.0, Both),
@@ -190,6 +190,11 @@ fn heart(stage: &mut Stage<'_, '_>) {
     let x = stage.head().x + sway;
     let fallen = sample(t, FALL);
     let mut y = sample(t, HEIGHT) + 16.0 * fallen - 10.4 * bump(t, 2.0, 2.3);
+    if (3.72..4.24).contains(&t) {
+        // The halves come in under the eyes and go up when they meet.
+        let under = part(t, 3.8, 3.94) - Ease::Both.at(part(t, 4.06, 4.24));
+        y = (y + 13.0 * under).min(204.0);
+    }
     if t > 0.75 && !(2.0..3.9).contains(&t) {
         // Held against the chest.
         y += f64::from(stage.body.bottom) - 201.0;
@@ -219,7 +224,7 @@ fn heart(stage: &mut Stage<'_, '_>) {
                 .col(pivot)
                 .turn(-side * turn);
             let x = x + side * gap + (pivot - 7.5) * 2.0;
-            b.art(x, y - 4.0 * fallen * half as f64, &art);
+            b.art(x, y - 2.0 * fallen * half as f64, &art);
         }
     }
     if t > 4.98 {
@@ -284,7 +289,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         for from in [5.12, 5.56] {
             if let Some(u) = life(t, from + 0.04 * i as f64, 0.55) {
                 let color = if i % 2 == 1 { RED } else { PINK };
-                let x = head.x + place * (20.0 + 22.0 * u);
+                let x = head.x + place * (32.0 + 14.0 * u);
                 let y = 176.0 - 46.0 * u + 6.0 * place.abs();
                 b.art(x, y, &Art::new(&TINY_HEART, &[(b'X', color)]));
             }
@@ -292,9 +297,10 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     for i in 0..11 {
         let length = 0.55 + 0.1 * chance(i, 0);
-        if let Some(u) = life(t, POP + 0.008 * i as f64, length) {
+        if let Some(u) = life(t, POP - 0.02, length) {
             let angle = i as f64 * TAU / 11.0 + 0.2;
-            let far = Ease::Out.at(u);
+            // They come out of the edge of the big one.
+            let far = 0.22 + 0.78 * Ease::Out.at(u);
             let x = head.x + 78.0 * far * angle.cos();
             let y = 176.0 - 62.0 * far * angle.sin() - 32.0 * u;
             let color = [(b'X', [RED, PINK, 0xFFB3BF][i % 3])];

@@ -37,6 +37,14 @@ impl<'a> Brush<'a> {
         }
     }
 
+    /// Lets everything fade out near the edge of the canvas.
+    pub fn melting(canvas: &'a mut Canvas, flip: bool) -> Self {
+        Self {
+            melt: true,
+            ..Self::new(canvas, flip)
+        }
+    }
+
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         if w <= 0 || h <= 0 {
             return;
@@ -462,17 +470,18 @@ pub(super) fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, pal
 /// rim belongs to the window as a whole.
 pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     let mut pose = pose(p);
+    let finishing = super::finish::current(p).is_some();
     let standing = !matches!(
         p.state,
         State::Jump | State::Fall | State::Thrown | State::Hold | State::Climb
-    ) && p.rig.finish.is_none();
+    ) && !finishing;
     for foot in &mut pose.feet {
         if standing && foot.y.abs() < 0.3 {
             foot.x += snap.x * facing(p);
         }
     }
     let mut pins = pins(p);
-    if p.rig.finish.is_some() {
+    if finishing {
         let snap = Vec2::new(snap.x * facing(p), snap.y);
         pose.x += snap.x;
         pose.y -= snap.y;
@@ -505,6 +514,17 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
             palette: &palette,
         });
     }
+    let calm = |brush: &mut Brush<'_>, front: bool| {
+        let stage = &mut Stage {
+            brush,
+            body: &body,
+            pose: &pose,
+            t,
+            palette: &palette,
+        };
+        scenes::calm::props(p, stage, front);
+    };
+    calm(&mut b, false);
     let dazed = p.state == State::Dizzy && !p.dragging;
     if dazed {
         super::air::stars(&mut b, &body, p, false);
@@ -527,6 +547,7 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     if pose.hidden <= 0.5 {
         sleeves(&mut b, &body, &pose, &pins, painted, &palette);
     }
+    calm(&mut b, true);
     if dazed {
         super::air::stars(&mut b, &body, p, true);
     }
@@ -541,14 +562,25 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     }
 }
 
+/// The part of the body under soot. Beyond 1 it runs off again, from the head
+/// down.
+fn sooted(pose: &Pose) -> f64 {
+    (1.0 - (pose.soot - 1.0).abs()).clamp(0.0, 1.0)
+}
+
 /// The palette of arms and legs. The soot climbs: they are inside the cloud
-/// only at the end.
+/// only at the end. When it runs off the legs are clean last.
 pub(super) fn limbs(pose: &Pose, palette: &Palette) -> Palette {
     let mut limbs = *palette;
-    if pose.soot >= 0.7 {
+    let [arms, legs] = if pose.soot > 1.0 {
+        [0.45, 0.05]
+    } else {
+        [0.7, 0.9]
+    };
+    if sooted(pose) >= arms {
         (limbs.body, limbs.highlight) = (SOOT[0], SOOT[0]);
     }
-    if pose.soot >= 0.9 {
+    if sooted(pose) >= legs {
         limbs.shadow = SOOT[1];
     }
     limbs
@@ -585,7 +617,7 @@ fn figure(
     angry: bool,
     palette: &Palette,
 ) {
-    let soot = pose.soot.clamp(0.0, 1.0);
+    let soot = sooted(pose);
     let limbs = limbs(pose, palette);
     for (i, toe) in TOES.into_iter().enumerate() {
         let hip = body.center + px(toe * f64::from(body.width) / BODY_W);

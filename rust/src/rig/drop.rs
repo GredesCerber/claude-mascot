@@ -1,8 +1,8 @@
 //! What an interrupted scene leaves behind: a prop of a rig scene falls to the
 //! ground, the props of an old scene are tucked away behind the pet.
 use super::draw::{px, Body, Brush, GROUND};
-use super::scenes::{Stage, SCENES};
-use super::{facing, scale, Shown};
+use super::scenes::{calm, Stage, SCENES};
+use super::{scale, Shown};
 use crate::activities::ActivityId;
 use crate::engine::{corner_ease as ease, Pet, State};
 use crate::palette::Palette;
@@ -21,7 +21,9 @@ const BOUNCE: f64 = 0.34;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lost {
-    activity: ActivityId,
+    /// The scene it belongs to, or the laptop of a pet that worked on its own.
+    activity: Option<ActivityId>,
+    desk: Option<calm::Left>,
     /// Clock of the scene, side and gaze when it was interrupted.
     clock: f64,
     facing: f64,
@@ -35,6 +37,12 @@ pub(super) struct Lost {
 }
 
 impl Lost {
+    /// Whatever carries the pet carries what lies next to it.
+    pub fn carry(&mut self, dx: f64, dy: f64) {
+        self.pos.x += dx;
+        self.pos.y += dy;
+    }
+
     pub fn over(&self, now: f64) -> bool {
         let falls = self.from.is_some() && !self.kept;
         let length = if falls { LIE } else { TUCK };
@@ -44,6 +52,20 @@ impl Lost {
 
 /// The prop of the scene that this picture showed.
 pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
+    let lost = Lost {
+        activity: None,
+        desk: last.desk,
+        clock: last.clock,
+        facing: last.facing,
+        gaze: last.gaze,
+        at,
+        from: last.desk.map(|desk| desk.at),
+        pos: Vec2::new(last.x, last.y),
+        kept,
+    };
+    if last.desk.is_some() {
+        return Some(lost);
+    }
     let activity = last
         .drawn
         .activity
@@ -58,14 +80,9 @@ pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
         .find(|scene| scene.id == activity.index())
         .and_then(|scene| (scene.loose)(&Body::of(&last.pose), &last.pose, last.clock));
     Some(Lost {
-        activity,
-        clock: last.clock,
-        facing: last.facing,
-        gaze: last.gaze,
-        at,
+        activity: Some(activity),
         from,
-        pos: Vec2::new(last.x, last.y),
-        kept,
+        ..lost
     })
 }
 
@@ -80,12 +97,15 @@ pub(super) fn gone(lost: &Lost, p: &Pet) -> bool {
 /// Draws the props that are on their way behind the pet, on an empty canvas and
 /// at full size, and tells how large they are by now.
 pub(crate) fn tucked(p: &Pet, canvas: &mut Canvas) -> Option<f64> {
-    let lost = p.rig.lost.filter(|lost| lost.from.is_none())?;
+    let Some(lost) = p.rig.lost.filter(|lost| lost.from.is_none()) else {
+        return super::scenes::social::tucked(p, canvas);
+    };
     let u = (p.time - lost.at) / TUCK;
     if !(0.0..1.0).contains(&u) {
         return None;
     }
-    let (t, index) = (lost.clock, lost.activity.index());
+    let activity = lost.activity?;
+    let (t, index) = (lost.clock, activity.index());
     if let Some(scene) = SCENES.iter().find(|scene| scene.id == index) {
         let pose = (scene.pose)(t);
         let mut stage = Stage {
@@ -99,8 +119,8 @@ pub(crate) fn tucked(p: &Pet, canvas: &mut Canvas) -> Option<f64> {
             part(&mut stage);
         }
     } else {
-        crate::activities::draw_activity(canvas, lost.activity, t, lost.facing, lost.gaze);
-        let length = lost.activity.duration();
+        crate::activities::draw_activity(canvas, activity, t, lost.facing, lost.gaze);
+        let length = activity.duration();
         crate::pack_actions::draw_foreground(canvas, index, t, lost.facing, length);
     }
     Some(1.0 - 0.9 * ease(u))
@@ -126,16 +146,23 @@ pub(crate) fn fallen(canvas: &mut Canvas, p: &Pet) {
     if lost.over(p.time) {
         return;
     }
-    let Some(scene) = SCENES.iter().find(|s| s.id == lost.activity.index()) else {
-        return;
+    let paint = |brush: &mut Brush<'_>, at: (i32, i32), tipped: bool, alpha: f64| {
+        if let Some(desk) = &lost.desk {
+            desk.paint(brush, at, t, alpha);
+            return;
+        }
+        let id = lost.activity.map(ActivityId::index);
+        if let Some(scene) = SCENES.iter().find(|s| Some(s.id) == id) {
+            (scene.fallen)(brush, at, tipped, alpha);
+        }
     };
     if lost.kept {
         // Hugged on the way up, gone before anybody counts its hands.
         let u = ease(t / TUCK);
-        let mut brush = Brush::new(canvas, facing(p) < 0.0);
+        let mut brush = Brush::new(canvas, lost.facing < 0.0);
         let to = |from: i32, to: f64| px(f64::from(from) + (to - f64::from(from)) * u);
         let at = (to(x, FEET_X - 9.0), to(y, FEET_Y - 38.0));
-        (scene.fallen)(&mut brush, at, false, 1.0 - u * u);
+        paint(&mut brush, at, false, 1.0 - u * u);
         return;
     }
     let k = scale(p);
@@ -149,5 +176,5 @@ pub(crate) fn fallen(canvas: &mut Canvas, p: &Pet) {
         GROUND - 16 - px(height) + px(away.y),
     );
     let alpha = 1.0 - ease((t - LIE + FADE) / FADE);
-    (scene.fallen)(&mut brush, at, tipped, alpha);
+    paint(&mut brush, at, tipped, alpha);
 }

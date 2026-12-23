@@ -88,13 +88,10 @@ const ACT: Tracks = Tracks {
 const FALL: &[Key] = &[(0.02, -230.0, Both), (0.38, 0.0, In), (0.46, -7.0, Out),
     (0.54, 0.0, In), (6.1, 0.0, Both), (6.18, 5.0, Out), (6.42, -230.0, In)];
 #[rustfmt::skip]
-const TUG: &[Key] = &[(1.86, 0.0, Both), (2.0, 1.0, Out), (2.6, 1.0, Both), (3.18, 1.0, Both),
-    (3.24, 0.0, Both), (3.36, 1.0, Out), (3.5, 0.0, Both)];
-#[rustfmt::skip]
-const GAIT: &[Key] = &[(1.1, 0.0, Both), (1.18, 1.0, Both), (1.76, 1.0, Both),
-    (1.84, 0.0, Both), (3.02, 0.0, Both), (3.06, 1.0, Both), (3.18, 1.0, Both),
-    (3.24, 0.0, Both), (4.72, 0.0, Both), (4.8, 1.0, Both), (5.02, 1.0, Both),
-    (5.12, 0.0, Both), (6.24, 0.0, Both), (6.32, 1.0, Both), (6.86, 1.0, Both), (6.94, 0.0, Both)];
+const TUG: &[Key] = &[(1.86, 0.0, Both), (2.0, 1.0, Out), (2.6, 1.0, Both), (3.3, 1.0, Both),
+    (3.5, 0.0, Both)];
+/// From here on it stands on the cord.
+const STANDS: f64 = 1.82;
 /// The foot leaves the cord; the plug is in.
 const FREE: f64 = 4.4;
 const PLUGGED: f64 = 5.14;
@@ -120,7 +117,14 @@ const PLASTIC: Colors = &[(b'K', 0xF0803C), (b'L', 0xFFD0A0), (b'S', 0x5D6A80)];
 
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
-    act.gait = sample(t, GAIT);
+    act.steps(&[
+        (1.1, 1.82),
+        (1.86, 2.03),
+        (2.6, 3.02),
+        (3.02, 3.26),
+        (4.7, 5.09),
+        (6.25, 6.92),
+    ]);
     // Thrown back by its own pull.
     act.hop(&[(3.26, 3.44, 5.0)]);
     if (1.95..2.6).contains(&t) {
@@ -139,6 +143,13 @@ fn pose(t: f64) -> Pose {
             (5.42, 0.0, Both),
         ],
     );
+    if (STANDS..3.44).contains(&t) {
+        // The hind feet stay where they are, on the cord, until the hop.
+        let there = 12.0 - 8.0 * part(t, 3.26, 3.44);
+        for foot in &mut act.walk[..2] {
+            *foot = Vec2::new(there - act.x, 0.0);
+        }
+    }
     act.touch(1, Vec2::new(SOCKET - 41.0, FLOOR - 39.0), reach);
     act.pose()
 }
@@ -219,8 +230,10 @@ fn cord(stage: &mut Stage<'_, '_>) {
     // Under the sole of the second foot.
     let foot = 130.0 + stage.pose.feet[1].x;
     let (tail, tight) = (at.x - 16.0, sample(t, TUG));
+    let (side, low) = (f64::from(stage.body.right()), stage.head().y + 25.0);
     let b = &mut *stage.brush;
-    let stood_on = (1.32..FREE).contains(&t);
+    // The foot gets hold of it and lets it go, neither at once.
+    let stood_on = part(t, 1.14, 1.4) * (1.0 - part(t, FREE - 0.04, FREE + 0.12));
     let wave = if t > FREE {
         sample(t, &[(FREE + 0.04, 1.0, Both), (5.1, 0.0, Both)])
     } else {
@@ -228,18 +241,15 @@ fn cord(stage: &mut Stage<'_, '_>) {
     };
     for i in 0..=((tail + 2.0) / 2.0).max(0.0) as i32 {
         let x = f64::from(2 * i);
-        let lift = if !stood_on {
+        let free = {
             let v = part(x, tail - 60.0, tail);
             let v = v * v * (3.0 - 2.0 * v);
             let slack = part(x, 0.0, 20.0) * (1.0 - v);
-            let lies = if t > 1.0 {
-                3.0 + 3.0 * (x * 0.1 + 0.6).sin()
-            } else {
-                0.0
-            };
+            let lies = part(t, 0.9, 1.2) * (3.0 + 3.0 * (x * 0.1 + 0.6).sin());
             let rolls = 16.0 * wave * (x * 0.05 - t * 14.0).sin().max(0.0);
             (LIES - at.y) * v + slack * (lies + rolls)
-        } else if x < foot {
+        };
+        let held = if x < foot {
             // Left of the foot it lies slack, right of it is a string.
             (5.0 + 5.0 * (x * 0.11 + 0.6).sin()) * part(foot - x, 0.0, 26.0)
         } else {
@@ -247,6 +257,9 @@ fn cord(stage: &mut Stage<'_, '_>) {
             let hum = 1.3 * tight * (t * 110.0).sin() * (PI * v).sin();
             (LIES - at.y) * v.powf(1.0 + 1.6 * (1.0 - tight)) + hum
         };
+        let lift = free + (held - free) * stood_on;
+        // Never over the eyes.
+        let lift = if x < side { lift.min(LIES - low) } else { lift };
         b.bar(grid(x), grid(LIES - lift.max(0.0)), 4, 4, CORD);
     }
     let turn = if t < 0.84 {

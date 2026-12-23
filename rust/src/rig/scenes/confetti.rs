@@ -1,8 +1,8 @@
 //! Scene 76, confetti: one pull of the string and the party buries its host.
-use super::cast::{chance, Act, Mood, Tracks};
+use super::cast::{chance, palm, Act, Mood, Tracks};
 use super::paint::{grid, life, Art, Colors};
 use super::{Scene, Stage};
-use crate::rig::draw::{px, Brush};
+use crate::rig::draw::{px, Body, Brush};
 use crate::rig::keys::{part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
@@ -16,7 +16,7 @@ pub(super) const SCENE: Scene = Scene {
     pose,
     holds: |t| [(1.32..1.9).contains(&t), (0.98..3.0).contains(&t)],
     behind: |stage| {
-        if (0.74..0.92).contains(&stage.t) || (3.08..3.2).contains(&stage.t) {
+        if (0.84..0.94).contains(&stage.t) || (3.08..3.2).contains(&stage.t) {
             popper(stage);
         }
     },
@@ -33,7 +33,7 @@ const ACT: Tracks = Tracks {
         (2.12, 1.14, Out), (2.4, 1.0, Both), (3.2, 0.86, Both), (3.32, 1.1, Out),
         (3.6, 1.0, Both), (3.64, 0.84, Both), (3.72, 1.1, Out), (3.96, 1.0, Both),
         (4.0, 0.84, Both), (4.08, 1.1, Out), (4.34, 0.95, Both), (4.46, 1.0, Both),
-        (4.52, 0.75, In), (4.75, 0.92, Both), (5.36, 0.8, Both), (5.42, 1.14, Out),
+        (4.52, 0.75, In), (4.75, 0.8, Both), (5.36, 0.8, Both), (5.42, 1.14, Out),
         (5.6, 1.0, Both), (5.95, 1.0, Both), (6.05, 0.8, Both), (6.1, 1.12, Out),
         (6.3, 1.0, Both)],
     lean: &[(0.7, 0.0, Both), (0.86, -0.07, Both), (1.1, 0.05, Both), (1.3, -0.02, Both),
@@ -185,17 +185,15 @@ fn popper(stage: &mut Stage<'_, '_>) {
         let from = Vec2::new(hand.x - 6.0 * cos, hand.y + 6.0 * sin);
         let to = stage.palm(0);
         stage.brush.line(from, to, 2, 0x8A5C3C);
-        // A toggle at its end, for the fist to close on.
-        stage.brush.bar(to.x - 2.0, to.y - 9.0, 4, 18, 0x8A5C3C);
         stage.face();
     }
-    if let Some(u) = life(t, SHOT, 0.55) {
-        // It came off and flies over the shoulder.
-        let from = Vec2::new(
-            112.0 - 60.0 * u,
-            160.0 - 90.0 * u * (1.0 - u) + 60.0 * u * u,
-        );
-        let angle = 9.0 * u;
+    let u = (t - SHOT) / 0.55;
+    if (0.0..1.0).contains(&u) {
+        // It came off and flies out of the fist over the shoulder.
+        let held = pose(SHOT - 0.01);
+        let held = palm(&Body::of(&held), &held, 0);
+        let from = Vec2::new(held.x - 150.0 * u, held.y - 260.0 * u * (1.0 - u));
+        let angle = 9.0 * u - 0.6;
         let to = Vec2::new(from.x + 16.0 * angle.cos(), from.y + 16.0 * angle.sin());
         if from.y.max(to.y) < FLOOR - 4.0 {
             stage.brush.line(from, to, 2, 0x8A5C3C);
@@ -210,8 +208,17 @@ fn scrap(b: &mut Brush<'_>, x: f64, y: f64, i: usize, t: f64) {
     b.bar(grid(x), grid(y), w, h, PAPER[i % 5]);
 }
 
+/// The mouth of the popper.
+fn mouth(t: f64) -> Vec2 {
+    let pose = pose(t);
+    let hand = palm(&Body::of(&pose), &pose, 1);
+    let angle = sample(t, AIM);
+    Vec2::new(hand.x + 20.0 * angle.cos(), hand.y - 20.0 * angle.sin())
+}
+
 /// The shot: out fast, then the paper drifts down and lies on the floor.
 fn shot(b: &mut Brush<'_>, t: f64) {
+    let from = mouth(SHOT + 0.03);
     for i in 0..64 {
         let angle = 1.3 + 1.5 * (chance(i, 0) - 0.5);
         let speed = 85.0 + 115.0 * chance(i, 1);
@@ -221,8 +228,8 @@ fn shot(b: &mut Brush<'_>, t: f64) {
         }
         let far = speed * (1.0 - (-3.2 * u).exp());
         let sway = 6.0 * (u * 5.0 + i as f64).sin() * u.min(1.0);
-        let x = 176.0 + far * angle.cos() - 24.0 * u * (chance(i, 2) - 0.2) + sway;
-        let y = 140.0 - 0.95 * far * angle.sin() + 34.0 * u * u * (0.8 + 0.5 * chance(i, 3));
+        let x = from.x + far * angle.cos() - 24.0 * u * (chance(i, 2) - 0.2) + sway;
+        let y = from.y - 0.95 * far * angle.sin() + 34.0 * u * u * (0.8 + 0.5 * chance(i, 3));
         if y < FLOOR - 6.0 {
             scrap(b, x, y, i, t);
         } else if t < 5.3 + 0.6 * chance(i, 8) {
@@ -230,7 +237,8 @@ fn shot(b: &mut Brush<'_>, t: f64) {
         }
     }
     if t < SHOT + 0.12 {
-        b.burst(182.0, 142.0, 26.0, 8.0, [0xF2A93B, 0xFFE07A, 0xFFF6CF]);
+        let at = mouth(t);
+        b.burst(at.x, at.y, 26.0, 8.0, [0xF2A93B, 0xFFE07A, 0xFFF6CF]);
     }
     // Two streamers unroll.
     if let Some(q) = life(t, 1.98, 1.5) {
@@ -238,8 +246,8 @@ fn shot(b: &mut Brush<'_>, t: f64) {
             let gone = ((q - 0.5) * 2.0).clamp(0.0, 1.0);
             for j in (0..26).map(f64::from).filter(|j| j / 26.0 >= gone) {
                 let f = (q * 3.2).min(1.0) * j / 26.0;
-                let x = 180.0 + wide * f + 5.0 * (j * 0.9 + t * 7.0).sin();
-                let y = 140.0 - tall * f * (1.5 - f * 0.6) + 95.0 * q * q * (0.4 + f);
+                let x = from.x + wide * f + 5.0 * (j * 0.9 + t * 7.0).sin();
+                let y = from.y - tall * f * (1.5 - f * 0.6) + 95.0 * q * q * (0.4 + f);
                 b.bar(grid(x), grid(y), 4, 4, color);
             }
         }
@@ -280,11 +288,16 @@ fn window(stage: &mut Stage<'_, '_>) {
 
 fn front(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    if (0.92..=3.08).contains(&t) {
+    if (0.94..=3.08).contains(&t) {
         popper(stage);
         stage.arm(1);
         if px(stage.pose.over[0]) > 0 {
             stage.arm(0);
+        }
+        if (1.2..SHOT).contains(&t) {
+            // The toggle at the end of the string, in the fist.
+            let to = stage.palm(0);
+            stage.brush.bar(to.x - 2.0, to.y - 9.0, 4, 18, 0x8A5C3C);
         }
     }
     if t > SHOT {
@@ -307,6 +320,13 @@ fn front(stage: &mut Stage<'_, '_>) {
         );
         let head = stage.head();
         let y = head.y + 4.0 + sample(t, HAT) - fly;
+        let y = if t < BURST {
+            y
+        } else {
+            // Down from the top of the heap, which is gone.
+            let k = part(t, BURST, BURST + 0.12);
+            (FLOOR - 48.0) * (1.0 - k) + y * k
+        };
         let art = Art::new(&CONE, STRIPES).row(13.0).turn(-slant);
         stage.brush.art(head.x, y, &art);
     }
@@ -342,11 +362,13 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     let b = &mut *stage.brush;
     for i in 0..70 {
-        if let Some(u) = life(t, BURST, 0.55 + 0.35 * chance(i, 1)) {
+        let u = t - BURST;
+        if u > 0.0 {
+            // Up, and down to the floor.
             let angle = PI * chance(i, 0);
             let speed = 70.0 + 70.0 * chance(i, 2);
             let y =
-                186.0 - 1.1 * speed * u * angle.sin() + 78.0 * u * u + 16.0 * (chance(i, 3) - 0.5);
+                186.0 - 1.7 * speed * u * angle.sin() + 230.0 * u * u + 16.0 * (chance(i, 3) - 0.5);
             if y < FLOOR - 6.0 {
                 let x = CENTER + (40.0 + 1.35 * speed * u) * angle.cos();
                 scrap(b, x, y, i, t);

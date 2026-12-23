@@ -10,6 +10,8 @@ mod barbell;
 mod blocks;
 mod book;
 mod bulb;
+#[path = "calm/mod.rs"]
+pub(super) mod calm;
 #[allow(dead_code)]
 mod cast;
 mod check;
@@ -47,6 +49,8 @@ mod scales;
 mod servers;
 mod shield;
 mod sleep;
+#[path = "social/mod.rs"]
+pub(super) mod social;
 mod talk;
 mod tangle;
 #[cfg(test)]

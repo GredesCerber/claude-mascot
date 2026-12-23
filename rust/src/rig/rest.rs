@@ -25,9 +25,12 @@ const RISE: f64 = 0.55;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rest {
     /// Depth of the hip in the last picture.
-    depth: f64,
+    pub(super) depth: f64,
     /// The eyes have to open first.
-    drowsy: bool,
+    pub(super) drowsy: bool,
+    /// The state's clock when it began, if not with the state: a pet that has
+    /// come over a rim is idle for a while before it gets up.
+    pub(super) late: f64,
 }
 
 /// States that stay down.
@@ -38,7 +41,8 @@ pub(super) fn rests(state: State) -> bool {
 impl Rest {
     pub fn after(last: &Shown, old: Option<Self>, next: State, held: bool) -> Self {
         let state = last.drawn.state;
-        let rising = old.is_some_and(|rest| rest.depth > 0.0 && last.clock < 2.0 * RISE);
+        let clock = last.clock - old.map_or(0.0, |rest| rest.late);
+        let rising = last.waking || old.is_some_and(|rest| rest.depth > 0.0 && clock < 2.0 * RISE);
         let ground = !last.drawn.held && !super::airborne(state) && state != State::Climb;
         // Some climbs end on the backside.
         let low = !held
@@ -52,7 +56,8 @@ impl Rest {
             },
             drowsy: low
                 && (state == State::Sleep && last.pose.open < 0.5
-                    || rising && old.is_some_and(|rest| rest.drowsy) && last.clock < 0.4),
+                    || rising && old.is_some_and(|rest| rest.drowsy) && clock < 0.4),
+            late: 0.0,
         }
     }
 }
@@ -65,7 +70,7 @@ fn on_a_rim(p: &Pet) -> bool {
 /// Clock of a rest and the depth it started from.
 fn since(p: &Pet) -> (f64, f64, bool) {
     match p.rig.rest {
-        Some(rest) => (p.state_time, rest.depth, rest.drowsy),
+        Some(rest) => (p.state_time - rest.late, rest.depth, rest.drowsy),
         None => (p.state_time + 10.0, SEAT, false),
     }
 }
@@ -337,7 +342,7 @@ pub(super) fn get_up(p: &Pet, pose: &mut Pose) {
         (false, true) => 1.6,
         (false, false) => 1.0,
     };
-    let t = p.state_time / pace;
+    let t = (p.state_time - rest.late) / pace;
     if t >= 2.0 * RISE {
         return;
     }

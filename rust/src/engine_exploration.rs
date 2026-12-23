@@ -84,7 +84,7 @@ impl Pet {
             State::Approach | State::Crouch | State::LookAround
         ) {
             self.set_state(State::Idle, 0.0);
-        } else if self.state == State::Climb {
+        } else if self.state == State::Climb && self.climb_finish().is_none() {
             self.surface = None;
             self.surface_id = None;
             self.surface_prev = None;
@@ -97,6 +97,10 @@ impl Pet {
         self.exploration_route = None;
         self.target = None;
         self.explore_cooldown = self.explore_cooldown.max(3.0);
+        if self.climb_finish().is_some() {
+            // Half over the rim it goes on by itself.
+            return;
+        }
         if matches!(
             self.state,
             State::Approach | State::Crouch | State::Climb | State::Ledge | State::LookAround
@@ -682,6 +686,18 @@ impl Pet {
                     self.abort_exploration(world);
                     return false;
                 }
+                if self.corner_rollover {
+                    // The same way over the rim as for any other climb. The
+                    // route has nothing left to do once the pet stands on top.
+                    if self.rolled_over() {
+                        self.target = None;
+                        self.arrive_from_route();
+                    } else {
+                        route.phase = Phase::Rollover(plan);
+                        self.exploration_route = Some(route);
+                    }
+                    return false;
+                }
                 let x = if let Some(fraction) = plan.face_fraction {
                     rect.x + rect.w * fraction
                 } else if plan.side < 0.0 {
@@ -689,15 +705,8 @@ impl Pet {
                 } else {
                     rect.right() - BODY_HALF_WIDTH * scale - 1.0
                 };
-                // Keep the outward-facing hand braced until the root crosses the rim.
-                let edge = if plan.side < 0. { rect.x } else { rect.right() };
-                if self.corner_rollover && (self.pos.x - edge) * plan.side >= -10. * scale {
-                    self.pos.x -= plan.side * WALK_SPEED * dt;
-                    self.vel = Vec2::default();
-                } else {
-                    self.set_state(State::Approach, 0.0);
-                    self.walk_route_toward(x, dt);
-                }
+                self.set_state(State::Approach, 0.0);
+                self.walk_route_toward(x, dt);
                 if (self.pos.x - x).abs() < 0.1 {
                     self.vel = Vec2::default();
                     self.target = None;
@@ -917,7 +926,7 @@ fn scene_hash(world: &World) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{Command, Skin};
+    use crate::engine::{Command, Skin, GRIP};
     use crate::WindowInfo;
     const DT: f64 = 1.0 / 240.0;
     fn window(id: usize, rect: Rect) -> WindowInfo {
@@ -1186,8 +1195,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn life_cycle_roams_rests_naps_and_roams_again() {
+    // Measured over seeds 1 to 1600 at eb5f446, before the engine followed the
+    // finish of a climb: home after 957 s on average, 82.4% within the 1600 s
+    // that this test always allowed, the last after 6718 s; off again 19 s
+    // after the nap, 95.3% within the 60 s allowed, the last after 143 s.
+    const LONGEST_TRIP: f64 = 10_000.;
+    const LONGEST_STAY: f64 = 300.;
+
+    /// What is wrong with a pet whose round trip must not count.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Flaw {
+        None,
+        NeverComesHome,
+        NeverNaps,
+        NeverLeavesAgain,
+    }
+
+    /// From its perch down to the floor and home again, a nap, and off once
+    /// more. Seconds until it was home and until it had enough of its perch
+    /// after the nap, or what it did not do.
+    fn round_trip(seed: u64, flaw: Flaw) -> Result<(f64, f64), String> {
+        let must = |done: bool, what: &str, p: &Pet| {
+            let at = format!("{what}; pet {seed} is {:?} at {:?}", p.state, p.pos);
+            done.then_some(()).ok_or(at)
+        };
         // No direct route or state assignments: the window, inputs and
         // frame clock stand in for the desktop host.
         let mut w = World {
@@ -1197,7 +1228,7 @@ mod tests {
             ..World::default()
         };
         let dt = 1. / 60.;
-        let mut p = Pet::new(19, Skin::Claude, Vec2::new(520., 390.));
+        let mut p = Pet::new(seed, Skin::Claude, Vec2::new(520., 390.));
         p.auto_reactions = false;
         for _ in 0..60 {
             p.update(dt, &w);
@@ -1205,73 +1236,91 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(p.surface_id, Some(77));
+        must(p.surface_id == Some(77), "did not land on the window", &p)?;
         p.command(Command::Sit, &w);
-        assert!(p.favorite_perch.is_some());
+        must(p.favorite_perch.is_some(), "has no perch", &p)?;
         p.command(Command::Wander, &w);
         let mut walked_on_floor = false;
         let mut went_home = false;
-        // Scenes of up to eight seconds on the way take their time.
-        for _ in 0..96_000 {
+        while !went_home && p.time < LONGEST_TRIP {
+            if flaw == Flaw::NeverComesHome {
+                p.favorite_perch = None;
+            }
             let before = p.pos;
             p.update(dt, &w);
             walked_on_floor |= matches!(p.state, State::Walk | State::Run)
                 && (p.pos.y - 1000.).abs() < 0.01
                 && (p.pos.x - before.x).abs() > 0.1;
-            if walked_on_floor
+            went_home = walked_on_floor
                 && p.state == State::Sit
                 && p.state_duration == FAVORITE_REST
-                && p.surface_id == Some(77)
-            {
-                went_home = true;
-                break;
-            }
+                && p.surface_id == Some(77);
         }
-        assert!(
-            walked_on_floor && went_home,
-            "pet should make a round trip; last state {:?} at {:?}",
-            p.state,
-            p.pos
-        );
+        must(walked_on_floor, "never roamed", &p)?;
+        must(went_home, "never came home", &p)?;
         let returned_at = p.time;
         let rest_point = p.pos;
         for _ in 0..20 {
             p.update(dt, &w);
-            assert_eq!(p.state, State::Sit);
-            assert_eq!(p.pos, rest_point);
+            let rests = p.state == State::Sit && p.pos == rest_point;
+            must(rests, "did not rest", &p)?;
         }
         w.idle_seconds = 61.;
+        if flaw == Flaw::NeverNaps {
+            w.idle_seconds = 0.;
+        }
         for _ in 0..150 {
             p.update(dt, &w);
-            assert_eq!(p.state, State::Sleep);
-            assert_eq!(p.pos, rest_point);
+            let naps = p.state == State::Sleep && p.pos == rest_point;
+            must(naps, "did not nap", &p)?;
         }
         w.idle_seconds = 0.;
         for _ in 0..45 {
             p.update(dt, &w);
-            assert_eq!(p.state, State::Stretch);
-            assert_eq!(p.pos, rest_point);
+            let wakes = p.state == State::Stretch && p.pos == rest_point;
+            must(wakes, "did not wake with a stretch", &p)?;
+        }
+        if flaw == Flaw::NeverLeavesAgain {
+            (p.frequencies.wandering, p.frequencies.exploration) = (0, 0);
         }
         let mut left_rest = false;
-        let mut stretched_again = false;
-        for _ in 0..3600 {
+        let woke_at = p.time;
+        while !left_rest && p.time < woke_at + LONGEST_STAY {
             p.update(dt, &w);
-            if p.state == State::Stretch && p.state_time < dt {
-                stretched_again = true;
-            }
-            if matches!(p.state, State::Walk | State::Run | State::Approach)
-                && (p.pos.x - rest_point.x).abs() > 1.
-            {
-                left_rest = true;
-                break;
+            // Any other stretch is a gesture it may make whenever it is idle.
+            let again = p.state == State::Stretch && p.state_time < dt && p.wake_stretch;
+            must(!again, "woke twice", &p)?;
+            left_rest = matches!(p.state, State::Walk | State::Run | State::Approach)
+                && (p.pos.x - rest_point.x).abs() > 1.;
+        }
+        must(left_rest, "never roamed again", &p)?;
+        Ok((returned_at, p.time - woke_at))
+    }
+
+    #[test]
+    fn life_cycle_roams_rests_naps_and_roams_again() {
+        // When they come home is up to their dice, so one seed says little.
+        // Each of them has to do it all, and as many in time as before: with
+        // the measured shares 1 choice of 24 seeds in 700 would fail.
+        let trips: Vec<_> = (1..=24).map(|n| round_trip(n, Flaw::None)).collect();
+        let trips: Vec<(f64, f64)> = trips.into_iter().collect::<Result<_, _>>().unwrap();
+        let home = trips.iter().filter(|trip| trip.0 <= 1600.).count();
+        let off = trips.iter().filter(|trip| trip.1 <= 60.).count();
+        assert!(home >= 14 && off >= 18, "{home} {off}: {trips:?}");
+    }
+
+    #[test]
+    fn the_life_cycle_check_notices_what_a_pet_does_not_do() {
+        for (flaw, what) in [
+            (Flaw::NeverComesHome, "never came home"),
+            (Flaw::NeverNaps, "did not nap"),
+            (Flaw::NeverLeavesAgain, "never roamed again"),
+        ] {
+            for seed in 1..=2 {
+                let error = round_trip(seed, flaw).unwrap_err();
+                assert!(error.starts_with(what), "{error}");
             }
         }
-        assert!(left_rest);
-        assert!(!stretched_again);
-        eprintln!(
-            "floor roam -> perch 77 at ({:.1}, {:.1}) after {:.1}s -> sleep -> wake stretch -> {:?} at ({:.1}, {:.1}) after {:.1}s (simulation)",
-            rest_point.x, rest_point.y, returned_at, p.state, p.pos.x, p.pos.y, p.time,
-        );
     }
 
     #[test]
@@ -1410,15 +1459,15 @@ mod tests {
             assert_eq!(p.vel, Vec2::default());
         }
     }
-    #[test]
-    fn clearing_route_mid_ledge_preserves_walking_speed() {
-        for (seed, start, edge, side) in [
+    /// Pets on a route up either side of a window, with the edge and the side.
+    fn side_routes(w: &World) -> Vec<(Pet, f64, f64)> {
+        [
             (7, 1350., 1250., 1.),
             (11, 1350., 1250., 1.),
             (11, 400., 600., -1.),
-        ] {
-            let mut w = world();
-            w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+        ]
+        .into_iter()
+        .map(|(seed, start, edge, side)| {
             let mut p = Pet::new(seed, Skin::Claude, Vec2::new(start, 1000.));
             p.state = State::Idle;
             let plan = ClimbPlan {
@@ -1428,68 +1477,100 @@ mod tests {
                 hop: 0.,
                 face_fraction: None,
             };
-            assert!(p.begin_climb_route(plan, &w));
-            for _ in 0..4000 {
-                p.update(DT, &w);
-                if p.state == State::Ledge && p.state_time > 0.35 {
-                    break;
+            assert!(p.begin_climb_route(plan, w));
+            (p, edge, side)
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_route_cleared_or_aborted_mid_finish_ends_in_the_same_place() {
+        let mut w = world();
+        w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+        for after in [0.0, 0.1, 0.2, 0.35, 0.5, 1.0] {
+            for (start, edge, side) in side_routes(&w) {
+                for way in 0..4 {
+                    let mut p = start.clone();
+                    p.show_variant(Some(way));
+                    while p.climb_finish().is_none_or(|f| p.time - f.at < after) {
+                        p.update(DT, &w);
+                        if p.state == State::Idle {
+                            break;
+                        }
+                    }
+                    if p.state == State::Idle {
+                        continue; // This way was over before.
+                    }
+                    let (mut cleared, mut aborted) = (p.clone(), p.clone());
+                    cleared.clear_exploration();
+                    // Turned off in the settings.
+                    aborted.auto_activities = false;
+                    while p.state != State::Idle {
+                        for p in [&mut p, &mut cleared, &mut aborted] {
+                            p.update(DT, &w);
+                        }
+                        assert!(cleared.exploration_route.is_none());
+                        assert!(aborted.exploration_route.is_none());
+                        assert_eq!((p.pos, p.state), (cleared.pos, cleared.state));
+                        assert_eq!((p.pos, p.state), (aborted.pos, aborted.state));
+                    }
+                    assert_eq!(p.pos.y, 690.);
+                    assert!((p.pos.x - edge + side * BODY_HALF_WIDTH).abs() < 1e-6);
                 }
             }
-            assert_eq!(p.state, State::Ledge);
-            assert!((p.pos.x - edge) * side > 0.);
-            p.clear_exploration();
-            for _ in 0..300 {
-                let x = p.pos.x;
-                p.update(DT, &w);
-                assert!((p.pos.x - x).abs() <= WALK_SPEED * DT + 1e-6);
-                if p.state != State::Ledge {
-                    break;
-                }
-            }
-            assert_eq!(p.state, State::Idle);
-            assert!((p.pos.x - edge) * side < 0.);
         }
     }
 
     #[test]
-    fn exploration_grips_until_inside_either_rim() {
-        for (seed, start, edge, side) in [
-            (7, 1350., 1250., 1.),
-            (11, 1350., 1250., 1.),
-            (11, 400., 600., -1.),
-        ] {
-            let mut w = world();
-            w.windows[0].rect = Rect::new(600., 690., 650., 310.);
-            let mut p = Pet::new(seed, Skin::Claude, Vec2::new(start, 1000.));
-            p.state = State::Idle;
-            let plan = ClimbPlan {
-                window_id: 77,
-                side,
-                approach_x: edge + side * BODY_HALF_WIDTH,
-                hop: 0.,
-                face_fraction: None,
-            };
-            assert!(p.begin_climb_route(plan, &w));
-            let mut pose_x = p.pos.x;
+    fn a_route_goes_over_either_rim_in_one_movement_and_ends_on_top() {
+        let mut w = world();
+        w.windows[0].rect = Rect::new(600., 690., 650., 310.);
+        for (mut p, edge, side) in side_routes(&w) {
+            let mut states = vec![p.state];
             let mut held = false;
-            for tick in 1..=4000 {
+            for _ in 0..4000 {
                 p.update(DT, &w);
-                assert!((p.pos.x - pose_x).abs() < 35.);
-                if tick % 20 == 0 {
-                    pose_x = p.pos.x;
+                if states.last() != Some(&p.state) {
+                    states.push(p.state);
                 }
-                if p.pos.y == 690. && (p.pos.x - edge) * side >= 0. {
-                    assert_eq!(p.state, State::Ledge);
-                    assert_eq!(p.facing, side);
+                let inside = (edge - p.pos.x) * side;
+                if p.state == State::Ledge {
+                    assert_eq!((p.pos.y, p.facing), (690., side));
                     assert!(p.corner_grip().is_some());
-                    held = true;
+                    held |= inside <= 0.;
+                    // Until it stands there, the route owns the pet.
+                    let on_top = (inside - BODY_HALF_WIDTH).abs() < 1e-6;
+                    assert!(on_top || p.exploration_route.is_some());
                 }
-                if held && p.state == State::Approach {
+                if p.state == State::Idle {
                     break;
                 }
             }
-            assert!(held && p.state == State::Approach);
-            assert!((p.pos.x - edge) * side < 0.);
+            assert!(held && p.exploration_route.is_none() && p.target.is_none());
+            assert_eq!(
+                states,
+                [State::Approach, State::Climb, State::Ledge, State::Idle]
+            );
+            // After the flourish it turns to the window it came for; a pet
+            // that was sent up by hand has nothing to look for there.
+            assert_eq!(p.facing, side);
+            let mut sent = p.clone();
+            sent.turn_inwards_at = None;
+            let mut decided = p.clone();
+            decided.turn_inwards();
+            assert_eq!(decided.facing, -side);
+            let (at, until) = (p.pos, p.turn_inwards_at.unwrap());
+            while p.time < until + 0.1 {
+                for p in [&mut p, &mut sent] {
+                    p.behavior_manual_lock = 1.0;
+                    p.update(DT, &w);
+                    assert_eq!((p.state, p.pos), (State::Idle, at));
+                }
+                let turned = p.time >= until;
+                assert_eq!(p.facing, if turned { -side } else { side });
+                assert_eq!(sent.facing, side);
+            }
+            assert!(p.turn_inwards_at.is_none());
         }
     }
     #[test]
@@ -1513,13 +1594,19 @@ mod tests {
             for _ in 0..6000 {
                 let old = p.pos;
                 p.update(DT, &w);
+                // Over the rim it is as quick as its picture, but on the way.
+                let finish = p.climb_finish().map(|f| f.pace());
+                let (across, up) = finish.map_or((WALK_SPEED, 65.0), |pace| {
+                    let across = 1.5 * 48.0 * scale / (pace.land - pace.up);
+                    (across, 1.5 * GRIP * scale / (pace.up - pace.hold))
+                });
                 assert!(
-                    (p.pos.x - old.x).abs() <= WALK_SPEED * DT + 1e-6,
+                    (p.pos.x - old.x).abs() <= across * DT + 1e-6,
                     "horizontal teleport at {scale}: {:?}",
                     p.state
                 );
                 assert!(
-                    (p.pos.y - old.y).abs() <= 65.0 * DT + 1e-6,
+                    (p.pos.y - old.y).abs() <= up * DT + 1e-6,
                     "vertical teleport at {scale}: {:?}",
                     p.state
                 );

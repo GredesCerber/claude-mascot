@@ -90,7 +90,7 @@ const FACE: &[Key] = &[(1.3, 1.0, Both), (1.62, 0.5, Both), (1.75, 1.0, Both),
 #[rustfmt::skip]
 const BEND: &[Key] = &[(1.2, 0.0, Both), (1.26, 9.0, Out), (1.7, 0.0, Ring), (4.82, 0.0, Both),
     (4.88, -5.0, Out), (4.98, 0.0, Both), (5.04, -5.0, Out), (5.2, 0.0, Both),
-    (5.42, 0.0, Both), (5.52, 14.0, Out), (5.58, 0.0, Both)];
+    (5.42, 0.0, Both), (5.52, -14.0, Out), (5.58, 0.0, Both)];
 #[rustfmt::skip]
 const UP: &[Key] = &[(5.55, 0.0, Both), (5.85, 260.0, In)];
 
@@ -116,15 +116,7 @@ const LAMP: u32 = 0xF6C24A;
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.step = 9.0;
-    act.gait = sample(
-        t,
-        &[
-            (1.35, 0.0, Both),
-            (1.45, 1.0, Both),
-            (3.70, 1.0, Both),
-            (3.80, 0.0, Both),
-        ],
-    );
+    act.steps(&[(1.38, 1.56), (1.65, 2.0), (2.85, 3.43)]);
     if (1.98..2.75).contains(&t) || (3.46..3.72).contains(&t) {
         // Does not breathe.
         act.breath = 0.0;
@@ -194,7 +186,7 @@ fn hood(stage: &mut Stage<'_, '_>) {
                 f64::from(left) - 2.0 - 2.0 * j * (1.0 - 0.25 * k) - lag * j * 0.6,
                 f64::from(top + 5 + body.tilt(left)) + (4.0 + 9.0 * k) * f + wave
                     - lag.abs() * j * 0.5,
-                3,
+                3 + px(lag.abs() * 0.6),
                 4,
                 color,
             );
@@ -251,7 +243,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         let u = part(t, 0.4, 0.5);
         let x = hand.x + 6.0 + (150.0 - hand.x) * u;
         let y = hand.y - 5.0 + (FLOOR - 4.0 - hand.y) * u * u;
-        stage.brush.disc(x, y, 5.0, NAVY);
+        stage.brush.disc(x, y, 1.0 + 4.0 * part(t, 0.2, 0.28), NAVY);
         stage.brush.bar(x - 2.0, y - 3.0, 2, 2, NAVY_LIGHT);
     }
     let b = &mut *stage.brush;
@@ -261,7 +253,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         (3.82, CENTER - 4.0, 0.8),
         (4.2, CENTER + BACK, 0.6),
         (5.9, CENTER + BACK, 0.6),
-        (5.96, CENTER, 0.8),
+        (5.88, CENTER, 0.88),
     ] {
         let u = (t - from) / length;
         let cloud = Puff {
@@ -299,6 +291,6 @@ fn front(stage: &mut Stage<'_, '_>) {
     b.bang(CAMERA, 142.0, caught, ALARM);
     if t < 5.8 {
         let scared = sample(t, &[(5.40, 0.0, Both), (5.46, 1.3, Out)]);
-        b.bang(CAMERA + 6.0, 138.0 - sample(t, UP), scared, ALARM);
+        b.bang(CAMERA - 6.0, 138.0 - sample(t, UP), scared, ALARM);
     }
 }

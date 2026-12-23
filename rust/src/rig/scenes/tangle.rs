@@ -157,7 +157,7 @@ fn ball(b: &mut Brush<'_>, head: Vec2, t: f64) -> Option<Vec2> {
     if (3.3..3.9).contains(&t) {
         at.y += (1.6 * (t * 80.0).sin()).round();
     }
-    let r = 9.0 + 24.0 * n;
+    let r = 9.0 * part(n, 0.0, 0.14) + 24.0 * n;
     let spin: f64 = PULLS
         .iter()
         .map(|&a| 1.6 * Out.at(part(t, a, a + 0.22)))
@@ -180,10 +180,10 @@ fn ball(b: &mut Brush<'_>, head: Vec2, t: f64) -> Option<Vec2> {
     Some(Vec2::new(at.x + r * 0.9 - 4.0, at.y + 4.0))
 }
 
-/// A thread that sags between two points.
-fn thread(b: &mut Brush<'_>, from: Vec2, to: Vec2) {
+/// The part of a thread that sags between two points.
+fn thread(b: &mut Brush<'_>, from: Vec2, to: Vec2, part: (f64, f64)) {
     let at = |i: i32| {
-        let u = f64::from(i) / 16.0;
+        let u = part.0 + (part.1 - part.0) * f64::from(i) / 16.0;
         Vec2::new(
             from.x + (to.x - from.x) * u,
             from.y + (to.y - from.y) * u * u,
@@ -236,6 +236,13 @@ fn point(b: &mut Brush<'_>, head: Vec2, t: f64) {
             }
         }
     }
+    if (6.12..6.6).contains(&t) {
+        // From the floor it hops on, out of the picture.
+        let v = t - 6.12;
+        let (x, y) = (x - 62.0 - 200.0 * v, 204.0 - 14.0 * (v * 20.0).sin().abs());
+        b.bar(x, y, 12, 12, GOLD[0]);
+        b.bar(x, y, 4, 4, GOLD[1]);
+    }
     if (5.66..6.12).contains(&t) {
         // And the dot bounces off the head.
         let v = (t - 5.66) / 0.46;
@@ -252,10 +259,12 @@ fn front(stage: &mut Stage<'_, '_>) {
         heap(b, t);
         let top = Vec2::new(PLACE.x, PLACE.y - 25.0 * sample(t, HEAP).min(0.9));
         if t < 4.05 {
-            thread(b, hand, top);
-        } else if (5.86..6.2).contains(&t) {
-            // Reeled off to where thoughts go.
-            thread(b, Vec2::new(300.0, 40.0), top);
+            thread(b, hand, top, (0.0, part(t, 2.0, 2.14)));
+        } else if (5.76..6.34).contains(&t) {
+            // Reeled off to where thoughts go: its end runs up first.
+            let left = 1.0 - Both.at(part(t, 5.76, 5.92));
+            let gone = 1.0 - part(t, 6.2, 6.34);
+            thread(b, Vec2::new(254.0, -8.0), top, (left, gone));
         }
     }
     if let Some(end) = ball(b, head, t) {

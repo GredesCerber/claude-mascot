@@ -1,14 +1,14 @@
 //! Scene 54, book: the scary page is best turned without looking.
 use super::cast::{Act, Mood, Tracks};
-use super::paint::{life, Art, Colors, TINY_HEART};
+use super::paint::{life, pop, Art, Colors, TINY_HEART};
 use super::{Scene, Stage};
 use crate::rig::draw::{px, Brush};
-use crate::rig::keys::{sample, Ease, Key};
+use crate::rig::keys::{part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
 use std::f64::consts::PI;
 
-use Ease::{Both, In, Out, Over, Ring};
+use Ease::{Both, In, Out, Over};
 use Mood::{Dot, Happy, Squeeze};
 
 pub(super) const SCENE: Scene = Scene {
@@ -75,9 +75,10 @@ const ACT: Tracks = Tracks {
 };
 #[rustfmt::skip]
 const MONSTER: &[Key] = &[(2.36, 0.0, Both), (2.5, 1.15, Out), (2.62, 1.0, Both),
-    (4.36, 1.0, Both), (4.5, 0.0, In)];
+    (4.2, 1.0, Both), (4.34, 0.0, In)];
 #[rustfmt::skip]
-const KITTY: &[Key] = &[(4.56, 0.0, Both), (4.8, 1.0, Ring), (5.52, 1.0, Both), (5.66, 0.0, In)];
+const KITTY: &[Key] = &[(4.56, 0.0, Both), (4.68, 1.12, Out), (4.78, 0.95, Both),
+    (4.86, 1.0, Both), (5.52, 1.0, Both), (5.66, 0.0, In)];
 #[rustfmt::skip]
 const OPEN: &[Key] = &[(0.72, 0.0, Both), (0.92, 1.0, Out), (5.58, 1.0, Both), (5.76, 0.0, In)];
 #[rustfmt::skip]
@@ -87,12 +88,17 @@ const GLASSES: &[Key] = &[(0.9, -170.0, Both), (1.12, 0.0, In), (1.18, -5.0, Out
 const TURNS: [(f64, f64); 2] = [(2.12, 2.44), (4.24, 4.6)];
 const LANDS: f64 = 0.62;
 const TAKEN: f64 = 5.76;
+/// Beside the body the book changes from behind it to the front, and back.
+const OUT: f64 = 0.36;
+const IN: f64 = 6.05;
 
 const FLOOR: f64 = 216.0;
 const SPINE: f64 = 214.0;
 const HALF: f64 = 42.0;
 /// Middle of the shut book on the ground.
 const SHUT: Vec2 = Vec2 { x: 192.0, y: FLOOR };
+/// Behind the back, not a corner in sight.
+const HIDDEN: Vec2 = Vec2 { x: 144.0, y: 199.0 };
 const PAGE: [u32; 2] = [0xFFF8E6, 0xDCCFB0];
 const COVER: [u32; 3] = [0x3F6E96, 0x2C5274, 0x6F9CC4];
 const PRINT: u32 = 0xB9AE9E;
@@ -134,6 +140,12 @@ const CAT: [&str; 11] = [
 ];
 const CUTE: Colors = &[(b'Y', 0xF2A93B), (b'K', 0x211A1C), (b'P', 0xEE6C9A)];
 
+/// Where a hand holds the page that it turns.
+fn corner(t: f64, (from, to): (f64, f64)) -> Vec2 {
+    let a = PI * (1.0 - Both.at(part(t, from, to)));
+    Vec2::new(SPINE + 34.0 * a.cos(), FLOOR - 23.0 - 34.0 * a.sin())
+}
+
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.hop(&[(2.44, 2.72, 16.0), (4.52, 4.7, 5.0)]);
@@ -151,17 +163,17 @@ fn pose(t: f64) -> Pose {
         (2.2, 1.0, Both),
         (2.34, 0.0, Both),
     ];
-    act.touch(1, Vec2::new(190.0, 192.0), sample(t, &line));
+    act.touch(1, corner(t, TURNS[0]), sample(t, &line));
     // Behind its back, by feel.
     let feel = [
         (3.8, 0.0, Both),
         (3.94, 0.7, Both),
         (4.0, 0.6, Both),
         (4.1, 1.0, Both),
-        (4.34, 1.0, Both),
+        (4.36, 1.0, Both),
         (4.5, 0.0, Both),
     ];
-    act.touch(1, Vec2::new(184.0, 192.0), sample(t, &feel));
+    act.touch(1, corner(t, TURNS[1]), sample(t, &feel));
     act.back = (2.64..4.62).contains(&t);
     act.fat = sample(
         t,
@@ -193,19 +205,19 @@ fn carried(hand: Vec2, t: f64) -> Vec2 {
     let (hop, from, to) = if t < 1.0 {
         let hop = [
             (0.2, 0.0, Both),
-            (0.36, 1.0, Out),
+            (0.37, 1.0, Both),
             (0.5, 1.0, Both),
             (LANDS, 2.0, In),
         ];
-        (sample(t, &hop), Vec2::new(146.0, 208.0), SHUT)
+        (sample(t, &hop), HIDDEN, SHUT)
     } else {
         let hop = [
             (TAKEN, 0.0, Both),
             (5.94, 1.0, Out),
             (6.04, 1.0, Both),
-            (6.2, 2.0, In),
+            (6.22, 2.0, Both),
         ];
-        (sample(t, &hop), SHUT, Vec2::new(150.0, 208.0))
+        (sample(t, &hop), SHUT, HIDDEN)
     };
     let (a, z, k) = if hop < 1.0 {
         (from, held, hop)
@@ -277,11 +289,11 @@ fn pictures(b: &mut Brush<'_>, t: f64) {
         let art = Art::new(&CAT, CUTE).row(11.0);
         let art = art.size(2.0 * (0.5 + 0.5 * cat.min(1.0)), 2.0 * cat);
         b.art(SPINE + 2.0, FLOOR - 20.0, &art);
-        if t > 4.9 {
-            let k = cat.min(1.0);
+        let k = pop(t, 4.86, 5.62);
+        if k > 0.05 {
             let heart = Art::new(&TINY_HEART, &[(b'X', 0xE5405E)]);
             let y = 142.0 + 2.0 * (t * 5.0).sin();
-            b.art(SPINE + 34.0, y, &heart.size(1.5 * k, 1.5 * k));
+            b.art(SPINE + 34.0, y, &heart.size(2.0 * k, 2.0 * k));
         }
     }
 }
@@ -298,7 +310,7 @@ fn glasses(stage: &mut Stage<'_, '_>) {
         let eye = stage.eye(side);
         Vec2::new(eye.x + 2.5 - half.x, eye.y + 5.0 - half.y + raised)
     });
-    const FRAME: u32 = 0x46608C;
+    const FRAME: u32 = 0x5F84B8;
     let b = &mut *stage.brush;
     for at in lens {
         b.shape(at.x, at.y, 12.0, 0.0, |x, up| {
@@ -313,7 +325,7 @@ fn glasses(stage: &mut Stage<'_, '_>) {
 
 fn behind(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    if (0.2..0.3).contains(&t) || (6.08..6.2).contains(&t) {
+    if (0.2..OUT).contains(&t) || (IN..6.22).contains(&t) {
         let at = carried(stage.palm(1), t);
         shut(stage.brush, at);
     }
@@ -322,7 +334,7 @@ fn behind(stage: &mut Stage<'_, '_>) {
 fn front(stage: &mut Stage<'_, '_>) {
     let (t, head) = (stage.t, stage.head());
     let at = carried(stage.palm(1), t);
-    if (0.3..0.72).contains(&t) || (TAKEN..6.08).contains(&t) {
+    if (OUT..0.72).contains(&t) || (TAKEN..IN).contains(&t) {
         let place = if (LANDS..1.0).contains(&t) { SHUT } else { at };
         shut(stage.brush, place);
         stage.arm(1);

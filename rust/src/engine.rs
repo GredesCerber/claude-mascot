@@ -9,6 +9,10 @@ use std::{collections::VecDeque, time::Instant};
 #[path = "engine_exploration.rs"]
 mod exploration_runtime;
 use exploration_runtime::ExploreRoute;
+#[path = "engine_climb.rs"]
+mod climb_runtime;
+pub(crate) use climb_runtime::{ClimbFinish, FLOURISH, GRIP, PULL, SALTO, VAULT};
+
 #[path = "engine_impact.rs"]
 mod impact_runtime;
 pub use impact_runtime::Knock;
@@ -219,8 +223,15 @@ pub struct Pet {
     pub(crate) climb_face_fraction: f64,
     manual_climb: Option<ManualClimb>,
     climbing_from_below: bool,
-    walking_rollover: bool,
     corner_rollover: bool,
+    /// Over the rim of the climbed window, in one of several ways.
+    climb_finish: Option<ClimbFinish>,
+    /// A route brought the pet up: when it turns to the window it came for.
+    turn_inwards_at: Option<f64>,
+    /// When the climbed window last moved.
+    pub(crate) climb_shaken: Option<f64>,
+    /// Which way the pet does things that can be done in several.
+    pub(crate) cast: crate::rig::Cast,
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
     leapfrog_arc: Option<crate::leapfrog::Arc>,
@@ -237,18 +248,8 @@ pub struct Pet {
     pub(crate) sampled_walk_distance: f64,
     // Last walk pose on a natural stop. Visual-only, never used by physics.
     pub(crate) walk_idle_distance: Option<f64>,
-    // Visual-only (elapsed, duration) of a solo beat interrupted by sitting.
-    pub(crate) sit_from_dance: Option<(f64, f64)>,
     /// Presentation-only: begin the natural wake stretch low, on planted paws.
     pub(crate) wake_stretch: bool,
-    /// Unfinished visual stance after a grounded Chase stop or reversal.
-    pub(crate) chase_plant: Option<crate::render::ChasePlant>,
-    /// Render-only entry shape; no change to the Sleep clock or its cancellation.
-    pub(crate) sleep_origin: Option<crate::render::SleepOrigin>,
-    /// Outgoing seat height and eyelids for drawing only.
-    pub(crate) rest_exit: Option<crate::render::RestExit>,
-    /// Rendering handoff only; an explicit Sit command still acts immediately.
-    pub(crate) sleep_to_sit: Option<crate::render::SleepToSit>,
     /// Pose hand-offs and inertia of the drawing. Never read by the simulation.
     pub(crate) rig: crate::rig::Memory,
     settling_to_sleep: bool,
@@ -411,8 +412,11 @@ impl Pet {
             climb_face_fraction: 0.5,
             manual_climb: None,
             climbing_from_below: false,
-            walking_rollover: false,
             corner_rollover: false,
+            climb_finish: None,
+            turn_inwards_at: None,
+            climb_shaken: None,
+            cast: crate::rig::Cast::default(),
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
@@ -426,12 +430,7 @@ impl Pet {
             walk_distance: 0.0,
             sampled_walk_distance: 0.0,
             walk_idle_distance: None,
-            sit_from_dance: None,
             wake_stretch: false,
-            chase_plant: None,
-            sleep_origin: None,
-            rest_exit: None,
-            sleep_to_sit: None,
             rig: crate::rig::Memory::default(),
             settling_to_sleep: false,
             reaction_scan: 0.0,
@@ -518,10 +517,7 @@ impl Pet {
         let before = gait(self);
         let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
             .then_some((self.walk_distance, self.facing));
-        let chase_before =
-            (dt > 0. && self.state == State::Chase && !self.dragging && self.walk_distance > 1.)
-                .then(|| crate::render::ChaseFootprint::of(self));
-        let (x, y, facing, surface) = (self.pos.x, self.pos.y, self.facing, self.surface_id);
+        let x = self.pos.x;
         let time = self.time;
         self.update_frame(dt, world);
         if self.dragging {
@@ -551,29 +547,6 @@ impl Pet {
             self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
         } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
             self.walk_idle_distance = None;
-        }
-        // Preserve the outgoing painted support, not its movement. Loss
-        // of support, jumps, a competing pose and layout shifts own the sprite.
-        if chase_before.is_some() || self.chase_plant.is_some() {
-            let stable_chase_ground = matches!(self.state, State::Chase | State::Idle)
-                && !self.dragging
-                && self.social.is_none()
-                && self.balance_pose().is_none()
-                && self.surface_id == surface
-                && self.pos.y == y
-                && (self.pos.x - x).abs() <= 400. * dt;
-            if !stable_chase_ground {
-                self.chase_plant = None;
-            } else if let Some(before) =
-                chase_before.filter(|_| self.state == State::Idle || self.facing != facing)
-            {
-                self.chase_plant = Some(before.plant(self.time));
-            } else if self
-                .chase_plant
-                .is_some_and(|plant| !plant.active(self.time))
-            {
-                self.chase_plant = None;
-            }
         }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
@@ -951,7 +924,6 @@ impl Pet {
         self.placement_look = false;
         self.return_nod_started = None;
         self.walk_idle_distance = None;
-        self.chase_plant = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -1403,17 +1375,7 @@ impl Pet {
                     } else {
                         rect.right()
                     };
-                    let time = self.state_time;
-                    // Hold at the rim; accelerate onto the window, then settle
-                    // instead of sliding sideways and snapping to a new pose.
-                    let transfer = corner_ease((time - 0.07) / 0.45);
-                    let next = if self.walking_rollover {
-                        // A cancelled route cannot resume the timed arc at its elapsed time.
-                        let target = edge - self.facing * inset;
-                        self.pos.x + (target - self.pos.x).clamp(-WALK_SPEED * dt, WALK_SPEED * dt)
-                    } else {
-                        edge + self.facing * (half - (half + inset) * transfer)
-                    };
+                    let next = edge + self.facing * (half - (half + inset) * self.rollover_share());
                     if world.windows[i].fullscreen
                         || covered(
                             world,
@@ -1425,13 +1387,15 @@ impl Pet {
                         return;
                     }
                     self.pos.x = next;
-                    if self.walking_rollover && (next - edge) * self.facing > -inset {
-                        return;
-                    }
                 }
                 self.follow_surface(i, world);
             }
-            if self.state_time > self.state_duration.max(0.35) {
+            let least = if self.climb_finish().is_some() {
+                0.0
+            } else {
+                0.35
+            };
+            if self.state_time > self.state_duration.max(least) {
                 self.set_state(State::Idle, 0.0);
             }
             return;
@@ -1748,6 +1712,9 @@ impl Pet {
                 }
             }
         } else if self.state == State::Idle {
+            if self.turn_inwards_at.is_some_and(|at| self.time >= at) {
+                self.turn_inwards();
+            }
             if self.behavior_manual_lock > 0.0
                 || self.behavior_velocity_ttl > 0.0
                 || self.social_motion.is_some()
@@ -1803,6 +1770,7 @@ impl Pet {
                 return;
             }
             if decision_due {
+                self.turn_inwards();
                 if scheduled_decision {
                     self.facing = if self.random() < 0.5 { -1.0 } else { 1.0 };
                 }
@@ -2223,7 +2191,7 @@ impl Pet {
                 self.pos.x += travel;
                 self.pos.y += dy;
                 if travel != 0.0 || dy != 0.0 {
-                    self.rig_shaken();
+                    self.climb_shaken = Some(self.time);
                 }
                 self.surface_prev = Some(current);
                 return;
@@ -2328,11 +2296,7 @@ impl Pet {
         let gap = (self.pos.y - rect.y) / scale;
         let distance = (self.pos.x - edge) * self.facing / scale;
         if self.state == State::Ledge && self.corner_rollover {
-            let open = if self.walking_rollover {
-                corner_ease((BODY_HALF_WIDTH - distance) / (BODY_HALF_WIDTH + 10.))
-            } else {
-                corner_ease((self.state_time - 0.15) / 0.27)
-            };
+            let open = corner_ease((self.state_time - 0.15) / 0.27);
             Some((0., -distance, open))
         } else {
             (self.state == State::Climb
@@ -2408,32 +2372,31 @@ impl Pet {
         } else {
             side + self.facing * BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)
         };
-        let corner = !self.climb_front && !self.has_exploration_route() && !w.is_desktop_icon;
+        let corner = !self.climb_front && !w.is_desktop_icon;
         let scale = self.display_scale.clamp(0.5, 3.0);
-        let above = w.rect.y - world.area_at(self.pos).y;
-        self.rig_room((!w.is_desktop_icon).then_some(above / scale));
         let gap = (self.pos.y - w.rect.y) / scale;
-        let speed = if corner && gap < CORNER_REACH {
-            // Nearly still as the paw takes the load; quicker once pulled
-            // over the wrist. Soften the last few pixels into the rim hold.
-            let catch = corner_ease(1. - (gap - 58.).abs() / 14.);
-            let pull = corner_ease(1. - (gap - 25.).abs() / 27.);
-            let settle = 0.78 + 0.22 * corner_ease(gap / 11.);
-            let local_scale = 1. + (scale - 1.) * corner_ease((CORNER_REACH - gap) / 15.);
-            (65. - 51. * catch + 44. * pull) * settle * local_scale
+        self.surface = Some(i);
+        if let Some(finish) = self.climb_finish() {
+            self.rise_to_rim(finish, w.rect);
         } else {
-            65.
-        };
-        self.pos.y -= speed * dt;
-        if self.pos.y <= w.rect.y {
-            self.pos.y = w.rect.y;
-            self.surface = Some(i);
-            self.set_state(
-                State::Ledge,
-                if corner { CORNER_ROLLOVER_TIME } else { 0.45 },
-            );
-            self.corner_rollover = !self.climb_front && !w.is_desktop_icon;
-            self.walking_rollover = self.corner_rollover && !corner;
+            // A rim below the reach of raised hands is not swung over: there
+            // the pet just steps up, at a speed that fits its size.
+            let low = corner && gap < GRIP;
+            let speed = if low { 65. * scale } else { 65. };
+            self.pos.y -= speed * dt;
+            let past = (GRIP * scale - (self.pos.y - w.rect.y)) / speed;
+            if corner && !low && past > 0.0 {
+                let room = (w.rect.y - world.area_at(self.pos).y) / scale;
+                let finish = self.take_rim(past, room);
+                self.rise_to_rim(finish, w.rect);
+            } else if self.pos.y <= w.rect.y {
+                self.pos.y = w.rect.y;
+                self.set_state(
+                    State::Ledge,
+                    if corner { CORNER_ROLLOVER_TIME } else { 0.45 },
+                );
+                self.corner_rollover = corner;
+            }
         }
         // Hands can grip a window whose bottom is slightly above the floor.
         // Keep the feet at their physical height instead of snapping them up.
@@ -2765,6 +2728,7 @@ impl Pet {
         if self.auto_activity_cooldown <= 0.0
             && self.random_chance(dt * 0.1 * self.activity_intensity.min(100) as f64 / 50.0)
         {
+            self.turn_inwards();
             let id = self.next_activity();
             self.auto_activity_cooldown = 20.0 + self.random() * 15.0;
             self.begin_activity(id);
@@ -2773,6 +2737,7 @@ impl Pet {
         if !self.random_chance(dt * 0.01 * self.activity_intensity.min(100) as f64 / 50.0) {
             return;
         }
+        self.turn_inwards();
         let roll = self.random();
         match self.pick_idle_gesture(roll) {
             0 => {
@@ -2928,6 +2893,7 @@ impl Pet {
         if !self.dragging && position.x.is_finite() && position.y.is_finite() {
             // Overlap correction happens after the physics step. It can push
             // the lower of two airborne pets through the floor in a pile-up.
+            let from = self.pos.x;
             self.pos.x = position.x;
             let area = world.area_at(self.pos);
             self.pos.y = position.y;
@@ -2946,6 +2912,11 @@ impl Pet {
                 } else {
                     area.right() - inset
                 };
+                // A body that is nearer to the wall already is not put aside.
+                let (left, right) = (
+                    left.min(from.max(area.x)),
+                    right.max(from.min(area.right())),
+                );
                 self.pos.x = self.pos.x.clamp(left, right);
             }
         }
@@ -2981,6 +2952,7 @@ impl Pet {
             self.surface = None;
             self.surface_id = None;
             self.surface_prev = None;
+            self.climb_finish = None;
             self.state = State::Thrown;
             self.state_time = 0.0;
         }
@@ -3361,7 +3333,7 @@ impl Pet {
         self.vel = Vec2::default();
         self.social_motion = Some(SocialMotion::Leap { target, owner_id });
     }
-    fn update_social_motion(&mut self, _dt: f64, world: &World) -> bool {
+    fn update_social_motion(&mut self, dt: f64, world: &World) -> bool {
         match self.social_motion {
             Some(SocialMotion::Perch { target, .. }) => {
                 if !valid_vec(target) || distance(self.pos, target) > 80.0 || self.dragging {
@@ -3405,7 +3377,14 @@ impl Pet {
                             self.surface_id = None;
                             self.surface_prev = None;
                         } else if self.state == State::Jump && self.pos.y <= arc.start_y {
-                            self.vel.x = arc.vx;
+                            // By the time that is left in steps like this one, so
+                            // that it comes down on the spot and is not put there.
+                            let down = self.vel.y + GRAVITY * dt / 2.0;
+                            let fall = 2.0 * GRAVITY * (target.y - self.pos.y);
+                            let left = (down * down + fall).max(0.0).sqrt() - down;
+                            let left = (left / GRAVITY).max(1e-3);
+                            let wanted = (target.x - self.pos.x) / left / arc.vx;
+                            self.vel.x = arc.vx * wanted.clamp(0.8, 1.2);
                             self.facing = arc.vx.signum();
                             self.leapfrog_arc = None;
                         }
@@ -3642,13 +3621,6 @@ impl Pet {
         if self.state != state {
             self.rig_leave(state);
             self.manual_climb = None;
-            self.rest_exit = crate::render::RestExit::capture(self, state);
-            // Both poses must be sampled before either old handoff is lost.
-            let sleep_origin =
-                (state == State::Sleep).then(|| crate::render::SleepOrigin::capture(self));
-            self.sleep_to_sit = (self.state == State::Sleep && state == State::Sit)
-                .then(|| crate::render::SleepToSit::capture(self));
-            self.sleep_origin = sleep_origin;
         }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {
@@ -3667,14 +3639,10 @@ impl Pet {
             if self.state == State::Hold {
                 self.hold_offset = None;
             }
-            self.sit_from_dance = (self.state == State::Dance
-                && state == State::Sit
-                && !self.dragging
-                && self.social.is_none())
-            .then_some((self.state_time, self.state_duration));
             self.climbing_from_below = false;
-            self.walking_rollover = false;
             self.corner_rollover = false;
+            self.climb_finish = None;
+            self.turn_inwards_at = self.turn_inwards_at.filter(|_| state == State::Idle);
             self.state = state;
             self.state_time = 0.0;
             self.wake_stretch = false;
@@ -4187,6 +4155,7 @@ mod responsive_engine_tests {
                     launch: 600.,
                     vx: 200.,
                     start_y: 600.,
+                    over: 0.2,
                 },
             );
             match action {
@@ -5014,6 +4983,10 @@ mod responsive_engine_tests {
         assert!(!pet.try_start_window_jump(&constrained));
     }
 }
+
+#[cfg(test)]
+#[path = "engine_climb_tests.rs"]
+mod climb_tests;
 
 #[cfg(test)]
 #[path = "engine_cursor_tests.rs"]

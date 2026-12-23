@@ -2,7 +2,7 @@
 use super::cast::{chance, palm, Act, Mood, Tracks};
 use super::paint::{life, Art, Colors, Puff};
 use super::{Scene, Stage};
-use crate::rig::draw::{Body, SOOT};
+use crate::rig::draw::{px, Body, SOOT};
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
@@ -86,7 +86,8 @@ const ACT: Tracks = Tracks {
         (3.36, Squeeze, Squeeze), (3.9, Dot, Dot), (5.12, Squeeze, Squeeze),
         (5.52, Happy, Happy), (6.18, Dot, Dot), (6.42, Squeeze, Squeeze), (6.55, Dot, Dot)],
     blinks: &[0.88, 2.0, 4.3, 4.46, 7.1],
-    soot: &[(3.44, 0.0, Both), (3.45, 1.0, Step), (5.14, 1.0, Both), (5.5, 0.0, Both)],
+    soot: &[(3.44, 0.0, Both), (3.45, 1.0, Step), (5.14, 1.0, Both), (5.5, 2.0, Both),
+        (5.51, 0.0, Step)],
     breath: &[(2.7, 1.0, Both), (2.9, 0.0, Both), (3.6, 0.0, Both), (4.0, 0.5, Both),
         (4.7, 0.0, Both), (5.2, 1.0, Both)],
     ..Tracks::REST
@@ -130,11 +131,12 @@ const HAT_ROWS: [&str; 16] = [
     "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV",
     "..VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV..",
 ];
+const BRIM: u32 = 0x4F3FA0;
 const VELVET: Colors = &[
     (b'P', 0x6A56C8),
     (b'Y', 0xF6C24A),
     (b'G', GOLD),
-    (b'V', 0x4F3FA0),
+    (b'V', BRIM),
 ];
 const FLOWER: [&str; 7] = [
     "..PP.PP..",
@@ -180,8 +182,9 @@ fn wand(stage: &mut Stage<'_, '_>) {
     let hand = stage.palm(1);
     let end = along(hand, t, 26.0);
     let b = &mut *stage.brush;
-    b.line(along(hand, t, -6.0), end, 4, 0x8A5C3C);
-    b.bar(end.x - 2.0, end.y - 2.0, 4, 4, 0xF7EBD0);
+    let shaft = along(hand, t, 22.0);
+    b.line(along(hand, t, -6.0), shaft, 4, 0x8A5C3C);
+    b.bar(end.x - 2.0, end.y - 2.0, 4, 4, 0xE0B04A);
     if t > 4.72 {
         let size = sample(t, &[(4.72, 0.0, Both), (5.10, 1.0, Ring)]);
         let at = Vec2::new(
@@ -200,6 +203,22 @@ fn behind(stage: &mut Stage<'_, '_>) {
     }
 }
 
+/// How far the hat that came down sits over the eyes.
+fn low(t: f64) -> f64 {
+    let low = [
+        (4.08, 9.0, Both),
+        (4.14, 4.0, Out),
+        (4.20, 7.0, In),
+        (5.10, 7.0, Both),
+        (5.30, 0.0, Both),
+    ];
+    if (4.08..5.30).contains(&t) {
+        sample(t, &low)
+    } else {
+        0.0
+    }
+}
+
 fn hat(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     if t < 3.38 || (4.08..6.52).contains(&t) {
@@ -207,17 +226,19 @@ fn hat(stage: &mut Stage<'_, '_>) {
             (-sample(t, HAT), 0.0)
         } else if t > 4.0 {
             // Came down askew, over the eyes.
-            let low = sample(
-                t,
-                &[
-                    (4.08, 9.0, Both),
-                    (4.14, 4.0, Out),
-                    (4.20, 7.0, In),
-                    (5.10, 7.0, Both),
-                    (5.30, 0.0, Both),
-                ],
-            );
-            (-low, sample(t, SLANT) / 2.0)
+            let (low, slant) = (low(t), sample(t, SLANT) / 2.0);
+            // So low that the brim has to hide what would look out over it.
+            let body = stage.body;
+            for x in (body.left..body.right()).step_by(2) {
+                let top = body.top + body.tilt(x);
+                let brim = f64::from(body.top + body.slope(x)) + low;
+                let brim = brim + f64::from(x - body.center) * slant;
+                let h = px(brim) - top + 1;
+                if low > 0.0 && h > 0 {
+                    stage.brush.bar(f64::from(x), f64::from(top), 2, h, BRIM);
+                }
+            }
+            (-low, slant)
         } else {
             (0.0, 0.0)
         };

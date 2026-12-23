@@ -2,6 +2,7 @@
 use super::cast::{chance, Act, Mood, Tracks};
 use super::paint::{grid, life, pop, Art};
 use super::{Scene, Stage};
+use crate::palette::Palette;
 use crate::rig::draw::{px, Brush};
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
@@ -73,8 +74,8 @@ const FALL: &[Key] = &[(0.02, -230.0, Both), (0.4, 0.0, In), (0.47, -5.0, Out), 
 #[rustfmt::skip]
 const MINI: &[Key] = &[(3.2, 0.0, Both), (3.36, 1.0, Over), (6.2, 1.0, Both), (6.32, 0.0, In)];
 #[rustfmt::skip]
-const GIANT: &[Key] = &[(5.36, -10.0, Both), (5.64, 84.0, Out), (5.74, 78.0, Both),
-    (6.04, 80.0, Both), (6.26, -12.0, In)];
+const GIANT: &[Key] = &[(5.34, -70.0, Both), (5.62, 68.0, Out), (5.74, 62.0, Both),
+    (6.04, 63.0, Both), (6.3, -70.0, In)];
 /// Three pushes, each one stronger.
 const PUSHES: [f64; 3] = [0.74, 1.36, 1.9];
 
@@ -143,8 +144,8 @@ fn pose(t: f64) -> Pose {
         // Now it is the ground that turns, and the pet with it.
         let (sin, cos) = (-2.0 * TAU * turned).sin_cos();
         act.back = cos < 0.0;
-        act.look.x += 12.0 * sin;
         act.fat = 0.8 + 0.2 * cos.abs();
+        act.look.x += 10.0 * act.fat * sin;
         act.arm = [0.5 + 0.8 * cos.abs(); 2];
         act.shake = 1.5 * (t * 60.0).sin();
     }
@@ -221,8 +222,9 @@ fn small(stage: &mut Stage<'_, '_>) {
     if push > 0.1 {
         b.bar(x + 12.0, foot - 13.0 - 4.0 * push, 12, 5, rgb(palette.body));
     }
-    let own = Vec2::new(PLACE + 19.0, foot - 13.0);
-    b.bar(own.x - 6.0, foot - 2.0, 12, 3, WOOD[0]);
+    let own = Vec2::new(PLACE + 19.0, foot - 2.0 - 11.0 * size);
+    let w = 2 * px(6.0 * size.min(1.0));
+    b.bar(own.x - f64::from(w / 2), foot - 2.0, w, 3, WOOD[0]);
     b.disc(own.x, own.y, 11.0 * size, SEA[0]);
     if size > 0.8 {
         let turn = if (4.1..5.15).contains(&t) {
@@ -237,40 +239,49 @@ fn small(stage: &mut Stage<'_, '_>) {
     }
 }
 
-/// And somebody bigger is watching.
-fn giant(stage: &mut Stage<'_, '_>) {
-    let t = stage.t;
-    let y = sample(t, GIANT);
-    if !(5.36..6.26).contains(&t) || y < 1.0 {
+/// And somebody bigger has a look at it through a magnifier.
+fn giant(b: &mut Brush<'_>, palette: &Palette, t: f64) {
+    let at = Vec2::new(98.0, sample(t, GIANT));
+    if at.y < -50.0 {
         return;
     }
-    let palette = stage.palette;
     let rgb = |v: u32| v & 0xFF_FFFF;
-    let b = &mut *stage.brush;
-    b.bar(18.0, 0.0, 176, px(y), rgb(palette.body));
-    b.bar(18.0, y - 14.0, 176, 14, rgb(palette.shadow));
-    let high = if (5.84..5.94).contains(&t) { 6 } else { 32 };
-    for x in [54.0, 140.0] {
-        let top = y - 40.0 - f64::from(high / 2);
-        b.bar(x, top, 18, high, rgb(palette.eyes));
-    }
+    let from = Vec2::new(at.x - 38.0, at.y - 12.0);
+    let to = Vec2::new(at.x - 64.0, at.y - 21.0);
+    b.line(from, to, 10, WOOD[0]);
+    b.line(from, to, 4, WOOD[1]);
+    // The two eyes of a face that fills the glass; they look down here.
+    let high = if (5.84..5.94).contains(&t) { 3.0 } else { 14.0 };
+    b.shape(at.x, at.y, 44.0, 0.0, |x, up| {
+        let r = x.hypot(up);
+        let eye = [-15.0, 19.0].iter().any(|eye| (x - eye).abs() < 6.0);
+        Some(match () {
+            () if r >= 43.0 => return None,
+            () if r >= 41.0 => 0x5D6A80,
+            () if r >= 36.0 => 0xB9C5D6,
+            () if eye && (up + 8.0).abs() < high => rgb(palette.eyes),
+            () if up > 22.0 && (-26.0..-6.0).contains(&x) => rgb(palette.highlight),
+            () => rgb(palette.body),
+        })
+    });
 }
 
 fn behind(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    giant(stage);
-    globe(stage.brush, t);
-    small(stage);
+    giant(stage.brush, stage.palette, t);
     if (4.28..5.2).contains(&t) {
         // The ground runs away under the feet.
         for k in 0..12 {
             let along = 26.0 * f64::from(k) + 760.0 * sample(t, GROUND);
             let y = FLOOR - 3.0 - 5.0 * f64::from(k % 3);
+            let long = px(18.0 * part(t, 4.28, 4.42).min(part(-t, -5.2, -5.06)));
             stage
                 .brush
-                .bar(along % 300.0 - 10.0, y, 18, 2, AIR[k as usize % 2]);
+                .bar(along % 300.0 - 10.0, y, long, 2, AIR[k as usize % 2]);
         }
     }
+    globe(stage.brush, t);
+    small(stage);
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
@@ -283,8 +294,9 @@ fn front(stage: &mut Stage<'_, '_>) {
     for i in 0..10 {
         // Sparks from under the hand.
         if let Some(u) = life(t, 2.92 + 0.012 * i as f64, 0.3) {
-            let x = PLACE - R - 2.0 - 30.0 * u * (0.5 + chance(i, 0));
-            let y = FLOOR - 58.0 + 40.0 * (chance(i, 1) - 0.5) * u + 26.0 * u * u;
+            let x = PLACE - R - 2.0 - 9.0 * u * (0.5 + chance(i, 0));
+            let y = FLOOR - 58.0 + 70.0 * (chance(i, 1) - 0.5) * u + 26.0 * u * u;
+            let y = y.min(FLOOR - 4.0);
             b.bar(
                 x,
                 y,

@@ -23,7 +23,7 @@ pub(super) const SCENE: Scene = Scene {
 #[rustfmt::skip]
 const ACT: Tracks = Tracks {
     end: 6.9,
-    x: &[(3.98, 0.0, Both), (4.24, 6.0, Both), (4.8, 6.0, Both), (5.0, 0.0, Both)],
+    x: &[(3.99, 0.0, Both), (4.24, 6.0, Both), (4.8, 6.0, Both), (5.0, 0.0, Both)],
     sq: &[(0.34, 1.0, Both), (0.4, 0.94, Out), (0.6, 1.0, Both), (0.8, 1.05, Both),
         (3.05, 1.0, Both), (3.12, 1.06, Out), (3.56, 1.05, Both), (3.62, 1.13, Out),
         (3.7, 0.85, Both), (3.78, 1.1, Out), (3.98, 1.0, Both), (4.04, 0.86, Out),
@@ -71,7 +71,7 @@ const ACT: Tracks = Tracks {
 const FALL: &[Key] = &[(0.02, -230.0, Both), (0.38, 0.0, In), (6.24, 0.0, Both),
     (6.32, 3.0, Out), (6.56, -240.0, In)];
 #[rustfmt::skip]
-const GLASSES: &[Key] = &[(5.16, -150.0, Both), (5.36, 0.0, In), (5.4, -5.0, Out),
+const GLASSES: &[Key] = &[(5.12, -195.0, Both), (5.36, 0.0, In), (5.4, -5.0, Out),
     (5.46, 0.0, In), (5.84, 0.0, Both), (5.98, -190.0, In)];
 /// The bug is seen, and two pats on the head.
 const FOUND: f64 = 3.62;
@@ -113,6 +113,7 @@ fn pats(t: f64) -> f64 {
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.hop(&[(3.74, 4.0, 14.0)]);
+    act.steps(&[(3.99, 4.24), (4.8, 5.0)]);
     if (1.0..3.05).contains(&t) {
         // It talks with the whole body.
         act.sq += 0.035 * (t * 9.0).sin().abs();
@@ -140,7 +141,8 @@ fn duck(b: &mut Brush<'_>, t: f64) {
     b.bar(DUCK - 26.0, y - 4.0, 56, 2, 0x8A5C3C);
     b.bar(DUCK - 2.0, y - 14.0, 4, 14, 0x8A5C3C);
     let landed = t - 0.38;
-    let wobble = if landed > 0.0 {
+    // Not a trace of it later: the cells would flicker.
+    let wobble = if (0.0..0.6).contains(&landed) {
         0.3 * (-7.0 * landed).exp() * (landed * 26.0).cos()
     } else {
         0.0
@@ -164,11 +166,17 @@ fn duck(b: &mut Brush<'_>, t: f64) {
     b.art(DUCK, y - 14.0, &trunk);
     let head = Art::new(&HEAD, &colors).row(16.0).size(size.0, size.1);
     b.art(DUCK, y - 14.0 + nod, &head);
-    if (5.16..5.98).contains(&t) {
-        let (x, y) = (DUCK - 20.0, y - 47.0 + sample(t, GLASSES) + nod);
-        b.bar(x, y, 30, 3, INK);
-        for (dx, w) in [(1.0, 12), (17.0, 10)] {
-            b.bar(x + dx, y, w, 9, INK);
+    if (5.12..5.98).contains(&t) {
+        let (x, y) = (DUCK - 20.0, y - 50.0 + sample(t, GLASSES) + nod);
+        // A light rim: they have to be seen on a dark desktop.
+        for (rim, rgb) in [(1, 0x74849C), (0, INK)] {
+            let out = f64::from(rim);
+            b.bar(x - out, y - out, 30 + 2 * rim, 3 + 2 * rim, rgb);
+            for (dx, w) in [(1.0, 12), (17.0, 10)] {
+                b.bar(x + dx - out, y - out, w + 2 * rim, 9 + 2 * rim, rgb);
+            }
+        }
+        for dx in [1.0, 17.0] {
             b.bar(x + dx + 2.0, y + 2.0, 4, 2, 0xFFFFFF);
         }
     }
@@ -188,7 +196,7 @@ fn bubble(b: &mut Brush<'_>, t: f64) {
     b.bar(x + 2.0, y, w - 4, h, edge);
     b.bar(x, y + 2.0, w, h - 4, edge);
     for j in 0..5 {
-        let x = 106.0 + f64::from(j);
+        let x = 84.0 + (22.0 * k).round() + f64::from(j);
         b.bar(x, y + f64::from(h - 2 + 2 * j), 10 - 2 * j, 2, edge);
     }
     b.bar(x + 2.0, y + 2.0, w - 4, h - 4, 0x232C3F);
@@ -224,13 +232,14 @@ fn bubble(b: &mut Brush<'_>, t: f64) {
 
 fn front(stage: &mut Stage<'_, '_>) {
     let (t, head) = (stage.t, stage.head());
+    let dust = (t - 0.38) / 0.35;
+    stage.brush.kick(DUCK, FLOOR, dust, 46.0, 8);
     duck(stage.brush, t);
     bubble(stage.brush, t);
     if (4.2..4.8).contains(&t) {
         stage.arm(1);
     }
     let b = &mut *stage.brush;
-    b.kick(DUCK, FLOOR, (t - 0.38) / 0.35, 30.0, 6);
     b.bang(head.x + 8.0, head.y - 6.0, pop(t, 3.58, 4.05), 0xF2A93B);
     for i in 0..3 {
         if let Some(u) = life(t, 4.4 + 0.12 * f64::from(i), 0.5) {

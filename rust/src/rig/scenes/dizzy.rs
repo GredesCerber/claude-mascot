@@ -102,8 +102,8 @@ fn pose(t: f64) -> Pose {
     if (0.62..2.4).contains(&t) {
         let (sin, cos) = (TAU * sample(t, TURN)).sin_cos();
         act.back = cos < 0.0;
-        act.look.x += 12.0 * sin;
         act.fat = 0.8 + 0.2 * cos.abs();
+        act.look.x += 10.0 * act.fat * sin;
         if t > 0.8 {
             // The arms come round as well.
             act.arm = [0.45 + 0.9 * cos.abs(); 2];
@@ -123,7 +123,8 @@ fn pose(t: f64) -> Pose {
         act.shake = 9.0 * giddy * beat.sin();
         act.lean += 0.24 * giddy * (beat + 0.5).sin() * (1.0 - part(t, 3.7, FALLS));
         let step = 8.0 * giddy * (2.0 * beat).sin();
-        act.feet = [step, step, -step, -step].map(|up| up.max(0.0));
+        // The pair that the weight leaves goes up.
+        act.feet = [-step, -step, step, step].map(|up| up.max(0.0));
     }
     act.hidden = (FALLS..STANDS).contains(&t);
     let mut pose = act.pose();
@@ -208,14 +209,17 @@ fn stars(stage: &mut Stage<'_, '_>, near: bool) {
             let ground = FLOOR - 7.0;
             let falling = ((ground - from.y) / 420.0).max(0.0).sqrt();
             let v = t - tired;
+            // Past the pet that lies there, not through its face.
+            let side = if from.x > middle.x { 1.0 } else { -1.0 };
+            let aside = middle.x + side * 54.0;
             if v < falling {
-                stage.brush.star(from.x, from.y + 420.0 * v * v, 3, color);
+                let x = from.x + (aside - from.x) * v / falling;
+                stage.brush.star(x, from.y + 420.0 * v * v, 3, color);
             } else if v < falling + 0.5 {
                 let v = v - falling;
-                let side = if from.x > middle.x { 1.0 } else { -1.0 };
                 let y = ground - 60.0 * (v * (1.0 - v / 0.26)).max(0.0);
                 let size = 3 - usize::from(v > 0.3) - usize::from(v > 0.4);
-                stage.brush.star(from.x + 26.0 * v * side, y, size, color);
+                stage.brush.star(aside + 26.0 * v * side, y, size, color);
             }
         }
     }

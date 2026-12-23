@@ -38,12 +38,12 @@ const ACT: Tracks = Tracks {
         (5.7, -0.09, Both), (6.4, 0.0, Both)],
     up: [
         &[(0.5, 0.0, Both), (4.05, 0.75, Both), (4.14, 14.25, Out), (4.4, 5.25, Both),
-            (4.56, 7.05, Both), (5.12, 7.05, Both), (5.24, 12.75, Both), (5.6, 2.25, Both),
+            (4.56, 5.0, Both), (5.12, 5.0, Both), (5.24, 12.75, Both), (5.6, 2.25, Both),
             (6.6, 0.0, Both)],
         &[(0.1, 0.0, Both), (0.3, -3.75, Both), (0.5, 15.75, In), (0.7, 11.25, Both),
             (0.95, 0.0, Both), (1.05, -3.75, Both), (1.3, 15.75, Over), (2.2, 15.75, Both),
             (2.4, -2.25, Both), (2.6, 0.0, Both), (3.2, 0.0, Both), (4.05, 0.75, Both),
-            (4.14, 14.25, Out), (4.4, 5.25, Both), (4.56, 7.05, Both), (5.12, 7.05, Both),
+            (4.14, 14.25, Out), (4.4, 5.25, Both), (4.56, 5.0, Both), (5.12, 5.0, Both),
             (5.24, 12.75, Both), (5.6, 2.25, Both), (6.6, 0.0, Both)],
     ],
     over: [
@@ -79,13 +79,14 @@ const ACT: Tracks = Tracks {
 };
 #[rustfmt::skip]
 const HEIGHT: &[Key] = &[(2.92, 0.0, Both), (3.06, 13.0, Over), (3.84, 13.0, Both),
-    (4.02, 46.0, Over), (4.74, 46.0, Both), (5.2, 118.0, Over), (6.5, 118.0, Both),
-    (6.62, 124.0, Both), (6.74, 0.0, In)];
+    (4.02, 46.0, Over), (4.74, 46.0, Both), (5.2, 118.0, Over), (6.46, 118.0, Both),
+    (6.56, 122.0, Both), (6.84, 0.0, In)];
 #[rustfmt::skip]
 const LEAVES: &[Key] = &[(2.94, 0.0, Both), (3.08, 0.5, Over), (3.86, 0.5, Both),
     (4.04, 0.9, Over), (4.76, 0.9, Both), (5.1, 1.25, Both)];
 #[rustfmt::skip]
-const FLOWER: &[Key] = &[(4.9, 0.0, Both), (5.24, 1.0, Over)];
+const FLOWER: &[Key] = &[(4.9, 0.0, Both), (5.24, 1.0, Over), (6.42, 1.0, Both),
+    (6.5, 1.1, Both), (6.68, 0.0, In)];
 #[rustfmt::skip]
 const BEND: &[Key] = &[(4.74, 0.0, Both), (5.3, 14.0, Both), (5.42, 14.0, Both),
     (5.72, 58.0, Over), (6.5, 56.0, Both), (6.7, 0.0, Both)];
@@ -153,8 +154,8 @@ fn plant(b: &mut Brush<'_>, t: f64) {
         &[
             (0.86, 0.0, Both),
             (0.98, 1.0, Over),
-            (6.72, 1.0, Both),
-            (6.84, 0.0, Both),
+            (6.8, 1.0, Both),
+            (6.92, 0.0, Both),
         ],
     );
     for (x, r) in [(-8.0, 5.0), (0.0, 7.0), (8.0, 5.0)] {
@@ -182,7 +183,7 @@ fn plant(b: &mut Brush<'_>, t: f64) {
         b.line(on(u(i)), on(u(i + 1)), 4, STEM);
     }
     // Everything shrinks back into the ground at the end.
-    let size = sample(t, LEAVES).min(h / 10.0);
+    let size = sample(t, LEAVES).min(h / if t < 6.0 { 10.0 } else { 80.0 });
     let leaves: &[(f64, bool)] = if h < 60.0 {
         &[(0.95, false), (0.95, true)]
     } else {
@@ -194,7 +195,7 @@ fn plant(b: &mut Brush<'_>, t: f64) {
         let leaf = leaf.row(4.0).flip(back).turn(0.25 * side);
         b.art(at.x + 2.0 * side, at.y, &leaf.size(size, size));
     }
-    sunflower(b, on(1.0), sample(t, FLOWER).min(h / 45.0), t);
+    sunflower(b, on(1.0), sample(t, FLOWER), t);
 }
 
 /// Hangs on the hand by its handle; from behind the back and to it again.
@@ -202,8 +203,10 @@ fn can(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     let hand = stage.palm(1);
     let back = 1.0 - Out.at(part(t, 1.06, 1.24)) + In.at(part(t, 2.3, 2.46));
-    let art = Art::new(&CAN, TIN).col(5.0).row(1.0).size(1.4, 1.4);
-    let art = art.turn(sample(t, POUR));
+    // Tipped it hangs on the back of the handle, clear of the body.
+    let turn = sample(t, POUR);
+    let art = Art::new(&CAN, TIN).col(5.0 + 4.5 * turn).row(1.0);
+    let art = art.size(1.4, 1.4).turn(turn);
     stage
         .brush
         .art(hand.x + 6.0 - 44.0 * back, hand.y - 12.0 * back, &art);
@@ -226,7 +229,9 @@ fn front(stage: &mut Stage<'_, '_>) {
         let x = from.x + (PLACE - from.x) * u;
         let y = from.y + (FLOOR - 4.0 - from.y) * u - 150.0 * u * (1.0 - u);
         let seed = ["SS.", "SSS", ".SS"];
-        stage.brush.art(x, y, &Art::new(&seed, &[(b'S', 0x7A4A2C)]));
+        stage
+            .brush
+            .art(x, y, &Art::new(&seed, &[(b'S', 0xC08A50)]).size(1.5, 1.5));
         if t < 0.5 {
             stage.arm(1);
         }
@@ -238,7 +243,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     let b = &mut *stage.brush;
     for i in 0..16 {
         if let Some(u) = life(t, 1.54 + 0.034 * i as f64, 0.26) {
-            let x = 205.0 + 5.0 * chance(i, 0) + 3.0 * u;
+            let x = 211.0 + 5.0 * chance(i, 0) + 3.0 * u;
             let rgb = if i % 3 > 0 { 0x5CB4E6 } else { 0xA9D8F0 };
             b.bar(x, 187.0 + 24.0 * u * u, 2, 4, rgb);
         }
@@ -249,7 +254,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         (2.94, 18.0, 5),
         (3.86, 18.0, 5),
         (4.86, 18.0, 5),
-        (6.72, 26.0, 7),
+        (6.7, 26.0, 7),
     ] {
         b.soil(PLACE, FLOOR, (t - from) / 0.3, width, n);
     }

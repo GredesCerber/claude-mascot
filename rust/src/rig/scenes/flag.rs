@@ -4,9 +4,10 @@ use super::doll::Doll;
 use super::paint::{grid, life, pop, ALARM};
 use super::{Scene, Stage};
 use crate::rig::draw::{px, Brush};
-use crate::rig::keys::{sample, Ease, Key};
+use crate::rig::keys::{part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
+use std::f64::consts::FRAC_PI_2;
 
 use Ease::{Both, In, Out, Over};
 use Mood::{Dot, Flat, Happy, Squeeze};
@@ -58,7 +59,8 @@ const ACT: Tracks = Tracks {
             (6.0, 0.0, Both)],
         &[(0.02, 0.0, Both), (0.1, -4.4, Both), (1.6, -4.8, Both), (2.1, -4.4, Both),
             (2.4, 2.8, Both), (2.84, 2.8, Both), (2.96, -4.0, Both), (3.7, -4.0, Both),
-            (4.2, -1.2, Both), (6.3, 0.0, Both)],
+            (4.2, -1.2, Both), (6.3, 0.0, Both), (6.42, -4.4, Both),
+            (6.6, -4.4, Both), (6.76, 0.0, Both)],
     ],
     open: &[(1.3, 1.0, Both), (1.6, 1.2, Both), (2.4, 0.7, Both), (2.84, 0.7, Both),
         (2.92, 1.35, Out), (3.1, 1.2, Both), (3.84, 1.0, Both), (4.4, 0.7, Both),
@@ -117,50 +119,55 @@ fn pet(stage: &mut Stage<'_, '_>) {
         t,
         &[
             (LOOSE, 0.0, Both),
-            (4.42, 1.0, Over),
+            (4.44, 1.03, Both),
+            (4.54, 1.0, Both),
             (5.84, 1.0, Both),
             (LANDS, 0.0, In),
         ],
     );
     let wind = sample(t, WIND).min(1.0);
-    let turn = up * (1.45 + 0.16 * wind * (t * 15.0).sin() - 0.08 * (1.0 - wind));
-    // Goes on from the lean it had.
-    let leaning = if t < 5.0 {
-        0.2 * (1.0 - up).max(0.0)
-    } else {
-        0.0
-    };
-    let turn = turn + leaning;
-    // The hands stay at the pole: the middle hangs on them.
-    let reach = 12.0;
-    let arm = 30.0 + reach - 5.0;
-    let hung = Vec2::new(GRIP.x + arm * turn.sin(), GRIP.y + arm * turn.cos());
-    let side = if t < 5.0 { 140.0 + 4.0 } else { 150.0 };
-    let stood = Vec2::new(side, FLOOR - 30.0);
+    // It goes on from the lean it had, and hangs level when the wind stops.
+    let first = if t < 5.0 { 0.2 * (1.0 - up) } else { 0.0 };
+    let turn = up * (FRAC_PI_2 - wind * (0.12 - 0.16 * (t * 15.0).sin())) + first;
+    let (sin, cos) = turn.sin_cos();
     let k = up.clamp(0.0, 1.0);
-    stage.doll(&Doll {
-        at: Vec2::new(
+    // Both hands are on the pole: how far each arm goes over the head.
+    let level = 32.0;
+    let hands = [-35.0, 35.0].map(|x| level + x * cos / sin.max(0.5));
+    let arms = if t < 5.0 { [k, 1.0] } else { [k; 2] };
+    let at = if t < 5.0 {
+        // The lower hand never lets go, the rest swings up around it.
+        let hand = Vec2::new(-35.0, 5.0 + (hands[0] - 5.0) * k);
+        let grip = Vec2::new(POLE + 1.0 - k, 178.0 + (GRIP.y + 35.0 - 178.0) * k);
+        let off = 1.0 - k;
+        Vec2::new(
+            grip.x - hand.x * cos + hand.y * sin + 7.0 * off,
+            grip.y + hand.x * sin + hand.y * cos + 10.0 * off,
+        )
+    } else {
+        let hung = Vec2::new(GRIP.x + level * sin, GRIP.y + level * cos);
+        let stood = Vec2::new(150.0, FLOOR - 30.0);
+        Vec2::new(
             stood.x + (hung.x - stood.x) * k,
             stood.y + (hung.y - stood.y) * k,
-        ),
+        )
+    };
+    stage.doll(&Doll {
+        at,
         turn,
         size: (1.0 - 0.05 * wind, 1.0 + 0.05 * wind),
-        arms: [if t < 5.0 { 0.5 + 0.5 * k } else { k }; 2],
-        reach,
+        arms,
+        reach: hands.map(|up| k * (up - 20.0).clamp(0.0, 26.0)),
         swing: 7.0 * wind * k * (t * 24.0).sin(),
         mood: if t < 5.36 { Squeeze } else { Dot },
         ..Doll::STANDING
     });
-    // The upper hand once more, closed around the pole.
     if k > 0.97 && t < 5.84 {
-        let at = |x: f64, r: f64| {
-            let (sin, cos) = turn.sin_cos();
-            Vec2::new(hung.x + x * cos - r * sin, hung.y - x * sin - r * cos)
-        };
-        for x in [-35.0, 35.0] {
-            let hand = at(x, 30.0 + reach - 7.0);
+        // The hands once more, closed around the pole.
+        for (x, up) in [(-35.0, hands[0]), (35.0, hands[1])] {
+            let hand = Vec2::new(at.x + x * cos - up * sin, at.y - x * sin - up * cos);
             let rgb = stage.palette.body & 0xFF_FFFF;
-            stage.brush.bar(POLE - 5.0, hand.y - 5.0, 10, 10, rgb);
+            stage.brush.bar(hand.x - 5.0, hand.y - 5.0, 10, 10, rgb);
         }
     }
 }
@@ -173,9 +180,12 @@ fn flag(b: &mut Brush<'_>, t: f64) {
     b.bar(POLE - 2.0, y - 152.0, 4, 152, WOOD[0]);
     b.bar(POLE - 2.0, y - 152.0, 2, 152, WOOD[1]);
     b.disc(POLE, y - 154.0, 5.0, 0xF2BC4B);
-    if (0.38..6.4).contains(&t) {
-        b.bar(POLE - 12.0, FLOOR - 4.0, 24, 4, 0x8A5C3C);
-        b.bar(POLE - 6.0, FLOOR - 6.0, 12, 2, 0x8A5C3C);
+    if (0.38..6.5).contains(&t) {
+        // The heap falls in as soon as the pole is pulled out.
+        let half = px(12.0 * part(6.5 - t, 0.0, 0.14));
+        b.bar(POLE - f64::from(half), FLOOR - 4.0, 2 * half, 4, 0x8A5C3C);
+        let half = half - 6;
+        b.bar(POLE - f64::from(half), FLOOR - 6.0, 2 * half, 2, 0x8A5C3C);
     }
     let wind = sample(t, WIND) + sample(t, BREATH);
     let swing = if t > 0.38 {
@@ -214,7 +224,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     pet(stage);
     let b = &mut *stage.brush;
     b.soil(POLE, FLOOR, (t - 0.38) / 0.35, 26.0, 6);
-    b.soil(POLE, FLOOR, (t - 6.42) / 0.3, 18.0, 5);
+    b.soil(POLE, FLOOR, (t - 6.34) / 0.35, 20.0, 5);
     for i in 0..26 {
         // Streaks of wind.
         if let Some(u) = life(t, 2.7 + 0.095 * i as f64, 0.42) {
@@ -237,5 +247,5 @@ fn front(stage: &mut Stage<'_, '_>) {
         }
     }
     b.kick(150.0, FLOOR, (t - 6.03) / 0.4, 44.0, 8);
-    b.bang(150.0, 124.0, pop(t, 5.52, 5.84), ALARM);
+    b.bang(128.0, 122.0, pop(t, 5.52, 5.84), ALARM);
 }

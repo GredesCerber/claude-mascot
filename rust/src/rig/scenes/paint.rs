@@ -25,6 +25,8 @@ pub(super) struct Art<'a> {
     sign: bool,
     ride: Option<&'a Body>,
     slant: f64,
+    /// Where the slant is zero, from the pivot.
+    axis: i32,
 }
 
 impl<'a> Art<'a> {
@@ -40,6 +42,7 @@ impl<'a> Art<'a> {
             sign: false,
             ride: None,
             slant: 0.0,
+            axis: 0,
         }
     }
     /// Placed by another column.
@@ -125,6 +128,11 @@ pub(super) fn grid(v: f64) -> f64 {
     f64::from(px(v / 2.0) * 2)
 }
 
+/// A turn so small that steps of 2 px would tear the picture.
+fn slight(turn: f64) -> bool {
+    turn != 0.0 && turn.abs() < 0.16
+}
+
 /// Runs of one life: 0 to 1 while `t` is inside, otherwise nothing.
 pub(super) fn life(t: f64, from: f64, length: f64) -> Option<f64> {
     let u = (t - from) / length;
@@ -161,7 +169,7 @@ impl Brush<'_> {
         let flip = art.flip != (art.sign && self.flip);
         let drop = |at: i32| {
             let ride = art.ride.map_or(0, |body| body.slope(at));
-            ride + px(f64::from(at - x) * art.slant)
+            ride + px(f64::from(at - x - art.axis) * art.slant)
         };
         if art.turn == 0.0 && art.size == (1.0, 1.0) {
             for j in 0..h {
@@ -178,10 +186,16 @@ impl Brush<'_> {
         }
         let (cos, sin) = (art.turn.cos(), art.turn.sin());
         let far = |size: f64, at: f64, all: usize| at.max(all as f64 - at) * size.abs();
+        // A slight tilt has steps, and a letter that grows has strokes, finer
+        // than the prop grid.
+        let fine = slight(art.turn) || (art.sign && art.turn == 0.0);
+        let cell = if fine { 1 } else { 2 };
         let reach = far(sx, ax, w).hypot(far(sy, ay, h)) as i32 + 2;
+        let reach = reach * 2 / cell;
         for j in -reach..reach {
             for i in -reach..reach {
-                let (u, v) = (f64::from(i) + 0.5, f64::from(j) + 0.5);
+                let scale = f64::from(cell) / 2.0;
+                let (u, v) = (scale * (f64::from(i) + 0.5), scale * (f64::from(j) + 0.5));
                 let column = (u * cos - v * sin) / sx + ax;
                 let row = (u * sin + v * cos) / sy + ay;
                 if row < 0.0 || column < 0.0 || row >= h as f64 || column >= w as f64 {
@@ -193,8 +207,9 @@ impl Brush<'_> {
                     column as usize
                 };
                 if let Some(rgb) = art.color(column, row as usize) {
-                    let x = x + 2 * i;
-                    self.rect(x, y + 2 * j + drop(x), 2, 2, 0xFF00_0000 | rgb);
+                    let x = x + cell * i;
+                    let y = y + cell * j + drop(x);
+                    self.rect(x, y, cell, cell, 0xFF00_0000 | rgb);
                 }
             }
         }
@@ -211,18 +226,43 @@ impl Brush<'_> {
         turn: f64,
         cell: impl Fn(f64, f64) -> Option<u32>,
     ) {
+        let size = if slight(turn) { 1 } else { 2 };
+        self.cells(size, (x, y), r, turn, cell);
+    }
+
+    /// The same on single pixels: the pet itself is not made of 2 px cells.
+    pub(super) fn figure(
+        &mut self,
+        x: f64,
+        y: f64,
+        r: f64,
+        turn: f64,
+        cell: impl Fn(f64, f64) -> Option<u32>,
+    ) {
+        self.cells(1, (x, y), r, turn, cell);
+    }
+
+    fn cells(
+        &mut self,
+        size: i32,
+        (x, y): (f64, f64),
+        r: f64,
+        turn: f64,
+        cell: impl Fn(f64, f64) -> Option<u32>,
+    ) {
         let (x, y) = (px(x), px(y));
         let (cos, sin) = (turn.cos(), turn.sin());
-        let n = (r / 2.0) as i32 + 1;
+        let n = (r / f64::from(size)) as i32 + 1;
+        let middle = |i: i32| f64::from(size) * (f64::from(i) + 0.5);
         for j in -n..n {
             for i in -n..n {
-                let (u, v) = (f64::from(2 * i + 1), f64::from(2 * j + 1));
-                let bottom = y - 2 * j;
+                let (u, v) = (middle(i), middle(j));
+                let bottom = y - size * j;
                 if bottom > GROUND {
                     continue;
                 }
                 if let Some(rgb) = cell(u * cos + v * sin, v * cos - u * sin) {
-                    self.rect(x + 2 * i, bottom - 2, 2, 2, 0xFF00_0000 | rgb);
+                    self.rect(x + size * i, bottom - size, size, size, 0xFF00_0000 | rgb);
                 }
             }
         }
@@ -408,9 +448,15 @@ impl Stage<'_, '_> {
         let head = self.head();
         for (j, row) in rows.iter().enumerate() {
             let up = (rows.len() - j) as f64;
-            let art = Art::new(std::slice::from_ref(row), colors).row(0.0);
+            // Whole cells aside, and steps in the same columns for every row:
+            // otherwise the background shows between them.
+            let back = grid(lag * up * 2.0);
+            let art = Art {
+                axis: px(back),
+                ..Art::new(std::slice::from_ref(row), colors).row(0.0)
+            };
             self.brush.art(
-                head.x - f64::from(px(lag * up * 2.0)),
+                head.x - back,
                 head.y + 4.0 - raised - 2.0 * up,
                 &art.on(self.body).slant(slant),
             );

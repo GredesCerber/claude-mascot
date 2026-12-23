@@ -3,9 +3,10 @@
 //! The acting is a keyframe table; nothing here keeps state, so the Gallery can
 //! scrub it. The first and the last key of every track are the neutral pose.
 use super::draw::{hand, px, Body, Brush};
-use super::keys::{sample, Ease, Key};
+use super::keys::{part, sample, Ease, Key};
 use super::scenes::{Scene, Stage};
 use super::Pose;
+use crate::palette::Palette;
 use crate::Vec2;
 
 use Ease::{Both, In, Out, Over};
@@ -22,7 +23,10 @@ pub(super) const SCENE: Scene = Scene {
         [false, !mouth && ((0.45..TOSS).contains(&t))]
     },
     front: draw,
-    loose: |body, pose, t| (props(t).shown > 0.3).then(|| place(body, pose, &props(t))),
+    loose: |body, pose, t| {
+        let p = props(t);
+        (p.shown > 0.0 && p.fly < 150.0).then(|| place(body, pose, &p))
+    },
     fallen,
     ..Scene::BARE
 };
@@ -191,25 +195,20 @@ const SIP: &[Key] = &[
 const TILT: &[Key] = &[
     (0.0, 0.0, Both),
     (1.36, 0.0, Both),
-    (1.52, 0.16, Both),
-    (1.92, 0.34, Both),
+    (1.52, -0.07, Both),
+    (1.92, -0.15, Both),
     (2.04, 0.0, Both),
 ];
 /// Height of the mug over its place: thrown in from above, thrown out again.
 const FLY: &[Key] = &[
-    (0.0, 92.0, Both),
-    (0.12, 92.0, Both),
+    (0.0, HIGH, Both),
+    (0.04, HIGH, Both),
     (CATCH, 0.0, In),
     (TOSS, 0.0, Both),
-    (3.22, 74.0, Out),
+    (3.26, HIGH, Out),
 ];
-const SHOWN: &[Key] = &[
-    (0.0, 0.0, Both),
-    (0.12, 0.0, Both),
-    (0.20, 1.0, Both),
-    (3.08, 1.0, Both),
-    (3.22, 0.0, Both),
-];
+/// Over the edge of the canvas.
+const HIGH: f64 = 190.0;
 
 fn pose(t: f64) -> Pose {
     let mut pose = Pose::NEUTRAL;
@@ -272,7 +271,7 @@ fn props(t: f64) -> Props {
         sip: sample(t, SIP),
         tilt: sample(t, TILT),
         fly: sample(t, FLY),
-        shown: sample(t, SHOWN),
+        shown: f64::from((0.04..3.26).contains(&t)),
     }
 }
 
@@ -304,11 +303,11 @@ fn glaze(alpha: f64) -> [(u8, u32); 4] {
 fn place(body: &Body, pose: &Pose, p: &Props) -> (i32, i32) {
     let (hx, hy, hw) = hand(body, pose, 1);
     let mix = |a: i32, b: i32| f64::from(a) + f64::from(b - a) * p.sip;
-    // Up in an arc: around the cheek, not through the eye.
-    let arc = (std::f64::consts::PI * p.sip).sin() * 5.0;
+    // In an arc: under the eye, not over it.
+    let arc = 12.0 * (std::f64::consts::PI * p.sip).sin().max(0.0).sqrt();
     (
         px(mix(hx + hw - 5, body.center - 9)),
-        px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - p.fly),
+        px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - 18.0 * p.tilt - p.fly),
     )
 }
 
@@ -330,6 +329,32 @@ fn fallen(b: &mut Brush<'_>, (x, y): (i32, i32), tipped: bool, alpha: f64) {
     }
 }
 
+/// The arms while they bring the mug to the mouth, outlined like every arm
+/// laid over the body.
+fn carry(b: &mut Brush<'_>, body: &Body, palette: &Palette, p: &Props, x: i32, y: i32) {
+    let line = y + 5;
+    let elbow = px(6.0 * part(p.sip, 0.3, 0.7));
+    let mut arm = |from: i32, to: i32, tip: i32| {
+        b.rect(from, line, to - from, 10, palette.body);
+        if p.sip > 0.4 {
+            b.rect(from, line + 10, to - from, 2, palette.shadow);
+            b.rect(tip, line, 2, 12, palette.shadow);
+        }
+    };
+    if p.carries(1) {
+        // The hand goes round the mug to its handle.
+        let palm = x + px(22.0 * part(p.sip, 0.12, 0.6));
+        let (from, right) = ((palm - 5).min(body.right() - 1), body.right());
+        arm(from, (palm + 5).max(right + elbow), from - 2);
+    }
+    if p.carries(0) {
+        // The other one comes to help.
+        let reach = part(p.sip, 0.7, 1.0);
+        let palm = body.left + px(f64::from(x - body.left) * reach);
+        arm(body.left - elbow, palm, palm);
+    }
+}
+
 fn draw(stage: &mut Stage<'_, '_>) {
     let Stage {
         brush: b,
@@ -343,21 +368,15 @@ fn draw(stage: &mut Stage<'_, '_>) {
         return;
     }
     let (x, y) = place(body, pose, &p);
-    if p.carries(1) {
-        // Bent arms: an elbow at the side, a hand on the mug. The forearm in
-        // between has the color of the chest behind it.
-        let line = y + 4;
-        let elbow = px(9.0 - 3.0 * p.sip);
-        b.rect(body.right() - 1, line, elbow + 1, 10, palette.body);
-        b.rect(x + 14, line, 10, 10, palette.body);
-        b.rect(x + 14, line + 8, 10, 2, palette.shadow);
-        if p.carries(0) {
-            b.rect(body.left - elbow, line, elbow + 1, 10, palette.body);
-            b.rect(x - 6, line, 10, 10, palette.body);
-            b.rect(x - 6, line + 8, 10, 2, palette.shadow);
-        }
+    // While it is at the side the mug lies over the hand, then under it.
+    let laid = p.sip > 0.4;
+    if !laid {
+        carry(b, body, palette, &p, x, y);
     }
     b.sprite((x, y), &MUG, &glaze(p.shown), p.tilt);
+    if laid {
+        carry(b, body, palette, &p, x, y);
+    }
     // Steam only while the mug is calm.
     let hot = p.shown * (1.0 - p.sip * 2.0).max(0.0) * (1.0 - p.fly / 12.0).max(0.0);
     if hot > 0.05 {

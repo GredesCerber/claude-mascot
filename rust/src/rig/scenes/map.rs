@@ -3,7 +3,7 @@ use super::cast::{chance, Act, Mood, Tracks};
 use super::paint::{life, pop, Art, ALARM, QUESTION};
 use super::{Scene, Stage};
 use crate::rig::draw::{px, Brush};
-use crate::rig::keys::{sample, Ease, Key};
+use crate::rig::keys::{bump, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
 
@@ -15,7 +15,7 @@ pub(super) const SCENE: Scene = Scene {
     pose,
     holds: |t| {
         // It spins free when it is turned the right way up.
-        let held = !(2.98..3.34).contains(&t);
+        let held = !(TOSSED.0..TOSSED.1).contains(&t);
         [
             held && (0.86..4.26).contains(&t),
             held && (0.46..4.48).contains(&t),
@@ -55,7 +55,7 @@ const ACT: Tracks = Tracks {
     arm: [
         &[],
         &[(0.05, 1.0, Both), (0.18, 0.3, Both), (0.26, 0.3, Both), (0.4, 1.0, Both),
-            (4.5, 1.0, Both), (4.58, 0.3, Both), (4.66, 0.3, Both), (4.78, 1.0, Both)],
+            (4.52, 1.0, Both), (4.62, 0.3, Both), (4.68, 0.3, Both), (4.8, 1.0, Both)],
     ],
     look: [
         &[(0.06, 0.0, Both), (0.16, 4.0, Both), (0.5, 2.0, Both), (0.8, 0.0, Both),
@@ -64,7 +64,8 @@ const ACT: Tracks = Tracks {
             (4.2, 2.5, Both), (4.5, 0.0, Both), (4.56, -5.0, Out), (4.68, -5.0, Both),
             (4.76, 5.0, Out), (4.86, 5.0, Both), (4.92, 0.0, Both)],
         &[(0.8, 0.0, Both), (0.9, -1.2, Both), (1.2, 0.4, Both), (1.5, -2.0, Both),
-            (1.9, -1.6, Both), (2.3, 0.4, Both), (2.7, -2.0, Both), (3.3, -1.6, Both),
+            (1.9, -1.6, Both), (2.3, 0.4, Both), (2.7, -2.0, Both), (2.98, 0.4, Both),
+            (3.12, -4.8, Out), (3.3, -4.0, Both), (3.44, -1.6, Both),
             (4.3, -1.6, Both), (4.5, 0.0, Both), (4.84, -0.8, Both), (4.94, 4.4, Out),
             (5.2, 4.0, Both), (5.3, -1.2, Both), (6.3, 1.6, Both), (6.6, 0.0, Both)],
     ],
@@ -76,8 +77,15 @@ const ACT: Tracks = Tracks {
 #[rustfmt::skip]
 const UNFOLD: &[Key] = &[(0.4, 0.2, Both), (0.52, 0.46, Over), (0.66, 0.73, Over),
     (0.84, 1.0, Over), (4.24, 1.0, Both), (4.34, 0.5, In), (4.46, 0.2, In)];
+/// Thrown up, turned the right way up in the air, and caught.
+const TOSSED: (f64, f64) = (3.0, 3.44);
 #[rustfmt::skip]
-const FLIP: &[Key] = &[(3.0, 0.0, Both), (3.36, 1.0, Over)];
+const FLIP: &[Key] = &[(TOSSED.0, 0.0, Both), (TOSSED.1, 1.0, Both)];
+#[rustfmt::skip]
+const DRAWN: &[Key] = &[(0.24, 0.0, Both), (OUT, 1.0, Both), (IN, 1.0, Both), (4.66, 0.0, Both)];
+/// Beside the body it changes from behind it to the front, and back.
+const OUT: f64 = 0.38;
+const IN: f64 = 4.52;
 #[rustfmt::skip]
 const RISE: &[Key] = &[(5.2, 0.0, Both), (5.44, 1.08, Both), (5.54, 1.0, Both),
     (6.36, 1.0, Both), (6.54, 0.0, In)];
@@ -94,13 +102,17 @@ fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
     act.steps(&[(0.96, 1.74), (1.92, 2.96), (3.6, 4.24)]);
     act.hop(&[(5.32, 5.7, 14.0)]);
-    let open = sample(t, UNFOLD);
-    if t > 0.4 && t < 4.5 {
+    if t > 0.3 && t < 4.54 {
         // Both hands at the edges of the paper.
-        let y = 200.0;
+        let y = 200.0 - 16.0 * bump(t, TOSSED.0 - 0.06, TOSSED.0 + 0.14);
         let x = MIDDLE + act.x + 9.0 * act.lean;
-        let away = 25.0 + 18.0 * open;
-        act.touch(1, Vec2::new(x + away, y), ((t - 0.4) / 0.1).min(1.0));
+        let right = [
+            (0.3, 0.0, Both),
+            (0.42, 1.0, Both),
+            (4.42, 1.0, Both),
+            (4.54, 0.0, Both),
+        ];
+        act.touch(1, Vec2::new(x + 43.0, y), sample(t, &right));
         let left = [
             (0.66, 0.0, Both),
             (0.84, 1.0, Both),
@@ -182,8 +194,15 @@ fn paper(stage: &mut Stage<'_, '_>) {
     let flip = std::f64::consts::PI * sample(t, FLIP);
     // Folded it is in the right hand, open in the middle.
     let k = ((open - 0.2) / 0.8).clamp(0.0, 1.0);
-    let x = (hand.x + 4.0) * (1.0 - k) + head.x * k;
-    let y = hand.y - 3.0 - 26.0 * flip.sin().max(0.0);
+    // Behind the back it is folded, and all of it hidden.
+    let out = sample(t, DRAWN);
+    let x = (hand.x + 4.0 - 26.0 * (1.0 - out)) * (1.0 - k) + head.x * k;
+    let held = if (TOSSED.0..TOSSED.1).contains(&t) {
+        200.0
+    } else {
+        hand.y
+    };
+    let y = 181.0 + (held - 3.0 - 181.0) * out - 84.0 * flip.sin().max(0.0);
     let here = ((head.x - MIDDLE) / 60.0).clamp(-1.0, 1.0);
     stage.brush.shape(x, y, 52.0, flip, |x, up| {
         let u = x / wide + 0.5;
@@ -202,7 +221,7 @@ fn paper(stage: &mut Stage<'_, '_>) {
     });
     // Fists around the edges.
     for side in [0, 1] {
-        if side == 1 || (0.8..4.27).contains(&t) {
+        if (side == 1 && (OUT..IN).contains(&t)) || (0.8..4.27).contains(&t) {
             let palm = stage.palm(side);
             let body = stage.palette.body & 0xFF_FFFF;
             stage.brush.bar(palm.x - 5.0, palm.y - 5.0, 10, 10, body);
@@ -224,16 +243,18 @@ fn chest(b: &mut Brush<'_>, t: f64) {
             b.bar(MIDDLE + x, top, w, h, rgb);
         }
     };
-    cut(-30.0, 22, 60, 22, 0x9A6236);
+    // Shot up too high it gets taller, it does not leave the ground.
+    let raised = px(FLOOR - y).max(0);
+    cut(-30.0, 22, 60, 22 + raised, 0x9A6236);
     cut(-30.0, 22, 60, 4, 0x7A4A2C);
-    cut(-30.0, 2, 60, 2, 0x6B3F22);
+    cut(-30.0, 2 - raised, 60, 2, 0x6B3F22);
     if lid > 0 {
         cut(-28.0, 23 + lid, 56, 2 + lid, GOLD[1]);
     }
     cut(-30.0, 36 + lid, 60, 14, 0xB97A45);
     cut(-30.0, 36 + lid, 60, 4, 0xD9A06A);
     for x in [-25.0, 19.0] {
-        cut(x, 22, 6, 22, GOLD[0]);
+        cut(x, 22, 6, 22 + raised, GOLD[0]);
         cut(x, 36 + lid, 6, 14, GOLD[0]);
     }
     cut(-5.0, 27, 10, 10, GOLD[0]);
@@ -254,14 +275,14 @@ fn behind(stage: &mut Stage<'_, '_>) {
         }
     }
     chest(stage.brush, t);
-    if (0.24..0.36).contains(&t) || (4.54..4.64).contains(&t) {
+    if (0.24..OUT).contains(&t) || (IN..4.66).contains(&t) {
         paper(stage);
     }
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
     let (t, head) = (stage.t, stage.head());
-    if (0.36..4.54).contains(&t) {
+    if (OUT..IN).contains(&t) {
         paper(stage);
     }
     let b = &mut *stage.brush;
@@ -271,7 +292,8 @@ fn front(stage: &mut Stage<'_, '_>) {
         if let Some(u) = life(t, 5.42 + 0.06 * i as f64, 0.75) {
             let side = if i % 2 == 1 { 1.0 } else { -1.0 };
             let x = MIDDLE + side * (24.0 + 70.0 * (0.3 + 0.7 * chance(i, 0)) * u);
-            let y = 178.0 - (60.0 + 60.0 * chance(i, 1)) * 2.2 * u * (1.0 - u) + 30.0 * u * u;
+            let y = 178.0 - (60.0 + 60.0 * chance(i, 1)) * 2.2 * u * (1.0 - u) + 36.0 * u * u;
+            let y = y.min(FLOOR - 5.0);
             let w = 2 * px(5.0 * (t * 9.0 + i as f64).cos().abs()).max(1);
             let left = x - f64::from(w / 2);
             b.bar(left, y - 5.0, w, 10, GOLD[0]);
