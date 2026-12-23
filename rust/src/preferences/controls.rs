@@ -1,197 +1,438 @@
-//! Creating child controls and reading or writing their text.
+//! Bringing the native controls into line with the list of a page.
 use super::*;
 
-// Mirrors Win32 child-control creation with explicit layout coordinates.
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn add_child(
+pub(super) struct Control {
+    pub hwnd: HWND,
+    pub spec: Spec,
+}
+
+impl WindowState {
+    pub fn control(&self, id: i32) -> Option<&Control> {
+        self.bar.iter().chain(&self.items).find(|c| c.spec.id == id)
+    }
+    pub fn hwnd_of(&self, id: i32) -> HWND {
+        self.control(id).map_or(null_mut(), |c| c.hwnd)
+    }
+    pub fn control_of(&self, hwnd: HWND) -> Option<&Control> {
+        self.bar.iter().chain(&self.items).find(|c| c.hwnd == hwnd)
+    }
+}
+
+/// Lay out both parts of the window anew and change only what is different.
+pub(super) unsafe fn refresh(s: &mut WindowState) {
+    // New controls are of the version that lets us paint them.
+    let _styles = VisualStyles::enter();
+    let mut client: RECT = std::mem::zeroed();
+    GetClientRect(s.hwnd, &mut client);
+    let (width, height) = (client.right, client.bottom);
+    let bar_w = s.fonts.px(BAR_W);
+    let bar = bar(&s.data, &s.view, &s.fonts, bar_w, height);
+    let mut controls = std::mem::take(&mut s.bar);
+    reconcile(s, s.hwnd, &mut controls, bar, 0);
+    s.bar = controls;
+
+    let panel_w = (width - bar_w).max(1);
+    SetWindowPos(
+        s.panel,
+        null_mut(),
+        bar_w,
+        0,
+        panel_w,
+        height.max(1),
+        SWP_NOZORDER | SWP_NOACTIVATE,
+    );
+    s.panel_height = height.max(1);
+    // Room for the scroll bar is always kept, so that a page does not change
+    // its width when the bar comes or goes.
+    let visible_w = panel_w - GetSystemMetricsForDpi(SM_CXVSCROLL, (96.0 * s.fonts.scale) as u32);
+    let page = page(&s.data, &s.view, &s.fonts, visible_w);
+    s.page_height = page.height;
+    if s.plates != page.plates {
+        s.plates = page.plates;
+        InvalidateRect(s.panel, null(), 1);
+    }
+    let furthest = (s.page_height - s.panel_height).max(0);
+    let scroll = s.scroll().clamp(0, furthest);
+    s.moved = scroll != s.scroll();
+    s.scrolls[s.view.page] = scroll;
+    let mut controls = std::mem::take(&mut s.items);
+    reconcile(s, s.panel, &mut controls, page.specs, scroll);
+    s.items = controls;
+    if std::mem::take(&mut s.moved) {
+        InvalidateRect(s.panel, null(), 1);
+    }
+    show_scroll(s);
+}
+
+unsafe fn reconcile(
     s: &mut WindowState,
-    class: &str,
-    text: &str,
-    id: i32,
-    style: u32,
-    ex: u32,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-) -> HWND {
-    let class = wide(class);
-    let text = wide(text);
+    parent: HWND,
+    controls: &mut Vec<Control>,
+    specs: Vec<Spec>,
+    scroll: i32,
+) {
+    let same_order = controls.len() == specs.len()
+        && controls
+            .iter()
+            .zip(&specs)
+            .all(|(old, new)| old.spec.id == new.id && reusable(&old.spec, new));
+    let mut old: Vec<Option<Control>> = std::mem::take(controls).into_iter().map(Some).collect();
+    // The tab stop of a group is at its choice, or at its first member.
+    let mut stops = vec![false; specs.len()];
+    let mut start = 0;
+    for i in 0..specs.len() {
+        if specs[i].first {
+            start = i;
+        }
+        let group_ends = specs.get(i + 1).is_none_or(|next| next.first);
+        if specs[i].kind.is_choice() && group_ends {
+            let chosen = (start..=i).find(|&at| specs[at].on).unwrap_or(start);
+            stops[chosen] = true;
+        }
+    }
+    let mut previous = HWND_TOP;
+    for (spec, stop) in specs.into_iter().zip(stops) {
+        let found = old
+            .iter_mut()
+            .find(|c| {
+                c.as_ref()
+                    .is_some_and(|c| c.spec.id == spec.id && reusable(&c.spec, &spec))
+            })
+            .and_then(Option::take);
+        let fresh = found.is_none();
+        let (hwnd, before) = match found {
+            Some(control) => (control.hwnd, Some(control.spec)),
+            None => (create(s, parent, &spec), None),
+        };
+        if hwnd.is_null() {
+            continue;
+        }
+        let [x, y, w, h] = spec.place;
+        if fresh || !same_order || before.as_ref().is_some_and(|b| b.place != spec.place) || s.moved
+        {
+            SetWindowPos(
+                hwnd,
+                previous,
+                x,
+                y - scroll,
+                w,
+                h,
+                SWP_NOACTIVATE | if same_order { SWP_NOZORDER } else { 0 },
+            );
+        }
+        previous = hwnd;
+        bring_up_to_date(s, hwnd, &spec, before.as_ref(), stop);
+        controls.push(Control { hwnd, spec });
+    }
+    let focus = GetFocus();
+    let mut lost_focus = false;
+    for control in old.into_iter().flatten() {
+        lost_focus |= control.hwnd == focus && !focus.is_null();
+        if control.spec.kind == Kind::Gallery {
+            s.gallery = None;
+        } else {
+            DestroyWindow(control.hwnd);
+        }
+    }
+    if lost_focus {
+        // The control under the user's fingers is gone. Stay on this page.
+        let next = controls
+            .iter()
+            .find(|c| c.spec.kind == Kind::Edit)
+            .or_else(|| s.bar.iter().find(|c| c.spec.on));
+        if let Some(next) = next {
+            SetFocus(next.hwnd);
+        }
+    }
+}
+
+fn reusable(old: &Spec, new: &Spec) -> bool {
+    std::mem::discriminant(&old.kind) == std::mem::discriminant(&new.kind)
+        && old.kind.style() == new.kind.style()
+}
+
+unsafe fn create(s: &mut WindowState, parent: HWND, spec: &Spec) -> HWND {
+    if spec.kind == Kind::Gallery {
+        let [x, y, w, h] = spec.place;
+        let gallery =
+            AnimationGallery::new(parent, spec.id, x, y, w, h, s.fonts.scale, s.fonts.text);
+        s.gallery = gallery.ok();
+        return s.gallery.as_ref().map_or(null_mut(), |g| g.hwnd());
+    }
     let hwnd = CreateWindowExW(
-        ex,
-        class.as_ptr(),
-        text.as_ptr(),
-        WS_CHILD | WS_VISIBLE | style,
-        scale(x + if s.build_page == FIXED { 0 } else { 200 }, s.dpi),
-        scale(y, s.dpi),
-        scale(w, s.dpi),
-        scale(h, s.dpi),
-        s.hwnd,
-        id as usize as HMENU,
+        0,
+        wide(spec.kind.class()).as_ptr(),
+        null(),
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | spec.kind.style(),
+        0,
+        0,
+        0,
+        0,
+        parent,
+        spec.id as usize as HMENU,
         GetModuleHandleW(null()),
         null_mut(),
     );
-    if !hwnd.is_null() {
-        SendMessageW(hwnd, WM_SETFONT, s.font as usize, 1);
-        let logical_bottom = y + if class == wide("COMBOBOX") { 40 } else { h } + 24;
-        if s.build_page != FIXED {
-            s.page_heights[s.build_page] =
-                s.page_heights[s.build_page].max(scale(logical_bottom, s.dpi));
+    match spec.kind {
+        // Reaching a choice with Tab must not choose it.
+        kind if kind.is_choice() => {
+            SendMessageW(hwnd, BM_SETDONTCLICK, 1, 0);
         }
-        s.children.push(Child {
-            logical: [x + if s.build_page == FIXED { 0 } else { 200 }, y, w, h],
-            logical_bottom,
-            page: s.build_page,
-            hwnd,
-            x: scale(x + if s.build_page == FIXED { 0 } else { 200 }, s.dpi),
-            y: scale(y, s.dpi),
-            w: scale(w, s.dpi),
-            h: scale(h, s.dpi),
-        });
+        Kind::Slider => {
+            SendMessageW(hwnd, TBM_SETRANGEMIN, 0, 0);
+            SendMessageW(hwnd, TBM_SETRANGEMAX, 0, SCALE_STEPS as LPARAM);
+            SendMessageW(hwnd, TBM_SETPAGESIZE, 0, 5);
+        }
+        Kind::Edit => {
+            SendMessageW(hwnd, EM_SETLIMITTEXT, 256, 0);
+        }
+        _ => {}
     }
     hwnd
 }
-pub(super) unsafe fn label(
+
+unsafe fn bring_up_to_date(
     s: &mut WindowState,
-    text: &str,
-    x: i32,
-    y: i32,
-    w: i32,
-) -> Result<(), String> {
-    if add_child(s, "STATIC", text, 0, 0, 0, x, y, w, 22).is_null() {
-        Err(last_error("CreateWindowExW label"))
-    } else {
-        Ok(())
-    }
-}
-pub(super) unsafe fn heading(
-    s: &mut WindowState,
-    text: &str,
-    x: i32,
-    y: i32,
-    w: i32,
-) -> Result<(), String> {
-    let hwnd = add_child(s, "STATIC", text, 0, 0, 0, x, y, w, 24);
-    if hwnd.is_null() {
-        return Err(last_error("CreateWindowExW section header"));
-    }
-    SendMessageW(hwnd, WM_SETFONT, s.bold_font as usize, 1);
-    s.section_headers.push(hwnd);
-    Ok(())
-}
-pub(super) unsafe fn button(
-    s: &mut WindowState,
-    text: &str,
-    id: i32,
-    x: i32,
-    y: i32,
-    w: i32,
-) -> Result<HWND, String> {
-    let h = add_child(
-        s,
-        "BUTTON",
-        text,
-        id,
-        BS_OWNERDRAW as u32 | BS_NOTIFY as u32 | WS_TABSTOP,
-        0,
-        x,
-        y,
-        w,
-        30,
-    );
-    if h.is_null() {
-        Err(last_error("CreateWindowExW button"))
-    } else {
-        Ok(h)
-    }
-}
-pub(super) unsafe fn checkbox(
-    s: &mut WindowState,
-    text: &str,
-    id: i32,
-    x: i32,
-    y: i32,
-) -> Result<(), String> {
-    if add_child(
-        s,
-        "BUTTON",
-        text,
-        id,
-        BS_AUTOCHECKBOX as u32 | BS_NOTIFY as u32 | WS_TABSTOP,
-        0,
-        x,
-        y,
-        560,
-        28,
-    )
-    .is_null()
-    {
-        Err(last_error("CreateWindowExW checkbox"))
-    } else {
-        Ok(())
-    }
-}
-pub(super) unsafe fn combo(
-    s: &mut WindowState,
-    id: i32,
-    x: i32,
-    y: i32,
-    w: i32,
-) -> Result<HWND, String> {
-    // Keep insertion order stable: combo sorting would break FPS/activity IDs.
-    let h = add_child(
-        s,
-        "COMBOBOX",
-        "",
-        id,
-        CBS_DROPDOWNLIST as u32 | WS_TABSTOP,
-        WS_EX_CLIENTEDGE,
-        x,
-        y,
-        w,
-        250,
-    );
-    if h.is_null() {
-        Err(last_error("CreateWindowExW combo"))
-    } else {
-        Ok(h)
-    }
-}
-pub(super) unsafe fn combo_item(hwnd: HWND, text: &str) {
-    let text = wide(text);
-    SendMessageW(hwnd, CB_ADDSTRING, 0, text.as_ptr() as LPARAM);
-}
-pub(super) unsafe fn set_text(hwnd: HWND, text: &str) {
-    // The host synchronizes the model every 200 ms. Do not redraw static
-    // labels or reset an edit's selection when its text has not changed.
-    let t = wide(text);
-    if GetWindowTextLengthW(hwnd) as usize + 1 == t.len() {
-        let mut current = vec![0; t.len()];
-        GetWindowTextW(hwnd, current.as_mut_ptr(), current.len() as i32);
-        if current == t {
-            return;
+    hwnd: HWND,
+    spec: &Spec,
+    before: Option<&Spec>,
+    stop: bool,
+) {
+    let fresh = before.is_none();
+    // The words of another page may need another font.
+    let other_kind = before.is_some_and(|b| b.kind != spec.kind);
+    if fresh || s.new_fonts || other_kind {
+        let font = match spec.kind {
+            Kind::Label(ink) => s.fonts.ink(ink),
+            _ => s.fonts.text,
+        };
+        if spec.kind != Kind::Gallery {
+            SendMessageW(hwnd, WM_SETFONT, font as usize, 0);
         }
     }
-    SetWindowTextW(hwnd, t.as_ptr());
-}
-pub(super) fn compact_number(value: f64) -> String {
-    if !value.is_finite() {
-        return "24".into();
+    let changed = before != Some(spec);
+    match spec.kind {
+        Kind::Edit => {
+            // What the user is typing wins over a value that is only repeated.
+            let other_value = before.is_none_or(|b| b.text != spec.text);
+            if other_value && (fresh || GetFocus() != hwnd || s.replace_edits) {
+                set_text(hwnd, &spec.text);
+            }
+            if before.is_none_or(|b| b.note != spec.note) {
+                SendMessageW(
+                    hwnd,
+                    EM_SETCUEBANNER,
+                    1,
+                    wide(&spec.note).as_ptr() as LPARAM,
+                );
+            }
+        }
+        Kind::Slider => {
+            set_text(hwnd, &spec.text);
+            let step = scale_step(s.data.scale);
+            if GetCapture() != hwnd && SendMessageW(hwnd, TBM_GETPOS, 0, 0) != step as LRESULT {
+                SendMessageW(hwnd, TBM_SETPOS, 1, step as LPARAM);
+            }
+        }
+        Kind::Gallery => {
+            let items = matching_activities(&s.view.query);
+            let color = s.data.selected_color();
+            let (scale, font) = (s.fonts.scale, s.fonts.text);
+            let new_fonts = s.new_fonts;
+            if let Some(gallery) = s.gallery.as_mut() {
+                if new_fonts {
+                    gallery.set_display(scale, font);
+                }
+                if gallery.items() != items {
+                    gallery.set_items(items);
+                }
+                gallery.set_pet(s.data.selected_pet_id, color);
+                gallery.set_active(IsWindowVisible(s.hwnd) != 0);
+            }
+        }
+        _ if changed => {
+            // Screen readers say both lines.
+            let name = if spec.note.is_empty() {
+                spec.text.clone()
+            } else if spec.text == "×" {
+                spec.note.clone()
+            } else {
+                format!("{}\n{}", spec.text, spec.note)
+            };
+            set_text(hwnd, &name);
+        }
+        _ => {}
     }
-    if value.fract().abs() < 0.001 {
-        format!("{:.0}", value)
+    if spec.kind.is_button() {
+        let on = if spec.on { BST_CHECKED } else { BST_UNCHECKED };
+        if (spec.kind.is_choice() || spec.kind == Kind::Toggle)
+            && SendMessageW(hwnd, BM_GETCHECK, 0, 0) != on as LRESULT
+        {
+            SendMessageW(hwnd, BM_SETCHECK, on as usize, 0);
+        }
+    }
+    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    let mut wanted = style & !WS_GROUP;
+    if spec.first {
+        wanted |= WS_GROUP;
+    }
+    if spec.kind.is_choice() {
+        wanted = wanted & !WS_TABSTOP | if stop { WS_TABSTOP } else { 0 };
+    }
+    if wanted != style {
+        SetWindowLongW(hwnd, GWL_STYLE, wanted as i32);
+    }
+    if (style & WS_DISABLED == 0) != spec.enabled {
+        if GetFocus() == hwnd {
+            // Or the keyboard would be dead.
+            let bar = GetDlgItem(s.hwnd, ID_NAV_BASE + s.view.page as i32);
+            SetFocus(bar);
+        }
+        EnableWindow(hwnd, i32::from(spec.enabled));
+    }
+    if changed || s.new_fonts {
+        InvalidateRect(hwnd, null(), 0);
+    }
+}
+
+pub(super) unsafe fn set_text(hwnd: HWND, text: &str) {
+    // Do not redraw labels or reset an edit's selection without a need.
+    if text_of(hwnd) != text {
+        SetWindowTextW(hwnd, wide(text).as_ptr());
+    }
+}
+pub(super) unsafe fn text_of(hwnd: HWND) -> String {
+    let mut text = vec![0u16; GetWindowTextLengthW(hwnd) as usize + 1];
+    let length = GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32);
+    String::from_utf16_lossy(&text[..length.max(0) as usize])
+}
+
+/// The slider goes from 75 to 300 percent in steps of 5.
+pub(super) const SCALE_STEPS: i32 = 45;
+pub(super) fn scale_step(scale: f64) -> i32 {
+    (((scale * 100.0 - 75.0) / 5.0).round() as i32).clamp(0, SCALE_STEPS)
+}
+pub(super) fn scale_of_step(step: i32) -> f64 {
+    f64::from(75 + step.clamp(0, SCALE_STEPS) * 5) / 100.0
+}
+
+unsafe fn show_scroll(s: &mut WindowState) {
+    let info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: (s.page_height - 1).max(0),
+        nPage: s.panel_height as u32,
+        nPos: s.scroll(),
+        nTrackPos: 0,
+    };
+    SetScrollInfo(s.panel, SB_VERT, &info, 1);
+    view_gallery(s);
+}
+
+/// The gallery paints only what the page shows of it.
+unsafe fn view_gallery(s: &mut WindowState) {
+    let scroll = s.scroll();
+    let Some([_, y, _, h]) = s.control(ID_GALLERY).map(|c| c.spec.place) else {
+        return;
+    };
+    let top = (scroll - y).clamp(0, h);
+    let bottom = (scroll + s.panel_height - y).clamp(0, h);
+    if let Some(gallery) = s.gallery.as_mut() {
+        gallery.set_view(top, bottom - top);
+    }
+}
+
+pub(super) unsafe fn scroll_to(s: &mut WindowState, to: i32) {
+    let to = to.clamp(0, (s.page_height - s.panel_height).max(0));
+    let by = s.scroll() - to;
+    if by == 0 {
+        return;
+    }
+    s.scrolls[s.view.page] = to;
+    ScrollWindowEx(
+        s.panel,
+        0,
+        by,
+        null(),
+        null(),
+        null_mut(),
+        null_mut(),
+        SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE,
+    );
+    show_scroll(s);
+}
+
+pub(super) unsafe fn scroll_by_bar(s: &mut WindowState, command: i32) {
+    let mut info: SCROLLINFO = std::mem::zeroed();
+    info.cbSize = size_of::<SCROLLINFO>() as u32;
+    info.fMask = SIF_TRACKPOS;
+    GetScrollInfo(s.panel, SB_VERT, &mut info);
+    let line = s.fonts.px(40);
+    let page = (s.panel_height - line).max(line);
+    let to = match command {
+        SB_LINEUP => s.scroll() - line,
+        SB_LINEDOWN => s.scroll() + line,
+        SB_PAGEUP => s.scroll() - page,
+        SB_PAGEDOWN => s.scroll() + page,
+        SB_TOP => 0,
+        SB_BOTTOM => s.page_height,
+        SB_THUMBPOSITION | SB_THUMBTRACK => info.nTrackPos,
+        _ => return,
+    };
+    scroll_to(s, to);
+}
+
+pub(super) unsafe fn scroll_by_wheel(s: &mut WindowState, delta: i32) {
+    // Precision wheels may deliver fractions of one detent.
+    s.wheel_remainder += delta * s.fonts.px(100);
+    let distance = s.wheel_remainder / WHEEL_DELTA as i32;
+    s.wheel_remainder %= WHEEL_DELTA as i32;
+    scroll_to(s, s.scroll() - distance);
+}
+
+/// Scroll so that this part of the page can be seen.
+unsafe fn scroll_into_view(s: &mut WindowState, top: i32, bottom: i32) {
+    let room = s.fonts.px(16);
+    if top - room < s.scroll() {
+        scroll_to(s, top - room);
+    } else if bottom + room > s.scroll() + s.panel_height {
+        scroll_to(s, bottom + room - s.panel_height);
+    }
+}
+
+/// Keep the control with the keyboard focus in view.
+pub(super) unsafe fn follow_focus(s: &mut WindowState) {
+    let focus = GetFocus();
+    if s.focus == focus {
+        return;
+    }
+    s.focus = focus;
+    show_control(s, focus);
+}
+
+/// Scroll the page to one of its controls.
+pub(super) unsafe fn show_control(s: &mut WindowState, hwnd: HWND) {
+    let Some((kind, [_, y, _, h])) = s
+        .items
+        .iter()
+        .find(|c| c.hwnd == hwnd)
+        .map(|c| (c.spec.kind, c.spec.place))
+    else {
+        return;
+    };
+    if kind == Kind::Gallery {
+        follow_card(s);
     } else {
-        format!("{value:.1}")
+        scroll_into_view(s, y, y + h);
     }
 }
-pub(super) unsafe fn parse_edit(hwnd: HWND, fallback: f64) -> f64 {
-    let mut buf = [0u16; 64];
-    let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-    String::from_utf16_lossy(&buf[..n.max(0) as usize])
-        .trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .unwrap_or(fallback)
+
+pub(super) unsafe fn follow_card(s: &mut WindowState) {
+    let Some(y) = s.control(ID_GALLERY).map(|c| c.spec.place[1]) else {
+        return;
+    };
+    if let Some(card) = s.gallery.as_ref().and_then(|g| g.selected_bounds()) {
+        scroll_into_view(s, y + card.top, y + card.bottom);
+    }
 }

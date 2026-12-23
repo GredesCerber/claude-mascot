@@ -1,425 +1,863 @@
 use super::*;
-#[test]
-fn language_switch_rebuilds_labels_and_keeps_bilingual_gallery_search() {
-    use crate::language::{self, Language};
-    for (from, to, expected) in [
-        (Language::English, Language::Russian, "Actions"),
-        (Language::Russian, Language::English, "Действия"),
-    ] {
-        language::set(from);
-        let mut panel = PreferencesWindow::new().unwrap();
-        unsafe {
-            select_page(&mut panel.state, 4);
-            let language = GetDlgItem(panel.hwnd, ID_LANGUAGE);
-            let button = GetDlgItem(panel.hwnd, ID_NAV_BASE + ACTIONS as i32);
-            let mut title = [0u16; 64];
-            let n = GetWindowTextW(button, title.as_mut_ptr(), 64);
-            assert_eq!(String::from_utf16_lossy(&title[..n as usize]), expected);
-            assert_eq!(
-                SendMessageW(language, CB_GETCURSEL, 0, 0),
-                isize::from(from == Language::Russian)
-            );
-            SendMessageW(
-                language,
-                CB_SETCURSEL,
-                usize::from(to == Language::Russian),
-                0,
-            );
-            SendMessageW(
-                panel.hwnd,
-                WM_COMMAND,
-                ((CBN_SELCHANGE as usize) << 16) | ID_LANGUAGE as usize,
-                language as isize,
-            );
-            assert_eq!(panel.poll(), vec![PreferencesEvent::SetLanguage(to)]);
-            for query in ["dumbbell", "гантель"] {
-                filter_activities(&mut panel.state, query);
-                assert_eq!(panel.state.activity_items, vec![44]); // the barbell
-            }
-        }
+use crate::language::{self, Language};
+use PreferencesEvent::*;
+
+fn company(count: u64) -> PreferencesState {
+    PreferencesState {
+        pet_ids: (1..=count).collect(),
+        pet_names: (1..=count).map(|i| format!("Pet {i}")).collect(),
+        pet_colors: (0..count as usize)
+            .map(crate::palette::distinct_color)
+            .collect(),
+        ..PreferencesState::default()
     }
-    language::set(Language::English);
 }
-#[test]
-fn moving_between_monitor_scales_reflows_existing_controls_without_drift() {
-    let panel = PreferencesWindow::new().unwrap();
+fn window(data: PreferencesState) -> PreferencesWindow {
+    let mut panel = PreferencesWindow::new().unwrap();
+    panel.sync(data);
+    panel
+}
+/// Press a control as the mouse or the space key would, and let the window
+/// do what it has put off until after the message.
+fn click(panel: &mut PreferencesWindow, id: i32) -> Vec<PreferencesEvent> {
+    let hwnd = panel.state.hwnd_of(id);
+    assert!(!hwnd.is_null(), "control {id} is not on the page");
     unsafe {
-        let selected = panel.state.gallery.as_ref().unwrap().selected();
-        for dpi in [120usize, 192, 96, 144, 120] {
-            let factor = dpi as f64 / 96.0;
-            let bounds = RECT {
-                left: 0,
-                top: 0,
-                right: scale(850, factor),
-                bottom: scale(640, factor),
-            };
-            SendMessageW(
-                panel.hwnd,
-                WM_DPICHANGED,
-                dpi | (dpi << 16),
-                &bounds as *const _ as isize,
-            );
-            assert_eq!(panel.state.dpi, factor);
-            let gallery = panel
-                .state
-                .children
-                .iter()
-                .find(|c| c.hwnd == panel.state.activity_gallery)
-                .unwrap();
-            assert_eq!(
-                (gallery.x, gallery.y),
-                (scale(220, factor), scale(292, factor))
-            );
-            assert_eq!(panel.state.gallery.as_ref().unwrap().selected(), selected);
-            assert_eq!(
-                SendMessageW(panel.state.pet_combo, WM_GETFONT, 0, 0),
-                panel.state.font as isize
-            );
-            // The OS may clamp the suggested size to the test display.
-            let mut client: RECT = std::mem::zeroed();
-            GetClientRect(panel.hwnd, &mut client);
-            assert_eq!(panel.state.client_height, client.bottom);
-            assert_eq!(
-                gallery.w,
-                (client.right - scale(220, factor) - scale(20, factor)).max(scale(180, factor))
-            );
-        }
+        SendMessageW(hwnd, BM_CLICK, 0, 0);
+        refresh(&mut panel.state);
     }
+    panel.poll()
 }
-#[test]
-fn sidebar_order_matches_keyboard_navigation_in_both_directions() {
-    let panel = PreferencesWindow::new().unwrap();
-    let mut current = 0;
-    for (row, &(id, _)) in PAGES.iter().enumerate() {
-        assert_eq!(current, id);
-        let child = panel
-            .state
-            .children
-            .iter()
-            .find(|c| unsafe { GetDlgCtrlID(c.hwnd) == ID_NAV_BASE + id as i32 })
-            .unwrap();
-        assert_eq!(child.y, scale(108 + row as i32 * 34, panel.state.dpi));
-        current = adjacent_page(id, false);
-        assert_eq!(adjacent_page(current, true), id);
+fn go(panel: &mut PreferencesWindow, page: usize) {
+    assert!(click(panel, ID_NAV_BASE + page as i32).is_empty());
+    assert_eq!(panel.state.view.page, page);
+}
+fn type_into(panel: &mut PreferencesWindow, id: i32, text: &str) {
+    unsafe { set_text(panel.state.hwnd_of(id), text) };
+}
+fn leave(panel: &mut PreferencesWindow, id: i32) -> Vec<PreferencesEvent> {
+    let hwnd = panel.state.hwnd_of(id);
+    let what = id as usize | (EN_KILLFOCUS as usize) << 16;
+    unsafe {
+        SendMessageW(panel.state.panel, WM_COMMAND, what, hwnd as LPARAM);
+        refresh(&mut panel.state);
     }
-    assert_eq!(current, 0);
+    panel.poll()
 }
-#[test]
-fn every_settings_page_has_non_overlapping_controls() {
-    let panel = PreferencesWindow::new().unwrap();
-    for page in (0..panel.state.page_heights.len()).chain([FIXED]) {
-        let children: Vec<_> = panel
-            .state
-            .children
-            .iter()
-            .filter(|child| child.page == page)
-            .collect();
-        for (i, first) in children.iter().enumerate() {
-            for second in &children[i + 1..] {
-                unsafe {
-                    let mut a: RECT = std::mem::zeroed();
-                    let mut b: RECT = std::mem::zeroed();
-                    GetWindowRect(first.hwnd, &mut a);
-                    GetWindowRect(second.hwnd, &mut b);
-                    let overlap_w = a.right.min(b.right) - a.left.max(b.left);
-                    let overlap_h = a.bottom.min(b.bottom) - a.top.max(b.top);
-                    assert!(
-                        overlap_w <= 1 || overlap_h <= 1,
-                        "page {page}: controls {} and {} overlap by {overlap_w}×{overlap_h}",
-                        GetDlgCtrlID(first.hwnd),
-                        GetDlgCtrlID(second.hwnd)
-                    );
+fn shown(panel: &PreferencesWindow, id: i32) -> String {
+    unsafe { text_of(panel.state.hwnd_of(id)) }
+}
+fn checked(panel: &PreferencesWindow, id: i32) -> bool {
+    unsafe { SendMessageW(panel.state.hwnd_of(id), BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT }
+}
+
+/// Every page in every state it can be in.
+fn every_page(mut check: impl FnMut(&str, &Page, &Fonts, i32)) {
+    let long = "Очень длинное имя питомца, которое едва помещается в шестьдесят".to_owned();
+    let mut crowd = company(8);
+    crowd.pet_names = vec![long.clone(); 8];
+    crowd.company_names = vec![long; 8];
+    crowd.fps = 75;
+    crowd.min_gap = 33.5;
+    crowd.update = UpdateStatus::Failed("the server did not answer in time".into());
+    for (name, data) in [("one", company(1)), ("four", company(4)), ("crowd", crowd)] {
+        for scale in [1.0, 1.5, 3.0] {
+            let fonts = Fonts::new(scale);
+            for width in [540, 740, 1300] {
+                for page_number in 0..PAGE_COUNT {
+                    for state in 0..3 {
+                        let view = View {
+                            page: page_number,
+                            naming: (state == 1).then(|| "Company 1".into()),
+                            deleting: (state == 2).then_some(0),
+                            own_spacing: state > 0,
+                            own_fps: state > 0,
+                            message: ["", "A message", ""][state].into(),
+                            ..View::default()
+                        };
+                        let width = fonts.px(width);
+                        let what = format!("{name} page {page_number} state {state} x{scale}");
+                        check(&what, &page(&data, &view, &fonts, width), &fonts, width);
+                    }
                 }
             }
         }
     }
 }
+
 #[test]
-fn company_limit_validation_and_delete_dispatch() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
-        let delete = GetDlgItem(panel.hwnd, ID_DELETE_SET);
-        panel.sync(PreferencesState::default());
-        assert_eq!(
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
-            0
-        );
-        set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "   ");
-        handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
-        assert!(panel.state.events.is_empty());
-        let mut message = [0u16; 128];
-        assert!(GetWindowTextW(panel.state.company_status, message.as_mut_ptr(), 128) > 0);
-        panel.sync(PreferencesState {
-            company_names: (0..8).map(|i| format!("Набор {i}")).collect(),
-            ..PreferencesState::default()
+fn controls_of_every_page_fit_and_do_not_overlap_in_both_languages() {
+    for language in [Language::English, Language::Russian] {
+        language::set(language);
+        every_page(|what, page, fonts, width| {
+            for (i, a) in page.specs.iter().enumerate() {
+                let [x, y, w, h] = a.place;
+                assert!(w > 0 && h > 0, "{what}: empty {a:?}");
+                assert!(
+                    x >= fonts.px(MARGIN) - 1 && x + w <= width - fonts.px(MARGIN) + 1,
+                    "{what}: outside of {width} {a:?}"
+                );
+                assert!(y >= 0 && y + h <= page.height, "{what}: below {a:?}");
+                for b in &page.specs[i + 1..] {
+                    let [bx, by, bw, bh] = b.place;
+                    let apart = x + w <= bx || bx + bw <= x || y + h <= by || by + bh <= y;
+                    assert!(apart, "{what}: {a:?} and {b:?}");
+                    assert_ne!(a.id, b.id, "{what}: {a:?} and {b:?}");
+                }
+            }
         });
-        assert_ne!(
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
-            0
-        );
-        set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "Девятый");
-        handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
-        assert!(panel.state.events.is_empty());
-        let n = GetWindowTextW(panel.state.company_status, message.as_mut_ptr(), 128);
-        assert!(String::from_utf16_lossy(&message[..n as usize]).contains('8'));
-        set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "Набор 0");
-        handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::SaveCompany("Набор 0".into()))
-        );
-        handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::DeleteCompany(0))
-        );
+    }
+    language::set(Language::English);
+}
+
+#[test]
+fn words_of_buttons_have_room_and_every_control_has_a_name() {
+    language::set(Language::Russian);
+    every_page(|what, page, fonts, _| {
+        for spec in &page.specs {
+            assert!(
+                !spec.text.is_empty() || spec.kind == Kind::Edit,
+                "{what}: {spec:?}"
+            );
+            // Names that the user gave may be cut with an ellipsis.
+            let given = spec.text.starts_with("Очень длинное");
+            if matches!(spec.kind, Kind::Button(_) | Kind::Segment) && !given {
+                let width = fonts.width(fonts.strong, &spec.text);
+                assert!(width <= spec.place[2], "{what}: {spec:?}");
+            }
+        }
+    });
+    language::set(Language::English);
+}
+
+#[test]
+fn every_group_has_one_stop_for_the_tab_key_and_starts_a_group() {
+    let mut panel = window(company(4));
+    for page in 0..PAGE_COUNT {
+        if page > 0 {
+            go(&mut panel, page);
+        }
+        let s = &panel.state;
+        for controls in [&s.bar, &s.items] {
+            let style = |c: &Control| unsafe { GetWindowLongW(c.hwnd, GWL_STYLE) as u32 };
+            assert!(style(&controls[0]) & WS_GROUP != 0);
+            let mut group: Vec<&Control> = Vec::new();
+            for control in controls {
+                assert_eq!(style(control) & WS_GROUP != 0, control.spec.first);
+                if control.spec.first {
+                    group.clear();
+                }
+                group.push(control);
+                if !control.spec.kind.is_choice() {
+                    continue;
+                }
+                let stops = group.iter().filter(|c| style(c) & WS_TABSTOP != 0).count();
+                assert!(stops <= 1, "{:?}", control.spec);
+                if control.spec.on {
+                    assert!(style(control) & WS_TABSTOP != 0, "{:?}", control.spec);
+                }
+            }
+        }
     }
 }
+
 #[test]
-fn company_save_selects_the_saved_group_once() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    let mut state = PreferencesState {
-        company_names: vec!["First".into()],
-        ..PreferencesState::default()
+fn another_language_changes_the_words_and_keeps_the_controls() {
+    let mut panel = window(company(2));
+    go(&mut panel, DESKTOP);
+    let before: Vec<_> = panel.state.items.iter().map(|c| c.hwnd).collect();
+    assert_eq!(
+        shown(&panel, ID_RETURN_ALL),
+        "Bring everyone back on screen"
+    );
+    language::set(Language::Russian);
+    panel.retranslate();
+    assert_eq!(shown(&panel, ID_RETURN_ALL), "Вернуть всех на экран");
+    assert_eq!(shown(&panel, ID_NAV_BASE), "Питомцы");
+    assert!(unsafe { text_of(panel.hwnd) }.contains("Настройки"));
+    language::set(Language::English);
+    panel.retranslate();
+    let after: Vec<_> = panel.state.items.iter().map(|c| c.hwnd).collect();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn language_is_asked_for_only_when_it_is_another() {
+    let mut panel = window(company(1));
+    go(&mut panel, PROGRAM);
+    assert!(checked(&panel, ID_LANGUAGE));
+    assert!(click(&mut panel, ID_LANGUAGE).is_empty());
+    assert_eq!(
+        click(&mut panel, ID_LANGUAGE + 1),
+        [SetLanguage(Language::Russian)]
+    );
+}
+
+#[test]
+fn monitor_scales_move_every_control_there_and_back_without_drift() {
+    let mut panel = window(company(3));
+    let places = |panel: &PreferencesWindow| -> Vec<_> {
+        panel.state.items.iter().map(|c| c.spec.place).collect()
     };
     unsafe {
-        let sets = GetDlgItem(panel.hwnd, ID_SET_COMBO);
-        let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
-        let load = GetDlgItem(panel.hwnd, ID_LOAD_SET);
-        panel.sync(state.clone());
-        for _ in 0..2 {
-            // Saving a new group appends it; replacing it keeps the same labels.
-            SendMessageW(sets, CB_SETCURSEL, 0, 0);
-            set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "Team");
-            handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
-            assert_eq!(
-                panel.poll(),
-                vec![PreferencesEvent::SaveCompany("Team".into())]
-            );
-            state.company_names = vec!["First".into(), "Team".into()];
-            panel.sync(state.clone());
-            handle_command(&mut panel.state, ID_LOAD_SET as usize, load as isize);
-            assert_eq!(panel.poll(), vec![PreferencesEvent::LoadCompany(1)]);
-        }
-        SendMessageW(sets, CB_SETCURSEL, 0, 0);
-        panel.sync(state);
-        assert_eq!(SendMessageW(sets, CB_GETCURSEL, 0, 0), 0);
-    }
-}
-#[test]
-fn company_delete_does_not_retarget_another_group() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        let delete = GetDlgItem(panel.hwnd, ID_DELETE_SET);
-        panel.sync(PreferencesState {
-            company_names: vec!["First".into(), "Second".into()],
-            ..PreferencesState::default()
-        });
-        handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
-        let sets = GetDlgItem(panel.hwnd, ID_SET_COMBO);
-        assert_eq!(SendMessageW(sets, CB_GETCURSEL, 0, 0), -1);
-        SendMessageW(sets, CB_SETCURSEL, 0, 0);
-        handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
-        assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
-        panel.sync(PreferencesState {
-            company_names: vec!["Second".into()],
-            ..PreferencesState::default()
-        });
-        assert_eq!(
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
-            0
-        );
-        handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
-        assert!(panel.poll().is_empty());
-        SendMessageW(sets, CB_SETCURSEL, 0, 0);
-        handle_command(
-            &mut panel.state,
-            ID_SET_COMBO as usize | ((CBN_SELCHANGE as usize) << 16),
-            sets as isize,
-        );
-        assert_ne!(
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(delete),
-            0
-        );
-        handle_command(&mut panel.state, ID_DELETE_SET as usize, delete as isize);
-        assert_eq!(panel.poll(), vec![PreferencesEvent::DeleteCompany(0)]);
-    }
-}
-#[test]
-fn company_names_reject_oversized_unicode_without_overwriting_a_prefix() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    let name = "\u{1f43e}".repeat(64);
-    panel.sync(PreferencesState {
-        company_names: vec![name.clone()],
-        ..PreferencesState::default()
-    });
-    unsafe {
-        let edit = GetDlgItem(panel.hwnd, ID_SET_NAME);
-        let save = GetDlgItem(panel.hwnd, ID_SAVE_SET);
-        set_text(edit, &format!("{name}X"));
-        assert_eq!(GetWindowTextLengthW(edit), 129);
-        handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
-        assert!(
-            panel.poll().is_empty(),
-            "must not overwrite the matching prefix"
-        );
-
-        set_text(GetDlgItem(panel.hwnd, ID_NAME_EDIT), &format!("{name}X"));
-        handle_command(
-            &mut panel.state,
-            ID_RENAME_PET as usize,
-            GetDlgItem(panel.hwnd, ID_RENAME_PET) as isize,
-        );
-        assert!(panel.poll().is_empty());
-
-        set_text(edit, &name);
-        handle_command(&mut panel.state, ID_SAVE_SET as usize, save as isize);
-        assert_eq!(panel.poll(), vec![PreferencesEvent::SaveCompany(name)]);
-    }
-}
-#[test]
-fn names_and_companies_dispatch_control_values() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        set_text(GetDlgItem(panel.hwnd, ID_NAME_EDIT), "Рыжик");
-        handle_command(
-            &mut panel.state,
-            ID_RENAME_PET as usize,
-            GetDlgItem(panel.hwnd, ID_RENAME_PET) as isize,
-        );
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::RenamePet("Рыжик".into()))
-        );
-        set_text(GetDlgItem(panel.hwnd, ID_SET_NAME), "Друзья");
-        handle_command(
-            &mut panel.state,
-            ID_SAVE_SET as usize,
-            GetDlgItem(panel.hwnd, ID_SAVE_SET) as isize,
-        );
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::SaveCompany("Друзья".into()))
-        );
-        panel.sync(PreferencesState {
-            company_names: vec!["Друзья".into()],
-            ..PreferencesState::default()
-        });
-        handle_command(
-            &mut panel.state,
-            ID_LOAD_SET as usize,
-            GetDlgItem(panel.hwnd, ID_LOAD_SET) as isize,
-        );
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::LoadCompany(0))
-        );
-    }
-}
-#[test]
-fn pacing_quiet_checkbox_is_bilingual_and_does_not_overwrite_presets() {
-    use crate::language::{self, Language};
-    let previous = language::current();
-    for (lang, prefix) in [
-        (Language::English, "Quiet mode"),
-        (Language::Russian, "Тихий режим"),
-    ] {
-        language::set(lang);
-        let mut panel = PreferencesWindow::new().unwrap();
-        unsafe {
-            select_page(&mut panel.state, 1);
-            let control = GetDlgItem(panel.hwnd, ID_QUIET_MODE);
-            assert!(!control.is_null());
-            let mut title = [0u16; 120];
-            let n = GetWindowTextW(control, title.as_mut_ptr(), 120);
-            assert!(String::from_utf16_lossy(&title[..n as usize]).starts_with(prefix));
-            assert_eq!(SendMessageW(control, BM_GETCHECK, 0, 0), 0);
-            for enabled in [true, false] {
-                SendMessageW(control, BM_SETCHECK, usize::from(enabled), 0);
-                SendMessageW(
-                    panel.hwnd,
-                    WM_COMMAND,
-                    ID_QUIET_MODE as usize,
-                    control as isize,
-                );
-                assert_eq!(panel.poll(), [PreferencesEvent::ToggleQuietMode(enabled)]);
-                assert_eq!(panel.state.data.quiet_mode, enabled);
-                assert_eq!(panel.state.data.frequencies, Frequencies::default());
-                assert!(!panel.state.data.paused);
+        change_scale(&mut panel.state, 1.0);
+        let before = places(&panel);
+        for scale in [1.25, 1.5, 3.0, 1.75] {
+            change_scale(&mut panel.state, scale);
+            assert_eq!(panel.state.fonts.scale, scale);
+            for control in &panel.state.items {
+                let font = SendMessageW(control.hwnd, WM_GETFONT, 0, 0) as HFONT;
+                let wanted = match control.spec.kind {
+                    // It has no words.
+                    Kind::Slider => continue,
+                    Kind::Label(ink) => panel.state.fonts.ink(ink),
+                    _ => panel.state.fonts.text,
+                };
+                assert_eq!(font, wanted, "{:?}", control.spec);
             }
-            let calm = GetDlgItem(panel.hwnd, ID_PRESET_BASE);
-            SendMessageW(
-                panel.hwnd,
-                WM_COMMAND,
-                ID_PRESET_BASE as usize,
-                calm as isize,
-            );
-            assert_eq!(
-                panel.poll(),
-                [PreferencesEvent::SetFrequencies(Frequencies::uniform(25))]
-            );
         }
+        change_scale(&mut panel.state, 1.0);
+        assert_eq!(places(&panel), before);
     }
-    language::set(previous);
 }
 
 #[test]
-fn distinct_colors_button_dispatches_only_on_click() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        let control = GetDlgItem(panel.hwnd, ID_DISTINCT_COLORS);
-        assert!(!control.is_null());
-        handle_command(
-            &mut panel.state,
-            ID_DISTINCT_COLORS as usize | ((BN_SETFOCUS as usize) << 16),
-            control as isize,
-        );
-        assert!(panel.state.events.is_empty());
-        handle_command(
-            &mut panel.state,
-            ID_DISTINCT_COLORS as usize,
-            control as isize,
-        );
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::RunAction(189))
-        );
+fn labels_get_their_own_font_when_a_page_takes_them_over() {
+    let mut panel = window(company(4));
+    for page in [ACTIVITIES, CHARACTER, DESKTOP, PROGRAM, PETS] {
+        go(&mut panel, page);
+        for control in &panel.state.items {
+            if let Kind::Label(ink) = control.spec.kind {
+                let font = unsafe { SendMessageW(control.hwnd, WM_GETFONT, 0, 0) } as HFONT;
+                assert_eq!(font, panel.state.fonts.ink(ink), "{:?}", control.spec);
+            }
+        }
     }
 }
+
 #[test]
-fn tab_focus_scrolls_commands_into_view_without_running_them() {
-    let mut panel = PreferencesWindow::new().unwrap();
+fn cards_select_pets_and_colors_belong_to_the_selected_one() {
+    let mut panel = window(company(3));
+    assert!(checked(&panel, ID_CARD));
+    assert_eq!(click(&mut panel, ID_CARD + 1), [SelectPet(2)]);
+    assert!(checked(&panel, ID_CARD + 1) && !checked(&panel, ID_CARD));
+    assert!(checked(&panel, ID_SWATCH + 1), "the second pet is coral");
+    assert_eq!(click(&mut panel, ID_SWATCH + 4), [RunAction(184)]);
+    assert_eq!(panel.state.data.pet_colors[1], 0x609BD5);
+    assert_eq!(shown(&panel, ID_NAME_EDIT), "Pet 2");
+    assert_eq!(click(&mut panel, ID_OWN_COLOR), [ChooseColor]);
+    assert_eq!(click(&mut panel, ID_RETURN_PET), [ReturnPet]);
+    assert_eq!(click(&mut panel, ID_REMOVE_PET), [RemovePet]);
+    assert_eq!(click(&mut panel, ID_ADD_PET), [AddPet]);
+    assert_eq!(
+        click(&mut panel, ID_DISTINCT_COLORS),
+        [RunAction(cmd::DISTINCT_COLORS)]
+    );
+}
+
+#[test]
+fn the_last_pet_cannot_be_removed_and_eight_leave_no_room_for_another() {
+    let mut panel = window(company(1));
+    let gray = |panel: &PreferencesWindow| unsafe {
+        GetWindowLongW(panel.state.hwnd_of(ID_REMOVE_PET), GWL_STYLE) as u32 & WS_DISABLED != 0
+    };
+    assert!(gray(&panel));
+    assert!(click(&mut panel, ID_REMOVE_PET).is_empty());
+    panel.sync(company(8));
+    assert!(!gray(&panel));
+    assert!(panel.state.hwnd_of(ID_ADD_PET).is_null());
+    assert!(!panel.state.hwnd_of(ID_CARD + 7).is_null());
+}
+
+#[test]
+fn a_name_is_kept_when_the_field_is_left_and_nonsense_is_taken_back() {
+    let mut panel = window(company(2));
+    assert!(
+        leave(&mut panel, ID_NAME_EDIT).is_empty(),
+        "nothing changed"
+    );
+    type_into(&mut panel, ID_NAME_EDIT, "  Рыжик  ");
+    assert_eq!(
+        leave(&mut panel, ID_NAME_EDIT),
+        [RenamePet(1, "Рыжик".into())]
+    );
+    assert_eq!(shown(&panel, ID_CARD), "Рыжик");
+    // 64 letters outside the basic plane take 128 units and still fit.
+    let widest = "\u{1f43e}".repeat(64);
+    type_into(&mut panel, ID_NAME_EDIT, &widest);
+    assert_eq!(
+        leave(&mut panel, ID_NAME_EDIT),
+        [RenamePet(1, widest.clone())]
+    );
+    for nonsense in ["", "   ", &"x".repeat(65), &"\u{1f43e}".repeat(65)] {
+        type_into(&mut panel, ID_NAME_EDIT, nonsense);
+        assert!(leave(&mut panel, ID_NAME_EDIT).is_empty(), "{nonsense}");
+        assert_eq!(shown(&panel, ID_NAME_EDIT), widest);
+        assert!(!panel.state.view.message.is_empty());
+    }
+}
+
+#[test]
+fn a_name_reaches_its_pet_when_the_user_goes_elsewhere_at_once() {
+    let mut panel = window(company(2));
+    unsafe {
+        SetFocus(panel.state.hwnd_of(ID_NAME_EDIT));
+        assert_eq!(GetFocus(), panel.state.hwnd_of(ID_NAME_EDIT));
+        type_into(&mut panel, ID_NAME_EDIT, "Ginger");
+        SetFocus(panel.state.hwnd_of(ID_CARD + 1));
+        SendMessageW(panel.state.hwnd_of(ID_CARD + 1), BM_CLICK, 0, 0);
+        refresh(&mut panel.state);
+        assert_eq!(panel.poll(), [RenamePet(1, "Ginger".into()), SelectPet(2)]);
+        assert_eq!(shown(&panel, ID_NAME_EDIT), "Pet 2");
+
+        // Closing the window counts as leaving, and so does another section.
+        SetFocus(panel.state.hwnd_of(ID_NAME_EDIT));
+        type_into(&mut panel, ID_NAME_EDIT, "Mint");
+        SendMessageW(panel.hwnd, WM_CLOSE, 0, 0);
+        assert_eq!(panel.poll(), [RenamePet(2, "Mint".into())]);
+        type_into(&mut panel, ID_NAME_EDIT, "Sky");
+        go_to(&mut panel.state, DESKTOP, None);
+        assert_eq!(panel.poll(), [RenamePet(2, "Sky".into())]);
+    }
+}
+
+#[test]
+fn repeated_values_do_not_disturb_what_is_being_typed() {
+    let mut panel = window(company(2));
+    unsafe { SetFocus(panel.state.hwnd_of(ID_NAME_EDIT)) };
+    type_into(&mut panel, ID_NAME_EDIT, "Gin");
+    let mut data = company(2);
+    data.resting = Some("until 14:30".into());
+    panel.sync(data.clone());
+    assert_eq!(shown(&panel, ID_NAME_EDIT), "Gin");
+    // Another pet is another name, wherever the user stands.
+    data.selected_pet_id = 2;
+    panel.sync(data);
+    assert_eq!(shown(&panel, ID_NAME_EDIT), "Pet 2");
+}
+
+#[test]
+fn size_goes_up_to_three_hundred_percent_and_back() {
+    let mut panel = window(company(1));
+    unsafe {
+        let slider = panel.state.hwnd_of(ID_SCALE);
+        SendMessageW(slider, TBM_SETPOS, 1, SCALE_STEPS as LPARAM);
+        let what = SB_THUMBTRACK as usize;
+        SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
+        SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
+        refresh(&mut panel.state);
+        assert_eq!(panel.poll(), [SetScale(3.0)]);
+        assert_eq!(shown(&panel, ID_RESET_SCALE), "300%");
+        assert_eq!(click(&mut panel, ID_RESET_SCALE), [SetScale(1.0)]);
+        assert_eq!(shown(&panel, ID_RESET_SCALE), "100%");
+        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 5);
+    }
+    for step in 0..=SCALE_STEPS {
+        assert_eq!(scale_step(scale_of_step(step)), step);
+        assert!(crate::settings::valid_scale(scale_of_step(step)));
+    }
+}
+
+#[test]
+fn a_company_is_saved_under_a_free_or_a_chosen_name() {
+    let mut data = company(2);
+    data.company_names = vec!["Company 1".into()];
+    let mut panel = window(data);
+    assert!(click(&mut panel, ID_NEW_SET).is_empty());
+    assert_eq!(shown(&panel, ID_SET_NAME), "Company 2");
+    assert!(click(&mut panel, ID_CANCEL_SET).is_empty());
+    assert!(panel.state.hwnd_of(ID_SET_NAME).is_null());
+
+    click(&mut panel, ID_NEW_SET);
+    type_into(&mut panel, ID_SET_NAME, "  ");
+    assert!(click(&mut panel, ID_SAVE_SET).is_empty());
+    assert!(!panel.state.hwnd_of(ID_SET_NAME).is_null(), "still asking");
+    // The same name saves the company anew.
+    type_into(&mut panel, ID_SET_NAME, " Company 1 ");
+    assert_eq!(
+        click(&mut panel, ID_SAVE_SET),
+        [SaveCompany("Company 1".into())]
+    );
+    assert!(panel.state.hwnd_of(ID_SET_NAME).is_null());
+}
+
+#[test]
+fn eight_companies_leave_room_only_for_a_known_name() {
+    let mut data = company(2);
+    data.company_names = (1..=8).map(|i| format!("Set {i}")).collect();
+    let mut panel = window(data);
+    click(&mut panel, ID_NEW_SET);
+    assert!(click(&mut panel, ID_SAVE_SET).is_empty());
+    assert!(panel.state.view.message.contains('8'));
+    type_into(&mut panel, ID_SET_NAME, "Set 3");
+    assert_eq!(
+        click(&mut panel, ID_SAVE_SET),
+        [SaveCompany("Set 3".into())]
+    );
+}
+
+#[test]
+fn a_company_is_deleted_only_after_a_question_and_only_once() {
+    let mut data = company(2);
+    data.company_names = vec!["Work".into(), "Weekend".into()];
+    let mut panel = window(data);
+    assert_eq!(click(&mut panel, ID_LOAD_SET + 1), [LoadCompany(1)]);
+    assert!(click(&mut panel, ID_ASK_DELETE).is_empty());
+    assert!(click(&mut panel, ID_KEEP_SET).is_empty());
+    assert!(panel.state.hwnd_of(ID_DELETE_SET).is_null());
+    click(&mut panel, ID_ASK_DELETE);
+    let button = panel.state.hwnd_of(ID_DELETE_SET);
+    unsafe {
+        // Two clicks before the window is laid out anew.
+        SendMessageW(button, BM_CLICK, 0, 0);
+        SendMessageW(button, BM_CLICK, 0, 0);
+        refresh(&mut panel.state);
+    }
+    assert_eq!(panel.poll(), [DeleteCompany(0)]);
+    assert_eq!(shown(&panel, ID_LOAD_SET), "Weekend");
+    // Escape takes the question back before it closes the window.
+    click(&mut panel, ID_ASK_DELETE);
+    assert!(cancel(&mut panel.state));
+    assert!(!cancel(&mut panel.state));
+}
+
+#[test]
+fn actions_go_to_the_chosen_pet_or_to_anyone() {
+    let mut panel = window(company(3));
+    go(&mut panel, ACTIVITIES);
+    assert_eq!(
+        click(&mut panel, quick_id(cmd::DANCE)),
+        [RunAction(cmd::DANCE)]
+    );
+    assert_eq!(click(&mut panel, ID_WHO + 2), [SelectPet(3)]);
+    assert_eq!(click(&mut panel, ID_RANDOM), [RunAction(cmd::ANY_SCENE)]);
+    assert!(click(&mut panel, ID_WHO + 3).is_empty());
+    assert!(checked(&panel, ID_WHO + 3));
+    assert_eq!(
+        click(&mut panel, quick_id(cmd::PLAY_TOWER)),
+        [RunForAnyone(cmd::PLAY_TOWER)]
+    );
+    for (id, _) in crate::menu::action_names() {
+        assert_eq!(click(&mut panel, quick_id(id)), [RunForAnyone(id)]);
+    }
+    // Alone there is nobody to choose and nobody to play with.
+    panel.sync(company(1));
+    assert!(panel.state.hwnd_of(ID_WHO).is_null());
+    assert!(click(&mut panel, quick_id(cmd::PLAY_TAG)).is_empty());
+    assert_eq!(click(&mut panel, quick_id(cmd::PET)), [RunAction(cmd::PET)]);
+}
+
+#[test]
+fn a_scene_from_the_gallery_is_for_the_pet_of_that_moment() {
+    let mut panel = window(company(2));
+    go(&mut panel, ACTIVITIES);
+    let scene = cmd::scene(CATALOG[matching_activities("")[0]].id);
+    unsafe {
+        let gallery = panel.state.hwnd_of(ID_GALLERY);
+        SendMessageW(gallery, WM_KEYDOWN, 0x0D, 0);
+        let who = panel.state.hwnd_of(ID_WHO + 1);
+        SendMessageW(who, BM_CLICK, 0, 0);
+        SendMessageW(gallery, WM_KEYDOWN, 0x0D, 0);
+    }
+    assert_eq!(
+        panel.poll(),
+        [RunAction(scene), SelectPet(2), RunAction(scene)]
+    );
+}
+
+#[test]
+fn search_narrows_the_gallery_and_survives_another_page() {
+    let mut panel = window(company(1));
+    go(&mut panel, ACTIVITIES);
+    let all = panel.state.page_height;
+    type_into(&mut panel, ID_SEARCH, "coffee");
+    unsafe { refresh(&mut panel.state) };
+    let found = matching_activities("coffee");
+    assert!(!found.is_empty() && found.len() < 41);
+    assert_eq!(panel.state.gallery.as_ref().unwrap().items(), found);
+    assert!(panel.state.page_height < all);
+    go(&mut panel, PETS);
+    assert!(panel.state.gallery.is_none());
+    go(&mut panel, ACTIVITIES);
+    assert_eq!(shown(&panel, ID_SEARCH), "coffee");
+    assert_eq!(panel.state.gallery.as_ref().unwrap().items(), found);
+    type_into(&mut panel, ID_SEARCH, "no such scene");
+    unsafe { refresh(&mut panel.state) };
+    assert!(panel.state.gallery.as_ref().unwrap().items().is_empty());
+    assert!(panel.poll().is_empty(), "searching plays nothing");
+}
+
+#[test]
+fn a_character_is_marked_only_while_the_values_are_its_own() {
+    let mut data = company(1);
+    assert_eq!(data.character(), Some(2), "a new profile is lively");
+    data.frequencies.cursor = 25;
+    assert_eq!(data.character(), None);
+    let mut panel = window(data);
+    go(&mut panel, CHARACTER);
+    assert!((0..4).all(|i| !checked(&panel, ID_PRESET + i)));
+    let events = click(&mut panel, ID_PRESET + 3);
+    assert_eq!(
+        events,
+        [SetFrequencies(Frequencies::uniform(100)), SetIntensity(100)]
+    );
+    assert!(checked(&panel, ID_PRESET + 3));
+    assert!((0..6).all(|row| checked(&panel, ID_HABIT + row * 10 + 4)));
+    click(&mut panel, ID_HABIT);
+    assert!(!checked(&panel, ID_PRESET + 3));
+}
+
+#[test]
+fn quiet_pets_keep_their_values_and_wake_up_with_a_choice() {
+    let mut panel = window(company(1));
+    go(&mut panel, CHARACTER);
+    assert_eq!(click(&mut panel, ID_PRESET), [ToggleQuietMode(true)]);
+    assert_eq!(panel.state.data.frequencies, Frequencies::default());
+    assert!((0..5).all(|level| !checked(&panel, ID_HABIT + level)));
+    let wanted = Frequencies {
+        wandering: 75,
+        ..Frequencies::default()
+    };
+    assert_eq!(
+        click(&mut panel, ID_HABIT + 3),
+        [ToggleQuietMode(false), SetFrequencies(wanted)]
+    );
+}
+
+#[test]
+fn never_and_back_switch_what_stands_behind_a_habit() {
+    let mut panel = window(company(1));
+    go(&mut panel, CHARACTER);
+    let mut wanted = Frequencies::default();
+    let mut with = |change: fn(&mut Frequencies)| {
+        change(&mut wanted);
+        SetFrequencies(wanted)
+    };
+    // Rows: 1 games, 4 speech, 5 scenes.
+    let events = click(&mut panel, ID_HABIT + 10);
+    assert_eq!(events, [ToggleSocial(false), with(|f| f.social = 0)]);
+    let events = click(&mut panel, ID_HABIT + 40);
+    assert_eq!(events, [ToggleBubbles(false), with(|f| f.speech = 0)]);
+    let events = click(&mut panel, ID_HABIT + 50);
+    assert_eq!(events, [ToggleActivities(false), SetIntensity(0)]);
+    let events = click(&mut panel, ID_HABIT + 41);
+    assert_eq!(events, [ToggleBubbles(true), with(|f| f.speech = 25)]);
+    let events = click(&mut panel, ID_HABIT + 54);
+    assert_eq!(events, [ToggleActivities(true), SetIntensity(100)]);
+    // Switched off by an older version, the value behind it still waits.
+    let mut old = company(1);
+    old.social_enabled = false;
+    assert_eq!(old.habit(Habit::Games), 0);
+    assert_eq!(old.character(), None);
+    // A small value is not "never".
+    old.frequencies.wandering = 3;
+    panel.sync(old);
+    assert!(checked(&panel, ID_HABIT + 1) && checked(&panel, ID_HABIT + 10));
+}
+
+#[test]
+fn switches_say_what_they_do_and_read_out_both_lines() {
+    let mut panel = window(company(1));
+    let mut seen = Vec::new();
+    for (page, id) in [
+        (CHARACTER, ID_REACTIONS),
+        (DESKTOP, ID_AVOID_TYPING),
+        (DESKTOP, ID_DESKTOP),
+        (DESKTOP, ID_UI_PERCHES),
+        (DESKTOP, ID_HIDE_FULLSCREEN),
+        (PROGRAM, ID_AUTOSTART),
+        (PROGRAM, ID_AUTO_UPDATES),
+        (PROGRAM, ID_AUTO_INSTALL),
+    ] {
+        if panel.state.view.page != page {
+            go(&mut panel, page);
+        }
+        let before = checked(&panel, id);
+        seen.extend(click(&mut panel, id));
+        assert_eq!(checked(&panel, id), !before);
+    }
+    assert_eq!(
+        seen,
+        [
+            ToggleReactions(false),
+            ToggleAvoidTyping(false),
+            ToggleDesktop(false),
+            ToggleUiPerches(true),
+            ToggleHideFullscreen(false),
+            ToggleAutostart(true),
+            ToggleAutoUpdates(false),
+            ToggleAutoInstall(true),
+        ]
+    );
+    assert_eq!(
+        shown(&panel, ID_AUTO_INSTALL),
+        "Update at once, without asking\nOtherwise the program offers it and waits"
+    );
+}
+
+#[test]
+fn distances_have_words_and_the_numbers_behind_them() {
+    let mut panel = window(company(2));
+    go(&mut panel, DESKTOP);
+    assert!(checked(&panel, ID_SPACING + 1));
+    assert_eq!(click(&mut panel, ID_SPACING + 2), [SetSpacing(48.0, 144.0)]);
+    assert!(panel.state.hwnd_of(ID_MIN_GAP).is_null());
+    assert!(click(&mut panel, ID_SPACING + 3).is_empty());
+    assert_eq!(shown(&panel, ID_MAX_GAP), "144");
+    type_into(&mut panel, ID_MIN_GAP, "30,5");
+    assert_eq!(leave(&mut panel, ID_MIN_GAP), [SetSpacing(30.5, 144.0)]);
+    assert!(leave(&mut panel, ID_MIN_GAP).is_empty(), "unchanged");
+    for nonsense in ["", "oops", "513", "NaN", "1e999", "31"] {
+        type_into(&mut panel, ID_MAX_GAP, nonsense);
+        assert!(leave(&mut panel, ID_MAX_GAP).is_empty(), "{nonsense}");
+        assert!(!panel.state.view.message.is_empty());
+        // What was typed stays there to be corrected.
+        assert_eq!(shown(&panel, ID_MAX_GAP), nonsense);
+    }
+    assert_eq!(panel.state.data.max_gap, 144.0);
+    assert_eq!(click(&mut panel, ID_SPACING), [SetSpacing(12.0, 48.0)]);
+}
+
+#[test]
+fn a_rate_of_its_own_can_be_chosen_again() {
+    assert_eq!(fps_choices(60), FPS_PRESETS);
+    let mut data = company(1);
+    data.fps = 75;
+    let mut panel = window(data);
+    go(&mut panel, PROGRAM);
+    assert!(checked(&panel, ID_SMOOTHNESS + 2));
+    assert_eq!(shown(&panel, ID_FPS + 2), "75");
+    assert!(checked(&panel, ID_FPS + 2));
+    assert_eq!(click(&mut panel, ID_FPS + 3), [SetFps(120)]);
+    // The row of numbers stays under the user's hand.
+    assert!(checked(&panel, ID_FPS + 2) && shown(&panel, ID_FPS + 2) == "120");
+    assert_eq!(click(&mut panel, ID_SMOOTHNESS), [SetFps(60)]);
+    assert!(panel.state.hwnd_of(ID_FPS).is_null());
+    assert_eq!(click(&mut panel, ID_SMOOTHNESS + 1), [SetFps(120)]);
+}
+
+#[test]
+fn the_update_button_says_what_comes_next() {
+    let mut panel = window(company(1));
+    go(&mut panel, PROGRAM);
+    let button = quick_id(cmd::CHECK_UPDATES);
+    assert_eq!(click(&mut panel, button), [RunAction(cmd::CHECK_UPDATES)]);
+    for (update, words, enabled) in [
+        (UpdateStatus::Checking, "Check now", false),
+        (
+            UpdateStatus::Latest { hour: 9, minute: 5 },
+            "Check again",
+            true,
+        ),
+        (
+            UpdateStatus::Available("1.2.3".into()),
+            "Update to 1.2.3",
+            true,
+        ),
+        (
+            UpdateStatus::Downloading("1.2.3".into()),
+            "Update to 1.2.3",
+            false,
+        ),
+        (UpdateStatus::Failed("no answer".into()), "Try again", true),
+    ] {
+        let note = update.note();
+        panel.sync(PreferencesState {
+            update,
+            ..company(1)
+        });
+        assert_eq!(shown(&panel, button), words);
+        assert_eq!(click(&mut panel, button).len(), usize::from(enabled));
+        let said = |c: &Control| c.spec.text == note;
+        assert!(panel.state.items.iter().any(said), "{note}");
+    }
+    assert_eq!(
+        UpdateStatus::Latest { hour: 9, minute: 5 }.note(),
+        "The latest one. Checked at 9:05"
+    );
+}
+
+#[test]
+fn resting_pets_are_brought_back_with_one_click() {
+    let mut data = company(1);
+    let mut panel = window(data.clone());
+    assert_eq!(
+        shown(&panel, ID_REST),
+        "Do not disturb\nHide them for a while"
+    );
+    data.resting = Some("until 14:30".into());
+    panel.sync(data);
+    assert_eq!(
+        shown(&panel, ID_REST),
+        "Bring them back\nHidden until 14:30"
+    );
+    assert_eq!(click(&mut panel, ID_REST), [RunAction(cmd::BRING_BACK)]);
+}
+
+#[test]
+fn pages_scroll_by_fractions_of_the_wheel_and_remember_their_place() {
+    let mut panel = window(company(2));
     unsafe {
         SetWindowPos(
             panel.hwnd,
             null_mut(),
             0,
             0,
-            scale(850, panel.state.dpi),
-            scale(420, panel.state.dpi),
+            1,
+            1,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        select_page(&mut panel.state, ACTIONS);
-        let button = GetDlgItem(panel.hwnd, ID_QUICK_BASE + 99);
-        handle_command(
-            &mut panel.state,
-            (ID_QUICK_BASE + 99) as usize | ((BN_SETFOCUS as usize) << 16),
-            button as isize,
+    }
+    go(&mut panel, ACTIVITIES);
+    let wheel = |panel: &PreferencesWindow, delta: i16| unsafe {
+        let what = usize::from(delta as u16) << 16;
+        SendMessageW(panel.state.panel, WM_MOUSEWHEEL, what, 0);
+    };
+    let y = |panel: &PreferencesWindow, id| unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(panel.state.hwnd_of(id), &mut rect);
+        rect.top
+    };
+    let top = y(&panel, ID_WHO);
+    for _ in 0..4 {
+        wheel(&panel, -30);
+    }
+    let one = panel.state.scroll();
+    assert_eq!(one, panel.state.fonts.px(100));
+    assert_eq!(y(&panel, ID_WHO), top - one, "controls move along");
+    wheel(&panel, -120);
+    assert_eq!(panel.state.scroll(), 2 * one);
+    go(&mut panel, CHARACTER);
+    assert_eq!(panel.state.scroll(), 0);
+    go(&mut panel, ACTIVITIES);
+    assert_eq!(panel.state.scroll(), 2 * one);
+    assert_eq!(y(&panel, ID_WHO), top - 2 * one);
+    for _ in 0..200 {
+        wheel(&panel, -120);
+    }
+    let furthest = panel.state.page_height - panel.state.panel_height;
+    assert_eq!(panel.state.scroll(), furthest);
+    for _ in 0..200 {
+        wheel(&panel, 120);
+    }
+    assert_eq!(panel.state.scroll(), 0);
+}
+
+#[test]
+fn a_control_with_the_focus_is_scrolled_into_view_without_running_it() {
+    let mut panel = window(company(2));
+    unsafe {
+        SetWindowPos(
+            panel.hwnd,
+            null_mut(),
+            0,
+            0,
+            1,
+            1,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        assert!(panel.state.scroll > 0);
-        assert!(panel.state.events.is_empty());
-        handle_command(
-            &mut panel.state,
-            (ID_QUICK_BASE + 99) as usize,
-            button as isize,
-        );
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::RunAction(99))
+        go(&mut panel, CHARACTER);
+        let ids: Vec<_> = panel
+            .state
+            .items
+            .iter()
+            .filter(|c| !matches!(c.spec.kind, Kind::Label(_)))
+            .map(|c| c.spec.id)
+            .collect();
+        for &id in ids.iter().chain(ids.iter().rev()) {
+            let hwnd = panel.state.hwnd_of(id);
+            show_control(&mut panel.state, hwnd);
+            let s = &panel.state;
+            let [_, y, _, h] = s.control(id).unwrap().spec.place;
+            assert!(y >= s.scroll() && y + h <= s.scroll() + s.panel_height);
+        }
+    }
+    assert!(panel.poll().is_empty());
+}
+
+#[test]
+fn controls_are_painted_by_us_and_keep_their_state() {
+    if high_contrast() {
+        return;
+    }
+    let mut panel = window(company(1));
+    go(&mut panel, DESKTOP);
+    let colors = Colors::own();
+    for (id, on) in [(ID_DESKTOP, true), (ID_UI_PERCHES, false)] {
+        unsafe {
+            let hwnd = panel.state.hwnd_of(id);
+            let mut area: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut area);
+            let screen = GetDC(null_mut());
+            let dc = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
+            let previous = SelectObject(dc, bitmap);
+            SendMessageW(
+                hwnd,
+                WM_PRINTCLIENT,
+                dc as usize,
+                (PRF_CLIENT | PRF_ERASEBKGND) as LPARAM,
+            );
+            let corner = GetPixel(dc, 1, 1);
+            let px = |value| panel.state.fonts.px(value);
+            // Just inside the edge of the switch.
+            let switch = GetPixel(dc, area.right - px(16) - px(44) + 1, area.bottom / 2);
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(null_mut(), screen);
+            assert_eq!(corner, colorref(colors.plate));
+            let wanted = if on { colors.accent } else { colors.off };
+            assert_eq!(switch, colorref(wanted), "{id}");
+        }
+        assert_eq!(checked(&panel, id), on);
+    }
+}
+
+#[test]
+fn colors_of_text_have_enough_contrast() {
+    let light = |rgb: u32| {
+        let channel = |shift: u32| {
+            let v = f64::from((rgb >> shift) & 255) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    };
+    let contrast = |a, b| {
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    let c = Colors::own();
+    for (ink, paper) in [
+        (c.text, c.page),
+        (c.text, c.raised),
+        (c.text, c.off),
+        (c.quiet, c.page),
+        (c.quiet, c.plate),
+        (c.quiet, c.raised),
+        (c.quiet, c.well),
+        (c.section, c.page),
+        (c.on_accent, c.accent),
+    ] {
+        assert!(contrast(ink, paper) >= 4.5, "{ink:06X} on {paper:06X}");
+    }
+}
+
+#[test]
+fn the_window_has_its_icons_in_both_sizes() {
+    let panel = window(company(1));
+    for size in [ICON_SMALL, ICON_BIG] {
+        assert_ne!(
+            unsafe { SendMessageW(panel.hwnd, WM_GETICON, size as usize, 0) },
+            0
         );
     }
 }
+
 #[test]
 fn gallery_search_keeps_literal_hits_for_all_titles_and_substrings() {
     for spec in &CATALOG {
@@ -439,10 +877,9 @@ fn gallery_search_keeps_literal_hits_for_all_titles_and_substrings() {
 
 #[test]
 fn gallery_search_accepts_common_spellings_without_playing_a_scene() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        select_page(&mut panel.state, 5);
-        let search = GetDlgItem(panel.hwnd, ID_ACTIVITY_SEARCH);
+    let mut panel = window(company(1));
+    go(&mut panel, ACTIVITIES);
+    {
         for (query, title) in [
             ("зеленый щит", "Green shield"),
             ("ЗЕЛЁНЫЙ щит", "Green shield"),
@@ -454,446 +891,18 @@ fn gallery_search_accepts_common_spellings_without_playing_a_scene() {
             ("checkmark", "Green check mark"),
             ("lightbulb", "Light bulb idea"),
         ] {
-            set_text(search, query);
+            type_into(&mut panel, ID_SEARCH, query);
+            unsafe { refresh(&mut panel.state) };
             let expected = CATALOG
                 .iter()
                 .position(|item| item.title_en == title)
                 .unwrap();
-            assert_eq!(panel.state.activity_items, vec![expected], "{query}");
+            assert_eq!(matching_activities(query), vec![expected], "{query}");
             assert_eq!(
                 panel.state.gallery.as_ref().unwrap().selected(),
                 Some(expected)
             );
         }
         assert!(panel.poll().is_empty());
-    }
-}
-#[test]
-fn clearing_gallery_search_restores_all_cards_without_playing_a_scene() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        select_page(&mut panel.state, 5);
-        let search = GetDlgItem(panel.hwnd, ID_ACTIVITY_SEARCH);
-        let clear = GetDlgItem(panel.hwnd, ID_CLEAR_SEARCH);
-        set_text(search, "гантель");
-        assert_eq!(panel.state.activity_items.len(), 1);
-        assert_eq!(GetWindowLongW(clear, GWL_STYLE) as u32 & WS_DISABLED, 0);
-        SendMessageW(clear, BM_CLICK, 0, 0);
-        assert_eq!(GetWindowTextLengthW(search), 0);
-        assert_ne!(GetWindowLongW(clear, GWL_STYLE) as u32 & WS_DISABLED, 0);
-        assert_eq!(
-            panel.state.activity_items.len(),
-            activities::visible().count()
-        );
-        assert!(panel.poll().is_empty());
-    }
-}
-#[test]
-fn gallery_replay_precedes_a_pet_switch_in_the_same_frame() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    panel.sync(PreferencesState {
-        pet_ids: vec![1, 2],
-        pet_names: vec!["First".into(), "Second".into()],
-        ..PreferencesState::default()
-    });
-    unsafe {
-        filter_activities(&mut panel.state, "green shield");
-        let first = panel.state.gallery.as_ref().unwrap().selected().unwrap();
-        SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x0D, 0);
-        let combo = panel.state.pet_combo;
-        SendMessageW(combo, CB_SETCURSEL, 1, 0);
-        SendMessageW(
-            panel.hwnd,
-            WM_COMMAND,
-            ID_PET as usize | ((CBN_SELCHANGE as usize) << 16),
-            combo as LPARAM,
-        );
-        filter_activities(&mut panel.state, "globe");
-        let second = panel.state.gallery.as_ref().unwrap().selected().unwrap();
-        SendMessageW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), BM_CLICK, 0, 0);
-        assert_eq!(
-            panel.poll(),
-            vec![
-                PreferencesEvent::RunAction(100 + first as u16),
-                PreferencesEvent::SelectPet(2),
-                PreferencesEvent::RunAction(100 + second as u16),
-            ]
-        );
-        assert!(panel.poll().is_empty());
-    }
-}
-
-#[test]
-fn gallery_keyboard_launches_the_filtered_catalog_item() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        filter_activities(&mut panel.state, "гантель");
-        assert_eq!(panel.state.gallery.as_ref().unwrap().item_count(), 1);
-        let id = panel.state.gallery.as_ref().unwrap().selected().unwrap();
-        SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x0D, 0);
-        assert_eq!(
-            panel.poll(),
-            vec![PreferencesEvent::RunAction(100 + id as u16)]
-        );
-        filter_activities(&mut panel.state, "");
-        SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x23, 0);
-        assert_eq!(
-            panel.state.gallery.as_ref().unwrap().selected(),
-            activities::visible().last().map(|spec| spec.id.index())
-        );
-        SendMessageW(panel.state.activity_gallery, WM_KEYDOWN, 0x24, 0);
-        assert_eq!(panel.state.gallery.as_ref().unwrap().selected(), Some(0));
-    }
-}
-#[test]
-fn filtered_activity_runs_catalog_identity_and_empty_search_is_safe() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        let target = activities::visible().last().unwrap().id.index();
-        filter_activities(&mut panel.state, CATALOG[target].title_ru);
-        assert!(panel.state.activity_items.contains(&target));
-        panel.state.gallery.as_mut().unwrap().select(target);
-        handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
-        assert_eq!(
-            panel.poll(),
-            vec![PreferencesEvent::RunAction(100 + target as u16)]
-        );
-        filter_activities(&mut panel.state, "zzzz-no-such-activity");
-        assert!(panel.state.activity_items.is_empty());
-        assert_ne!(
-            GetWindowLongW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), GWL_STYLE) as u32 & WS_DISABLED,
-            0
-        );
-        handle_command(&mut panel.state, ID_RUN_ACTIVITY as usize, 0);
-        assert!(panel.poll().is_empty());
-        filter_activities(&mut panel.state, "");
-        assert_eq!(
-            panel.state.activity_items.len(),
-            activities::visible().count()
-        );
-    }
-}
-#[test]
-fn page_scroll_scope_and_global_pause_work_across_sections() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        SetWindowPos(
-            panel.hwnd,
-            null_mut(),
-            0,
-            0,
-            scale(850, panel.state.dpi),
-            scale(420, panel.state.dpi),
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        select_page(&mut panel.state, 1);
-        scroll_to(&mut panel.state, 60);
-        select_page(&mut panel.state, 4);
-        assert_ne!(
-            GetWindowLongW(panel.state.pet_combo, GWL_STYLE) as u32 & WS_DISABLED,
-            0
-        );
-        select_page(&mut panel.state, 1);
-        assert_eq!(panel.state.scroll, 60);
-        select_page(&mut panel.state, ACTIONS);
-        assert_eq!(
-            GetWindowLongW(panel.state.pet_combo, GWL_STYLE) as u32 & WS_DISABLED,
-            0
-        );
-        handle_command(&mut panel.state, ID_PAUSE_ALL as usize, 0);
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::TogglePaused(true))
-        );
-        assert_eq!(
-            SendMessageW(GetDlgItem(panel.hwnd, ID_PAUSED), BM_GETCHECK, 0, 0),
-            BST_CHECKED as isize
-        );
-        handle_command(&mut panel.state, ID_PAUSE_ALL as usize, 0);
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::TogglePaused(false))
-        );
-    }
-}
-#[test]
-fn invalid_spacing_text_is_not_silently_saved_or_clamped() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        for invalid in ["", "oops", "513", "NaN", "1e999"] {
-            set_text(panel.state.min_edit, "30");
-            set_text(panel.state.max_edit, invalid);
-            handle_command(
-                &mut panel.state,
-                ID_MAX_GAP as usize | ((EN_KILLFOCUS as usize) << 16),
-                0,
-            );
-            assert!(panel.poll().is_empty(), "invalid gap: {invalid}");
-        }
-    }
-}
-#[test]
-fn earlier_rows_remain_in_the_tab_chain_after_scrolling() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        select_page(&mut panel.state, 3);
-        scroll_to(&mut panel.state, 300);
-        let first = GetDlgItem(panel.hwnd, ID_ADD_PET);
-        assert_ne!(GetWindowLongW(first, GWL_STYLE) as u32 & WS_VISIBLE, 0);
-        let region = CreateRectRgn(0, 0, 0, 0);
-        assert_eq!(GetWindowRgn(first, region), NULLREGION);
-        DeleteObject(region as HGDIOBJ);
-        handle_command(
-            &mut panel.state,
-            ID_ADD_PET as usize | ((BN_SETFOCUS as usize) << 16),
-            first as LPARAM,
-        );
-        assert!(panel.state.scroll <= scale(40, panel.state.dpi));
-        assert!(panel.poll().is_empty());
-    }
-}
-#[test]
-fn high_resolution_wheel_scrolls_by_lines_not_whole_pages() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        SetWindowPos(
-            panel.hwnd,
-            null_mut(),
-            0,
-            0,
-            scale(850, panel.state.dpi),
-            scale(420, panel.state.dpi),
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        select_page(&mut panel.state, 3);
-        let wheel = |delta: i16| {
-            SendMessageW(panel.hwnd, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0);
-        };
-        wheel(-60);
-        assert_eq!(panel.state.scroll, 0);
-        wheel(-60);
-        assert_eq!(panel.state.scroll, scale(48, panel.state.dpi));
-        wheel(120);
-        assert_eq!(panel.state.scroll, 0);
-    }
-}
-#[test]
-fn decimal_comma_is_supported_and_unchanged_spacing_is_not_rewritten() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        set_text(panel.state.min_edit, "24,5");
-        set_text(panel.state.max_edit, "72");
-        for _ in 0..2 {
-            handle_command(
-                &mut panel.state,
-                ID_MIN_GAP as usize | ((EN_KILLFOCUS as usize) << 16),
-                0,
-            );
-        }
-        assert_eq!(panel.poll(), vec![PreferencesEvent::SetSpacing(24.5, 72.0)]);
-    }
-}
-#[test]
-fn invalid_spacing_does_not_dispatch_unusable_settings() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        set_text(panel.state.min_edit, "200");
-        set_text(panel.state.max_edit, "100");
-        handle_command(
-            &mut panel.state,
-            ID_MIN_GAP as usize | ((EN_KILLFOCUS as usize) << 16),
-            0,
-        );
-        assert!(panel.state.events.is_empty());
-        assert_eq!(panel.state.data.min_gap, 24.0);
-        set_text(panel.state.max_edit, "240");
-        handle_command(
-            &mut panel.state,
-            ID_MAX_GAP as usize | ((EN_KILLFOCUS as usize) << 16),
-            0,
-        );
-        assert_eq!(
-            panel.state.events.pop(),
-            Some(PreferencesEvent::SetSpacing(200.0, 240.0))
-        );
-    }
-}
-#[test]
-fn preferences_has_embedded_small_and_big_window_icons() {
-    let panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        assert!(!panel.state.small_icon.is_null());
-        assert!(!panel.state.big_icon.is_null());
-        assert_eq!(
-            SendMessageW(panel.hwnd, WM_GETICON, ICON_SMALL as usize, 0),
-            panel.state.small_icon as isize
-        );
-        assert_eq!(
-            SendMessageW(panel.hwnd, WM_GETICON, ICON_BIG as usize, 0),
-            panel.state.big_icon as isize
-        );
-    }
-}
-#[test]
-fn pages_hide_other_controls_keep_header_fixed_and_preserve_values() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    unsafe {
-        let visible = |h| GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-        assert!(visible(panel.state.color_swatch));
-        assert!(!visible(panel.state.fps_combo));
-        let mut before: RECT = std::mem::zeroed();
-        GetWindowRect(panel.state.pet_combo, &mut before);
-        select_page(&mut panel.state, 4);
-        assert!(visible(panel.state.fps_combo));
-        assert!(!visible(panel.state.color_swatch));
-        assert!(visible(panel.state.pet_combo));
-        select_page(&mut panel.state, 3);
-        set_text(panel.state.min_edit, "40");
-        select_page(&mut panel.state, 6);
-        select_page(&mut panel.state, 3);
-        assert_eq!(parse_edit(panel.state.min_edit, 0.0), 40.0);
-        scroll_to(&mut panel.state, 50);
-        let mut after: RECT = std::mem::zeroed();
-        GetWindowRect(panel.state.pet_combo, &mut after);
-        assert_eq!(before.top, after.top);
-    }
-}
-#[test]
-fn size_slider_applies_three_hundred_percent_and_resets_without_duplicate_events() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    panel.sync(PreferencesState {
-        scale: 1.15,
-        autostart: true,
-        hide_fullscreen: false,
-        ..PreferencesState::default()
-    });
-    unsafe {
-        let slider = panel.state.scale_slider;
-        assert_eq!(SendMessageW(slider, WM_USER, 0, 0), 8);
-        SendMessageW(slider, TBM_SETPOS, 1, 45);
-        SendMessageW(
-            panel.hwnd,
-            WM_HSCROLL,
-            TB_THUMBTRACK as usize,
-            slider as LPARAM,
-        );
-        assert_eq!(panel.poll(), vec![PreferencesEvent::SetScale(3.0)]);
-        SendMessageW(
-            panel.hwnd,
-            WM_HSCROLL,
-            TB_ENDTRACK as usize,
-            slider as LPARAM,
-        );
-        assert!(panel.poll().is_empty());
-        handle_command(&mut panel.state, ID_RESET_SCALE as usize, 0);
-        assert_eq!(panel.poll(), vec![PreferencesEvent::SetScale(1.0)]);
-        assert_eq!(SendMessageW(slider, WM_USER, 0, 0), 5);
-        assert_eq!(
-            SendMessageW(GetDlgItem(panel.hwnd, ID_AUTOSTART), BM_GETCHECK, 0, 0),
-            BST_CHECKED as isize
-        );
-        assert_eq!(
-            SendMessageW(
-                GetDlgItem(panel.hwnd, ID_HIDE_FULLSCREEN),
-                BM_GETCHECK,
-                0,
-                0
-            ),
-            0
-        );
-        for (id, event) in [
-            (ID_AUTOSTART, PreferencesEvent::ToggleAutostart(false)),
-            (
-                ID_HIDE_FULLSCREEN,
-                PreferencesEvent::ToggleHideFullscreen(true),
-            ),
-        ] {
-            let control = GetDlgItem(panel.hwnd, id);
-            SendMessageW(
-                control,
-                BM_SETCHECK,
-                if id == ID_AUTOSTART { 0 } else { 1 },
-                0,
-            );
-            handle_command(&mut panel.state, id as usize, control as LPARAM);
-            assert_eq!(panel.poll(), vec![event]);
-        }
-    }
-}
-#[test]
-fn custom_fps_can_be_reselected_after_a_preset() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    let fps = panel.state.fps_combo;
-    let change = ID_FPS as usize | ((CBN_SELCHANGE as usize) << 16);
-    unsafe {
-        for custom in [75, 90] {
-            panel.sync(PreferencesState {
-                fps: custom,
-                ..PreferencesState::default()
-            });
-            assert_eq!(SendMessageW(fps, CB_GETCOUNT, 0, 0), 6);
-            SendMessageW(fps, CB_SETCURSEL, 1, 0);
-            handle_command(&mut panel.state, change, fps as isize);
-            assert_eq!(panel.poll(), vec![PreferencesEvent::SetFps(60)]);
-            panel.sync(PreferencesState::default());
-            SendMessageW(fps, CB_SETCURSEL, 5, 0);
-            handle_command(&mut panel.state, change, fps as isize);
-            assert_eq!(panel.poll(), vec![PreferencesEvent::SetFps(custom)]);
-            SendMessageW(fps, CB_SETCURSEL, usize::MAX, 0);
-            handle_command(&mut panel.state, change, fps as isize);
-            assert!(panel.poll().is_empty());
-        }
-    }
-}
-#[test]
-fn real_controls_represent_preferences_and_scroll_more_than_once() {
-    let mut panel = PreferencesWindow::new().unwrap();
-    panel.sync(PreferencesState {
-        pet_ids: vec![1, 4, 7],
-        selected_pet_id: 7,
-        fps: 120,
-        intensity: 80,
-        show_bubbles: true,
-        ..PreferencesState::default()
-    });
-    unsafe {
-        assert_eq!(SendMessageW(panel.state.pet_combo, CB_GETCOUNT, 0, 0), 3);
-        assert_eq!(SendMessageW(panel.state.pet_combo, CB_GETCURSEL, 0, 0), 2);
-        assert_eq!(SendMessageW(panel.state.fps_combo, CB_GETCURSEL, 0, 0), 2);
-        assert_eq!(
-            panel.state.gallery.as_ref().unwrap().item_count(),
-            activities::visible().count()
-        );
-        assert!(
-            GetDlgItem(panel.hwnd, 110).is_null(),
-            "old mood bar control"
-        );
-        // TBM_GETPOS is WM_USER (not exported by this windows-sys version).
-        assert_eq!(SendMessageW(panel.state.intensity, WM_USER, 0, 0), 80);
-        assert_eq!(
-            SendMessageW(GetDlgItem(panel.hwnd, ID_BUBBLES), BM_GETCHECK, 0, 0),
-            BST_CHECKED as isize
-        );
-        panel.sync(PreferencesState {
-            show_bubbles: false,
-            ..PreferencesState::default()
-        });
-        assert_eq!(
-            SendMessageW(GetDlgItem(panel.hwnd, ID_BUBBLES), BM_GETCHECK, 0, 0),
-            0
-        );
-        panel.sync(PreferencesState {
-            fps: 90,
-            ..PreferencesState::default()
-        });
-        assert_eq!(SendMessageW(panel.state.fps_combo, CB_GETCURSEL, 0, 0), 5);
-        let child = panel.state.color_swatch;
-        scroll_to(&mut panel.state, 100);
-        let mut first: RECT = std::mem::zeroed();
-        GetWindowRect(child, &mut first);
-        scroll_to(&mut panel.state, 200);
-        let mut second: RECT = std::mem::zeroed();
-        GetWindowRect(child, &mut second);
-        assert_eq!(second.top - first.top, -100);
     }
 }

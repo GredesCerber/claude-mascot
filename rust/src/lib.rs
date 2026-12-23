@@ -13,6 +13,8 @@ pub mod engine;
 pub(crate) mod exploration;
 pub(crate) mod exploration_climb;
 pub(crate) mod exploration_descent;
+#[cfg(windows)]
+mod gdi;
 pub mod language;
 pub(crate) mod leapfrog;
 #[cfg(windows)]
@@ -178,3 +180,5 @@ mod tests {
 
 #[cfg(windows)]
 pub mod ui_perches;
+#[cfg(windows)]
+mod visual_styles;

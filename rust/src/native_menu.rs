@@ -4,14 +4,12 @@
 //! every other program. Only the painting is ours, and with a high-contrast
 //! theme not even that.
 
-use crate::engine::{Pet, Skin as PetSkin, State};
+use crate::gdi::{colorref, fill, font, high_contrast, text, text_width, Picture};
 use crate::menu::Item;
 use crate::platform::wide;
-use crate::render::Renderer;
-use crate::Vec2;
 use std::cell::RefCell;
 use std::mem::{size_of, zeroed};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED, ODT_MENU};
@@ -108,13 +106,6 @@ fn spoken(item: &Item) -> String {
         Item::Header { title, note } => format!("{title} · {note}"),
         Item::Separator => String::new(),
     }
-}
-
-/// A picture without half-transparent edges: `None` is background.
-struct Picture {
-    width: i32,
-    height: i32,
-    pixels: Vec<u32>,
 }
 
 struct Skin {
@@ -261,127 +252,6 @@ impl Drop for Skin {
     }
 }
 
-impl Picture {
-    /// The pet as it stands there, cut to its outline.
-    fn portrait(body_color: u32, scale: f64) -> Option<Self> {
-        thread_local! {
-            static RENDERER: RefCell<Option<Renderer>> = const { RefCell::new(None) };
-        }
-        RENDERER.with_borrow_mut(|cached| {
-            if cached.is_none() {
-                *cached = Renderer::new().ok();
-            }
-            let mut pet = Pet::new(1, PetSkin::Claude, Vec2::default());
-            pet.state = State::Idle;
-            pet.body_color = body_color;
-            // The renderer draws a pet from cells of five pixels.
-            let cell = (PORTRAIT_CELL * scale).round() / 5.0;
-            let frame = cached.as_mut()?.frame_scaled(&pet, false, cell);
-            let drawn = |x: usize, y: usize| frame.pixels[y * frame.width + x] >> 24 == 255;
-            let columns: Vec<_> = (0..frame.width)
-                .filter(|&x| (0..frame.height).any(|y| drawn(x, y)))
-                .collect();
-            let rows: Vec<_> = (0..frame.height)
-                .filter(|&y| (0..frame.width).any(|x| drawn(x, y)))
-                .collect();
-            let (left, right) = (*columns.first()?, *columns.last()?);
-            let (top, bottom) = (*rows.first()?, *rows.last()?);
-            let mut pixels = Vec::new();
-            for y in top..=bottom {
-                for x in left..=right {
-                    pixels.push(if drawn(x, y) {
-                        frame.pixels[y * frame.width + x]
-                    } else {
-                        BACKGROUND
-                    });
-                }
-            }
-            Some(Self {
-                width: (right - left + 1) as i32,
-                height: (bottom - top + 1) as i32,
-                pixels,
-            })
-        })
-    }
-
-    unsafe fn paint(&self, dc: HDC, left: i32, top: i32) {
-        let mut info: BITMAPINFO = zeroed();
-        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = self.width;
-        info.bmiHeader.biHeight = -self.height;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        SetDIBitsToDevice(
-            dc,
-            left,
-            top,
-            self.width as u32,
-            self.height as u32,
-            0,
-            0,
-            0,
-            self.height as u32,
-            self.pixels.as_ptr().cast(),
-            &info,
-            DIB_RGB_COLORS,
-        );
-    }
-}
-
-fn colorref(rgb: u32) -> COLORREF {
-    ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)
-}
-
-unsafe fn fill(dc: HDC, rect: RECT, rgb: u32) {
-    SetBkColor(dc, colorref(rgb));
-    ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, null(), 0, null());
-}
-
-unsafe fn text(dc: HDC, font: HFONT, rgb: u32, text: &[u16], mut place: RECT, align: u32) {
-    let previous = SelectObject(dc, font);
-    SetTextColor(dc, colorref(rgb));
-    DrawTextW(
-        dc,
-        text.as_ptr(),
-        text.len() as i32,
-        &mut place,
-        align | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
-    );
-    SelectObject(dc, previous);
-}
-
-fn text_width(font: HFONT, text: &[u16]) -> i32 {
-    // SAFETY: the screen context is released again; the font is alive.
-    unsafe {
-        let dc = GetDC(null_mut());
-        let previous = SelectObject(dc, font);
-        let mut size: SIZE = zeroed();
-        GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size);
-        SelectObject(dc, previous);
-        ReleaseDC(null_mut(), dc);
-        size.cx
-    }
-}
-
-unsafe fn font(height: f64, weight: u32) -> HFONT {
-    CreateFontW(
-        -(height.round() as i32),
-        0,
-        0,
-        0,
-        weight as i32,
-        0,
-        0,
-        0,
-        u32::from(DEFAULT_CHARSET),
-        u32::from(OUT_DEFAULT_PRECIS),
-        u32::from(CLIP_DEFAULT_PRECIS),
-        u32::from(CLEARTYPE_QUALITY),
-        u32::from(DEFAULT_PITCH),
-        wide("Segoe UI").as_ptr(),
-    )
-}
-
 /// Owns a menu tree until it is attached to its parent (or explicitly destroyed).
 /// DestroyMenu recursively frees any submenus already attached to the root.
 struct MenuGuard(HMENU);
@@ -488,7 +358,8 @@ pub(crate) fn track(hwnd: HWND, items: &[Item], portrait: Option<u32>) -> Option
             let scale = scale_at(p);
             Skin::new(
                 scale,
-                portrait.and_then(|color| Picture::portrait(color, scale)),
+                portrait
+                    .and_then(|color| Picture::portrait(color, BACKGROUND, PORTRAIT_CELL * scale)),
             )
         });
         let menu = build(items, skin.as_mut())?;
@@ -518,31 +389,6 @@ fn scale_at(p: POINT) -> f64 {
         GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y);
     }
     f64::from(x.max(96)) / 96.0
-}
-
-fn high_contrast() -> bool {
-    #[repr(C)]
-    struct HighContrast {
-        size: u32,
-        flags: u32,
-        scheme: *mut u16,
-    }
-    const HCF_HIGHCONTRASTON: u32 = 1;
-    let mut info = HighContrast {
-        size: size_of::<HighContrast>() as u32,
-        flags: 0,
-        scheme: null_mut(),
-    };
-    // SAFETY: the structure has the layout and size of HIGHCONTRASTW.
-    unsafe {
-        SystemParametersInfoW(
-            SPI_GETHIGHCONTRAST,
-            info.size,
-            (&mut info as *mut HighContrast).cast(),
-            0,
-        ) != 0
-            && info.flags & HCF_HIGHCONTRASTON != 0
-    }
 }
 
 /// The messages of an own-drawn menu, for the window procedure of its owner.
@@ -745,7 +591,10 @@ mod tests {
     #[test]
     fn items_have_room_for_their_text_at_every_scale() {
         for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
-            let skin = Skin::new(scale, Picture::portrait(0x63B69A, scale));
+            let skin = Skin::new(
+                scale,
+                Picture::portrait(0x63B69A, BACKGROUND, PORTRAIT_CELL * scale),
+            );
             let picture = skin.portrait.as_ref().expect("the pet can be drawn");
             assert!(picture.height <= skin.px(HEADER) && picture.width <= skin.px(60));
             assert!(picture.pixels.contains(&0xFF63B69A), "its own color");

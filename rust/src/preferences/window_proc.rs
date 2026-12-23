@@ -1,41 +1,62 @@
-//! The window procedure.
+//! The window procedures of the frame and of the page in it.
 use super::*;
 
-pub(super) unsafe extern "system" fn wndproc(
+unsafe fn state<'a>(hwnd: HWND, msg: u32, lparam: LPARAM) -> Option<&'a mut WindowState> {
+    if msg == WM_NCCREATE {
+        let create = lparam as *const CREATESTRUCTW;
+        if !create.is_null() {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (*create).lpCreateParams as isize);
+        }
+    }
+    (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut WindowState).as_mut()
+}
+
+pub(super) unsafe extern "system" fn frame_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_NCCREATE {
-        let cs = lparam as *const CREATESTRUCTW;
-        if !cs.is_null() {
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (*cs).lpCreateParams as isize);
-        }
+    if let Some(result) = crate::native_menu::message(msg, wparam, lparam) {
+        return result;
     }
-    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut WindowState;
-    if ptr.is_null() {
+    let Some(s) = state(hwnd, msg, lparam) else {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
-    }
-    let s = &mut *ptr;
+    };
     match msg {
-        WM_THEMECHANGED | WM_SETTINGCHANGE => {
-            apply_titlebar_theme(hwnd);
+        WM_THEMECHANGED | WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => {
+            s.colors = Colors::current();
+            apply_titlebar_theme(hwnd, &s.colors);
+            RedrawWindow(
+                hwnd,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            );
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_CLOSE => {
+            commit_edits(s);
             if let Some(gallery) = s.gallery.as_mut() {
                 gallery.set_active(false);
             }
+            cancel(s);
             ShowWindow(hwnd, SW_HIDE);
             0
         }
-        WM_DPICHANGED if lparam != 0 && !s.font.is_null() => {
-            change_dpi(
-                s,
-                ((wparam & 0xffff) as f64 / 96.0).max(1.0),
-                *(lparam as *const RECT),
+        WM_DPICHANGED if lparam != 0 && s.built => {
+            let place = *(lparam as *const RECT);
+            change_scale(s, ((wparam & 0xffff) as f64 / 96.0).max(1.0));
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                place.left,
+                place.top,
+                place.right - place.left,
+                place.bottom - place.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
             );
+            refresh(s);
             0
         }
         WM_GETMINMAXINFO => {
@@ -44,185 +65,167 @@ pub(super) unsafe extern "system" fn wndproc(
             monitor.cbSize = size_of::<MONITORINFO>() as u32;
             let handle = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             if GetMonitorInfoW(handle, &mut monitor) != 0 {
-                info.ptMinTrackSize.x =
-                    scale(850, s.dpi).min(monitor.rcWork.right - monitor.rcWork.left);
-                info.ptMinTrackSize.y =
-                    scale(420, s.dpi).min(monitor.rcWork.bottom - monitor.rcWork.top);
+                let work = monitor.rcWork;
+                info.ptMinTrackSize.x = s.fonts.px(760).min(work.right - work.left);
+                info.ptMinTrackSize.y = s.fonts.px(420).min(work.bottom - work.top);
             }
             0
         }
         WM_SIZE => {
-            s.client_height = (lparam as u32 >> 16) as i32;
-            layout_gallery(s);
-            update_scroll(s);
+            if s.built && wparam != SIZE_MINIMIZED as usize {
+                refresh(s);
+            }
             0
         }
         WM_ERASEBKGND => {
-            let mut rect = RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            };
-            GetClientRect(hwnd, &mut rect);
-            FillRect(wparam as HDC, &rect, s.dark_brush);
-            let panel = RECT {
-                left: scale(202, s.dpi),
-                top: scale(102, s.dpi),
-                right: rect.right - scale(12, s.dpi),
-                bottom: rect.bottom - scale(18, s.dpi),
-            };
-            FillRect(wparam as HDC, &panel, s.panel_brush);
+            let mut client: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut client);
+            client.right = client.right.min(s.fonts.px(BAR_W));
+            fill(wparam as HDC, client, s.colors.bar);
             1
         }
-        WM_PAINT => {
-            let mut ps: PAINTSTRUCT = std::mem::zeroed();
-            let dc = BeginPaint(hwnd, &mut ps);
-            let mut rect = RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            };
-            GetClientRect(hwnd, &mut rect);
-            FrameRect(dc, &rect, s.accent_brush);
-            let width = rect.right - rect.left;
-            let height = rect.bottom - rect.top;
-            let line = RECT {
-                left: scale(12, s.dpi),
-                top: height - scale(5, s.dpi),
-                right: width - scale(12, s.dpi),
-                bottom: height - scale(2, s.dpi),
-            };
-            FillRect(dc, &line, s.accent_brush);
-            let mid = width / 2;
-            for step in 0..4 {
-                let inset = scale(step * 3, s.dpi);
-                let tail = RECT {
-                    left: mid - scale(9, s.dpi) + inset,
-                    top: height - scale(9 - step, s.dpi),
-                    right: mid + scale(9, s.dpi) - inset,
-                    bottom: height - scale(5 - step, s.dpi),
-                };
-                FillRect(dc, &tail, s.accent_brush);
+        REFRESH => {
+            refresh(s);
+            if s.view.naming.is_some() && s.asked_name != s.view.naming {
+                focus(s, ID_SET_NAME);
+            } else if s.view.deleting.is_some() && s.asked_delete != s.view.deleting {
+                focus(s, ID_KEEP_SET);
             }
-            EndPaint(hwnd, &ps);
+            s.asked_name.clone_from(&s.view.naming);
+            s.asked_delete = s.view.deleting;
             0
         }
-        WM_VSCROLL => {
-            scroll(
-                s,
-                (wparam & 0xffff) as i32,
-                ((wparam >> 16) & 0xffff) as i32,
-            );
+        ASK_HOW_LONG => {
+            // The menu runs a message loop of its own: nothing may be borrowed
+            // from the window meanwhile.
+            let choice = crate::native_menu::track(hwnd, &crate::menu::rest_items(), None);
+            if let (Some(command), Some(s)) = (choice, state(hwnd, 0, 0)) {
+                s.events.push(PreferencesEvent::RunAction(command));
+            }
             0
         }
-        WM_MOUSEWHEEL => {
-            if s.page == 5 && !s.activity_gallery.is_null() {
-                let mut point: POINT = std::mem::zeroed();
-                let mut bounds: RECT = std::mem::zeroed();
-                GetCursorPos(&mut point);
-                GetWindowRect(s.activity_gallery, &mut bounds);
-                if point.x >= bounds.left
-                    && point.x < bounds.right
-                    && point.y >= bounds.top
-                    && point.y < bounds.bottom
-                {
-                    SendMessageW(s.activity_gallery, WM_MOUSEWHEEL, wparam, lparam);
-                    return 0;
-                }
-            }
-
-            let delta = ((wparam >> 16) as i16) as i32;
-            // Precision wheels may deliver fractions of one detent.
-            s.wheel_remainder += delta;
-            let steps = s.wheel_remainder / WHEEL_DELTA as i32;
-            s.wheel_remainder %= WHEEL_DELTA as i32;
-            let next = s.scroll - steps * scale(48, s.dpi);
-            scroll_to(
-                s,
-                next.clamp(0, (s.content_height - s.client_height).max(0)),
-            );
+        // IsDialogMessage translates Enter and Escape into these.
+        WM_COMMAND if wparam == IDOK as usize && lparam == 0 => {
+            accept(s);
             0
         }
         WM_COMMAND if wparam == IDCANCEL as usize && lparam == 0 => {
-            // IsDialogMessage translates Escape to IDCANCEL. Defer closing
-            // to the same path as the caption button.
-            PostMessageW(hwnd, WM_CLOSE, 0, 0);
-            0
-        }
-        WM_COMMAND => {
-            handle_command(s, wparam, lparam);
-            0
-        }
-        WM_HSCROLL if lparam as HWND == s.scale_slider => {
-            let position = SendMessageW(s.scale_slider, WM_USER, 0, 0).clamp(0, 45);
-            let value = (75 + position * 5) as f64 / 100.0;
-            if (s.data.scale - value).abs() > f64::EPSILON {
-                s.data.scale = value;
-                set_text(s.scale_value, &format!("{:.0}%", value * 100.0));
-                s.events.push(PreferencesEvent::SetScale(value));
-            }
-            0
-        }
-        WM_HSCROLL if lparam as HWND == s.intensity => {
-            let value = SendMessageW(s.intensity, WM_USER, 0, 0).clamp(0, 100) as u8;
-            s.data.intensity = value;
-            set_text(s.intensity_value, &format!("{value}%"));
-            s.events.push(PreferencesEvent::SetIntensity(value));
-            0
-        }
-        WM_CTLCOLORSTATIC => {
-            let child = lparam as HWND;
-            if child == s.color_swatch && !s.color_brush.is_null() {
-                SetBkMode(wparam as HDC, OPAQUE as i32);
-                SetBkColor(wparam as HDC, colorref(s.color_value));
-                s.color_brush as LRESULT
+            if cancel(s) {
+                PostMessageW(hwnd, REFRESH, 0, 0);
             } else {
-                SetBkMode(wparam as HDC, OPAQUE as i32);
-                SetTextColor(
-                    wparam as HDC,
-                    colorref(if s.section_headers.contains(&child) {
-                        ACCENT_RGB
-                    } else {
-                        CREAM_RGB
-                    }),
-                );
-                let content = s
-                    .children
-                    .iter()
-                    .any(|c| c.hwnd == child && c.page != FIXED);
-                SetBkColor(
-                    wparam as HDC,
-                    colorref(if content { PANEL_RGB } else { DARK_RGB }),
-                );
-                if content {
-                    s.panel_brush as LRESULT
-                } else {
-                    s.dark_brush as LRESULT
-                }
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
-        }
-        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN | WM_CTLCOLORDLG
-        | WM_CTLCOLORSCROLLBAR => {
-            SetTextColor(wparam as HDC, colorref(CREAM_RGB));
-            SetBkColor(wparam as HDC, colorref(DARK_RGB));
-            SetBkMode(wparam as HDC, OPAQUE as i32);
-            s.dark_brush as LRESULT
-        }
-        WM_DRAWITEM => {
-            let item = lparam as *const DRAWITEMSTRUCT;
-            if !item.is_null() && (*item).CtlType == ODT_BUTTON {
-                draw_button(s, &*item);
-                1
-            } else {
-                0
-            }
+            0
         }
         WM_NCDESTROY => {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
+        _ => common(s, hwnd, msg, wparam, lparam),
+    }
+}
+
+pub(super) unsafe extern "system" fn panel_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let Some(s) = state(hwnd, msg, lparam) else {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    };
+    match msg {
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut paint: PAINTSTRUCT = std::mem::zeroed();
+            let dc = BeginPaint(hwnd, &mut paint);
+            paint_page(s, dc, paint.rcPaint);
+            EndPaint(hwnd, &paint);
+            0
+        }
+        WM_LBUTTONDOWN => {
+            // A click beside an edit ends the editing.
+            commit_edits(s);
+            focus(s, ID_NAV_BASE + s.view.page as i32);
+            PostMessageW(s.hwnd, REFRESH, 0, 0);
+            0
+        }
+        WM_VSCROLL => {
+            scroll_by_bar(s, (wparam & 0xffff) as i32);
+            0
+        }
+        WM_HSCROLL => {
+            slide(s);
+            0
+        }
+        WM_NCDESTROY => {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        _ => common(s, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// What controls tell their parent, whichever of the two it is.
+unsafe fn common(
+    s: &mut WindowState,
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_COMMAND => {
+            handle_command(s, wparam, lparam);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            scroll_by_wheel(s, i32::from((wparam >> 16) as i16));
+            0
+        }
+        WM_NOTIFY if (*(lparam as *const NMHDR)).code == NM_CUSTOMDRAW => {
+            paint_control(s, &*(lparam as *const NMCUSTOMDRAW))
+        }
+        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {
+            let (paper, ink) = match s.control_of(lparam as HWND) {
+                Some(control) => ground(s, &control.spec),
+                None => (s.colors.page, s.colors.text),
+            };
+            let dc = wparam as HDC;
+            SetTextColor(dc, colorref(ink));
+            SetBkColor(dc, colorref(paper));
+            // One brush of the system for every color.
+            SetDCBrushColor(dc, colorref(paper));
+            GetStockObject(DC_BRUSH) as LRESULT
+        }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+pub(super) unsafe fn focus(s: &mut WindowState, id: i32) {
+    let hwnd = s.hwnd_of(id);
+    if hwnd.is_null() {
+        return;
+    }
+    SetFocus(hwnd);
+    if s.control(id).is_some_and(|c| c.spec.kind == Kind::Edit) {
+        SendMessageW(hwnd, EM_SETSEL, 0, -1);
+    }
+    follow_focus(s);
+}
+
+pub(super) unsafe fn change_scale(s: &mut WindowState, scale: f64) {
+    if (scale - s.fonts.scale).abs() < 0.001 {
+        return;
+    }
+    let ratio = scale / s.fonts.scale;
+    for scroll in &mut s.scrolls {
+        *scroll = (f64::from(*scroll) * ratio).round() as i32;
+    }
+    // The old fonts live until every control has got a new one.
+    let old = std::mem::replace(&mut s.fonts, Fonts::new(scale));
+    s.new_fonts = true;
+    refresh(s);
+    s.new_fonts = false;
+    drop(old);
 }

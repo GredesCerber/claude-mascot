@@ -1,9 +1,17 @@
 //! Modeless native preferences window. It owns only controls and a small event
 //! queue; the application frame loop remains the sole message pump.
+//!
+//! A page is a list of controls (`pages`, `spec`), made anew after every
+//! change, and `controls` changes the window only where the list differs. So the
+//! width of the window, the scale of the monitor, the language and the number
+//! of pets all go the same way, and an edit keeps its text and focus.
 use crate::activities::{self, CATALOG};
 use crate::animation_gallery::{AnimationGallery, CHANGED as GALLERY_CHANGED};
+use crate::gdi::{colorref, fill, font, high_contrast, text, text_height, text_width, Picture};
 use crate::menu::command as cmd;
+use crate::platform::{last_error, wide};
 use crate::settings::Frequencies;
+use crate::visual_styles::VisualStyles;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
@@ -20,216 +28,128 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetActiveWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT, VK_TAB,
+    EnableWindow, GetActiveWindow, GetCapture, GetFocus, GetKeyState, SetFocus, VK_CONTROL,
+    VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 mod commands;
 mod controls;
 mod gallery;
-mod layout;
 mod model;
 mod pages;
-mod sync;
+mod paint;
+mod spec;
 #[cfg(test)]
 mod tests;
-mod theme;
 mod window_proc;
 
 use commands::*;
 use controls::*;
 use gallery::*;
-use layout::*;
-pub use model::{PreferencesEvent, PreferencesState};
+use model::{Habit, CHARACTERS, HABITS};
+pub use model::{PreferencesEvent, PreferencesState, UpdateStatus};
 use pages::*;
-use sync::*;
-use theme::*;
+use paint::*;
+use spec::*;
 use window_proc::*;
 
-const CLASS: &[u16] = &[
-    67, 108, 97, 117, 100, 101, 77, 97, 115, 99, 111, 116, 80, 114, 101, 102, 115, 0,
-];
+const FRAME_CLASS: &str = "ClaudeMascotPrefs";
+const PANEL_CLASS: &str = "ClaudeMascotPrefsPage";
+/// Width of the bar with the sections.
+const BAR_W: i32 = 206;
 
-const ID_NAV_BASE: i32 = 3000;
-const FIXED: usize = usize::MAX;
-const ACTIONS: usize = 7;
-// Stable page IDs keep scroll positions and command routing independent of
-// the order users see in the sidebar.
-const PAGES: [(usize, (&str, &str)); 8] = [
-    (0, ("Appearance", "Внешний вид")),
-    (ACTIONS, ("Actions", "Действия")),
-    (5, ("Gallery", "Галерея")),
-    (1, ("Behavior", "Поведение")),
-    (3, ("Friends", "Компания")),
-    (2, ("Windows & icons", "Окна и ярлыки")),
-    (4, ("System & FPS", "Система и FPS")),
-    (6, ("Updates", "Обновления")),
-];
-const ID_FREQ_BASE: i32 = 2000;
-const ID_PRESET_BASE: i32 = 2010;
-const ID_RENAME_PET: i32 = 2023;
-const ID_NAME_EDIT: i32 = 2024;
-const ID_SET_NAME: i32 = 2025;
-const ID_SAVE_SET: i32 = 2026;
-const ID_LOAD_SET: i32 = 2027;
-const ID_SET_COMBO: i32 = 2028;
-const ID_DELETE_SET: i32 = 2029;
-const ID_ADD_PET: i32 = 2020;
-const ID_REMOVE_PET: i32 = 2021;
-const ID_RETURN_ALL: i32 = 2022;
-const ID_PET: i32 = 100;
-const ID_LANGUAGE: i32 = 109;
-const ID_FPS: i32 = 101;
-const FPS_PRESETS: [u32; 5] = [30, 60, 120, 144, 240];
+/// Lay the window out anew.
+const REFRESH: u32 = WM_APP + 1;
+/// Ask for how long the pets shall rest.
+const ASK_HOW_LONG: u32 = WM_APP + 2;
+// Not in windows-sys; from winuser.h.
+const BM_SETDONTCLICK: u32 = 0xF8;
+const TBM_GETPOS: u32 = WM_USER;
+
 const ID_SCALE: i32 = 102;
 const ID_RESET_SCALE: i32 = 106;
 const ID_HIDE_FULLSCREEN: i32 = 107;
 const ID_AUTOSTART: i32 = 108;
-const ID_INTENSITY: i32 = 103;
-const ID_MIN_GAP: i32 = 104;
-const ID_MAX_GAP: i32 = 105;
-const ID_BUBBLES: i32 = 111;
 const ID_REACTIONS: i32 = 112;
-const ID_ACTIVITIES: i32 = 113;
-const ID_SOCIAL: i32 = 114;
 const ID_DESKTOP: i32 = 115;
-const ID_UI_PERCHES: i32 = 119;
-const ID_PAUSED: i32 = 116;
 const ID_AUTO_UPDATES: i32 = 117;
 const ID_AUTO_INSTALL: i32 = 118;
-const ID_CHOOSE_COLOR: i32 = 120;
-const ID_COLOR_BUTTON: i32 = 140;
-const ID_RESET_COLOR: i32 = 121;
+const ID_UI_PERCHES: i32 = 119;
 const ID_DISTINCT_COLORS: i32 = 122;
-const ID_QUIET_MODE: i32 = 123;
-const ID_ACTIVITY: i32 = 130;
-const ID_RUN_ACTIVITY: i32 = 131;
-const ID_ACTIVITY_SEARCH: i32 = 132;
-const ID_CLEAR_SEARCH: i32 = 133;
-const ID_PAUSE_ALL: i32 = 3100;
+const ID_AVOID_TYPING: i32 = 124;
+const ID_MIN_GAP: i32 = 125;
+const ID_MAX_GAP: i32 = 126;
+const ID_GALLERY: i32 = 130;
+const ID_RANDOM: i32 = 131;
+const ID_SEARCH: i32 = 132;
 // A button with this offset runs the menu command of the same number.
 const ID_QUICK_BASE: i32 = 140;
-const DARK_RGB: u32 = 0x252220;
-const PANEL_RGB: u32 = 0x302B27;
-const CREAM_RGB: u32 = 0xF3EDE2;
-const ACCENT_RGB: u32 = 0xD97757;
-static PREFERENCES_HWND: AtomicIsize = AtomicIsize::new(0);
-const DEFAULT_CHARSET: u32 = 1;
-const OUT_DEFAULT_PRECIS: u32 = 0;
-const CLIP_DEFAULT_PRECIS: u32 = 0;
-const DEFAULT_QUALITY: u32 = 0;
-const DEFAULT_PITCH: u32 = 0;
-const FW_NORMAL: i32 = 400;
+const ID_ADD_PET: i32 = 2020;
+const ID_REMOVE_PET: i32 = 2021;
+const ID_RETURN_ALL: i32 = 2022;
+const ID_RETURN_PET: i32 = 2023;
+const ID_NAME_EDIT: i32 = 2024;
+const ID_SET_NAME: i32 = 2025;
+const ID_SAVE_SET: i32 = 2026;
+const ID_CANCEL_SET: i32 = 2027;
+const ID_NEW_SET: i32 = 2028;
+const ID_DELETE_SET: i32 = 2029;
+const ID_KEEP_SET: i32 = 2030;
+const ID_OWN_COLOR: i32 = 2031;
+// Rows of controls: the first number, then one by one.
+const ID_CARD: i32 = 2100;
+const ID_SWATCH: i32 = 2110;
+const ID_LOAD_SET: i32 = 2120;
+const ID_ASK_DELETE: i32 = 2130;
+const ID_WHO: i32 = 2140;
+const ID_PRESET: i32 = 2150;
+const ID_SPACING: i32 = 2160;
+const ID_LANGUAGE: i32 = 2170;
+const ID_SMOOTHNESS: i32 = 2180;
+const ID_FPS: i32 = 2190;
+/// Ten numbers for each habit.
+const ID_HABIT: i32 = 2200;
+const ID_NAV_BASE: i32 = 3000;
+const ID_REST: i32 = 3100;
+/// Words that are only read.
+const ID_LABELS: i32 = 4000;
 
-#[derive(Clone, Copy)]
-struct Child {
-    logical: [i32; 4],
-    logical_bottom: i32,
-    page: usize,
-    hwnd: HWND,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-}
+static PREFERENCES_HWND: AtomicIsize = AtomicIsize::new(0);
+
 struct WindowState {
-    page: usize,
-    build_page: usize,
-    page_heights: [i32; PAGES.len()],
-    page_scroll: [i32; PAGES.len()],
-    scope_label: HWND,
-    activity_items: Vec<usize>,
-    activity_status: HWND,
-    spacing_status: HWND,
-    friends_status: HWND,
-    company_status: HWND,
     hwnd: HWND,
-    children: Vec<Child>,
-    events: Vec<PreferencesEvent>,
+    panel: HWND,
     data: PreferencesState,
-    font: HFONT,
-    bold_font: HFONT,
-    dark_brush: HBRUSH,
-    panel_brush: HBRUSH,
-    accent_brush: HBRUSH,
-    section_headers: Vec<HWND>,
-    color_brush: HBRUSH,
+    view: View,
+    events: Vec<PreferencesEvent>,
+    fonts: Fonts,
+    colors: Colors,
+    /// The bar at the left and the page.
+    bar: Vec<Control>,
+    items: Vec<Control>,
+    gallery: Option<AnimationGallery>,
+    plates: Vec<(Plate, [i32; 4])>,
+    page_height: i32,
+    panel_height: i32,
+    scrolls: [i32; PAGE_COUNT],
+    wheel_remainder: i32,
+    /// What had the focus when the page was last scrolled for it.
+    focus: HWND,
+    asked_name: Option<String>,
+    asked_delete: Option<usize>,
+    new_fonts: bool,
+    /// Edits show other values now, even where the user stands.
+    replace_edits: bool,
+    /// The page stands elsewhere than its controls.
+    moved: bool,
+    built: bool,
     small_icon: HICON,
     big_icon: HICON,
-    color_value: u32,
-    dpi: f64,
-    scroll: i32,
-    wheel_remainder: i32,
-    content_height: i32,
-    client_height: i32,
-    pet_combo: HWND,
-    pet_items: Vec<u64>,
-    pet_labels: Vec<String>,
-    company_labels: Vec<String>,
-    pending_company: Option<String>,
-    fps_combo: HWND,
-    custom_fps: Option<u32>,
-    scale_slider: HWND,
-    scale_value: HWND,
-    intensity: HWND,
-    intensity_value: HWND,
-    min_edit: HWND,
-    max_edit: HWND,
-    activity_gallery: HWND,
-    gallery: Option<AnimationGallery>,
-    color_swatch: HWND,
-    built: bool,
 }
 impl WindowState {
-    fn new() -> Self {
-        Self {
-            page: 0,
-            build_page: FIXED,
-            page_heights: [0; PAGES.len()],
-            page_scroll: [0; PAGES.len()],
-            scope_label: null_mut(),
-            activity_items: Vec::new(),
-            activity_status: null_mut(),
-            spacing_status: null_mut(),
-            friends_status: null_mut(),
-            company_status: null_mut(),
-            hwnd: null_mut(),
-            children: Vec::new(),
-            events: Vec::new(),
-            data: PreferencesState::default(),
-            font: null_mut(),
-            bold_font: null_mut(),
-            dark_brush: null_mut(),
-            panel_brush: null_mut(),
-            accent_brush: null_mut(),
-            section_headers: Vec::new(),
-            color_brush: null_mut(),
-            small_icon: null_mut(),
-            big_icon: null_mut(),
-            color_value: u32::MAX,
-            dpi: 1.0,
-            scroll: 0,
-            wheel_remainder: 0,
-            content_height: 0,
-            client_height: 0,
-            pet_combo: null_mut(),
-            pet_items: Vec::new(),
-            pet_labels: Vec::new(),
-            company_labels: Vec::new(),
-            pending_company: None,
-            fps_combo: null_mut(),
-            custom_fps: None,
-            scale_slider: null_mut(),
-            scale_value: null_mut(),
-            intensity: null_mut(),
-            intensity_value: null_mut(),
-            min_edit: null_mut(),
-            max_edit: null_mut(),
-            activity_gallery: null_mut(),
-            gallery: None,
-            color_swatch: null_mut(),
-            built: false,
-        }
+    fn scroll(&self) -> i32 {
+        self.scrolls[self.view.page]
     }
 }
 
@@ -239,142 +159,160 @@ pub struct PreferencesWindow {
 }
 impl PreferencesWindow {
     pub fn new() -> Result<Self, String> {
-        ensure_class()?;
-        let mut state = Box::new(WindowState::new());
+        ensure_classes()?;
+        let mut state = Box::new(WindowState {
+            hwnd: null_mut(),
+            panel: null_mut(),
+            data: PreferencesState::default(),
+            view: View::default(),
+            events: Vec::new(),
+            fonts: Fonts::new(1.0),
+            colors: Colors::current(),
+            bar: Vec::new(),
+            items: Vec::new(),
+            gallery: None,
+            plates: Vec::new(),
+            page_height: 0,
+            panel_height: 1,
+            scrolls: [0; PAGE_COUNT],
+            wheel_remainder: 0,
+            focus: null_mut(),
+            asked_name: None,
+            asked_delete: None,
+            new_fonts: false,
+            replace_edits: false,
+            moved: false,
+            built: false,
+            small_icon: null_mut(),
+            big_icon: null_mut(),
+        });
         let ptr = (&mut *state) as *mut WindowState;
-        let hwnd = unsafe {
-            CreateWindowExW(
+        // SAFETY: the state stays in its Box until both windows are destroyed.
+        unsafe {
+            // The new controls are the ones that let us paint them.
+            let _styles = VisualStyles::enter();
+            let instance = GetModuleHandleW(null());
+            let hwnd = CreateWindowExW(
                 WS_EX_APPWINDOW | WS_EX_CONTROLPARENT,
-                CLASS.as_ptr(),
-                wide(crate::language::text(
-                    "Claude Mascot · Settings",
-                    "Claude Mascot · Настройки",
-                ))
-                .as_ptr(),
-                WS_OVERLAPPEDWINDOW | WS_VSCROLL | WS_CLIPCHILDREN,
+                wide(FRAME_CLASS).as_ptr(),
+                wide(window_title()).as_ptr(),
+                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 900,
-                820,
+                700,
                 null_mut(),
                 null_mut(),
-                GetModuleHandleW(null()),
+                instance,
                 ptr.cast::<c_void>(),
-            )
-        };
-        if hwnd.is_null() {
-            return Err(last_error("CreateWindowExW preferences"));
-        }
-        state.hwnd = hwnd;
-        unsafe {
-            apply_titlebar_theme(hwnd);
-        }
-        state.dpi = unsafe { GetDpiForWindow(hwnd) as f64 / 96.0 }.max(1.0);
-        state.font = unsafe { make_font(state.dpi, FW_NORMAL) };
-        state.bold_font = unsafe { make_font(state.dpi, FW_BOLD as i32) };
-        state.dark_brush = unsafe { CreateSolidBrush(colorref(DARK_RGB)) };
-        state.panel_brush = unsafe { CreateSolidBrush(colorref(PANEL_RGB)) };
-        state.accent_brush = unsafe { CreateSolidBrush(colorref(ACCENT_RGB)) };
-        if state.font.is_null()
-            || state.bold_font.is_null()
-            || state.dark_brush.is_null()
-            || state.panel_brush.is_null()
-            || state.accent_brush.is_null()
-        {
-            unsafe {
-                DestroyWindow(hwnd);
-                release_gdi_resources(&state);
+            );
+            if hwnd.is_null() {
+                return Err(last_error("CreateWindowExW preferences"));
             }
-            return Err(last_error("CreateFontW/CreateSolidBrush preferences"));
-        }
-        unsafe {
-            state.small_icon = crate::platform::application_icon(scale(16, state.dpi));
-            state.big_icon = crate::platform::application_icon(scale(32, state.dpi));
-        }
-        if state.small_icon.is_null() || state.big_icon.is_null() {
-            unsafe {
-                DestroyWindow(hwnd);
-                release_gdi_resources(&state);
+            state.hwnd = hwnd;
+            // From here on Drop cleans up after an error.
+            let mut window = Self { hwnd, state };
+            let s = &mut *window.state;
+            s.fonts = Fonts::new((f64::from(GetDpiForWindow(hwnd)) / 96.0).max(1.0));
+            apply_titlebar_theme(hwnd, &s.colors);
+            s.panel = CreateWindowExW(
+                WS_EX_CONTROLPARENT,
+                wide(PANEL_CLASS).as_ptr(),
+                null(),
+                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN,
+                0,
+                0,
+                0,
+                0,
+                hwnd,
+                null_mut(),
+                instance,
+                ptr.cast::<c_void>(),
+            );
+            if s.panel.is_null() {
+                return Err(last_error("CreateWindowExW preferences page"));
             }
-            return Err("Cannot load embedded Claude window icons".into());
-        }
-        unsafe {
+            SetWindowTheme(s.panel, wide("DarkMode_Explorer").as_ptr(), null());
+            s.small_icon = crate::platform::application_icon(s.fonts.px(16));
+            s.big_icon = crate::platform::application_icon(s.fonts.px(32));
+            if s.small_icon.is_null() || s.big_icon.is_null() {
+                return Err("Cannot load embedded Claude window icons".into());
+            }
+            for (size, icon) in [(ICON_SMALL, s.small_icon), (ICON_BIG, s.big_icon)] {
+                SendMessageW(hwnd, WM_SETICON, size as usize, icon as LPARAM);
+            }
+            // Focus frames appear with the first use of the keyboard.
             SendMessageW(
                 hwnd,
-                WM_SETICON,
-                ICON_SMALL as usize,
-                state.small_icon as LPARAM,
+                WM_CHANGEUISTATE,
+                (UIS_INITIALIZE | (UISF_HIDEFOCUS | UISF_HIDEACCEL) << 16) as usize,
+                0,
             );
-            SendMessageW(
-                hwnd,
-                WM_SETICON,
-                ICON_BIG as usize,
-                state.big_icon as LPARAM,
-            );
+            s.built = true;
+            refresh(s);
+            PREFERENCES_HWND.store(hwnd as isize, Ordering::Release);
+            window.resize_to_work_area();
+            Ok(window)
         }
-        if let Err(error) = unsafe { build_controls(&mut state) } {
-            unsafe {
-                DestroyWindow(hwnd);
-                release_gdi_resources(&state);
-            }
-            return Err(error);
-        }
-        PREFERENCES_HWND.store(hwnd as isize, Ordering::Release);
-        let mut window = Self { hwnd, state };
-        window.resize_to_work_area();
-        Ok(window)
     }
     /// Show or reopen the existing modeless window and synchronize values.
     pub fn show(&mut self, state: PreferencesState) {
-        self.state.data = state;
+        self.sync(state);
         unsafe {
-            sync_companies(&mut self.state);
-            sync_controls(&mut self.state, true);
             ShowWindow(self.hwnd, SW_SHOWNORMAL);
             // A process launched with STARTUPINFO.wShowWindow=SW_HIDE can have
             // its first normal-show request suppressed. Follow with SW_SHOW.
             ShowWindow(self.hwnd, SW_SHOW);
             SetForegroundWindow(self.hwnd);
+            if GetFocus().is_null() || IsChild(self.hwnd, GetFocus()) == 0 {
+                let page = self.state.view.page as i32;
+                focus(&mut self.state, ID_NAV_BASE + page);
+            }
             if let Some(gallery) = self.state.gallery.as_mut() {
-                gallery.set_active(self.state.page == 5);
+                gallery.set_active(true);
             }
         }
     }
-    pub fn focus_language(&mut self) {
-        unsafe {
-            select_page(&mut self.state, 4);
-            SetFocus(GetDlgItem(self.hwnd, ID_LANGUAGE));
-        }
-    }
+    /// Ready to type another name for the selected pet.
     pub fn focus_name(&mut self) {
         unsafe {
-            select_page(&mut self.state, 3);
-            let name = GetDlgItem(self.hwnd, ID_NAME_EDIT);
-            SetFocus(name);
-            SendMessageW(name, EM_SETSEL, 0, -1);
+            select_page(&mut self.state, PETS);
+            refresh_all(&mut self.state);
+            focus(&mut self.state, ID_NAME_EDIT);
         }
     }
-    pub fn company_message(&mut self, message: &str) {
+    /// All words again, after the language has changed. The rest stays.
+    pub fn retranslate(&mut self) {
         unsafe {
-            set_text(self.state.company_status, message);
+            set_text(self.hwnd, window_title());
+            self.state.view.message.clear();
+            refresh_all(&mut self.state);
         }
+    }
+    /// What became of a company, below its row.
+    pub fn company_message(&mut self, message: &str) {
+        self.state.view.message = message.into();
     }
     /// Drain actions emitted by native controls since the previous frame.
     pub fn poll(&mut self) -> Vec<PreferencesEvent> {
         drain_gallery_runs(&mut self.state);
         std::mem::take(&mut self.state.events)
     }
-    /// Update values while preserving actively edited spacing fields.
+    /// Update values while preserving what the user is typing.
     pub fn sync(&mut self, state: PreferencesState) {
-        self.state.data = state;
-        unsafe {
-            sync_companies(&mut self.state);
-            sync_controls(&mut self.state, false);
+        let s = &mut *self.state;
+        // A deletion that is still in the queue has shifted the numbers.
+        if s.data.company_names != state.company_names {
+            s.view.deleting = None;
         }
+        s.replace_edits = s.data.selected_pet_id != state.selected_pet_id;
+        s.data = state;
+        unsafe { refresh(s) };
+        s.replace_edits = false;
     }
     pub fn hide(&mut self) {
         unsafe {
-            ShowWindow(self.hwnd, SW_HIDE);
+            SendMessageW(self.hwnd, WM_CLOSE, 0, 0);
         }
     }
     pub fn is_visible(&self) -> bool {
@@ -389,17 +327,14 @@ impl PreferencesWindow {
                 bottom: 900,
             };
             SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0);
-            // Avoid throwing away usable width on small displays: the fixed
-            // controls need the same minimum width as WM_GETMINMAXINFO.
-            let avail_w = (area.right - area.left).max(1);
-            let avail_h = (area.bottom - area.top).max(1);
-            let width = scale(850, self.state.dpi).min(avail_w);
-            let height = scale(640, self.state.dpi).min(avail_h);
+            let (free_w, free_h) = (area.right - area.left, area.bottom - area.top);
+            let width = self.state.fonts.px(964).min(free_w).max(1);
+            let height = self.state.fonts.px(720).min(free_h).max(1);
             SetWindowPos(
                 self.hwnd,
                 null_mut(),
-                area.left + ((area.right - area.left - width) / 2),
-                area.top + ((area.bottom - area.top - height) / 2),
+                area.left + (free_w - width) / 2,
+                area.top + (free_h - height) / 2,
                 width,
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
@@ -410,24 +345,39 @@ impl PreferencesWindow {
 impl Drop for PreferencesWindow {
     fn drop(&mut self) {
         unsafe {
-            if !self.hwnd.is_null() {
-                DestroyWindow(self.hwnd);
-            }
+            // Before the window: the gallery is one of its children.
+            self.state.gallery = None;
+            DestroyWindow(self.hwnd);
             let _ = PREFERENCES_HWND.compare_exchange(
                 self.hwnd as isize,
                 0,
                 Ordering::AcqRel,
                 Ordering::Acquire,
             );
-            release_gdi_resources(&self.state);
+            for icon in [self.state.small_icon, self.state.big_icon] {
+                if !icon.is_null() {
+                    DestroyIcon(icon);
+                }
+            }
         }
     }
 }
 
-fn ensure_class() -> Result<(), String> {
-    static CLASS_RESULT: OnceLock<Result<(), String>> = OnceLock::new();
-    CLASS_RESULT
+unsafe fn refresh_all(s: &mut WindowState) {
+    s.replace_edits = true;
+    refresh(s);
+    s.replace_edits = false;
+}
+
+fn window_title() -> &'static str {
+    crate::language::text("Claude Mascot · Settings", "Claude Mascot · Настройки")
+}
+
+fn ensure_classes() -> Result<(), String> {
+    static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
+    RESULT
         .get_or_init(|| unsafe {
+            let _styles = VisualStyles::enter();
             let init = INITCOMMONCONTROLSEX {
                 dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
                 dwICC: ICC_BAR_CLASSES,
@@ -435,49 +385,34 @@ fn ensure_class() -> Result<(), String> {
             if InitCommonControlsEx(&init) == 0 {
                 return Err(last_error("InitCommonControlsEx"));
             }
-            let instance = GetModuleHandleW(null());
-            if instance.is_null() {
-                return Err(last_error("GetModuleHandleW"));
-            }
-            let class = WNDCLASSW {
-                style: 0,
-                lpfnWndProc: Some(wndproc),
-                cbClsExtra: 0,
-                cbWndExtra: 0,
-                hInstance: instance,
-                hIcon: null_mut(),
-                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-                hbrBackground: null_mut(),
-                lpszMenuName: null(),
-                lpszClassName: CLASS.as_ptr(),
-            };
-            if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
-                return Err(last_error("RegisterClassW preferences"));
+            type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+            let classes = [
+                (FRAME_CLASS, frame_proc as Procedure),
+                (PANEL_CLASS, panel_proc as Procedure),
+            ];
+            for (name, procedure) in classes {
+                let name = wide(name);
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(procedure),
+                    hInstance: GetModuleHandleW(null()),
+                    hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                    lpszClassName: name.as_ptr(),
+                    ..std::mem::zeroed()
+                };
+                if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+                    return Err(last_error("RegisterClassW preferences"));
+                }
             }
             Ok(())
         })
         .clone()
 }
 
-fn scale(value: i32, dpi: f64) -> i32 {
-    (value as f64 * dpi).round() as i32
-}
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(std::iter::once(0)).collect()
-}
 fn quick_id(command: u16) -> i32 {
     ID_QUICK_BASE + i32::from(command)
 }
-fn last_error(api: &str) -> String {
-    format!("{api} failed ({})", unsafe { GetLastError() })
-}
 
-fn adjacent_page(page: usize, backwards: bool) -> usize {
-    let index = PAGES.iter().position(|&(id, _)| id == page).unwrap_or(0);
-    PAGES[(index + if backwards { PAGES.len() - 1 } else { 1 }) % PAGES.len()].0
-}
-
-/// Let the app's existing pump handle Tab and Shift+Tab navigation for this dialog-like window.
+/// Let the app's existing pump handle the keys of this dialog-like window.
 pub fn preprocess_message(msg: &MSG) -> bool {
     let hwnd = PREFERENCES_HWND.load(Ordering::Acquire) as HWND;
     if hwnd.is_null() {
@@ -487,27 +422,29 @@ pub fn preprocess_message(msg: &MSG) -> bool {
         if IsWindowVisible(hwnd) == 0 || GetActiveWindow() != hwnd {
             return false;
         }
+        let Some(s) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut WindowState).as_mut() else {
+            return false;
+        };
         if msg.message == WM_KEYDOWN && GetKeyState(VK_CONTROL as i32) < 0 {
-            let key = msg.wParam;
-            if key == VK_TAB as usize || key == b'F' as usize {
-                let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const WindowState;
-                if state.is_null() {
-                    return false;
-                }
-                let page = if key == VK_TAB as usize {
-                    adjacent_page((*state).page, GetKeyState(VK_SHIFT as i32) < 0)
-                } else {
-                    5
-                };
-                SendMessageW(hwnd, WM_COMMAND, (ID_NAV_BASE + page as i32) as usize, 0);
-                if key == b'F' as usize {
-                    let search = GetDlgItem(hwnd, ID_ACTIVITY_SEARCH);
-                    SetFocus(search);
-                    SendMessageW(search, EM_SETSEL, 0, -1);
-                }
+            if msg.wParam == VK_TAB as usize {
+                let back = GetKeyState(VK_SHIFT as i32) < 0;
+                let step = if back { PAGE_COUNT - 1 } else { 1 };
+                go_to(s, (s.view.page + step) % PAGE_COUNT, None);
+                return true;
+            }
+            if msg.wParam == b'F' as usize {
+                go_to(s, ACTIVITIES, Some(ID_SEARCH));
                 return true;
             }
         }
-        IsDialogMessageW(hwnd, msg) != 0
+        let handled = IsDialogMessageW(hwnd, msg) != 0;
+        follow_focus(s);
+        handled
     }
+}
+
+unsafe fn go_to(s: &mut WindowState, page: usize, then: Option<i32>) {
+    select_page(s, page);
+    refresh(s);
+    focus(s, then.unwrap_or(ID_NAV_BASE + page as i32));
 }

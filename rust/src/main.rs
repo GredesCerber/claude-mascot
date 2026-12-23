@@ -814,6 +814,7 @@ mod native {
         engine::Command,
         menu::{command as cmd, MenuState},
         platform::{self, InputEvent, NativeHost},
+        preferences::UpdateStatus,
         presence::{self, Presence, Rest},
         settings,
         tray::{self, TrayEvent, TrayHost},
@@ -875,25 +876,26 @@ mod native {
         entries: &[Entry],
         selected: u64,
         autostart: bool,
+        update: &UpdateStatus,
     ) -> claude_mascot::preferences::PreferencesState {
-        let pet = &entries
-            .iter()
-            .find(|e| e.pet.id == selected)
-            .unwrap_or(&entries[0])
-            .pet;
         claude_mascot::preferences::PreferencesState {
-            selected_pet_id: pet.id,
+            selected_pet_id: entries
+                .iter()
+                .find(|e| e.pet.id == selected)
+                .unwrap_or(&entries[0])
+                .pet
+                .id,
             pet_ids: entries.iter().map(|e| e.pet.id).collect(),
             pet_names: entries
                 .iter()
                 .map(|e| pet_name(settings, e.pet.id))
                 .collect(),
+            pet_colors: entries.iter().map(|e| e.pet.body_color).collect(),
             company_names: settings
                 .company_sets
                 .iter()
                 .map(|s| s.name.clone())
                 .collect(),
-            body_color: pet.body_color,
             fps: settings.target_fps,
             scale: settings.scale,
             intensity: settings.activity_intensity,
@@ -907,11 +909,20 @@ mod native {
             social_enabled: settings.social_enabled,
             desktop_perches: settings.desktop_perches,
             ui_perches: settings.ui_perches,
-            paused: settings.do_not_disturb(settings::unix_now()),
+            avoid_typing: settings.avoid_typing,
+            resting: resting(settings),
             hide_fullscreen: settings.hide_fullscreen,
             autostart,
             auto_updates: settings.auto_updates,
             auto_install_updates: settings.auto_install_updates,
+            update: update.clone(),
+        }
+    }
+    fn latest_now() -> UpdateStatus {
+        let seconds = platform::local_seconds(settings::unix_now()) as u32;
+        UpdateStatus::Latest {
+            hour: seconds / 3600,
+            minute: seconds / 60 % 60,
         }
     }
     fn pet_name(settings: &Settings, id: u64) -> String {
@@ -1041,6 +1052,12 @@ mod native {
         let mut update_was_automatic = false;
         let mut pending_update = None;
         let mut declined_update: Option<String> = None;
+        let mut update_status = match claude_mascot::update_apply::last_msi_result() {
+            Some(result) if msi_mode && result["ok"].as_bool() != Some(true) => {
+                UpdateStatus::Failed(claude_mascot::language::update_result(Some(&result)))
+            }
+            _ => UpdateStatus::Unknown,
+        };
         // An update found while the user does not want to be disturbed.
         let mut waiting_offer = None;
         let tray = TrayHost::new(&instance_name, &tray_tooltip(&settings))?;
@@ -1195,6 +1212,7 @@ mod native {
                             && settings.auto_updates
                             && settings.auto_install_updates) =>
                     {
+                        update_status = UpdateStatus::Available(release.version.clone());
                         waiting_offer = Some(UpdateEvent::Checked {
                             release: Some(release),
                             manual: false,
@@ -1204,6 +1222,9 @@ mod native {
                         release: Some(release),
                         manual,
                     } => {
+                        if !update_in_progress {
+                            update_status = UpdateStatus::Available(release.version.clone());
+                        }
                         if !update_in_progress
                             && (manual || declined_update.as_deref() != Some(&release.version))
                         {
@@ -1214,6 +1235,7 @@ mod native {
                                         && settings.auto_install_updates;
                                     if automatic || update_dialog(&claude_mascot::localized_format!("Version {} is available. Installed: {}.\n\nDownload, install and restart your pet? Your settings will be kept.", "Доступна версия {}. Сейчас установлена {}.\n\nСкачать, установить и перезапустить пета? Настройки сохранятся.",release.version,env!("CARGO_PKG_VERSION")),true) {
                                         update_in_progress = true;
+                                        update_status = UpdateStatus::Downloading(release.version.clone());
                                         update_was_automatic = automatic;
                                         updates.request_download_with_mode(release, !automatic);
                                         entries[0].pet.bubble = Some(claude_mascot::language::text("Downloading update…", "Скачиваю обновление…").into());
@@ -1228,10 +1250,20 @@ mod native {
                     }
                     UpdateEvent::Checked {
                         release: None,
-                        manual: true,
+                        manual,
                     } => {
-                        let status = claude_mascot::localized_format!("Version {} installed. No newer Windows release was found. Installation type: {}.", "Установлена версия {}. Более новой опубликованной Windows-версии не найдено. Режим установки: {}.", env!("CARGO_PKG_VERSION"), if msi_mode { "MSI" } else { "portable" });
-                        update_dialog(&status, false);
+                        update_status = latest_now();
+                        // The settings window says it where the user has clicked.
+                        if manual && preferences.as_ref().is_none_or(|panel| !panel.is_visible()) {
+                            update_dialog(
+                                &claude_mascot::localized_format!(
+                                    "Version {} is the latest one.",
+                                    "Версия {} последняя.",
+                                    env!("CARGO_PKG_VERSION")
+                                ),
+                                false,
+                            );
+                        }
                     }
                     UpdateEvent::Downloaded(staged) => {
                         if update_in_progress {
@@ -1240,7 +1272,10 @@ mod native {
                     }
                     UpdateEvent::Error { message, manual } => {
                         update_in_progress = false;
-                        if manual {
+                        update_status = UpdateStatus::Failed(message.clone());
+                        if manual && preferences.as_ref().is_some_and(|panel| panel.is_visible()) {
+                            // The settings window shows it.
+                        } else if manual {
                             update_dialog(
                                 &claude_mascot::localized_format!(
                                     "Could not update the app:\n{message}",
@@ -1259,7 +1294,6 @@ mod native {
                             entries[0].pet.bubble_time = 3.0;
                         }
                     }
-                    _ => {}
                 }
             }
             let mut commands = Vec::new();
@@ -1325,6 +1359,7 @@ mod native {
             let mut distinct_colors = false;
             let mut load_company = None;
             let mut return_all = false;
+            let mut return_pet = None;
             if let Some(panel) = preferences.as_mut() {
                 use claude_mascot::preferences::PreferencesEvent::*;
                 for event in panel.poll() {
@@ -1367,12 +1402,8 @@ mod native {
                                 save = true;
                             }
                         }
-                        RenamePet(name) => {
-                            settings.pet_names.insert(entries[selected].pet.id, name);
-                            panel.company_message(claude_mascot::language::text(
-                                "Pet renamed.",
-                                "Имя питомца изменено.",
-                            ));
+                        RenamePet(id, name) => {
+                            settings.pet_names.insert(id, name);
                             save = true;
                         }
                         SaveCompany(name) => {
@@ -1394,21 +1425,21 @@ mod native {
                             {
                                 *existing = company;
                                 panel.company_message(claude_mascot::language::text(
-                                    "Group updated.",
-                                    "Набор обновлён.",
+                                    "The company is saved anew.",
+                                    "Компания обновлена.",
                                 ));
                                 save = true;
                             } else if settings.company_sets.len() < 8 {
                                 settings.company_sets.push(company);
                                 panel.company_message(claude_mascot::language::text(
-                                    "Group saved.",
-                                    "Набор сохранён.",
+                                    "The company is saved.",
+                                    "Компания сохранена.",
                                 ));
                                 save = true;
                             } else {
                                 panel.company_message(claude_mascot::language::text(
-                                    "You can save up to 8 groups.",
-                                    "Можно сохранить до 8 наборов.",
+                                    "There is room for 8 companies.",
+                                    "Помещается 8 компаний.",
                                 ));
                             }
                         }
@@ -1416,8 +1447,8 @@ mod native {
                             load_company = settings.company_sets.get(index).cloned();
                             if load_company.is_none() {
                                 panel.company_message(claude_mascot::language::text(
-                                    "This group no longer exists.",
-                                    "Набор больше не существует.",
+                                    "This company is gone.",
+                                    "Такой компании больше нет.",
                                 ));
                             }
                         }
@@ -1425,14 +1456,14 @@ mod native {
                             if index < settings.company_sets.len() {
                                 settings.company_sets.remove(index);
                                 panel.company_message(claude_mascot::language::text(
-                                    "Group deleted.",
-                                    "Набор удалён.",
+                                    "The company is deleted.",
+                                    "Компания удалена.",
                                 ));
                                 save = true;
                             } else {
                                 panel.company_message(claude_mascot::language::text(
-                                    "This group no longer exists.",
-                                    "Набор больше не существует.",
+                                    "This company is gone.",
+                                    "Такой компании больше нет.",
                                 ));
                             }
                         }
@@ -1448,6 +1479,7 @@ mod native {
                                 save = true;
                             }
                         }
+                        ReturnPet => return_pet = Some(entries[selected].pet.id),
                         ReturnAll => return_all = true,
                         ToggleUiPerches(value) => {
                             settings.ui_perches = value;
@@ -1490,8 +1522,8 @@ mod native {
                             settings.quiet_mode = value;
                             save = true;
                         }
-                        TogglePaused(value) => {
-                            settings.dnd = value.then_some(settings::DoNotDisturb::OpenEnd);
+                        ToggleAvoidTyping(value) => {
+                            settings.avoid_typing = value;
                             save = true;
                         }
                         ToggleAutoUpdates(value) => {
@@ -1512,8 +1544,11 @@ mod native {
                             save = true;
                         }
                         ChooseColor => commands.push((selected, cmd::CHOOSE_COLOR)),
-                        ResetColor => commands.push((selected, cmd::FIRST_COLOR)),
                         RunAction(action) => commands.push((selected, action)),
+                        RunForAnyone(action) => {
+                            let any = settings::unix_now() as usize ^ frames as usize;
+                            commands.push((any % entries.len(), action));
+                        }
                     }
                 }
             }
@@ -1521,17 +1556,19 @@ mod native {
             // Whoever asks for something wants to see it.
             let wanted = show_pets
                 || return_all
+                || return_pet.is_some()
                 || load_company.is_some()
                 || !spawn_skins.is_empty()
                 || commands.iter().any(|&(_, id)| cmd::needs_pets(id));
             if wanted && settings.dnd.take().is_some() {
                 save = true;
             }
-            if return_all || show_pets || returned {
+            if return_all || return_pet.is_some() || show_pets || returned {
                 let mut lost: Vec<_> = entries
                     .iter_mut()
                     .filter(|e| {
                         return_all
+                            || return_pet == Some(e.pet.id)
                             || !claude_mascot::company::within_reach(
                                 &world.work_areas,
                                 e.pet.pos,
@@ -1754,6 +1791,7 @@ mod native {
                     }
                     cmd::CHECK_UPDATES => {
                         if !update_in_progress {
+                            update_status = UpdateStatus::Checking;
                             updates.request_check();
                         }
                     }
@@ -1765,18 +1803,6 @@ mod native {
                     cmd::TOGGLE_AUTO_INSTALL => {
                         settings.auto_install_updates = !settings.auto_install_updates;
                         save = true;
-                    }
-                    cmd::UPDATE_RESULT => {
-                        let result = claude_mascot::update_apply::last_msi_result();
-                        let message = claude_mascot::language::update_result(result.as_ref());
-                        update_dialog(
-                            &claude_mascot::localized_format!(
-                                "Installed version: {}.\n\n{message}",
-                                "Установлена версия {}.\n\n{message}",
-                                env!("CARGO_PKG_VERSION")
-                            ),
-                            false,
-                        );
                     }
                     _ => {
                         if let Some(activity) = cmd::scene_of(c) {
@@ -1816,8 +1842,8 @@ mod native {
                 ));
                 if let Some(panel) = preferences.as_mut() {
                     panel.company_message(claude_mascot::language::text(
-                        "Group loaded.",
-                        "Набор загружен.",
+                        "Here they are.",
+                        "Вот они.",
                     ));
                 }
                 remove.clear();
@@ -1886,13 +1912,12 @@ mod native {
                 settings.save(&o.config)?;
             }
             if language_changed {
-                // Rebuild labels only after dispatch has finished, never from
-                // inside the combo box callback. Leave the simulation running.
-                preferences = None;
+                if let Some(panel) = preferences.as_mut() {
+                    panel.retranslate();
+                }
                 for e in &mut entries {
                     e.pet.bubble = None;
                 }
-                open_preferences = true;
             }
             if open_preferences {
                 if preferences.is_none() {
@@ -1904,10 +1929,13 @@ mod native {
                     }
                 }
                 if let Some(panel) = preferences.as_mut() {
-                    panel.show(panel_state(&settings, &entries, selected_pet_id, autostart));
-                    if language_changed {
-                        panel.focus_language();
-                    }
+                    panel.show(panel_state(
+                        &settings,
+                        &entries,
+                        selected_pet_id,
+                        autostart,
+                        &update_status,
+                    ));
                     if std::mem::take(&mut focus_name) {
                         panel.focus_name();
                     }
@@ -1918,7 +1946,13 @@ mod native {
                 if panel.is_visible()
                     && (save || now.duration_since(preferences_at) >= Duration::from_millis(200))
                 {
-                    panel.sync(panel_state(&settings, &entries, selected_pet_id, autostart));
+                    panel.sync(panel_state(
+                        &settings,
+                        &entries,
+                        selected_pet_id,
+                        autostart,
+                        &update_status,
+                    ));
                     preferences_at = now;
                 }
             }

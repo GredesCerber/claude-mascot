@@ -11,6 +11,14 @@ pub const PRESETS: &[(u16, &str, u32)] = &[
     (187, "Графитовый", 0x565D69),
 ];
 
+/// What a preset is called in the current language.
+pub fn preset_name(index: usize) -> &'static str {
+    let english = [
+        "Claude", "Coral", "Gold", "Mint", "Sky", "Lavender", "Pink", "Graphite",
+    ];
+    crate::language::text(english[index], PRESETS[index].1)
+}
+
 pub fn distinct_color(index: usize) -> u32 {
     PRESETS[index % PRESETS.len()].2
 }

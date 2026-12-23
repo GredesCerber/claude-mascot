@@ -1,10 +1,9 @@
 //! Capture the app's own Settings window, with sample data, for the README.
 //! Run from the repository root (Windows only):
-//! cargo run --release --manifest-path rust/Cargo.toml --example settings_screenshot -- docs/images
+//! cargo run --release --manifest-path rust/Cargo.toml --example settings_screenshot -- docs/images [ru]
 //!
-//! `PrintWindow` asks this one window to draw itself into a bitmap, so nothing
-//! else on the desktop can appear. The window opens for a few seconds. No
-//! settings file is read or written. Fonts, theme and scaling come from the
+//! The window opens on a desktop of its own that is never shown, and
+//! `PrintWindow` asks only this window to draw itself. No settings file is read or written. Fonts, theme and scaling come from the
 //! machine, so unlike the renderer exports the result is not byte-for-byte
 //! reproducible.
 #[cfg(windows)]
@@ -17,7 +16,7 @@ fn main() -> Result<(), String> {
     };
     use std::time::{Duration, Instant};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetWindowThreadProcessId, SendMessageW, WM_COMMAND,
+        FindWindowExW, GetDlgItem, GetWindowThreadProcessId, SendMessageW, BM_CLICK,
     };
 
     let dir = std::env::args()
@@ -25,19 +24,37 @@ fn main() -> Result<(), String> {
         .unwrap_or_else(|| "docs/images".into());
     let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    capture::use_private_desktop()?;
     initialize()?;
-    language::set(Language::English);
+    let russian = std::env::args().nth(2).is_some_and(|a| a == "ru");
+    language::set(if russian {
+        Language::Russian
+    } else {
+        Language::English
+    });
 
     let mut panel = PreferencesWindow::new()?;
     panel.show(PreferencesState {
         pet_ids: vec![1, 2, 3, 4],
-        pet_names: ["Ginger", "Mint", "Sky", "Plum"].map(String::from).into(),
-        body_color: palette::distinct_color(0),
+        pet_names: if russian {
+            ["Рыжик", "Мята", "Небо", "Слива"]
+        } else {
+            ["Ginger", "Mint", "Sky", "Plum"]
+        }
+        .map(String::from)
+        .into(),
+        pet_colors: [0, 3, 4, 5].map(palette::distinct_color).into(),
         ..PreferencesState::default()
     });
 
     // Find the window by title, but only accept one from this process.
-    let title: Vec<u16> = "Claude Mascot · Settings\0".encode_utf16().collect();
+    let title: Vec<u16> = if russian {
+        "Claude Mascot · Настройки\0"
+    } else {
+        "Claude Mascot · Settings\0"
+    }
+    .encode_utf16()
+    .collect();
     let mut hwnd = std::ptr::null_mut();
     loop {
         // SAFETY: plain window lookup with a NUL-terminated title.
@@ -54,11 +71,18 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // Stable page IDs from `PAGES` in preferences/mod.rs.
-    // Gallery tiles animate, so wait until the first scenes are mid-action.
-    for (page, name, wait) in [(0, "appearance", 600), (5, "gallery", 2200)] {
-        // SAFETY: `hwnd` is our live window; this is its own navigation command.
-        unsafe { SendMessageW(hwnd, WM_COMMAND, 3000 + page, 0) };
+    // The sections in their order; `ID_NAV_BASE` in preferences/mod.rs. The
+    // gallery moves, so wait until the first scenes are mid-action.
+    let pages = [
+        ("pets", 600),
+        ("activities", 2200),
+        ("character", 400),
+        ("desktop", 400),
+        ("program", 400),
+    ];
+    for (page, (name, wait)) in (0..).zip(pages) {
+        // SAFETY: `hwnd` is our live window and the control belongs to it.
+        unsafe { SendMessageW(GetDlgItem(hwnd, 3000 + page), BM_CLICK, 0, 0) };
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(wait) {
             NativeHost::pump();
@@ -67,93 +91,15 @@ fn main() -> Result<(), String> {
         }
         let path = dir.join(format!("settings-{name}.png"));
         // SAFETY: `hwnd` stays alive while `panel` is in scope.
-        unsafe { capture::window(hwnd)? }.save_png(&path)?;
+        unsafe { capture::client(hwnd)? }.save_png(&path)?;
         println!("{}", path.display());
     }
     Ok(())
 }
 
 #[cfg(windows)]
-mod capture {
-    use claude_mascot::render::Canvas;
-    use windows_sys::Win32::{
-        Foundation::{HWND, RECT},
-        Graphics::{
-            Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
-            Gdi::*,
-        },
-        UI::WindowsAndMessaging::GetWindowRect,
-    };
-    #[link(name = "user32")]
-    extern "system" {
-        fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> i32;
-    }
-    const PW_RENDERFULLCONTENT: u32 = 2;
-
-    /// # Safety
-    /// `hwnd` must be a live window of the calling thread.
-    pub unsafe fn window(hwnd: HWND) -> Result<Canvas, String> {
-        let mut outer: RECT = std::mem::zeroed();
-        let mut visible: RECT = std::mem::zeroed();
-        if GetWindowRect(hwnd, &mut outer) == 0 {
-            return Err("GetWindowRect failed".into());
-        }
-        // The outer rectangle includes invisible resize borders; crop to what is drawn.
-        if DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
-            (&mut visible as *mut RECT).cast(),
-            std::mem::size_of::<RECT>() as u32,
-        ) != 0
-        {
-            visible = outer;
-        }
-        let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
-        let screen = GetDC(std::ptr::null_mut());
-        let dc = CreateCompatibleDC(screen);
-        let bitmap = CreateCompatibleBitmap(screen, w, h);
-        let previous = SelectObject(dc, bitmap);
-        let printed = PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
-        SelectObject(dc, previous);
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        let mut pixels = vec![0u32; (w * h) as usize];
-        let rows = GetDIBits(
-            dc,
-            bitmap,
-            0,
-            h as u32,
-            pixels.as_mut_ptr().cast(),
-            &mut info,
-            DIB_RGB_COLORS,
-        );
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        ReleaseDC(std::ptr::null_mut(), screen);
-        if printed == 0 || rows != h {
-            return Err("PrintWindow failed".into());
-        }
-        let left = (visible.left - outer.left) as usize;
-        let top = (visible.top - outer.top) as usize;
-        let mut canvas = Canvas::new(
-            (visible.right - visible.left) as usize,
-            (visible.bottom - visible.top) as usize,
-        );
-        let width = canvas.width;
-        for y in 0..canvas.height {
-            for x in 0..width {
-                canvas.pixels[y * width + x] =
-                    0xFF00_0000 | pixels[(y + top) * w as usize + x + left];
-            }
-        }
-        Ok(canvas)
-    }
-}
+#[path = "support/capture.rs"]
+mod capture;
 
 #[cfg(not(windows))]
 fn main() {

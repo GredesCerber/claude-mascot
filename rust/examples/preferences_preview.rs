@@ -9,6 +9,7 @@ fn main() -> Result<(), String> {
     let mut state = PreferencesState {
         pet_ids: vec![1, 2],
         pet_names: vec!["Рыжик (превью)".into(), "Мятный (превью)".into()],
+        pet_colors: vec![0xD97757, 0x63B69A],
         ..PreferencesState::default()
     };
     panel.show(state.clone());
@@ -18,7 +19,6 @@ fn main() -> Result<(), String> {
             println!("{event:?}");
             if let PreferencesEvent::SelectPet(id) = event {
                 state.selected_pet_id = id;
-                state.body_color = if id == 2 { 0x63B69A } else { 0xD97757 };
                 panel.sync(state.clone());
             }
         }

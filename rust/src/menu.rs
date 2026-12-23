@@ -26,7 +26,6 @@ pub mod command {
     pub const BRING_BACK: u16 = 40;
     pub const SETTINGS: u16 = 49;
     pub const CHECK_UPDATES: u16 = 60;
-    pub const UPDATE_RESULT: u16 = 63;
     pub const JUMP: u16 = 70;
     pub const PET: u16 = 71;
     pub const DANCE: u16 = 72;
@@ -249,18 +248,20 @@ pub fn tray_items(s: &MenuState) -> Vec<Item> {
 }
 
 fn do_not_disturb() -> Item {
-    submenu(
-        text("Do not disturb", "Не мешать"),
-        vec![
-            item(command::REST_HALF_HOUR, text("30 minutes", "30 минут")),
-            item(command::REST_HOUR, text("1 hour", "1 час")),
-            item(command::REST_TOMORROW, text("Until tomorrow", "До завтра")),
-            item(
-                command::REST_OPEN_END,
-                text("Until I bring them back", "Пока не верну сам"),
-            ),
-        ],
-    )
+    submenu(text("Do not disturb", "Не мешать"), rest_items())
+}
+
+/// For how long.
+pub fn rest_items() -> Vec<Item> {
+    vec![
+        item(command::REST_HALF_HOUR, text("30 minutes", "30 минут")),
+        item(command::REST_HOUR, text("1 hour", "1 час")),
+        item(command::REST_TOMORROW, text("Until tomorrow", "До завтра")),
+        item(
+            command::REST_OPEN_END,
+            text("Until I bring them back", "Пока не верну сам"),
+        ),
+    ]
 }
 
 fn call_another(s: &MenuState) -> Item {

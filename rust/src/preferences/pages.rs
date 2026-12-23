@@ -1,788 +1,653 @@
-//! The controls of every page.
+//! The words and the order of every page.
 use super::*;
+use crate::language::text;
 
-pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
-    s.build_page = FIXED;
-    heading(s, "Claude Mascot", 20, 21, 172)?;
-    label(
-        s,
-        crate::language::text("Ctrl+Tab · sections", "Ctrl+Tab · разделы"),
-        20,
-        60,
-        172,
-    )?;
-    label(s, crate::language::text("Pet", "Питомец"), 220, 22, 90)?;
-    s.pet_combo = combo(s, ID_PET, 310, 18, 308)?;
-    button(
-        s,
-        crate::language::text("Do not disturb", "Не мешать"),
-        ID_PAUSE_ALL,
-        638,
-        16,
-        152,
-    )?;
-    s.scope_label = add_child(s, "STATIC", "", 0, 0, 0, 220, 60, 574, 24);
-    for (row, &(page, title)) in PAGES.iter().enumerate() {
-        button(
-            s,
-            crate::language::text(title.0, title.1),
-            ID_NAV_BASE + page as i32,
-            14,
-            108 + row as i32 * 34,
-            174,
-        )?;
-    }
-    s.build_page = 0;
-    let mut y = 112;
-    heading(
-        s,
-        crate::language::text("Appearance", "Внешний вид"),
-        20,
-        y,
-        400,
-    )?;
-    y += 38;
-    label(
-        s,
-        crate::language::text("Body color", "Цвет тела"),
-        20,
-        y,
-        150,
-    )?;
-    s.color_swatch = add_child(
-        s,
-        "STATIC",
-        "",
-        ID_CHOOSE_COLOR,
-        WS_BORDER,
-        0,
-        190,
-        y,
-        54,
-        32,
-    );
-    if s.color_swatch.is_null() {
-        return Err(last_error("CreateWindowExW color swatch"));
-    }
-    button(
-        s,
-        crate::language::text("Choose color…", "Выбрать цвет…"),
-        ID_COLOR_BUTTON,
-        255,
-        y,
-        150,
-    )?;
-    button(
-        s,
-        crate::language::text("Reset color", "Сбросить цвет"),
-        ID_RESET_COLOR,
-        435,
-        y,
-        120,
-    )?;
-    y += 46;
-    label(
-        s,
-        crate::language::text("Pet size", "Общий размер"),
-        20,
-        y,
-        150,
-    )?;
-    s.scale_slider = add_child(
-        s,
-        "msctls_trackbar32",
-        crate::language::text("Size for all pets", "Размер всех питомцев"),
-        ID_SCALE,
-        TBS_AUTOTICKS | TBS_HORZ | WS_TABSTOP,
-        0,
-        190,
-        y,
-        330,
-        34,
-    );
-    if s.scale_slider.is_null() {
-        return Err(last_error("CreateWindowExW size slider"));
-    }
-    SendMessageW(s.scale_slider, TBM_SETRANGEMIN, 1, 0);
-    SendMessageW(s.scale_slider, TBM_SETRANGEMAX, 1, 45);
-    SendMessageW(s.scale_slider, TBM_SETTICFREQ, 5, 0);
-    SendMessageW(s.scale_slider, TBM_SETPAGESIZE, 0, 5);
-    s.scale_value = add_child(s, "STATIC", "100%", 0, 0, 0, 530, y + 4, 65, 24);
-    if s.scale_value.is_null() {
-        return Err(last_error("CreateWindowExW size label"));
-    }
-    label(
-        s,
-        crate::language::text("75% to 300% in 5% steps.", "От 75 до 300% с шагом 5%."),
-        190,
-        236,
-        400,
-    )?;
-    button(
-        s,
-        crate::language::text("Default size (100%)", "Обычный размер (100%)"),
-        ID_RESET_SCALE,
-        20,
-        276,
-        260,
-    )?;
-    button(
-        s,
-        crate::language::text("Give each pet a color", "Всем разные цвета"),
-        ID_DISTINCT_COLORS,
-        300,
-        276,
-        260,
-    )?;
-    s.build_page = 1;
-    checkbox(
-        s,
-        crate::language::text(
-            "Quiet mode: fewer distractions, commands still work",
-            "Тихий режим: меньше движений, команды работают",
-        ),
-        ID_QUIET_MODE,
-        20,
-        150,
-    )?;
-    y = 188;
-    heading(
-        s,
-        crate::language::text("Behavior", "Поведение"),
-        20,
-        112,
-        400,
-    )?;
-    label(
-        s,
-        crate::language::text("Intensity", "Интенсивность"),
-        20,
-        y,
-        120,
-    )?;
-    s.intensity_value = add_child(s, "STATIC", "50%", 0, 0, 0, 140, y, 40, 22);
-    if s.intensity_value.is_null() {
-        return Err(last_error("CreateWindowExW intensity label"));
-    }
-    s.intensity = add_child(
-        s,
-        "msctls_trackbar32",
-        "",
-        ID_INTENSITY,
-        TBS_AUTOTICKS | TBS_HORZ | WS_TABSTOP,
-        0,
-        190,
-        y,
-        400,
-        34,
-    );
-    if s.intensity.is_null() {
-        return Err(last_error("CreateWindowExW trackbar"));
-    }
-    SendMessageW(s.intensity, TBM_SETRANGEMIN, 1, 0);
-    SendMessageW(s.intensity, TBM_SETRANGEMAX, 1, 100);
-    for (index, title) in [
-        crate::language::text("Calm", "Спокойные"),
-        crate::language::text("Lively", "Живые"),
-        crate::language::text("Chaos", "Хаос"),
+/// What the window remembers besides the settings themselves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct View {
+    pub page: usize,
+    /// Actions are for a pet of the application's choice.
+    pub anyone: bool,
+    /// The company is about to get this name.
+    pub naming: Option<String>,
+    /// The company that is about to be deleted.
+    pub deleting: Option<usize>,
+    /// The user wants to see the numbers behind the words.
+    pub own_spacing: bool,
+    pub own_fps: bool,
+    /// What became of the last action with a company or a name.
+    pub message: String,
+    pub query: String,
+}
+
+pub(super) const PETS: usize = 0;
+pub(super) const ACTIVITIES: usize = 1;
+pub(super) const CHARACTER: usize = 2;
+pub(super) const DESKTOP: usize = 3;
+pub(super) const PROGRAM: usize = 4;
+pub(super) const PAGE_COUNT: usize = 5;
+
+pub(super) fn page_names() -> [&'static str; PAGE_COUNT] {
+    [
+        text("Pets", "Питомцы"),
+        text("Activities", "Занятия"),
+        text("Character", "Характер"),
+        text("Desktop", "Рабочий стол"),
+        text("Program", "Программа"),
     ]
-    .iter()
-    .enumerate()
-    {
-        button(
-            s,
-            title,
-            ID_PRESET_BASE + index as i32,
-            20 + index as i32 * 180,
-            268,
-            165,
-        )?;
-    }
-    for (index, title) in [
-        crate::language::text("Walks", "Прогулки"),
-        crate::language::text("Games with friends", "Игры с друзьями"),
-        crate::language::text("Exploring and climbing", "Исследование и лазание"),
-        crate::language::text("Chasing the cursor", "Погоня за курсором"),
-        crate::language::text("Speech", "Речь"),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let row = 318 + index as i32 * 42;
-        label(s, title, 20, row, 280)?;
-        let control = combo(s, ID_FREQ_BASE + index as i32, 320, row, 220)?;
-        for item in [
-            crate::language::text("Off", "Выключено"),
-            crate::language::text("Rarely", "Редко"),
-            crate::language::text("Normal", "Обычно"),
-            crate::language::text("Often", "Часто"),
-            crate::language::text("Very often", "Очень часто"),
-        ] {
-            combo_item(control, item);
-        }
-    }
-    s.build_page = 4;
-    label(s, "Language / Язык", 20, 116, 155)?;
-    let lang = combo(s, ID_LANGUAGE, 190, 112, 400)?;
-    combo_item(lang, "English");
-    combo_item(lang, "Русский");
-    SendMessageW(
-        lang,
-        CB_SETCURSEL,
-        usize::from(crate::language::russian()),
-        0,
-    );
-    y = 200;
-    heading(
-        s,
-        crate::language::text("Motion smoothness", "Плавность движения"),
-        20,
-        162,
-        400,
-    )?;
-    label(
-        s,
-        crate::language::text("Frame rate", "Частота кадров"),
-        20,
-        y,
-        150,
-    )?;
-    s.fps_combo = combo(s, ID_FPS, 190, y, 400)?;
-    for fps in FPS_PRESETS {
-        combo_item(s.fps_combo, &format!("{fps} FPS"));
-    }
-    label(
-        s,
-        crate::language::text(
-            "FPS changes how smooth movement looks, not how fast pets move.",
-            "FPS меняет плавность движения, а не скорость питомцев.",
-        ),
-        20,
-        250,
-        590,
-    )?;
-    label(
-        s,
-        crate::language::text(
-            "60 for most displays; 120–240 for high refresh rates.",
-            "60 — обычный режим; 120–240 — для быстрых мониторов.",
-        ),
-        20,
-        282,
-        590,
-    )?;
-    heading(
-        s,
-        crate::language::text("Startup and visibility", "Запуск и видимость"),
-        20,
-        332,
-        500,
-    )?;
-    s.build_page = 3;
-    y = 112;
-    heading(s, crate::language::text("Friends", "Компания"), 20, y, 400)?;
-    button(
-        s,
-        crate::language::text("Add", "Добавить"),
-        ID_ADD_PET,
-        20,
-        150,
-        160,
-    )?;
-    button(
-        s,
-        crate::language::text("Remove selected", "Убрать выбранного"),
-        ID_REMOVE_PET,
-        200,
-        150,
-        200,
-    )?;
-    button(
-        s,
-        crate::language::text("Bring all back on screen", "Вернуть всех на экран"),
-        ID_RETURN_ALL,
-        20,
-        190,
-        240,
-    )?;
-    label(
-        s,
-        crate::language::text("Selected pet’s name", "Имя выбранного"),
-        20,
-        235,
-        150,
-    )?;
-    add_child(
-        s,
-        "EDIT",
-        "",
-        ID_NAME_EDIT,
-        WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
-        WS_EX_CLIENTEDGE,
-        175,
-        230,
-        200,
-        28,
-    );
-    button(
-        s,
-        crate::language::text("Rename", "Переименовать"),
-        ID_RENAME_PET,
-        390,
-        230,
-        160,
-    )?;
-    label(
-        s,
-        crate::language::text("Group name", "Название набора"),
-        20,
-        278,
-        150,
-    )?;
-    add_child(
-        s,
-        "EDIT",
-        "",
-        ID_SET_NAME,
-        WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
-        WS_EX_CLIENTEDGE,
-        175,
-        273,
-        200,
-        28,
-    );
-    button(
-        s,
-        crate::language::text("Save", "Сохранить"),
-        ID_SAVE_SET,
-        390,
-        273,
-        160,
-    )?;
-    let sets = combo(s, ID_SET_COMBO, 20, 316, 350)?;
-    let _ = sets;
-    button(
-        s,
-        crate::language::text("Load", "Загрузить"),
-        ID_LOAD_SET,
-        390,
-        316,
-        160,
-    )?;
-    button(
-        s,
-        crate::language::text("Delete group", "Удалить набор"),
-        ID_DELETE_SET,
-        390,
-        355,
-        160,
-    )?;
-    s.company_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 355, 350, 42);
-    if s.company_status.is_null() {
-        return Err(last_error("CreateWindowExW company status"));
-    }
-    y = 415;
-    heading(
-        s,
-        crate::language::text("Space between pets", "Расстояние между питомцами"),
-        20,
-        y,
-        400,
-    )?;
-    y += 30;
-    label(
-        s,
-        crate::language::text("Minimum gap (px)", "Минимальный свободный зазор (px)"),
-        20,
-        y,
-        300,
-    )?;
-    s.min_edit = add_child(
-        s,
-        "EDIT",
-        "",
-        ID_MIN_GAP,
-        WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
-        WS_EX_CLIENTEDGE,
-        360,
-        y,
-        100,
-        28,
-    );
-    if s.min_edit.is_null() {
-        return Err(last_error("CreateWindowExW min edit"));
-    }
-    y += 36;
-    label(
-        s,
-        crate::language::text("Maximum gap (px)", "Максимальный зазор (px)"),
-        20,
-        y,
-        300,
-    )?;
-    s.max_edit = add_child(
-        s,
-        "EDIT",
-        "",
-        ID_MAX_GAP,
-        WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
-        WS_EX_CLIENTEDGE,
-        360,
-        y,
-        100,
-        28,
-    );
-    if s.max_edit.is_null() {
-        return Err(last_error("CreateWindowExW max edit"));
-    }
-    s.spacing_status = add_child(
-        s,
-        "STATIC",
-        crate::language::text(
-            "Min: 8–256 px. Max: up to 512 px, at least 8 px above min.",
-            "8–256 px; максимум до 512 px, на 8 px больше минимума.",
-        ),
-        0,
-        0,
-        0,
-        20,
-        519,
-        590,
-        22,
-    );
-    s.build_page = 2;
-    heading(
-        s,
-        crate::language::text("Windows & icons", "Окна и ярлыки"),
-        20,
-        112,
-        400,
-    )?;
-    label(
-        s,
-        crate::language::text(
-            "Pets can climb onto windows and desktop icons.",
-            "Питомец может забираться на окна и ярлыки рабочего стола.",
-        ),
-        20,
-        150,
-        570,
-    )?;
-    label(
-        s,
-        crate::language::text(
-            "Perching on text fields and dividers is experimental.",
-            "Опоры внутри окна — поля ввода и разделители. Это эксперимент.",
-        ),
-        20,
-        182,
-        590,
-    )?;
-    s.build_page = 1;
-    label(
-        s,
-        crate::language::text(
-            "Higher intensity makes pets act on their own more often.",
-            "Чем выше, тем чаще питомцы действуют сами.",
-        ),
-        190,
-        226,
-        400,
-    )?;
-    s.build_page = 6;
-    heading(
-        s,
-        crate::language::text("Updates", "Обновления"),
-        20,
-        112,
-        400,
-    )?;
-    label(
-        s,
-        &crate::localized_format!(
-            "Installed version: {}",
-            "Установлена версия {}",
-            env!("CARGO_PKG_VERSION")
-        ),
-        20,
-        150,
-        500,
-    )?;
-    button(
-        s,
-        crate::language::text("Check for updates", "Проверить обновления"),
-        quick_id(cmd::CHECK_UPDATES),
-        20,
-        270,
-        260,
-    )?;
-    button(
-        s,
-        crate::language::text("Last result", "Последний результат"),
-        quick_id(cmd::UPDATE_RESULT),
-        300,
-        270,
-        260,
-    )?;
-    label(
-        s,
-        crate::language::text(
-            "Installation normally starts when you select Update now.",
-            "Обычно установка начинается после «Обновить сейчас».",
-        ),
-        20,
-        322,
-        590,
-    )?;
-    label(
-        s,
-        crate::language::text(
-            "Enable automatic installation only if you want to skip confirmation.",
-            "Включите автоустановку, только если подтверждение не нужно.",
-        ),
-        20,
-        354,
-        590,
-    )?;
-    for (id, text) in [
-        (
-            ID_HIDE_FULLSCREEN,
-            crate::language::text("Hide in full screen", "Скрывать в полноэкранном режиме"),
-        ),
-        (
-            ID_AUTOSTART,
-            crate::language::text("Start with Windows", "Запускать вместе с Windows"),
-        ),
-        (
-            ID_BUBBLES,
-            crate::language::text("Show speech bubbles", "Показывать реплики"),
-        ),
-        (
-            ID_REACTIONS,
-            crate::language::text("React to desktop events", "Реакции на рабочий стол"),
-        ),
-        (
-            ID_ACTIVITIES,
-            crate::language::text("Automatic activities", "Автоматические занятия"),
-        ),
-        (
-            ID_SOCIAL,
-            crate::language::text("Let pets interact", "Взаимодействия между питомцами"),
-        ),
-        (
-            ID_DESKTOP,
-            crate::language::text("Jump onto desktop icons", "Прыжки на ярлыки"),
-        ),
-        (
-            ID_UI_PERCHES,
-            crate::language::text("Perch on window controls", "Опоры на элементах окон"),
-        ),
-        (
-            ID_PAUSED,
-            crate::language::text(
-                "Do not disturb: hide the pets",
-                "Не мешать: спрятать питомцев",
-            ),
-        ),
-        (
-            ID_AUTO_UPDATES,
-            crate::language::text(
-                "Check for updates automatically",
-                "Проверять обновления автоматически",
-            ),
-        ),
-        (
-            ID_AUTO_INSTALL,
-            crate::language::text(
-                "Install updates without confirmation",
-                "Устанавливать обновления без подтверждения",
-            ),
-        ),
-    ] {
-        let (page, top) = match id {
-            ID_BUBBLES => (0, 324),
-            ID_HIDE_FULLSCREEN => (4, 370),
-            ID_AUTOSTART => (4, 407),
-            ID_REACTIONS => (1, 548),
-            ID_ACTIVITIES => (1, 585),
-            ID_PAUSED => (1, 622),
-            ID_SOCIAL => (3, 555),
-            ID_DESKTOP => (2, 230),
-            ID_UI_PERCHES => (2, 267),
-            ID_AUTO_UPDATES => (6, 190),
-            _ => (6, 227),
-        };
-        s.build_page = page;
-        checkbox(s, text, id, 25, top)?;
-    }
-    s.build_page = 5;
-    heading(
-        s,
-        crate::language::text("Animation gallery", "Галерея анимаций"),
-        20,
-        112,
-        500,
-    )?;
-    label(
-        s,
-        crate::language::text(
-            "Search by name or group  ·  Ctrl+F",
-            "Поиск по названию или группе  ·  Ctrl+F",
-        ),
-        20,
-        150,
-        570,
-    )?;
-    let search = add_child(
-        s,
-        "EDIT",
-        "",
-        ID_ACTIVITY_SEARCH,
-        WS_TABSTOP | ES_AUTOHSCROLL as u32,
-        WS_EX_CLIENTEDGE,
-        20,
-        180,
-        448,
-        30,
-    );
-    if search.is_null() {
-        return Err(last_error("CreateWindowExW gallery search"));
-    }
-    button(
-        s,
-        crate::language::text("Clear", "Очистить"),
-        ID_CLEAR_SEARCH,
-        480,
-        180,
-        110,
-    )?;
-    button(
-        s,
-        crate::language::text("Play on selected pet", "Запустить у питомца"),
-        ID_RUN_ACTIVITY,
-        20,
-        224,
-        220,
-    )?;
-    s.activity_status = add_child(
-        s, "STATIC", "", 0, 0x4000, // SS_ENDELLIPSIS
-        0, 255, 230, 335, 22,
-    );
-    label(
-        s,
-        crate::language::text(
-            "Use arrows to select. Double-click or press Enter or Space to play.",
-            "Стрелки — выбор. Двойной щелчок, Enter или пробел — запуск.",
-        ),
-        20,
-        263,
-        590,
-    )?;
-    {
-        let x = scale(220, s.dpi);
-        let y = scale(292, s.dpi);
-        let w = scale(570, s.dpi);
-        let h = scale(270, s.dpi);
-        let gallery = AnimationGallery::new(s.hwnd, ID_ACTIVITY, x, y, w, h, s.dpi, s.font)?;
-        s.activity_gallery = gallery.hwnd();
-        s.children.push(Child {
-            logical: [220, 292, 570, 270],
-            logical_bottom: 582,
-            page: 5,
-            hwnd: s.activity_gallery,
-            x,
-            y,
-            w,
-            h,
+}
+
+/// The bar at the left: the sections, and "Do not disturb" at the bottom.
+pub(super) fn bar(
+    data: &PreferencesState,
+    view: &View,
+    fonts: &Fonts,
+    width: i32,
+    height: i32,
+) -> Vec<Spec> {
+    let side = fonts.px(10);
+    let row = fonts.px(42);
+    let control = |id, kind, text: &str, place| Spec {
+        id,
+        kind,
+        text: text.into(),
+        note: String::new(),
+        place,
+        on: false,
+        enabled: true,
+        first: true,
+    };
+    let mut specs = Vec::new();
+    for (i, name) in page_names().iter().enumerate() {
+        let y = fonts.px(14) + i as i32 * (row + fonts.px(4));
+        let place = [side, y, width - 2 * side, row];
+        specs.push(Spec {
+            on: view.page == i,
+            first: i == 0,
+            ..control(ID_NAV_BASE + i as i32, Kind::Nav(i), name, place)
         });
-        s.page_heights[5] = y + h + scale(20, s.dpi);
-        s.gallery = Some(gallery);
     }
-    filter_activities(s, "");
-    s.build_page = ACTIONS;
-    y = 112;
-    heading(
-        s,
-        crate::language::text("Pet actions", "Действия питомца"),
-        20,
-        y,
-        300,
-    )?;
-    y += 30;
-    for (idx, (text, action)) in [
-        (crate::language::text("Walk", "Погулять"), cmd::WALK),
-        (crate::language::text("Sit", "Сесть"), cmd::SIT),
-        (crate::language::text("Sleep", "Спать"), cmd::SLEEP),
-        (crate::language::text("Climb", "Залезть"), cmd::CLIMB),
-        (
-            crate::language::text("Chase cursor", "Бежать за мышкой"),
-            cmd::CHASE,
+    let (name, note) = match &data.resting {
+        Some(end) => (
+            text("Bring them back", "Вернуть питомцев"),
+            crate::localized_format!("Hidden {end}", "Спрятались {end}"),
         ),
-        (crate::language::text("Jump", "Прыжок"), cmd::JUMP),
-        (crate::language::text("Pet", "Погладить"), cmd::PET),
-        (crate::language::text("Dance", "Танец"), cmd::DANCE),
-        (crate::language::text("Wave", "Помахать"), cmd::WAVE),
-        (crate::language::text("Laptop", "Ноутбук"), cmd::LAPTOP),
-        (crate::language::text("Stretch", "Потянуться"), cmd::STRETCH),
-        (
-            crate::language::text("Look around", "Оглядеться"),
-            cmd::LOOK_AROUND,
+        None => (
+            text("Do not disturb", "Не мешать"),
+            text("Hide them for a while", "Спрятать на время").into(),
         ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let col = (idx % 3) as i32;
-        let row = (idx / 3) as i32;
-        button(s, text, quick_id(action), 20 + col * 190, y + row * 38, 175)?;
+    };
+    let inner = width - 2 * side - fonts.px(28);
+    let tall = text_height(fonts.strong, &units(name), inner)
+        + text_height(fonts.small, &units(&note), inner)
+        + fonts.px(24);
+    // In a very low window it follows the sections instead of covering them.
+    let y = (height - tall - side).max(specs.last().map_or(0, Spec::bottom) + side);
+    specs.push(Spec {
+        note,
+        ..control(ID_REST, Kind::Rest, name, [side, y, width - 2 * side, tall])
+    });
+    specs
+}
+
+pub(super) fn page(data: &PreferencesState, view: &View, fonts: &Fonts, width: i32) -> Page {
+    let mut w = Writer::new(fonts, width);
+    match view.page {
+        PETS => pets(&mut w, data, view),
+        ACTIVITIES => activities_page(&mut w, data, view),
+        CHARACTER => character(&mut w, data),
+        DESKTOP => desktop(&mut w, data, view),
+        PROGRAM => program(&mut w, data, view),
+        _ => {}
     }
-    s.friends_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 362, 570, 22);
-    y = 332;
-    heading(
-        s,
-        crate::language::text("Group games", "Совместные игры"),
-        20,
-        y,
-        400,
-    )?;
-    y += 66;
-    for (idx, (text, action)) in [
-        (
-            crate::language::text("Say hello", "Приветствие"),
-            cmd::PLAY_GREETING,
+    w.finish()
+}
+
+fn pets(w: &mut Writer, data: &PreferencesState, view: &View) {
+    w.title(
+        text("Pets", "Питомцы"),
+        text(
+            "Click a pet to change it.",
+            "Нажми на питомца, чтобы изменить его.",
         ),
-        (
-            crate::language::text("High five", "Дать пять"),
-            cmd::PLAY_HIGH_FIVE,
-        ),
-        (crate::language::text("Dance", "Танец"), cmd::PLAY_DANCE),
-        (
-            crate::language::text("Share laptop", "Общий ноутбук"),
-            cmd::PLAY_LAPTOP,
-        ),
-        (
-            crate::language::text("Comfort", "Утешить"),
-            cmd::PLAY_COMFORT,
-        ),
-        (crate::language::text("Tag", "Догонялки"), cmd::PLAY_TAG),
-        (crate::language::text("Tower", "Башня"), cmd::PLAY_TOWER),
-        (
-            crate::language::text("Leapfrog", "Чехарда"),
-            cmd::PLAY_LEAPFROG,
-        ),
-        (
-            crate::language::text("Play fight", "Потасовка"),
-            cmd::PLAY_FIGHT,
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let col = (idx % 3) as i32;
-        let row = (idx / 3) as i32;
-        button(s, text, quick_id(action), 20 + col * 190, y + row * 38, 175)?;
+    );
+    let selected = data.selected();
+    let mut cards: Vec<_> = (0..)
+        .zip(data.pet_names.iter().zip(&data.pet_colors))
+        .map(|(i, (name, color))| {
+            Part::new(ID_CARD + i, Kind::Card(*color), name)
+                .sized(122, 126)
+                .chosen_if(i as usize == selected, i == 0)
+        })
+        .collect();
+    if data.pet_ids.len() < crate::company::MOST_PETS {
+        cards.push(
+            Part::new(
+                ID_ADD_PET,
+                Kind::Invite,
+                text("Call another", "Позвать ещё"),
+            )
+            .sized(122, 126),
+        );
     }
-    s.built = true;
-    select_page(s, 0);
-    Ok(())
+    w.flow(10, cards);
+
+    w.section(data.selected_name());
+    let color = data.selected_color();
+    let mut colors: Vec<_> = (0..)
+        .zip(crate::palette::PRESETS)
+        .map(|(i, &(_, _, rgb))| {
+            Part::new(
+                ID_SWATCH + i,
+                Kind::Swatch(rgb),
+                crate::palette::preset_name(i as usize),
+            )
+            .sized(38, 38)
+            .chosen_if(rgb == color, i == 0)
+        })
+        .collect();
+    colors.push(Part::button(
+        ID_OWN_COLOR,
+        Look::Outline,
+        text("Own color…", "Свой…"),
+    ));
+    w.sheet(vec![
+        (
+            text("Name", "Имя"),
+            vec![Part::Edit {
+                id: ID_NAME_EDIT,
+                text: data.selected_name().into(),
+                hint: String::new(),
+                width: 210,
+                accent: true,
+            }],
+            vec![
+                Part::button(
+                    ID_RETURN_PET,
+                    Look::Outline,
+                    text("Bring back on screen", "Вернуть на экран"),
+                ),
+                Part::button(ID_REMOVE_PET, Look::Outline, text("Remove", "Убрать"))
+                    .enabled_if(data.pet_ids.len() > 1),
+            ],
+        ),
+        (text("Color", "Цвет"), colors, Vec::new()),
+    ]);
+
+    w.section(text("All pets", "Все питомцы"));
+    w.row(
+        text("Size", "Размер"),
+        "",
+        vec![
+            Part::new(
+                ID_SCALE,
+                Kind::Slider,
+                text("Size of all pets", "Размер всех питомцев"),
+            )
+            // As high as the thumb, which Windows puts at the top.
+            .sized(280, 25),
+            Part::new(
+                ID_RESET_SCALE,
+                Kind::Button(Look::Outline),
+                &format!("{:.0}%", data.scale * 100.0),
+            )
+            .sized(74, 38),
+        ],
+    );
+    w.row(
+        text("A color for each", "Каждому свой цвет"),
+        "",
+        vec![Part::button(
+            ID_DISTINCT_COLORS,
+            Look::Plain,
+            text("Color them", "Раскрасить"),
+        )],
+    );
+    companies(w, data, view);
+    w.remark(&view.message);
+}
+
+fn companies(w: &mut Writer, data: &PreferencesState, view: &View) {
+    let title = text("Saved companies", "Сохранённые компании");
+    if let Some(name) = &view.naming {
+        let controls = vec![
+            Part::Edit {
+                id: ID_SET_NAME,
+                text: name.clone(),
+                hint: String::new(),
+                width: 200,
+                accent: true,
+            },
+            Part::button(ID_SAVE_SET, Look::Primary, text("Save", "Сохранить")),
+            Part::button(ID_CANCEL_SET, Look::Outline, text("Cancel", "Отмена")),
+        ];
+        return w.row(
+            text("What to call this company?", "Как назвать эту компанию?"),
+            "",
+            controls,
+        );
+    }
+    if let Some(name) = view.deleting.and_then(|i| data.company_names.get(i)) {
+        let question = crate::localized_format!("Delete “{name}”?", "Удалить «{name}»?");
+        return w.row(
+            &question,
+            text(
+                "The pets on the desktop stay.",
+                "Питомцы на столе останутся.",
+            ),
+            vec![
+                Part::button(ID_DELETE_SET, Look::Primary, text("Delete", "Удалить")),
+                Part::button(ID_KEEP_SET, Look::Outline, text("Keep", "Оставить")),
+            ],
+        );
+    }
+    let save = Part::button(
+        ID_NEW_SET,
+        Look::Outline,
+        text("+ Save this one", "+ Сохранить эту"),
+    );
+    if data.company_names.is_empty() {
+        return w.row(
+            title,
+            text(
+                "Who is here now, with names and colors",
+                "Кто сейчас на столе, с именами и цветами",
+            ),
+            vec![save],
+        );
+    }
+    w.row(
+        title,
+        text(
+            "A click brings the company to the desktop",
+            "Нажатие выпускает компанию на стол",
+        ),
+        vec![save],
+    );
+    let mut chips = Vec::new();
+    for (i, name) in (0..).zip(&data.company_names) {
+        chips.push(Part::button(ID_LOAD_SET + i, Look::Plain, name));
+        chips.push(
+            Part::button(ID_ASK_DELETE + i, Look::Outline, "×")
+                .noted(&crate::localized_format!(
+                    "Delete “{name}”",
+                    "Удалить «{name}»"
+                ))
+                .sized(34, 38),
+        );
+    }
+    w.flow(8, chips);
+}
+
+fn activities_page(w: &mut Writer, data: &PreferencesState, view: &View) {
+    w.title(
+        text("Activities", "Занятия"),
+        text(
+            "Click, and the pet does it at once.",
+            "Нажми, и питомец сразу это сделает.",
+        ),
+    );
+    let several = data.pet_ids.len() > 1;
+    if several {
+        let mut names: Vec<&str> = data.pet_names.iter().map(String::as_str).collect();
+        names.push(text("Anyone", "Любой"));
+        let on = if view.anyone {
+            names.len() - 1
+        } else {
+            data.selected()
+        };
+        w.who(text("Who:", "Кто:"), ID_WHO, &names, on);
+    }
+    let mut actions = vec![(cmd::PET, text("Pet", "Погладить"))];
+    actions.extend(crate::menu::action_names());
+    w.flow(
+        7,
+        actions
+            .into_iter()
+            .map(|(id, name)| Part::button(quick_id(id), Look::Plain, name))
+            .collect(),
+    );
+    w.section(text("All together", "Все вместе"));
+    w.flow(
+        7,
+        crate::menu::game_names()
+            .into_iter()
+            .map(|(id, name)| Part::button(quick_id(id), Look::Plain, name).enabled_if(several))
+            .collect(),
+    );
+    if !several {
+        w.remark(text(
+            "Call another pet on the page “Pets”, then they can play.",
+            "Позови ещё питомца в разделе «Питомцы», тогда смогут поиграть.",
+        ));
+    }
+    w.search(
+        text("Scenes", "Сценки"),
+        vec![
+            Part::Edit {
+                id: ID_SEARCH,
+                text: view.query.clone(),
+                hint: text("Find: coffee, tower, bug…", "Найти: кофе, башня, ошибка…").into(),
+                width: 250,
+                accent: false,
+            },
+            Part::button(ID_RANDOM, Look::Primary, text("Any scene", "Случайная")),
+        ],
+    );
+    w.gallery(
+        ID_GALLERY,
+        text("Scenes", "Сценки"),
+        matching_activities(&view.query).len(),
+    );
+}
+
+fn character(w: &mut Writer, data: &PreferencesState) {
+    w.title(
+        text("Character", "Характер"),
+        text(
+            "How often pets do things of their own accord. For all of them.",
+            "Как часто питомцы что-то делают сами. Для всех сразу.",
+        ),
+    );
+    let chosen = data.character();
+    let cards = [
+        (
+            text("Only when I ask", "Только когда прошу"),
+            text("Sit and wait", "Сидят и ждут"),
+        ),
+        (
+            text("Calm", "Спокойные"),
+            text("Sit and sleep more", "Больше сидят и спят"),
+        ),
+        (
+            text("Lively", "Живые"),
+            text("Walk, play, climb", "Гуляют, играют, лазят"),
+        ),
+        (
+            text("Chaos", "Хаос"),
+            text("Not a quiet minute", "Ни минуты покоя"),
+        ),
+    ];
+    w.columns(
+        4,
+        150,
+        142,
+        (0..)
+            .zip(cards)
+            .map(|(i, (name, about))| {
+                Part::new(ID_PRESET + i, Kind::Preset(i as usize), name)
+                    .noted(about)
+                    .chosen_if(chosen == Some(i as usize), i == 0)
+            })
+            .collect(),
+    );
+    w.section(text("In detail", "Подробнее"));
+    if data.quiet_mode {
+        w.remark(text(
+            "Now they wait for your word. Choose a value here and they come alive again.",
+            "Сейчас они ждут твоей просьбы. Выбери здесь что-нибудь, и они снова оживут.",
+        ));
+    }
+    let words = [
+        text("Never", "Никогда"),
+        text("Rarely", "Редко"),
+        text("Normal", "Обычно"),
+        text("Often", "Часто"),
+        text("Very often", "Очень часто"),
+    ];
+    for (row, habit) in (0..).zip(HABITS) {
+        let name = match habit {
+            Habit::Walks => text("Walks", "Прогулки"),
+            Habit::Games => text("Games with each other", "Игры друг с другом"),
+            Habit::Climbing => text("Climbing windows", "Лазание по окнам"),
+            Habit::Mouse => text("Chasing the mouse", "Погоня за мышкой"),
+            Habit::Speech => text("Speech bubbles", "Реплики в облачках"),
+            Habit::Scenes => text("Scenes on their own", "Сценки по своей воле"),
+        };
+        let level = (usize::from(data.habit(habit)) + 12) / 25;
+        // A small value from an older version is not "never".
+        let level = level.max(usize::from(data.habit(habit) > 0));
+        let on = (!data.quiet_mode).then_some(level.min(4));
+        w.row(
+            name,
+            "",
+            vec![Part::segments(ID_HABIT + row * 10, &words, on)],
+        );
+    }
+    w.toggle(
+        ID_REACTIONS,
+        text(
+            "Notice what happens around",
+            "Замечать, что происходит вокруг",
+        ),
+        text(
+            "They look at new windows, wave back at the mouse, balance on a window you move",
+            "Смотрят на новые окна, машут мышке в ответ, держат равновесие, когда ты двигаешь окно",
+        ),
+        data.auto_reactions,
+    );
+}
+
+/// Distances between pets behind the words Closer, Normal and Farther.
+pub(super) const SPACINGS: [(f64, f64); 3] = [(12.0, 48.0), (24.0, 96.0), (48.0, 144.0)];
+
+fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
+    w.title(
+        text("Desktop", "Рабочий стол"),
+        text(
+            "Where pets may go and where not.",
+            "Куда питомцам можно, а куда нельзя.",
+        ),
+    );
+    w.toggle(
+        ID_AVOID_TYPING,
+        text(
+            "Keep clear of the place where I type",
+            "Не заслонять место, где я печатаю",
+        ),
+        text(
+            "They step aside from the text cursor. The program does not read the text",
+            "Отойдут от места, где стоит текстовый курсор. Текст программа не читает",
+        ),
+        data.avoid_typing,
+    );
+    w.toggle(
+        ID_DESKTOP,
+        text("Jump onto icons", "Прыгать на ярлыки"),
+        text(
+            "They sit on the icons of the desktop",
+            "Садятся на значки рабочего стола",
+        ),
+        data.desktop_perches,
+    );
+    w.toggle(
+        ID_UI_PERCHES,
+        text(
+            "Sit on buttons and fields in windows",
+            "Садиться на кнопки и поля в окнах",
+        ),
+        text(
+            "An experiment: they see where a thing is, but not the text in it",
+            "Проба: видят только, где элемент, но не текст в нём",
+        ),
+        data.ui_perches,
+    );
+    w.toggle(
+        ID_HIDE_FULLSCREEN,
+        text(
+            "Hide while a game or a film fills the screen",
+            "Прятаться, когда игра или видео на весь экран",
+        ),
+        text("They come back by themselves", "Вернутся сами"),
+        data.hide_fullscreen,
+    );
+    let known = SPACINGS
+        .iter()
+        .position(|&pair| pair == (data.min_gap, data.max_gap));
+    let own = view.own_spacing || known.is_none();
+    w.row(
+        text("Distance from each other", "Держаться друг от друга"),
+        text(
+            "How much room to leave between pets",
+            "Сколько места оставлять между питомцами",
+        ),
+        vec![Part::segments(
+            ID_SPACING,
+            &[
+                text("Closer", "Ближе"),
+                text("Normal", "Обычно"),
+                text("Farther", "Дальше"),
+                text("Other…", "Другое…"),
+            ],
+            if own { Some(3) } else { known },
+        )],
+    );
+    if own {
+        let number = |id, value| Part::Edit {
+            id,
+            text: compact_number(value),
+            hint: String::new(),
+            width: 76,
+            accent: false,
+        };
+        let word = |en, ru| Part::Word(Ink::Quiet, text(en, ru).into());
+        w.row(
+            text("In pixels", "В пикселях"),
+            text(
+                "At least 8 to 256, at most up to 512",
+                "Наименьшее от 8 до 256, наибольшее до 512",
+            ),
+            vec![
+                word("from", "от"),
+                number(ID_MIN_GAP, data.min_gap),
+                word("to", "до"),
+                number(ID_MAX_GAP, data.max_gap),
+            ],
+        );
+        w.remark(&view.message);
+    }
+    w.row(
+        text("Somebody got lost?", "Кто-то потерялся?"),
+        text(
+            "All pets come back to where you can see them",
+            "Все питомцы вернутся на видное место",
+        ),
+        vec![Part::button(
+            ID_RETURN_ALL,
+            Look::Plain,
+            text("Bring everyone back on screen", "Вернуть всех на экран"),
+        )],
+    );
+}
+
+pub(super) const FPS_PRESETS: [u32; 5] = [30, 60, 120, 144, 240];
+
+fn program(w: &mut Writer, data: &PreferencesState, view: &View) {
+    w.title(text("Program", "Программа"), "");
+    w.row(
+        text("Language", "Язык"),
+        "",
+        vec![Part::segments(
+            ID_LANGUAGE,
+            &["English", "Русский"],
+            Some(usize::from(crate::language::russian())),
+        )],
+    );
+    w.toggle(
+        ID_AUTOSTART,
+        text("Start with Windows", "Запускать вместе с Windows"),
+        "",
+        data.autostart,
+    );
+    let own = view.own_fps || !matches!(data.fps, 60 | 120);
+    w.row(
+        text("Smoothness", "Плавность"),
+        text(
+            "Normal is enough for almost everyone. High is for gaming monitors",
+            "Обычной хватает почти всем. Высокая для игровых мониторов",
+        ),
+        vec![Part::segments(
+            ID_SMOOTHNESS,
+            &[
+                text("Normal", "Обычная"),
+                text("High", "Высокая"),
+                text("Other…", "Другая…"),
+            ],
+            Some(if own { 2 } else { usize::from(data.fps == 120) }),
+        )],
+    );
+    if own {
+        let choices = fps_choices(data.fps);
+        let words: Vec<_> = choices.iter().map(u32::to_string).collect();
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        w.row(
+            text("Frames per second", "Кадров в секунду"),
+            text(
+                "Changes how smooth they move, not how fast",
+                "Меняет плавность, а не скорость питомцев",
+            ),
+            vec![Part::segments(
+                ID_FPS,
+                &words,
+                choices.iter().position(|&fps| fps == data.fps),
+            )],
+        );
+    }
+    w.section(text("Updates", "Обновления"));
+    w.row(
+        &crate::localized_format!("Version {}", "Версия {}", env!("CARGO_PKG_VERSION")),
+        &data.update.note(),
+        vec![Part::button(
+            quick_id(cmd::CHECK_UPDATES),
+            if matches!(data.update, UpdateStatus::Available(_)) {
+                Look::Primary
+            } else {
+                Look::Plain
+            },
+            &data.update.button(),
+        )
+        .enabled_if(!data.update.busy())],
+    );
+    w.toggle(
+        ID_AUTO_UPDATES,
+        text(
+            "Check for updates automatically",
+            "Проверять обновления автоматически",
+        ),
+        "",
+        data.auto_updates,
+    );
+    w.toggle(
+        ID_AUTO_INSTALL,
+        text(
+            "Update at once, without asking",
+            "Обновлять сразу, не спрашивая",
+        ),
+        text(
+            "Otherwise the program offers it and waits",
+            "Иначе программа предложит и подождёт",
+        ),
+        data.auto_install_updates,
+    );
+}
+
+/// The usual rates and the one in use, if it is another.
+pub(super) fn fps_choices(current: u32) -> Vec<u32> {
+    let mut choices = FPS_PRESETS.to_vec();
+    if !choices.contains(&current) {
+        choices.push(current);
+        choices.sort_unstable();
+    }
+    choices
+}
+
+pub(super) fn compact_number(value: f64) -> String {
+    if !value.is_finite() {
+        return "24".into();
+    }
+    if value.fract().abs() < 0.001 {
+        format!("{:.0}", value)
+    } else {
+        format!("{value:.1}")
+    }
 }
