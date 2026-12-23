@@ -119,7 +119,7 @@ pub(super) struct Act {
 }
 
 /// How far the body gets while one pair of legs swings, about.
-const PACE: f64 = 10.0;
+const PACE: f64 = 8.0;
 /// Swings a second at most: more cannot be seen.
 const QUICK: f64 = 12.0;
 /// The part of a swing between the two feet of a pair.
