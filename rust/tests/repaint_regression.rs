@@ -75,6 +75,26 @@ fn painting_only_the_changes_shows_the_same() {
 }
 
 #[test]
+fn another_size_or_color_is_painted_anew() {
+    let (mut whole, mut parts) = (Renderer::new().unwrap(), Renderer::new().unwrap());
+    let mut shown = Shown::default();
+    let mut pet = Pet::new(1, Skin::Claude, Vec2::new(300.0, 770.0));
+    pet.state = State::Idle;
+    for (scale, color) in [
+        (1.5, 0xD97757),
+        (1.5, 0x63B69A),
+        (1.0, 0x63B69A),
+        (0.5, 0x63B69A),
+        (1.5, 0xD97757),
+    ] {
+        pet.body_color = color;
+        assert!(parts.repaint(&mut shown, &pet, true, scale).is_some());
+        assert!(shown.pixels() == whole.frame_scaled(&pet, true, scale).pixels);
+        assert_eq!(parts.repaint(&mut shown, &pet, true, scale), None);
+    }
+}
+
+#[test]
 fn a_pet_at_rest_is_not_painted_at_every_frame() {
     let mut renderer = Renderer::new().unwrap();
     renderer.in_window = true;

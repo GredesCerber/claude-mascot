@@ -170,6 +170,19 @@ fn a_pet_walks_inside_its_window() {
         }
         assert!(seen(&host) == expected, "step {step}");
     }
+    // Another size and back while it is hidden, as from the settings.
+    host.set_visible(false);
+    host.set_size(size * 2, size * 2).unwrap();
+    host.set_size(size, size).unwrap();
+    host.set_visible(true);
+    host.present_changed(&picture, None, x, y).unwrap();
+    let (left, top, width, _) = place(&host);
+    let seen = seen(&host);
+    for (i, &pixel) in picture.iter().enumerate() {
+        let (column, row) = ((i % SIZE) as i32 + x - left, (i / SIZE) as i32 + y - top);
+        let there = seen[(row * width + column) as usize];
+        assert_eq!(there, pixel & 0xFF_FFFF, "after another size");
+    }
     println!("the window moved {moves} times in 400 steps");
     assert!(moves < 40, "the window moved {moves} times");
 }

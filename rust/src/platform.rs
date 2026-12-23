@@ -269,10 +269,12 @@ impl NativeHost {
         }
     }
     /// For a canvas of this size.
-    pub fn set_size(&self, width: i32, height: i32) -> Result<(), String> {
+    pub fn set_size(&mut self, width: i32, height: i32) -> Result<(), String> {
         if width <= 0 || height <= 0 {
             return Err("window dimensions must be positive".into());
         }
+        // Whatever Windows makes of the picture it has: the next one is whole.
+        self.dib_size = (0, 0);
         if unsafe {
             SetWindowPos(
                 self.state.hwnd,
@@ -303,14 +305,14 @@ impl NativeHost {
     /// window, and the window follows every now and then. Nobody can see or
     /// click the border.
     pub fn with_room(mut self) -> Result<Self, String> {
-        let (_, size) = self.place()?;
+        let [_, size] = self.place()?;
         self.room = ROOM;
         self.set_size(size.0, size.1)?;
         Ok(self)
     }
 
     /// Where the window is, and how large.
-    fn place(&self) -> Result<((i32, i32), (i32, i32)), String> {
+    fn place(&self) -> Result<[(i32, i32); 2], String> {
         // SAFETY: the window is ours and the rectangle outlives the call.
         unsafe {
             let mut rect: RECT = zeroed();
@@ -318,7 +320,7 @@ impl NativeHost {
                 return Err(last_error("GetWindowRect"));
             }
             let size = (rect.right - rect.left, rect.bottom - rect.top);
-            Ok(((rect.left, rect.top), size))
+            Ok([(rect.left, rect.top), size])
         }
     }
 
@@ -343,7 +345,7 @@ impl NativeHost {
         x: i32,
         y: i32,
     ) -> Result<bool, String> {
-        let (window, size) = self.place()?;
+        let [window, size] = self.place()?;
         let (width, height) = (size.0 - 2 * self.room, size.1 - 2 * self.room);
         if width <= 0 || height <= 0 || pixels.len() < width as usize * height as usize {
             return Err("pixel buffer is smaller than the host window".into());

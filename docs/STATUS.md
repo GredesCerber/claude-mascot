@@ -26,6 +26,19 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## Processor load: draft pull request (2026-12-24)
+
+The owner asked to think about optimization; 0.20.0 took most of a core with his 4 pets,
+120 FPS and 150 %.
+
+- PR #48: only what changes is painted, and a pet moves inside its window (see
+  `rust/docs/architecture.md`). Asleep on the real desktop: 66 % -> 7 % of a core at 120
+  FPS. Busy, `examples/paint_cost.rs`: about 7.5 %. The pictures are the same pixel for
+  pixel (`repaint_regression.rs`, `present_changed_regression.rs`).
+- Not merged: needs the owner's yes, and so does a release.
+- Not looked at: Windows 10, two monitors, a change of the display while it runs.
+- What is left at rest: each pet is still rendered at its logical size for every frame.
+
 ## Updates, crowds, settings sections: released as 0.20.0
 
 The owner approved the merge and the release (2026-12-24).
