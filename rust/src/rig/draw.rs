@@ -462,17 +462,18 @@ pub(super) fn eyes(b: &mut Brush<'_>, body: &Body, pose: &Pose, angry: bool, pal
 /// rim belongs to the window as a whole.
 pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     let mut pose = pose(p);
+    let finishing = super::finish::current(p).is_some();
     let standing = !matches!(
         p.state,
         State::Jump | State::Fall | State::Thrown | State::Hold | State::Climb
-    ) && p.rig.finish.is_none();
+    ) && !finishing;
     for foot in &mut pose.feet {
         if standing && foot.y.abs() < 0.3 {
             foot.x += snap.x * facing(p);
         }
     }
     let mut pins = pins(p);
-    if p.rig.finish.is_some() {
+    if finishing {
         let snap = Vec2::new(snap.x * facing(p), snap.y);
         pose.x += snap.x;
         pose.y -= snap.y;

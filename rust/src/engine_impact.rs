@@ -169,6 +169,7 @@ impl Pet {
         self.target = None;
         self.peek_goal = None;
         self.hold_offset = None;
+        self.climb_finish = None;
         self.surface = None;
         self.surface_id = None;
         self.surface_prev = None;

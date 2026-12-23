@@ -236,6 +236,8 @@ pub(super) fn dust(b: &mut Brush<'_>, p: &Pet) {
     if p.state != State::Idle || p.dragging {
         return;
     }
+    // It lies where it was kicked up, whichever way the pet looks by now.
+    let side = std::mem::replace(&mut b.flip, from.facing < 0.0);
     let t = p.time - from.at;
     for (at, x, far, high) in [
         (0.05, 27.0, 12.0, 5.0),
@@ -257,4 +259,5 @@ pub(super) fn dust(b: &mut Brush<'_>, p: &Pet) {
             fade << 24 | 0xA59C8E,
         );
     }
+    b.flip = side;
 }

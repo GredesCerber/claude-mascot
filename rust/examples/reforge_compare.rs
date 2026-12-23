@@ -201,7 +201,7 @@ fn batch(clip: &str) -> &'static str {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
         "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "look"
         | "peek" | "happy" => "b3",
-        "salto" | "vault" | "pull" | "clumsy" => "b2-climb",
+        "salto" | "vault" | "pull" | "clumsy" | "low" | "route" => "b2-climb",
         _ => "b2",
     }
 }
@@ -514,6 +514,40 @@ fn clips() -> Vec<Clip> {
             script: |tick, p, w| {
                 p.show_variant(Some(3));
                 climb_script(tick, p, w);
+            },
+            ..climb.clone()
+        },
+        Clip {
+            name: "low",
+            seconds: 3.5,
+            size: (200, 130),
+            // Its rim is below the raised hands.
+            window: Some(Rect::new(600.0, FLOOR - 45.0, 350.0, 80.0)),
+            ..climb.clone()
+        },
+        Clip {
+            name: "route",
+            seconds: 7.5,
+            size: (200, 340),
+            window: Some(Rect::new(600.0, FLOOR - 220.0, 350.0, 220.0)),
+            script: |tick, p, w| {
+                if tick > 0 {
+                    return;
+                }
+                // It goes exploring by itself: shown from the side it is on.
+                p.auto_activities = true;
+                p.activity_intensity = 100;
+                p.frequencies.exploration = 100;
+                p.frequencies.wandering = 100;
+                let on_the_right =
+                    |p: &Pet| p.state == State::Climb && !p.climb_front && p.facing > 0.0;
+                for _ in 0..5_000_000 {
+                    p.update(STEP, w);
+                    if on_the_right(p) {
+                        break;
+                    }
+                }
+                p.frequencies.wandering = 0;
             },
             ..climb.clone()
         },

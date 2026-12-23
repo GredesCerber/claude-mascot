@@ -11,7 +11,7 @@ pub const HEIGHT: usize = 240;
 pub const FEET_X: f64 = 140.0;
 pub const FEET_Y: f64 = 216.0;
 /// Body rotation pivot height above the feet (center of the contact box).
-const BODY_PIVOT_Y: f64 = 27.5;
+pub(crate) const BODY_PIVOT_Y: f64 = 27.5;
 /// Rotations snap to 15 degree steps so nearest-neighbor pixels stay crisp.
 const ROTATION_STEP: f64 = std::f64::consts::PI / 12.0;
 
@@ -319,9 +319,14 @@ impl Renderer {
         // Activities contribute only their props. Claude's recognizable body,
         // palette, eyes, and proportions always come from this renderer.
         let turn = if old {
-            crate::rig::Turn {
+            let turn = crate::rig::Turn {
                 angle: body_angle(pet),
                 ..crate::rig::Turn::NONE
+            };
+            if self.old_drawing {
+                turn
+            } else {
+                crate::rig::righted(pet, turn)
             }
         } else {
             crate::rig::turn(pet)
@@ -557,14 +562,15 @@ fn draw_bubble(
 /// composite them over `dst`. The pivot is raised just enough that the lowest
 /// rotated pixel stays on the feet line, so a rolled body never sinks into the
 /// floor or leaves the window bottom.
-/// `press` flattens the picture towards its lowest pixel. With a `middle` of
-/// its own the pet is in the air and nothing is lifted. `boxed` measures the box
+/// `press` flattens the picture towards its lowest pixel. A pet that is `free`
+/// is in the air and nothing is lifted. `boxed` measures the box
 /// around the body instead of its outline, as the old drawing does.
 fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: bool) {
     let crate::rig::Turn {
         angle,
         press,
         middle,
+        free,
         ground,
     } = turn;
     let (w, h) = (src.width, src.height);
@@ -607,9 +613,7 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
         max_y = max_y.max(y);
     }
     let mut bottom = pivot.1 + max_y;
-    if middle.is_none() {
-        bottom = bottom.min(y1 as f64 + 1.0);
-    }
+    bottom -= (bottom - y1 as f64 - 1.0).max(0.0) * (1.0 - free);
     if let Some((below, firm)) = ground {
         let floor = FEET_Y + below;
         bottom = (bottom + (floor - bottom) * firm).min(floor);

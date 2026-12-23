@@ -74,9 +74,11 @@ calculated from its approach distance and vertical travel. Physics runs during a
 missing destinations do not teleport or stop the pet in midair.
 
 Climbing starts only after walking to the actual edge position, preserves feet
-height on attachment and uses ordinary vertical climb motion. During a side rollover the pet
-keeps its outward-facing grip while moving inward at walking speed. The paw
-releases inside the rim before Approach carries the pet to its final inset. Jump preparation holds a fixed pixel pose for 0.22 seconds.
+height on attachment and uses ordinary vertical climb motion. Once the hands take the rim,
+75 px over the feet, `engine_climb.rs` carries the pet over it in one of four ways (0.44 to
+1.20 s). Its place is a function of the time since the grip: beside the window up to the rim
+(`Climb`), then inwards on top (`Ledge`). A route ends as soon as the pet stands there. A rim
+that starts lower than the raised hands is stepped over without such a finish. Jump preparation holds a fixed pixel pose for 0.22 seconds.
 Descent can first stage at a safe ledge and must clear its old platform on the
 returning arc. See [upstream comparison](behavior-parity.md).
 
@@ -88,7 +90,7 @@ An airborne command beyond grip range is ignored through landing. Manual
 attachment preserves foot height even below a floating window. The pet climbs
 along the extended side until its hands reach the window. A new command,
 social scene, tumble, drag, lost support or a changed or missing target cancels travel.
-Clearing exploration during a side rollover keeps walking speed until safely inside.
+Clearing or aborting exploration while the pet goes over a rim does not change its way.
 Climb on the selected window top leaves the pet doing what it was doing.
 Desktop icons retain their own jump and short-range grip.
 
