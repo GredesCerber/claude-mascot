@@ -72,7 +72,7 @@ const ACT: Tracks = Tracks {
     ..Tracks::REST
 };
 #[rustfmt::skip]
-const TIP: &[Key] = &[(1.04, 0.0, Both), (1.28, -1.95, Over), (1.7, -2.0, Both),
+const TIP: &[Key] = &[(1.04, 0.0, Both), (1.28, -1.95, Both), (1.7, -2.0, Both),
     (1.88, 0.0, Both)];
 #[rustfmt::skip]
 const LEVEL: &[Key] = &[(1.3, 14.0, Both), (1.72, 18.0, Both), (2.12, 24.0, Both),
@@ -86,6 +86,9 @@ const OUT: f64 = 2.16;
 const LANDS: f64 = 2.56;
 const LEAVES: f64 = 5.02;
 const BACK: f64 = 5.42;
+
+/// The flask goes up into the hand.
+const TAKEN: &[Key] = &[(5.98, 0.0, Both), (6.14, 1.0, Both)];
 
 const FLOOR: f64 = 216.0;
 const FLASK: f64 = 190.0;
@@ -118,11 +121,13 @@ fn pose(t: f64) -> Pose {
         &[
             (5.5, 0.0, Both),
             (5.62, 1.0, Both),
-            (5.8, 1.0, Both),
-            (5.95, 0.0, Both),
+            (6.12, 1.0, Both),
+            (6.2, 0.0, Both),
         ],
     );
-    act.touch(1, Vec2::new(FLASK - 9.0, 166.0), cork);
+    // From the cork down to the neck, and up with the flask.
+    let y = 166.0 + 12.0 * part(t, 5.8, 5.94) - 14.0 * sample(t, TAKEN);
+    act.touch(1, Vec2::new(FLASK - 9.0, y), cork);
     act.pose()
 }
 
@@ -202,14 +207,17 @@ impl Flask {
         let raise = 2.0 * (11.0 * turn.sin().abs()).ceil();
         let (x, y) = (f64::from(px(x)), f64::from(px(y)) - raise);
         let (cos, sin) = (turn.cos(), turn.sin());
-        for j in -4..32 {
-            for i in -16..16 {
-                let (u, v) = (f64::from(2 * i + 1), f64::from(2 * j + 1));
+        // Tipped a little its outline needs finer steps.
+        let size = if turn == 0.0 { 2 } else { 1 };
+        let half = f64::from(size) / 2.0;
+        for j in -8 / size..64 / size {
+            for i in -32 / size..32 / size {
+                let (u, v) = (f64::from(size * i) + half, f64::from(size * j) + half);
                 if x + u < from {
                     continue;
                 }
                 if let Some(rgb) = self.cell(u * cos + v * sin, v * cos - u * sin) {
-                    b.bar(x + u - 1.0, y - v - 1.0, 2, 2, rgb);
+                    b.bar(x + u - half, y - v - half, size, size, rgb);
                 }
             }
         }
@@ -228,14 +236,15 @@ fn flask(stage: &mut Stage<'_, '_>) {
         let out = sample(t, &[(0.24, 0.0, Both), (0.5, 1.0, Out)]);
         let down = sample(t, &[(0.5, 0.0, Both), (0.66, 1.0, In)]);
         let x = 146.0 + (hand.x + 14.0 - 146.0) * out;
-        let y = 204.0 - 6.0 * (PI * out).sin();
+        // Low enough that the neck does not look over the head.
+        let y = 213.0;
         (x + (FLASK - x) * down, y + (FLOOR - y) * down)
     } else {
         // Up into the hand and away behind the back.
-        let up = sample(t, &[(6.0, 0.0, Both), (6.14, 1.0, Both)]);
+        let up = sample(t, TAKEN);
         let away = sample(t, &[(6.14, 0.0, Both), (6.4, 1.0, In)]);
         let x = FLASK + (hand.x + 12.0 - FLASK) * up - 46.0 * away;
-        (x, FLOOR - 14.0 * up)
+        (x, FLOOR - 14.0 * up * (1.0 - away))
     };
     let wild = sample(t, &[(1.75, 0.0, Both), (2.1, 1.0, Both), (2.18, 0.0, Both)]);
     let home = t > BACK;
@@ -378,7 +387,18 @@ fn tube(stage: &mut Stage<'_, '_>) {
     let (hand, turn) = (stage.palm(1), sample(t, TIP));
     let left = sample(t, &[(1.26, 14.0, Both), (1.7, 3.0, Both)]);
     let (sin, cos) = (-turn.sin(), turn.cos());
-    let (x, y) = (hand.x + 3.0 - 9.0 * sin, hand.y + 9.0 * cos);
+    // Out from behind the back and into it again, a little lower.
+    let back = [
+        (0.74, 1.0, Both),
+        (0.92, 0.0, Both),
+        (1.94, 0.0, Both),
+        (2.08, 1.0, Both),
+    ];
+    let back = sample(t, &back);
+    let (x, y) = (
+        hand.x + 3.0 - 9.0 * sin - 24.0 * back,
+        hand.y + 9.0 * cos + 11.0 * back,
+    );
     let on = |r: f64| Vec2::new(x + r * sin, y - r * cos);
     let b = &mut *stage.brush;
     b.line(on(0.0), on(28.0), 10, 0x7F96B4);
@@ -396,7 +416,7 @@ fn behind(stage: &mut Stage<'_, '_>) {
     if out_of_sight(t) {
         flask(stage);
     }
-    if (0.8..0.92).contains(&t) || (1.96..2.06).contains(&t) {
+    if (0.74..0.92).contains(&t) || (1.94..2.08).contains(&t) {
         tube(stage);
     }
 }
@@ -406,7 +426,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     if !out_of_sight(t) && (0.54..6.12).contains(&t) {
         flask(stage);
     }
-    if (0.92..1.96).contains(&t) {
+    if (0.92..1.94).contains(&t) {
         tube(stage);
         stage.arm(1);
     }
@@ -429,7 +449,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         };
         if let Some(u) = life(t, from, if i < 7 { 0.4 } else { 0.32 }) {
             let x = FLASK + far * u * angle.cos();
-            let y = 168.0 - high * u * angle.sin() + 36.0 * u * u;
+            let y = 168.0 - high * u * angle.sin() + 64.0 * u * u;
             b.bar(x, y, 4, 4, SLIME[i % 2]);
         }
     }
