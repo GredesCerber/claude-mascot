@@ -14,7 +14,7 @@ pub(super) struct Doll {
     /// From the sides (0) to straight up (1), the back one first.
     pub arms: [f64; 2],
     /// How far raised arms go over the head.
-    pub reach: f64,
+    pub reach: [f64; 2],
     /// The feet swing aside.
     pub swing: f64,
     pub mood: Mood,
@@ -31,7 +31,7 @@ impl Doll {
         turn: 0.0,
         size: (1.0, 1.0),
         arms: [0.0; 2],
-        reach: 0.0,
+        reach: [0.0; 2],
         swing: 0.0,
         mood: Mood::Dot,
         look: Vec2 { x: 0.0, y: 0.0 },
@@ -77,9 +77,10 @@ impl Doll {
             });
         }
         // The shoulder travels up the side; then the arm gets longer.
-        let raised = self.arms[usize::from(x > 0.0)];
+        let arm = usize::from(x > 0.0);
+        let raised = self.arms[arm];
         let low = 15.0 * raised;
-        let high = low + 10.0 + self.reach * raised;
+        let high = low + 10.0 + self.reach[arm] * raised;
         let there = !self.lies || x < 0.0;
         if there && within(side, 30.0, 40.0) && within(up, low, high) {
             return Some(0);
@@ -100,7 +101,7 @@ impl Stage<'_, '_> {
             palette.eyes,
         ];
         let (w, h) = doll.size;
-        let r = (42.0 * w).hypot((32.0 + doll.reach) * h);
+        let r = (42.0 * w).hypot((32.0 + doll.reach[0].max(doll.reach[1])) * h);
         self.brush
             .figure(doll.at.x, doll.at.y, r, doll.turn, |x, up| {
                 let cell = doll.cell(x / w, up / h)?;

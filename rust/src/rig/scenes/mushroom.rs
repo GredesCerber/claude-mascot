@@ -3,7 +3,7 @@ use super::cast::{chance, Act, Mood, Tracks};
 use super::doll::Doll;
 use super::paint::{grid, life};
 use super::{Scene, Stage};
-use crate::rig::draw::Brush;
+use crate::rig::draw::{px, Brush};
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
@@ -133,7 +133,7 @@ fn pet(stage: &mut Stage<'_, '_>) {
         at: Vec2::new(140.0 + sample(t, ACT.x), FLOOR - height(t) - 30.0 * sq),
         turn: -TAU * Both.at(part(t, FLIP.0, FLIP.1)),
         arms: [f64::from(!flip); 2],
-        reach: 6.0,
+        reach: [6.0; 2],
         mood: match t {
             _ if flip => Mood::Dot,
             _ if t < 4.0 => Mood::Happy,
@@ -217,7 +217,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         let x = stage.body.center;
         let tilt = f64::from(stage.body.slope(x + 20) - stage.body.slope(x - 20)) / 40.0;
         let raised = sample(t, HAT);
-        let own = if raised < -10.0 { 0.2 } else { tilt };
+        let own = tilt + (0.2 - tilt) * part(-raised, 0.0, 60.0);
         if raised > -230.0 {
             let at = Vec2::new(head.x, head.y + 6.0 + raised);
             cap(stage.brush, at, 38.0, tall, askew - own);
@@ -261,7 +261,9 @@ fn front(stage: &mut Stage<'_, '_>) {
     if let Some(u) = life(t, 3.9, FALL - 3.9) {
         // A shadow grows on the ground.
         let w = grid(8.0 + 34.0 * u);
-        b.bar(PLACE - w, FLOOR - 2.0, 2 * w as i32, 2, 0xB9AE9E);
+        // Dark on any desktop.
+        let (x, y) = (px(PLACE - w), px(FLOOR) - 2);
+        b.rect(x, y, 2 * w as i32, 2, 0x5A00_0000);
     }
     // The last stars of the blow go around the cap.
     for k in 0..3 {
