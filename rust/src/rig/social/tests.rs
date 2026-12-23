@@ -56,6 +56,8 @@ fn pair(kind: SocialKind, way: usize, gap: f64, scales: [f64; 2], side: f64) -> 
 
 fn at(p: &mut Pet, t: f64) {
     p.social.as_mut().unwrap().elapsed = t;
+    // The state runs as well, as it does in the app.
+    p.state_time = t;
 }
 
 fn moments(kind: SocialKind, rate: usize) -> impl Iterator<Item = f64> {
