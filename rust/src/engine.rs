@@ -245,9 +245,6 @@ pub struct Pet {
     post_run_until: f64,
     last_idle_gesture: Option<usize>,
     pub(crate) walk_distance: f64,
-    pub(crate) sampled_walk_distance: f64,
-    // Last walk pose on a natural stop. Visual-only, never used by physics.
-    pub(crate) walk_idle_distance: Option<f64>,
     /// Presentation-only: begin the natural wake stretch low, on planted paws.
     pub(crate) wake_stretch: bool,
     /// Pose hand-offs and inertia of the drawing. Never read by the simulation.
@@ -309,9 +306,6 @@ pub struct Pet {
     exploration_route: Option<ExploreRoute>,
     /// Visual body rotation in radians (clockwise on screen). Zero when upright.
     pub tilt: f64,
-    /// `tilt` sampled on the shared 12 Hz pose clock for crisp rendering.
-    pub(crate) visual_tilt: f64,
-    pub(crate) visual_tilt_tick: i64,
     pub(crate) spin: f64,
     pub(crate) impact_bounces: u8,
     pub(crate) dizzy_next: bool,
@@ -428,8 +422,6 @@ impl Pet {
             post_run_until: 0.0,
             last_idle_gesture: None,
             walk_distance: 0.0,
-            sampled_walk_distance: 0.0,
-            walk_idle_distance: None,
             wake_stretch: false,
             rig: crate::rig::Memory::default(),
             settling_to_sleep: false,
@@ -487,8 +479,6 @@ impl Pet {
             yield_time: 0.0,
             exploration_route: None,
             tilt: 0.0,
-            visual_tilt: 0.0,
-            visual_tilt_tick: -1,
             spin: 0.0,
             impact_bounces: 0,
             dizzy_next: false,
@@ -515,10 +505,7 @@ impl Pet {
                 )
         };
         let before = gait(self);
-        let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
-            .then_some((self.walk_distance, self.facing));
         let x = self.pos.x;
-        let time = self.time;
         self.update_frame(dt, world);
         if self.dragging {
             if let Some(pose) = &mut self.pointer_drag_pose {
@@ -540,13 +527,6 @@ impl Pet {
             .then_some(world.cursor);
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
             self.counterbalance = None;
-        }
-        if self.state != State::Idle || self.dragging || self.balance_pose().is_some() {
-            self.walk_idle_distance = None;
-        } else if let Some((distance, facing)) = stopped_pose {
-            self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
-        } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
-            self.walk_idle_distance = None;
         }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
@@ -572,17 +552,10 @@ impl Pet {
         }
         if !before || !gait(self) {
             self.walk_distance = 0.0;
-            self.sampled_walk_distance = 0.0;
         } else if dt > 0.0 {
             // Ground motion is often kinematic with zero stored velocity.
             // Sample actual travel and reject large monitor-layout jumps.
-            let distance = (self.pos.x - x).abs().min(400.0 * dt);
-            let pose = crate::render::pose_time(self.time);
-            if pose > crate::render::pose_time(time) {
-                let step = ((pose - time) / dt).clamp(0.0, 1.0);
-                self.sampled_walk_distance = self.walk_distance + distance * step;
-            }
-            self.walk_distance += distance;
+            self.walk_distance += (self.pos.x - x).abs().min(400.0 * dt);
         }
         self.rig_advance(dt);
     }
@@ -923,7 +896,6 @@ impl Pet {
         self.window_motion_sample = None;
         self.placement_look = false;
         self.return_nod_started = None;
-        self.walk_idle_distance = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -4026,21 +3998,18 @@ mod responsive_engine_tests {
     }
 
     #[test]
-    fn gait_samples_kinematic_walk_only_at_pose_ticks() {
+    fn a_gait_counts_kinematic_travel_and_forgets_it_when_it_ends() {
         let world = World::default();
         let mut pet = Pet::new(1, Skin::Claude, Vec2::new(500.0, 1040.0));
         pet.set_state(State::Walk, 5.0);
         pet.update(0.05, &world);
-        assert!(pet.walk_distance > 0.0);
-        assert_eq!(pet.sampled_walk_distance, 0.0);
+        let first = pet.walk_distance;
+        assert!(first > 0.0);
         pet.update(0.05, &world);
-        let sampled = pet.sampled_walk_distance;
-        assert!(sampled > 0.0 && sampled < pet.walk_distance);
-        pet.update(0.05, &world);
-        assert_eq!(pet.sampled_walk_distance, sampled);
+        assert!(pet.walk_distance > first);
         pet.set_state(State::Sit, 1.0);
         pet.update(0.05, &world);
-        assert_eq!(pet.sampled_walk_distance, 0.0);
+        assert_eq!(pet.walk_distance, 0.0);
     }
 
     #[test]
@@ -4575,22 +4544,14 @@ mod responsive_engine_tests {
     }
 
     #[test]
-    fn motion_preview_balance_owns_the_idle_handoff_then_releases_for_landing() {
+    fn balance_goes_on_over_a_second_shift_and_ends_with_a_jump() {
         let mut p = shifted_window(12., |p| p.state_duration = 10.);
         assert!(p.balance_pose().is_some());
         p.time += 2. / 12.;
-        p.walk_idle_distance = Some(10.);
-        let mut renderer = crate::render::Renderer::new().unwrap();
-        let overlay = renderer.frame(&p, false).pixels.clone();
-        let mut control = p.clone();
-        control.walk_idle_distance = None;
-        assert!(overlay == renderer.frame(&control, false).pixels);
-
         let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
         world.windows[0].rect.x += 12.;
         p.update(1. / 240., &world);
         assert!(p.balance_pose().is_some());
-        assert_eq!(p.walk_idle_distance, None);
         let before = p.pos;
         p.jump();
         assert_eq!(p.state, State::Jump);
@@ -4606,7 +4567,6 @@ mod responsive_engine_tests {
         assert!(p.squash > 0.375);
         assert!(p.balance_pose().is_none());
         assert!(p.corner_grip().is_none());
-        assert_eq!(p.walk_idle_distance, None);
     }
 
     #[test]

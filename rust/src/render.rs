@@ -11,8 +11,6 @@ pub const FEET_X: f64 = 140.0;
 pub const FEET_Y: f64 = 216.0;
 /// Body rotation pivot height above the feet (center of the contact box).
 pub(crate) const BODY_PIVOT_Y: f64 = 27.5;
-pub(crate) const WALK_SETTLE_TIME: f64 = 0.16;
-
 /// Small effects share one stepped clock; the pet itself moves continuously.
 pub(crate) fn pose_time(time: f64) -> f64 {
     if time.is_finite() {
@@ -711,7 +709,7 @@ mod tests {
                 for tick in 0..24 {
                     pet.time = f64::from(tick) / 12.;
                     pet.state_time = pet.time;
-                    pet.sampled_walk_distance = pet.time * 55.;
+                    pet.walk_distance = pet.time * 55.;
                     let frame = renderer.frame(&pet, false);
                     let bottom = frame.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
                     assert_eq!(bottom, FEET_Y as usize - 1, "{id} {state:?} at {tick}");
@@ -722,12 +720,11 @@ mod tests {
         }
     }
     #[test]
-    fn walk_uses_sampled_distance_instead_of_wall_time() {
+    fn walk_uses_distance_instead_of_wall_time() {
         let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
         p.state = State::Walk;
         p.state_time = 0.7;
         p.walk_distance = 20.0;
-        p.sampled_walk_distance = 18.0;
         let mut renderer = Renderer::new().unwrap();
         p.time = 0.25;
         let held = renderer.frame(&p, false).pixels.clone();
@@ -736,8 +733,7 @@ mod tests {
             held == renderer.frame(&p, false).pixels,
             "feet must stay planted without travel"
         );
-        p.sampled_walk_distance = 26.0;
-        p.walk_distance = p.sampled_walk_distance;
+        p.walk_distance = 26.0;
         assert!(
             held != renderer.frame(&p, false).pixels,
             "a step advances after travel"
@@ -770,9 +766,7 @@ mod tests {
             for t in 6..56 {
                 pet.time = f64::from(t) / 12.0;
                 pet.state_time = pet.time;
-                pet.sampled_walk_distance =
-                    pet.time * if state == State::Run { 150.0 } else { 55.0 };
-                pet.walk_distance = pet.sampled_walk_distance;
+                pet.walk_distance = pet.time * if state == State::Run { 150.0 } else { 55.0 };
                 let canvas = renderer.frame(&pet, false);
                 let top = canvas.pixels.iter().position(|&c| c != 0).unwrap() / WIDTH;
                 let bottom = canvas.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
@@ -817,7 +811,6 @@ mod tests {
                     let samples = [(step, 4), (2.0 * step, 2), (3.0 * step, 4), (4.0 * step, 2)];
                     let mut top_start = None;
                     for (distance, ground_paws) in samples {
-                        pet.sampled_walk_distance = distance;
                         pet.walk_distance = distance;
                         let frame = renderer.frame_scaled(&pet, false, scale);
                         let mut row = (FEET_Y * scale).round() as usize - 1;
@@ -871,7 +864,6 @@ mod tests {
             p.state = State::Walk;
             p.facing = facing;
             p.walk_distance = 10.;
-            p.sampled_walk_distance = 10.;
             p.state_duration = 0.001;
             p.auto_reactions = false;
             p.auto_activities = false;
@@ -884,10 +876,7 @@ mod tests {
             for _ in 0..40 {
                 p.update(1. / 240., &w);
             }
-            assert_eq!(
-                (p.pos, p.state, p.walk_idle_distance),
-                (pos, State::Idle, None)
-            );
+            assert_eq!((p.pos, p.state), (pos, State::Idle));
             assert!(renderer.frame(&p, false).pixels[lower..] != before);
         }
     }
@@ -925,7 +914,6 @@ mod tests {
         pet.facing = direction;
         // One loaded pair, after a full cycle.
         pet.walk_distance = crate::rig::run_cycle(&pet) + 4.;
-        pet.sampled_walk_distance = pet.walk_distance;
         (pet, world)
     }
 
@@ -1245,8 +1233,7 @@ mod tests {
             pet.state = State::Run;
             for tick in 0..4 {
                 pet.time = f64::from(tick) / 12.;
-                pet.sampled_walk_distance = 13.0 * f64::from(tick);
-                pet.walk_distance = pet.sampled_walk_distance;
+                pet.walk_distance = 13.0 * f64::from(tick);
                 canvas.clear();
                 draw_claude(&mut canvas, &pet);
                 assert!(poses.insert(canvas.pixels.clone()));
@@ -2103,7 +2090,6 @@ mod tests {
         pet.vel = crate::Vec2::default();
         pet.body_color = 0x609BD5;
         pet.tilt = tilt;
-        pet.visual_tilt = tilt;
         pet.bubble = Some("Кувырок!".into());
         pet.bubble_time = 2.0;
         pet
