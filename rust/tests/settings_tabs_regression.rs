@@ -12,7 +12,9 @@ use claude_mascot::{
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{
+    Foundation::*, Graphics::Gdi::*, UI::HiDpi::GetDpiForWindow, UI::WindowsAndMessaging::*,
+};
 
 #[path = "../examples/support/capture.rs"]
 mod capture;
@@ -26,6 +28,7 @@ struct Frame {
 struct Camera {
     hwnd: HWND,
     size: (i32, i32),
+    left: usize,
     dc: HDC,
     bitmap: HBITMAP,
     pixels: *mut u32,
@@ -48,6 +51,7 @@ impl Camera {
         Self {
             hwnd,
             size: (w, h),
+            left: 206 * GetDpiForWindow(hwnd) as usize / 96,
             dc,
             bitmap,
             pixels: pixels.cast(),
@@ -60,9 +64,11 @@ impl Camera {
         BitBlt(self.dc, 0, 0, w, h, screen, 0, 0, SRCCOPY);
         ReleaseDC(self.hwnd, screen);
         GdiFlush();
+        // The page alone, right of the bar with the sections.
         std::slice::from_raw_parts(self.pixels, (w * h) as usize)
-            .iter()
-            .map(|p| p & 0xFF_FFFF)
+            .chunks(w as usize)
+            .flat_map(|row| &row[self.left..])
+            .copied()
             .collect()
     }
 }
@@ -75,6 +81,23 @@ impl Drop for Camera {
     }
 }
 
+/// How much of the color of its thumb the size slider shows.
+unsafe fn accent_on_slider(hwnd: HWND) -> usize {
+    let class = |name: &str| name.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let page = class("ClaudeMascotPrefsPage");
+    let page = FindWindowExW(hwnd, null_mut(), page.as_ptr(), null());
+    let slider = class("msctls_trackbar32");
+    let slider = FindWindowExW(page, null_mut(), slider.as_ptr(), null());
+    assert!(!slider.is_null());
+    let mut camera = Camera::new(slider);
+    camera.left = 0;
+    let picture = camera.take();
+    picture
+        .iter()
+        .filter(|&p| p & 0xFF_FFFF == 0xD9_7757)
+        .count()
+}
+
 fn different(a: &[u32], b: &[u32]) -> usize {
     a.iter().zip(b).filter(|(a, b)| a != b).count()
 }
@@ -84,12 +107,13 @@ fn a_section_appears_whole() {
     capture::use_private_desktop().unwrap();
     initialize().unwrap();
     let mut panel = PreferencesWindow::new().unwrap();
-    panel.show(PreferencesState {
+    let state = PreferencesState {
         pet_ids: vec![1, 2, 3, 4],
         pet_names: ["A", "B", "C", "D"].map(String::from).into(),
         pet_colors: vec![0xD97757, 0x63B69A, 0x609BD5, 0xD2AC4A],
         ..PreferencesState::default()
-    });
+    };
+    panel.show(state.clone());
     let title: Vec<u16> = "Claude Mascot · Settings\0".encode_utf16().collect();
     let hwnd = unsafe { FindWindowExW(null_mut(), null_mut(), null(), title.as_ptr()) };
     assert!(!hwnd.is_null());
@@ -157,7 +181,8 @@ fn a_section_appears_whole() {
         if let Some(folder) = &folder {
             std::fs::create_dir_all(folder).unwrap();
             for (i, frame) in mixed.iter().enumerate().take(3) {
-                let mut canvas = Canvas::new(camera.size.0 as usize, camera.size.1 as usize);
+                let mut canvas =
+                    Canvas::new(camera.size.0 as usize - camera.left, camera.size.1 as usize);
                 for (to, from) in canvas.pixels.iter_mut().zip(&frame.pixels) {
                     *to = 0xFF00_0000 | from;
                 }
@@ -169,4 +194,17 @@ fn a_section_appears_whole() {
         worst.push(mixed.len());
     }
     assert!(worst.iter().all(|&n| n == 0), "mixed pictures: {worst:?}");
+
+    // The slider paints itself the moment it is moved from outside.
+    unsafe { SendMessageW(GetDlgItem(hwnd, 3000), BM_CLICK, 0, 0) };
+    settle(&mut panel, 200);
+    for scale in [2.0, 1.0] {
+        panel.sync(PreferencesState {
+            scale,
+            ..state.clone()
+        });
+        settle(&mut panel, 200);
+        let thumb = unsafe { accent_on_slider(hwnd) };
+        assert!(thumb > 50, "no thumb at {scale}: {thumb} px");
+    }
 }

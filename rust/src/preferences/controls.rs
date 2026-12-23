@@ -100,7 +100,12 @@ unsafe fn show_at_once(s: &WindowState) {
     let memory = CreateCompatibleDC(screen);
     let bitmap = CreateCompatibleBitmap(screen, w, h);
     let previous = SelectObject(memory, bitmap);
-    if PrintWindow(s.panel, memory, CLIENT_ONLY) != 0 {
+    let printed = PrintWindow(s.panel, memory, CLIENT_ONLY) != 0;
+    // The bar marks the section in the same moment.
+    for control in &s.bar {
+        UpdateWindow(control.hwnd);
+    }
+    if printed {
         BitBlt(screen, 0, 0, w, h, memory, 0, 0, SRCCOPY);
     }
     SelectObject(memory, previous);
@@ -283,6 +288,8 @@ unsafe fn bring_up_to_date(
             let step = scale_step(s.data.scale);
             if GetCapture() != hwnd && SendMessageW(hwnd, TBM_GETPOS, 0, 0) != step as LRESULT {
                 SendMessageW(hwnd, TBM_SETPOS, 1, step as LPARAM);
+                // It has painted itself at once, while nobody knew it.
+                InvalidateRect(hwnd, null(), 0);
             }
         }
         Kind::Gallery => {
