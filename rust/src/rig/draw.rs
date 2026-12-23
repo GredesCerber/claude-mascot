@@ -541,14 +541,25 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     }
 }
 
+/// The part of the body under soot. Beyond 1 it runs off again, from the head
+/// down.
+fn sooted(pose: &Pose) -> f64 {
+    (1.0 - (pose.soot - 1.0).abs()).clamp(0.0, 1.0)
+}
+
 /// The palette of arms and legs. The soot climbs: they are inside the cloud
-/// only at the end.
+/// only at the end. When it runs off the legs are clean last.
 pub(super) fn limbs(pose: &Pose, palette: &Palette) -> Palette {
     let mut limbs = *palette;
-    if pose.soot >= 0.7 {
+    let [arms, legs] = if pose.soot > 1.0 {
+        [0.45, 0.05]
+    } else {
+        [0.7, 0.9]
+    };
+    if sooted(pose) >= arms {
         (limbs.body, limbs.highlight) = (SOOT[0], SOOT[0]);
     }
-    if pose.soot >= 0.9 {
+    if sooted(pose) >= legs {
         limbs.shadow = SOOT[1];
     }
     limbs
@@ -585,7 +596,7 @@ fn figure(
     angry: bool,
     palette: &Palette,
 ) {
-    let soot = pose.soot.clamp(0.0, 1.0);
+    let soot = sooted(pose);
     let limbs = limbs(pose, palette);
     for (i, toe) in TOES.into_iter().enumerate() {
         let hip = body.center + px(toe * f64::from(body.width) / BODY_W);
