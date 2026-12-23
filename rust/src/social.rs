@@ -939,7 +939,7 @@ impl SocialCoordinator {
         if len < 2 {
             return false;
         }
-        if !manual && world.typing.is_some() {
+        if !manual && pet_at(refs, base_i).has_zones(world) {
             let base = pet_at(refs, base_i);
             let crosses = chosen[..len].iter().any(|&id| {
                 find(refs, n, id)
@@ -2487,6 +2487,10 @@ fn free_eligible(
 /// Whether a game of these two would reach into the typing zone. A game of the
 /// pets' own does not start there; one the user asks for does.
 fn play_crosses_typing(a: &Pet, b: &Pet, kind: Option<SocialKind>, world: &World) -> bool {
+    if kind == Some(SocialKind::Tag) && [a, b].iter().any(|p| p.stages != [None; 2]) {
+        // They would run right through a friend's scene.
+        return true;
+    }
     let reach = match kind {
         Some(SocialKind::Tag) | None => 240.0,
         Some(SocialKind::Leapfrog | SocialKind::RoughPlay) => 200.0,

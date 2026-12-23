@@ -4,8 +4,12 @@
 //! world without one simulates exactly as before and draws no random numbers.
 //! A pet that covers the zone takes one committed walk to a clear spot, and no
 //! walk, route or scene of its own leads back in.
+//!
+//! The stage of a friend's scene (`crate::stage`) is such a zone too, for those
+//! on the same support.
 
 use super::{Pet, State, BODY_HALF_WIDTH};
+use crate::activities::{self, ActivityId};
 use crate::{exploration_descent, Rect, Vec2, World};
 
 /// The body as contacts see it, arms included.
@@ -25,6 +29,8 @@ pub(super) const PLACED_REST: f64 = 5.0;
 const DESCENT_REST: f64 = 8.0;
 /// A short gesture this close to its end is finished first.
 const FINISH: f64 = 2.0;
+/// Until the next try when there was no room for a scene.
+const NO_ROOM_REST: f64 = 8.0;
 /// How far ahead a walk looks before it sets off.
 const LOOKAHEAD: f64 = 40.0;
 
@@ -54,36 +60,60 @@ impl Pet {
             .is_some_and(|zone| zone.is_valid() && overlap(self.body_at(self.pos), zone))
     }
 
-    /// In the zone or on the way out of it: no time for anything else.
-    pub(crate) fn keeping_clear(&self, world: &World) -> bool {
-        self.aside.is_some() || self.covers_typing(world)
+    fn zones<'a>(&'a self, world: &'a World) -> impl Iterator<Item = Rect> + 'a {
+        let stages = self.stages.iter().flatten();
+        world
+            .typing
+            .iter()
+            .chain(stages)
+            .copied()
+            .filter(|zone| zone.is_valid())
     }
 
-    /// Whether going from here to `to`, rising `rise` px on the way, would pass
-    /// through the zone.
-    pub(crate) fn sweeps_typing(&self, world: &World, to: Vec2, rise: f64) -> bool {
-        let Some(zone) = world.typing.filter(|z| z.is_valid()) else {
-            return false;
-        };
+    pub(crate) fn has_zones(&self, world: &World) -> bool {
+        self.zones(world).next().is_some()
+    }
+
+    /// In a zone or on the way out of it: no time for anything else.
+    pub(crate) fn keeping_clear(&self, world: &World) -> bool {
+        let body = self.body_at(self.pos);
+        self.aside.is_some() || self.zones(world).any(|zone| overlap(body, zone))
+    }
+
+    /// The box that the body needs on the way to `to`, rising `rise` px.
+    fn path_box(&self, to: Vec2, rise: f64) -> Rect {
         let (a, b) = (self.body_at(self.pos), self.body_at(to));
         let x = a.x.min(b.x);
         let y = a.y.min(b.y) - rise;
-        let path = Rect::new(
+        Rect::new(
             x,
             y,
             a.right().max(b.right()) - x,
             a.bottom().max(b.bottom()) - y,
-        );
-        overlap(path, zone)
+        )
     }
 
-    /// Whether a few steps that way would lead a pet that is clear into the zone.
-    pub(crate) fn typing_ahead(&self, world: &World, direction: f64, distance: f64) -> bool {
-        if world.typing.is_none() || self.covers_typing(world) {
+    /// Whether going from here to `to`, rising `rise` px on the way, would pass
+    /// through a zone.
+    pub(crate) fn sweeps_typing(&self, world: &World, to: Vec2, rise: f64) -> bool {
+        if !self.has_zones(world) {
             return false;
         }
+        let path = self.path_box(to, rise);
+        self.zones(world).any(|zone| overlap(path, zone))
+    }
+
+    /// Whether a few steps that way would lead into a zone that the pet is not
+    /// in yet.
+    pub(crate) fn typing_ahead(&self, world: &World, direction: f64, distance: f64) -> bool {
+        if !self.has_zones(world) {
+            return false;
+        }
+        let here = self.body_at(self.pos);
         let to = Vec2::new(self.pos.x + direction.signum() * distance, self.pos.y);
-        self.sweeps_typing(world, to, 0.0)
+        let path = self.path_box(to, 0.0);
+        self.zones(world)
+            .any(|zone| !overlap(here, zone) && overlap(path, zone))
     }
 
     pub(super) fn facing_typing(&self, world: &World) -> bool {
@@ -113,6 +143,11 @@ impl Pet {
         {
             return false;
         }
+        self.can_leave_it()
+    }
+
+    /// Whether what the pet does just now can be left for a walk.
+    fn can_leave_it(&self) -> bool {
         match self.state {
             State::Wave | State::Dance | State::LookAround | State::Stretch | State::Happy => {
                 let left = self.state_duration - self.state_time;
@@ -133,7 +168,7 @@ impl Pet {
     }
 
     /// Where the feet may be on what the pet stands on.
-    fn surface_span(&self, world: &World) -> (f64, f64) {
+    pub(crate) fn surface_span(&self, world: &World) -> (f64, f64) {
         let area = world.area_at(self.pos);
         let s = self.size();
         let (mut left, mut right) = (area.x + HALF * s, area.right() - HALF * s);
@@ -186,25 +221,84 @@ impl Pet {
                 (other.y - self.pos.y).abs() < HEIGHT * s
                     && (other.x - x).abs() < half + HALF * size + NEIGHBOUR_GAP * s - 1e-6
             });
+            let there = self.body_at(Vec2::new(x, self.pos.y));
+            let free = free && !self.stages.iter().flatten().any(|s| overlap(there, *s));
             if free && x >= left && x <= right {
                 goal = Some(x);
                 break;
             }
         }
         if let Some(x) = goal {
-            self.cancel_auto_pursuit();
-            self.clear_exploration();
-            self.behavior_velocity = None;
-            self.behavior_velocity_ttl = 0.0;
-            self.vel = Vec2::default();
-            self.facing = if x < self.pos.x { -1.0 } else { 1.0 };
-            self.set_state(State::Walk, 0.0);
-            self.aside = Some(x);
+            self.walk_aside(x);
         } else if self.climb_down_from_typing(world) {
             self.aside_rest = DESCENT_REST;
         } else {
             self.aside_rest = RETRY;
         }
+    }
+
+    /// Set off on one committed walk to `x` on the same support.
+    pub(crate) fn walk_aside(&mut self, x: f64) {
+        self.cancel_auto_pursuit();
+        self.clear_exploration();
+        self.behavior_velocity = None;
+        self.behavior_velocity_ttl = 0.0;
+        self.vel = Vec2::default();
+        self.facing = if x < self.pos.x { -1.0 } else { 1.0 };
+        self.set_state(State::Walk, 0.0);
+        self.aside = Some(x);
+    }
+
+    /// Nothing to do but wait.
+    pub(crate) fn no_way_aside(&mut self) {
+        self.aside_rest = RETRY;
+    }
+
+    /// Stands or strolls about, and may be asked to make room for a friend.
+    pub(crate) fn has_time_to_move(&self, world: &World) -> bool {
+        matches!(self.state, State::Idle | State::Walk) && !self.stays_put(world)
+    }
+
+    /// On a stage that is in use the pet leaves other things for later, too.
+    pub(crate) fn may_step_aside(&self, world: &World) -> bool {
+        self.aside.is_none()
+            && self.aside_rest <= 0.0
+            && !self.stays_put(world)
+            && self.can_leave_it()
+    }
+
+    pub(crate) fn plays_on_request(&self) -> bool {
+        self.ordered == Some(State::Activity)
+    }
+
+    /// The scene the pet has chosen, then others it would like as well.
+    pub(crate) fn scenes_like(&self, wish: ActivityId) -> Vec<ActivityId> {
+        let group = self.recent_activities[0].map(|id| id.spec().group);
+        let all = || activities::visible().map(|spec| spec.id);
+        all()
+            .skip_while(move |&id| id != wish)
+            .chain(all().take_while(move |&id| id != wish))
+            .filter(|&id| {
+                id == wish
+                    || Some(id.spec().group) != group && !self.recent_activities.contains(&Some(id))
+            })
+            .collect()
+    }
+
+    pub(crate) fn play_wish(&mut self, id: ActivityId) {
+        self.begin_activity(id);
+    }
+
+    /// Too crowded for a scene: something small now, and soon another try.
+    pub(crate) fn no_room_for_scene(&mut self) {
+        self.auto_activity_cooldown = NO_ROOM_REST;
+        self.small_gesture();
+    }
+
+    /// A friend's scene has the right of way.
+    pub(crate) fn end_scene_early(&mut self) {
+        self.auto_activity_cooldown = self.auto_activity_cooldown.min(NO_ROOM_REST);
+        self.set_state(State::Idle, 2.0);
     }
 
     /// No room along a window's top: the ordinary way down to the floor.
@@ -260,9 +354,8 @@ impl Pet {
             }
         }
         // The zone has moved onto the spot: stop and choose again.
-        let stale = world
-            .typing
-            .is_some_and(|zone| overlap(self.body_at(Vec2::new(x, self.pos.y)), zone));
+        let there = self.body_at(Vec2::new(x, self.pos.y));
+        let stale = self.zones(world).any(|zone| overlap(there, zone));
         let step = self.speed() * dt;
         let arrived = (x - self.pos.x).abs() <= step;
         let next = if arrived {

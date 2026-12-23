@@ -231,6 +231,7 @@ impl BehaviorCoordinator {
         if world.typing.is_some() {
             make_way(&mut slots[..count], world);
         }
+        crate::stage::direct(&mut slots[..count], world);
         for state in &mut self.stored {
             if state.active && !slots.iter().take(count).flatten().any(|p| p.id == state.id) {
                 *state = Stored::default();
@@ -468,7 +469,7 @@ impl BehaviorCoordinator {
                 }
             }
             if let Some(p) = slots[i].as_deref_mut() {
-                // Making room never leads into the typing zone.
+                // Making room never leads into the typing zone or onto a stage.
                 if steer && vx != 0.0 && p.typing_ahead(world, vx, 12.0) {
                     vx = 0.0;
                 }

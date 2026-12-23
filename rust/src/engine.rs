@@ -314,6 +314,12 @@ pub struct Pet {
     /// Where a step aside out of the typing zone leads.
     pub(crate) aside: Option<f64>,
     aside_rest: f64,
+    /// Written by the behavior coordinator: whether friends share the support,
+    /// and the nearest running scene of a friend on each side.
+    pub(crate) company: bool,
+    pub(crate) stages: [Option<Rect>; 2],
+    /// A scene that waits for the coordinator to find room for it.
+    pub(crate) wish: Option<ActivityId>,
     /// The state the user told the pet to be in, for as long as it lasts.
     ordered: Option<State>,
     /// Short, interruptible pause while another walker crosses overhead.
@@ -494,6 +500,9 @@ impl Pet {
             behavior_manual_lock: 0.0,
             aside: None,
             aside_rest: 0.0,
+            company: false,
+            stages: [None; 2],
+            wish: None,
             ordered: None,
             yield_time: 0.0,
             exploration_route: None,
@@ -1694,7 +1703,7 @@ impl Pet {
             self.pos.y = floor;
         }
         if self.state == State::Walk || self.state == State::Run {
-            if world.typing.is_some()
+            if self.has_zones(world)
                 && self.social.is_none()
                 && self.social_motion.is_none()
                 && self.behavior_manual_lock <= 0.0
@@ -1703,7 +1712,7 @@ impl Pet {
                     .behavior_velocity
                     .filter(|_| self.state == State::Walk && self.behavior_velocity_ttl > 0.0)
                     .unwrap_or(self.facing);
-                // Stop at the edge of the zone, not inside it.
+                // Stop at the edge of the zone or the stage, not inside it.
                 if self.typing_ahead(world, way, 2.0) {
                     self.vel.x = 0.0;
                     self.behavior_velocity = None;
@@ -2830,13 +2839,21 @@ impl Pet {
             self.turn_inwards();
             let id = self.next_activity();
             self.auto_activity_cooldown = 20.0 + self.random() * 15.0;
-            self.begin_activity(id);
+            if self.company {
+                self.wish = Some(id);
+            } else {
+                self.begin_activity(id);
+            }
             return;
         }
         if !self.random_chance(dt * 0.01 * self.activity_intensity.min(100) as f64 / 50.0) {
             return;
         }
         self.turn_inwards();
+        self.small_gesture();
+    }
+
+    fn small_gesture(&mut self) {
         let roll = self.random();
         match self.pick_idle_gesture(roll) {
             0 => {

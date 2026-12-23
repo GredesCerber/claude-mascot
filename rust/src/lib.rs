@@ -32,6 +32,7 @@ pub mod render;
 pub(crate) mod rig;
 pub mod settings;
 pub mod social;
+mod stage;
 pub mod timing;
 #[cfg(windows)]
 pub mod tray;

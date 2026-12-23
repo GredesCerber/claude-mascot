@@ -147,6 +147,11 @@ impl ContactCoordinator {
                 if (a.aside || b.aside) && calm(a) && calm(b) {
                     continue;
                 }
+                // A game of tag runs past a scene instead of pushing it along.
+                let plays = |p: Body| p.state == State::Activity;
+                if a.tag && plays(b) || b.tag && plays(a) {
+                    continue;
+                }
                 let friends = a.tower && b.tower;
                 if friends && !(a.left_tower && b.left_tower && (a.supported || b.supported)) {
                     continue;

@@ -76,6 +76,31 @@ const MERGED: &[(u8, &[u8])] = &[
     (76, &[4, 14, 35]),
 ];
 
+/// How far a scene reaches along the floor, behind the pet and ahead of it, in
+/// pixels at 100%. Measured on the pictures at the height of a friend's body;
+/// a few sparks may go farther. `rig::scenes::tests` compares it with them.
+#[rustfmt::skip]
+const REACH: &[(u8, u8, u8)] = &[
+    (0, 67, 43), (1, 40, 57), (2, 54, 56), (6, 73, 79), (7, 76, 90), (8, 79, 121),
+    (12, 103, 129), (13, 82, 81), (18, 118, 111), (19, 48, 113), (20, 63, 62), (21, 93, 88),
+    (22, 79, 99), (25, 43, 119), (26, 38, 103), (27, 43, 129), (28, 50, 81), (30, 41, 115),
+    (33, 124, 123), (34, 48, 83), (37, 69, 50), (38, 39, 48), (39, 45, 84), (42, 87, 115),
+    (43, 61, 119), (44, 136, 123), (50, 38, 110), (54, 68, 117), (56, 62, 89), (58, 92, 114),
+    (59, 64, 110), (60, 38, 109), (61, 38, 140), (62, 141, 124), (64, 76, 124), (68, 111, 100),
+    (72, 43, 96), (73, 116, 60), (74, 86, 127), (75, 51, 41), (76, 64, 69),
+];
+
+/// The floor a scene takes: behind the pet and ahead of it, at 100%.
+pub fn reach(id: ActivityId) -> (f64, f64) {
+    let id = id.shown();
+    REACH
+        .iter()
+        .find(|&&(scene, ..)| scene == id.0)
+        .map_or((38.0, 38.0), |&(_, behind, ahead)| {
+            (behind.into(), ahead.into())
+        })
+}
+
 /// The scenes that can be seen and chosen, in the order of the catalog.
 pub fn visible() -> impl Iterator<Item = &'static ActivitySpec> + Clone {
     CATALOG
