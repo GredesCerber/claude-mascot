@@ -26,3 +26,6 @@ panic = "abort"
 
 [dev-dependencies]
 gif = "0.13"
+
+[profile.dev]
+opt-level = 2

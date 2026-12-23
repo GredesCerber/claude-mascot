@@ -1781,3 +1781,55 @@ fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
     let first = renderer.frame_scaled(&p, false, 1.).pixels.clone();
     assert_eq!(first, renderer.frame_scaled(&reference, false, 1.).pixels);
 }
+
+/// A window may be pushed half off the screen. Whoever sits on it stays where
+/// it can be seen, and falls when there is no window under it any more.
+#[test]
+fn a_window_that_leaves_the_screen_does_not_take_its_passenger_along() {
+    for state in [State::Sit, State::Sleep, State::Idle] {
+        for side in [-1.0, 1.0] {
+            let mut w = World {
+                cursor: Vec2::new(-5000.0, -5000.0),
+                ..World::default()
+            };
+            let area = w.work_areas[0];
+            w.windows = vec![WindowInfo {
+                id: 5,
+                rect: Rect::new(760.0, 500.0, 400.0, 300.0),
+                title: String::new(),
+                active: false,
+                fullscreen: false,
+                is_file_manager: false,
+                is_desktop_icon: false,
+            }];
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(960.0 + side * 150.0, 498.0));
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            p.activity_intensity = 0;
+            p.frequencies.wandering = 0;
+            p.frequencies.exploration = 0;
+            p.state = State::Fall;
+            for _ in 0..240 {
+                p.update(1.0 / 240.0, &w);
+            }
+            match state {
+                State::Sit => p.command(Command::Sit, &w),
+                State::Sleep => p.command(Command::Sleep, &w),
+                _ => {}
+            }
+            let mut fell = false;
+            for n in 0..240 * 6 {
+                if n % 4 == 0 && n < 240 * 3 {
+                    w.windows[0].rect.x += side * 8.0;
+                }
+                let from = p.pos.x;
+                p.update(1.0 / 240.0, &w);
+                let place = format!("{state:?} {side} {n}: {:?}", p.pos);
+                assert!((area.x..=area.right()).contains(&p.pos.x), "{place}");
+                assert!((p.pos.x - from).abs() < 9.0, "{place} from {from}");
+                fell |= p.state == State::Fall;
+            }
+            assert!(fell && p.pos.y == area.bottom(), "{state:?} {side}");
+        }
+    }
+}

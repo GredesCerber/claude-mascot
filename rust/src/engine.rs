@@ -2205,9 +2205,12 @@ impl Pet {
                 return;
             }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
+                let from = self.pos.x;
                 self.pos.x += dx;
                 self.pos.y += dy;
-                self.rig_carry(dx, dy);
+                // A window may leave the screen, its passenger does not.
+                self.clamp_to_area(world);
+                self.rig_carry(self.pos.x - from, dy);
                 if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.

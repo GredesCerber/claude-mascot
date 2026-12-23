@@ -631,14 +631,16 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
     let by0 = (target.1 + min_y).floor().max(0.0) as usize;
     let bx1 = ((target.0 + max_x).ceil().max(0.0) as usize).min(dst.width);
     let by1 = ((target.1 + max_y).ceil().max(0.0) as usize).min(dst.height);
+    let (columns, rows) = (x0 as f64..(x1 + 1) as f64, y0 as f64..(y1 + 1) as f64);
     for dy in by0..by1 {
+        let ry = (dy as f64 + 0.5 - target.1) / press;
+        let (across, down) = (ry * sin, ry * cos);
         for dx in bx0..bx1 {
             // Inverse-map the destination pixel center into the source sprite.
             let rx = (dx as f64 + 0.5 - target.0) / wide;
-            let ry = (dy as f64 + 0.5 - target.1) / press;
-            let sx = (rx * cos + ry * sin + pivot.0).floor();
-            let sy = (-rx * sin + ry * cos + pivot.1).floor();
-            if sx < x0 as f64 || sy < y0 as f64 || sx > x1 as f64 || sy > y1 as f64 {
+            let sx = rx * cos + across + pivot.0;
+            let sy = -rx * sin + down + pivot.1;
+            if !columns.contains(&sx) || !rows.contains(&sy) {
                 continue;
             }
             let pixel = src.pixels[sy as usize * w + sx as usize];
@@ -653,19 +655,23 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
 fn blit_shrunk(src: &Canvas, dst: &mut Canvas, size: f64) {
     let size = size.clamp(0.05, 1.0);
     let (cx, cy) = (FEET_X, FEET_Y - 30.0);
-    let from = |v: f64, c: f64| (c + (v + 0.5 - c) / size).floor();
+    let from = |v: usize, c: f64, end: usize| {
+        let at = (c + (v as f64 + 0.5 - c) / size).floor();
+        (0.0..end as f64).contains(&at).then_some(at as usize)
+    };
+    let columns = (0..dst.width).filter_map(|x| Some((x, from(x, cx, src.width)?)));
+    let columns: Vec<_> = columns.collect();
     for y in 0..dst.height {
-        let sy = from(y as f64, cy);
-        if sy < 0.0 || sy >= src.height as f64 {
+        let Some(sy) = from(y, cy, src.height) else {
+            continue;
+        };
+        // Most of the canvas is empty.
+        let row = &src.pixels[sy * src.width..][..src.width];
+        if row.iter().all(|pixel| pixel >> 24 == 0) {
             continue;
         }
-        let row = sy as usize * src.width;
-        for x in 0..dst.width {
-            let sx = from(x as f64, cx);
-            if sx < 0.0 || sx >= src.width as f64 {
-                continue;
-            }
-            let pixel = src.pixels[row + sx as usize];
+        for &(x, sx) in &columns {
+            let pixel = row[sx];
             if pixel >> 24 != 0 {
                 dst.over_premultiplied(x, y, pixel);
             }
@@ -4294,5 +4300,141 @@ mod tests {
         let body = |pixels: &[u32]| pixels.iter().filter(|c| **c == 0xFF609BD5).count();
         let ratio = body(&rolled) as f64 / body(&upright) as f64;
         assert!((0.85..=1.15).contains(&ratio), "scaled body area {ratio}");
+    }
+}
+
+// TEMPORARY
+#[cfg(test)]
+mod same_pixels {
+    use super::*;
+    mod old {
+        use super::super::*;
+        pub fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: bool) {
+    let crate::rig::Turn {
+        angle,
+        press,
+        middle,
+        free,
+        ground,
+    } = turn;
+    let (w, h) = (src.width, src.height);
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
+    // The corners of the first and the last pixel of every row.
+    let mut outline = Vec::new();
+    for (y, row) in src.pixels.chunks_exact(w.max(1)).enumerate().take(h) {
+        let seen = |pixel: &u32| pixel >> 24 != 0;
+        let (Some(from), Some(to)) = (row.iter().position(seen), row.iter().rposition(seen)) else {
+            continue;
+        };
+        (x0, x1) = (x0.min(from), x1.max(to));
+        (y0, y1) = (y0.min(y), y1.max(y));
+        for x in [from as f64, to as f64 + 1.0] {
+            outline.extend([(x, y as f64), (x, y as f64 + 1.0)]);
+        }
+    }
+    if x0 > x1 || y0 > y1 {
+        return;
+    }
+    if boxed {
+        let (right, bottom) = (x1 as f64 + 1.0, y1 as f64 + 1.0);
+        outline = [x0 as f64, right]
+            .iter()
+            .flat_map(|&x| [(x, y0 as f64), (x, bottom)])
+            .collect();
+    }
+    let (sin, cos) = angle.sin_cos();
+    let pivot = middle.map_or((FEET_X, FEET_Y - BODY_PIVOT_Y), |at| {
+        (FEET_X + at.x, FEET_Y + at.y)
+    });
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (cx, cy) in outline {
+        let (rx, ry) = (cx - pivot.0, cy - pivot.1);
+        let x = rx * cos - ry * sin;
+        let y = rx * sin + ry * cos;
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+    let mut bottom = pivot.1 + max_y;
+    bottom -= (bottom - y1 as f64 - 1.0).max(0.0) * (1.0 - free);
+    if let Some((below, firm)) = ground {
+        let floor = FEET_Y + below;
+        bottom = (bottom + (floor - bottom) * firm).min(floor);
+    }
+    let wide = press.powf(-0.5);
+    (min_x, max_x) = (min_x * wide, max_x * wide);
+    (min_y, max_y) = (min_y * press, max_y * press);
+    let target = (pivot.0, bottom - max_y);
+    let bx0 = (target.0 + min_x).floor().max(0.0) as usize;
+    let by0 = (target.1 + min_y).floor().max(0.0) as usize;
+    let bx1 = ((target.0 + max_x).ceil().max(0.0) as usize).min(dst.width);
+    let by1 = ((target.1 + max_y).ceil().max(0.0) as usize).min(dst.height);
+    for dy in by0..by1 {
+        for dx in bx0..bx1 {
+            // Inverse-map the destination pixel center into the source sprite.
+            let rx = (dx as f64 + 0.5 - target.0) / wide;
+            let ry = (dy as f64 + 0.5 - target.1) / press;
+            let sx = (rx * cos + ry * sin + pivot.0).floor();
+            let sy = (-rx * sin + ry * cos + pivot.1).floor();
+            if sx < x0 as f64 || sy < y0 as f64 || sx > x1 as f64 || sy > y1 as f64 {
+                continue;
+            }
+            let pixel = src.pixels[sy as usize * w + sx as usize];
+            if pixel >> 24 != 0 {
+                dst.over_premultiplied(dx, dy, pixel);
+            }
+        }
+    }
+}
+
+        pub fn blit_shrunk(src: &Canvas, dst: &mut Canvas, size: f64) {
+    let size = size.clamp(0.05, 1.0);
+    let (cx, cy) = (FEET_X, FEET_Y - 30.0);
+    let from = |v: f64, c: f64| (c + (v + 0.5 - c) / size).floor();
+    for y in 0..dst.height {
+        let sy = from(y as f64, cy);
+        if sy < 0.0 || sy >= src.height as f64 {
+            continue;
+        }
+        let row = sy as usize * src.width;
+        for x in 0..dst.width {
+            let sx = from(x as f64, cx);
+            if sx < 0.0 || sx >= src.width as f64 {
+                continue;
+            }
+            let pixel = src.pixels[row + sx as usize];
+            if pixel >> 24 != 0 {
+                dst.over_premultiplied(x, y, pixel);
+            }
+        }
+    }
+}
+
+    }
+    #[test]
+    fn same_pixels_as_before() {
+        let mut p = Pet::new(1, crate::engine::Skin::Claude, crate::Vec2::new(900.0, 1040.0));
+        p.state = State::Idle;
+        let mut r = Renderer::new().unwrap();
+        let src = r.frame(&p, false);
+        for n in 0..4000 {
+            let u = n as f64;
+            let turn = crate::rig::Turn {
+                angle: u * 0.0377,
+                press: 0.6 + 0.4 * (u * 0.13).sin().abs(),
+                middle: (n % 3 != 0).then(|| crate::Vec2::new(5.3 * (u * 0.2).sin(), -30.0 + 9.7 * (u * 0.31).cos())),
+                free: (u * 0.7).sin().abs(),
+                ground: (n % 4 == 0).then(|| (20.0 * (u * 0.11).sin(), (u * 0.17).cos().abs())),
+            };
+            let (mut a, mut b) = (Canvas::new(WIDTH, HEIGHT), Canvas::new(WIDTH, HEIGHT));
+            blit_rotated(src, &mut a, turn, n % 5 == 0);
+            old::blit_rotated(src, &mut b, turn, n % 5 == 0);
+            assert!(a.pixels == b.pixels, "{n}");
+            let (mut a, mut b) = (Canvas::new(WIDTH, HEIGHT), Canvas::new(WIDTH, HEIGHT));
+            blit_shrunk(src, &mut a, u / 4000.0);
+            old::blit_shrunk(src, &mut b, u / 4000.0);
+            assert!(a.pixels == b.pixels, "{n}");
+        }
     }
 }
