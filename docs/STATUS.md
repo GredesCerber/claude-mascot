@@ -26,9 +26,9 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## New controls and room for scenes: merged, not released (owner's yes to the merge, 2026-12-23)
+## New controls and room for scenes: released as 0.19.0
 
-The owner approved the mockups. A release needs a separate yes.
+The owner approved the mockups, the merge and the release (2026-12-23).
 
 - Menus of a pet and of the tray icon, "Do not disturb" for a time (the old pause became
   an open-ended one), a settings window with five sections, pets that keep clear of the
@@ -108,6 +108,8 @@ has no API for it).
 
 ## Releases
 
+- 0.19.0 (2026-12-23, owner's yes): PR #41, new menus and settings, do not disturb, room for
+  scenes. MSI gate on `main` before the tag. winget still waits for the CLA (0.17.1).
 - 0.18.1 (2026-12-23, owner's yes): PR #40, a shaken cursor lets go of the pet again.
 - 0.18.0 (2026-12-23, owner's yes): PR #38, all animation redrawn. MSI gate on `main` before the
   tag. winget still offers nothing: 0.17.1 waits for the CLA there.
