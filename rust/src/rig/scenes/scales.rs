@@ -2,7 +2,7 @@
 use super::cast::{Act, Mood, Tracks};
 use super::paint::{pop, Art, Colors, QUESTION};
 use super::{Scene, Stage};
-use crate::rig::draw::Brush;
+use crate::rig::draw::{px, Brush};
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
@@ -17,7 +17,7 @@ pub(super) const SCENE: Scene = Scene {
         let apple = (0.76..0.84).contains(&t) || (1.46..1.56).contains(&t);
         [false, apple || (3.15..3.94).contains(&t)]
     },
-    behind: |stage| scales(stage.brush, stage.t),
+    behind,
     front,
     ..Scene::BARE
 };
@@ -25,8 +25,8 @@ pub(super) const SCENE: Scene = Scene {
 #[rustfmt::skip]
 const ACT: Tracks = Tracks {
     end: 6.9,
-    x: &[(0.2, 0.0, Both), (0.44, -22.0, Out), (2.86, -22.0, Both), (3.06, -14.0, Both),
-        (3.95, -14.0, Both), (4.2, -22.0, Both), (6.3, -22.0, Both), (6.6, 0.0, Lin)],
+    x: &[(0.2, 0.0, Both), (0.46, -50.0, Out), (2.82, -50.0, Both), (3.06, -38.0, Both),
+        (3.95, -38.0, Both), (4.2, -50.0, Both), (6.28, -50.0, Both), (6.7, 0.0, Lin)],
     sq: &[(0.2, 1.0, Both), (0.3, 1.06, Both), (0.46, 0.9, Out), (0.64, 1.0, Both),
         (0.8, 0.93, Both), (0.92, 1.08, Out), (1.14, 1.0, Both), (1.42, 0.9, Both),
         (1.56, 1.12, Out), (1.86, 1.0, Both), (2.9, 1.0, Both), (3.12, 1.16, Both),
@@ -41,12 +41,12 @@ const ACT: Tracks = Tracks {
     up: [
         &[(0.2, 0.0, Both), (0.3, 12.75, Out), (0.5, 0.0, Both), (3.94, 0.0, Both),
             (4.14, 15.75, Both), (4.4, 14.25, Both), (4.7, 0.0, Both), (5.4, -2.25, Both),
-            (5.54, 22.5, Over), (5.86, 22.5, Both), (6.06, 0.0, Both)],
+            (5.6, 22.5, Out), (5.86, 22.5, Both), (6.06, 0.0, Both)],
         &[(0.2, 0.0, Both), (0.3, 12.75, Out), (0.5, 0.0, Both), (0.64, -3.75, Both),
             (0.8, -3.0, Both), (0.88, 21.75, Out), (1.1, 5.25, Both), (1.3, -3.75, Both),
             (1.44, -3.75, Both), (1.56, 26.25, Out), (1.8, 8.25, Both), (2.1, 0.0, Both),
             (4.1, 17.25, Both), (4.4, 14.25, Both), (4.7, 0.0, Both), (5.4, -2.25, Both),
-            (5.54, 22.5, Over), (5.86, 22.5, Both), (6.06, 0.0, Both)],
+            (5.6, 22.5, Out), (5.86, 22.5, Both), (6.06, 0.0, Both)],
     ],
     arm: [
         &[],
@@ -73,13 +73,15 @@ const ACT: Tracks = Tracks {
 const DROP: &[Key] = &[(0.02, -240.0, Both), (0.4, 0.0, In), (0.47, -6.0, Out), (0.54, 0.0, In),
     (6.3, 0.0, Both), (6.62, -250.0, In)];
 #[rustfmt::skip]
-const SHRUG: &[Key] = &[(5.4, 0.0, Both), (5.52, 1.0, Over), (5.86, 1.0, Both), (6.04, 0.0, In)];
+const SHRUG: &[Key] = &[(5.4, 0.0, Both), (5.6, 1.0, Both), (5.86, 1.0, Both), (6.04, 0.0, In)];
 /// An apple lands on a pan: when, and the side.
 const APPLES: [(f64, f64); 2] = [(1.14, -1.0), (1.86, 1.0)];
+/// So long before, it is in the hand beside the body.
+const READY: f64 = 0.33;
 const FREE: f64 = 4.5;
 
 const FLOOR: f64 = 216.0;
-const PLACE: f64 = 206.0;
+const PLACE: f64 = 194.0;
 const BRASS: [u32; 3] = [0xD9A23A, 0xFFE08A, 0xA87524];
 const APPLE: [&str; 9] = [
     "....D...", "...DGG..", ".XXDXXX.", "XLXXXXXX", "XLXXXXXX", "XXXXXXXS", "XXXXXXSS", ".XXXXSS.",
@@ -95,8 +97,8 @@ const RED: Colors = &[
 
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
-    act.hop(&[(0.2, 0.44, 10.0)]);
-    act.steps(&[(2.84, 3.08), (3.94, 4.22), (6.27, 6.62)]);
+    act.hop(&[(0.2, 0.46, 13.0)]);
+    act.steps(&[(2.8, 3.08), (3.94, 4.22), (6.27, 6.71)]);
     // The head goes along with the beam.
     let along = [
         (2.0, 0.0, Both),
@@ -115,7 +117,7 @@ fn pose(t: f64) -> Pose {
         (3.94, 1.0, Both),
         (4.12, 0.0, Both),
     ];
-    act.touch(1, Vec2::new(PLACE - 40.0, FLOOR - 90.0), sample(t, &hold));
+    act.touch(1, Vec2::new(PLACE - 43.0, FLOOR - 90.0), sample(t, &hold));
     if (3.2..3.95).contains(&t) {
         act.shake = 0.8 * (t * 75.0).sin();
     }
@@ -177,7 +179,7 @@ fn scales(b: &mut Brush<'_>, t: f64) {
     b.bar(PLACE - 22.0, foot - 6.0, 44, 6, BRASS[2]);
     b.bar(PLACE - 22.0, foot - 6.0, 44, 2, BRASS[0]);
     b.bar(PLACE - 14.0, foot - 10.0, 28, 4, BRASS[0]);
-    let long = (foot - 10.0 - top) as i32;
+    let long = px(foot - 10.0) - px(top);
     b.bar(PLACE - 3.0, top, 6, long, BRASS[0]);
     b.bar(PLACE - 3.0, top, 2, long, BRASS[1]);
     let hub = Vec2::new(PLACE, top);
@@ -208,18 +210,30 @@ fn scales(b: &mut Brush<'_>, t: f64) {
     b.disc(PLACE, top, 3.0, BRASS[2]);
 }
 
+fn behind(stage: &mut Stage<'_, '_>) {
+    let (t, hand) = (stage.t, stage.palm(1));
+    scales(stage.brush, t);
+    for (lands, _) in APPLES {
+        if (lands - 0.48..lands - READY).contains(&t) {
+            // The hand brings it out from behind the back.
+            let hidden = 26.0 * (1.0 - Both.at(part(t, lands - 0.48, lands - READY)));
+            let (x, y) = (hand.x + 2.0 - hidden, hand.y - 11.0);
+            stage.brush.art(x, y, &Art::new(&APPLE, RED));
+        }
+    }
+}
+
 fn front(stage: &mut Stage<'_, '_>) {
     let (t, head) = (stage.t, stage.head());
     let hand = stage.palm(1);
     for (lands, side) in APPLES {
-        // Thrown on the pan.
-        if (lands - 0.42..lands).contains(&t) {
+        // Thrown on the pan, flat enough to pass under the beam.
+        if (lands - READY..lands).contains(&t) {
             let u = part(t, lands - 0.3, lands);
             let from = Vec2::new(hand.x + 2.0, hand.y - 11.0);
             let to = pan(lands, side, FLOOR);
-            let high = if side < 0.0 { 130.0 } else { 180.0 };
             let x = from.x + (to.x - from.x) * u;
-            let y = from.y + (to.y - 8.0 - from.y) * u - high * u * (1.0 - u);
+            let y = from.y + (to.y - 8.0 - from.y) * u - 44.0 * u * (1.0 - u);
             stage.brush.art(x, y, &Art::new(&APPLE, RED));
             stage.arm(1);
         }
