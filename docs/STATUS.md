@@ -2,10 +2,10 @@
 
 Updated: 2026-12-23
 
-## Current goal: reforge, ready for `main`
+## Reforge: merged, released as 0.18.0
 
 All animation is redone for the same character, and 78 scenes become 41 (owner,
-2026-12-22). Decisions, scene list, design, batches and open work: [reforge.md](reforge.md).
+2026-12-22). Decisions, scene list, design and known weak spots: [reforge.md](reforge.md).
 
 - Drawn and merged: every movement of one pet, four ways over the rim of a window, all 41
   scenes, everything the pets do together, two or three ways each. The 37 merged scenes are
@@ -19,16 +19,12 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Known: the ignored ten-minute test still reports one flight of 2.6 s in 1.3 million pictures
   (seed 3, 8 pets, a throw that bounces off heads) and one landing 0.09 px over its limit
   (seed 5).
-- README images are made by the new renderer. The numbers of lines and tests in the README are
-  updated with the release.
-- The working history with prototypes, notes and frame reviews stays on the branch `reforge`; the
-  pull request to `main` carries the same code in four commits, without `reforge-work/`.
-- Next: the owner's yes to the merge, then a release (version, notes, numbers in the README, MSI
-  gate) with a separate "да".
+- The working history with prototypes, notes and frame reviews stays on the branch `reforge`; PR #38
+  brought the same code to `main` without `reforge-work/`.
+- Open: a passenger of a window that is dragged from one monitor to another over a taskbar stays
+  behind; decide whether it should ride along.
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
-
-The permission to merge green PRs does not cover this work.
 
 ## Portfolio batch (done except the open issues)
 
@@ -79,6 +75,8 @@ has no API for it).
 
 ## Releases
 
+- 0.18.0 (2026-12-23, owner's yes): PR #38, all animation redrawn. MSI gate on `main` before the
+  tag. winget still offers nothing: 0.17.1 waits for the CLA there.
 - 0.17.1 (2026-12-22): PR #30 smooth cursor hold and frame-rate independent shake-off,
   PR #32 display report. Tagged only after the MSI gate on `main` passed.
 - 0.17.0 (2026-12-21, tag on 4ef05c1): PR #24 animation seams, PR #26 Climb walks to
