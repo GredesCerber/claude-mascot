@@ -10,43 +10,45 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::{
-    Storage::FileSystem::FILE_SHARE_READ,
-    System::{ApplicationInstallationAndServicing::*, SystemInformation::GetSystemDirectoryW},
+    Storage::FileSystem::FILE_SHARE_READ, System::SystemInformation::GetSystemDirectoryW,
 };
 
 const UPGRADE_CODE: &str = "{E6C58A32-82A8-4D49-9B7C-55F97B948E1A}";
 
-struct MsiHandle(u32);
+use crate::system_libraries::{msi, Msi};
+
+struct MsiHandle(&'static Msi, u32);
 impl Drop for MsiHandle {
     fn drop(&mut self) {
         unsafe {
-            MsiCloseHandle(self.0);
+            (self.0.close)(self.1);
         }
     }
 }
 
-fn query(db: u32, sql: &str) -> Result<Option<String>, String> {
+fn query(db: &MsiHandle, sql: &str) -> Result<Option<String>, String> {
+    let msi = db.0;
     let query = wide(OsStr::new(sql));
     let mut handle = 0;
-    let code = unsafe { MsiDatabaseOpenViewW(db, query.as_ptr(), &mut handle) };
+    let code = unsafe { (msi.open_view)(db.1, query.as_ptr(), &mut handle) };
     if code != 0 {
         return Err(format!("Cannot inspect MSI database ({code})"));
     }
-    let view = MsiHandle(handle);
-    let code = unsafe { MsiViewExecute(view.0, 0) };
+    let view = MsiHandle(msi, handle);
+    let code = unsafe { (msi.execute)(view.1, 0) };
     if code != 0 {
         return Err(format!("Cannot execute MSI metadata query ({code})"));
     }
     let mut record = 0;
-    match unsafe { MsiViewFetch(view.0, &mut record) } {
+    match unsafe { (msi.fetch)(view.1, &mut record) } {
         259 => return Ok(None), // ERROR_NO_MORE_ITEMS
         0 => {}
         code => return Err(format!("Cannot fetch MSI metadata ({code})")),
     }
-    let record = MsiHandle(record);
+    let record = MsiHandle(msi, record);
     let mut buf = [0u16; 4096];
     let mut len = buf.len() as u32;
-    let code = unsafe { MsiRecordGetStringW(record.0, 1, buf.as_mut_ptr(), &mut len) };
+    let code = unsafe { (msi.get_string)(record.1, 1, buf.as_mut_ptr(), &mut len) };
     if code != 0 || len as usize >= buf.len() {
         return Err("Invalid or oversized MSI metadata".into());
     }
@@ -69,14 +71,15 @@ pub(super) fn validate_package(path: &Path, version: &str) -> Result<(), String>
     let mut handle = 0;
     // MSIDBOPEN_READONLY is a null pointer. Never open/execute an installation
     // session just to inspect untrusted downloaded metadata.
-    let code = unsafe { MsiOpenDatabaseW(path.as_ptr(), std::ptr::null(), &mut handle) };
+    let msi = msi()?;
+    let code = unsafe { (msi.open_database)(path.as_ptr(), std::ptr::null(), &mut handle) };
     if code != 0 {
         return Err(format!("Cannot open downloaded MSI database ({code})"));
     }
-    let db = MsiHandle(handle);
+    let db = MsiHandle(msi, handle);
     let property = |key: &str| {
         query(
-            db.0,
+            &db,
             &format!("SELECT `Value` FROM `Property` WHERE `Property`='{key}'"),
         )
     };
@@ -88,11 +91,11 @@ pub(super) fn validate_package(path: &Path, version: &str) -> Result<(), String>
         version,
     )?;
     let folder = query(
-        db.0,
+        &db,
         "SELECT `DefaultDir` FROM `Directory` WHERE `Directory`='INSTALLFOLDER'",
     )?;
     let parent = query(
-        db.0,
+        &db,
         "SELECT `Directory_Parent` FROM `Directory` WHERE `Directory`='INSTALLFOLDER'",
     )?;
     if folder

@@ -331,6 +331,23 @@ impl Settings {
         }
         Ok(value)
     }
+    /// The repository updates come from, if it is not the one of this build.
+    pub fn foreign_update_channel(&self) -> Option<&str> {
+        let own = self
+            .update_repo
+            .eq_ignore_ascii_case(DEFAULT_UPDATE_REPOSITORY);
+        (!own).then_some(self.update_repo.as_str())
+    }
+
+    /// Whether an update installs without a question. Only from the channel
+    /// this build was made for: the settings file alone must not be able to
+    /// name another source and agree to it.
+    pub fn installs_updates_silently(&self, msi: bool) -> bool {
+        msi && self.auto_updates
+            && self.auto_install_updates
+            && self.foreign_update_channel().is_none()
+    }
+
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -688,6 +705,17 @@ mod tests {
             "someone/custom-mascot"
         );
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn another_update_channel_never_installs_without_a_question() {
+        let mut s: super::Settings =
+            serde_json::from_str(r#"{"auto_updates":true,"auto_install_updates":true}"#).unwrap();
+        assert!(s.installs_updates_silently(true));
+        assert!(!s.installs_updates_silently(false));
+        assert_eq!(s.foreign_update_channel(), None);
+        s.update_repo = "someone/custom-mascot".into();
+        assert!(!s.installs_updates_silently(true));
+        assert_eq!(s.foreign_update_channel(), Some("someone/custom-mascot"));
     }
     #[test]
     fn spacing_range_rejects_nonfinite_reversed_and_unbounded_values() {

@@ -82,7 +82,9 @@ with the Start menu shortcut. Launch at startup is off by default.
 **Updates.** The app checks this repository's releases. With the MSI, confirm
 **Update now** once: the app downloads the package, verifies its digest, installs it,
 and restarts. Fully automatic installation is an opt-in setting. The portable edition
-has its own confirmation flow. See [how updates work](rust/docs/updates.md) (in Russian).
+has its own confirmation flow. The digest proves that the file is the one published
+here; the files are not signed. See [how updates work](rust/docs/updates.md) (in
+Russian) and [what was checked](rust/docs/security-review.md).
 
 ## Controls
 
@@ -126,7 +128,7 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.19.0 (2026-12-23).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.20.0 (2026-12-24).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
@@ -135,8 +137,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 9 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI and portable ZIP, 34 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 644 tests, CI on Windows plus a headless Linux simulation |
+| Delivery | Install script that sets up Python | MSI and portable ZIP, 35 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 669 tests, CI on Windows plus a headless Linux simulation |
 
 **Main pieces of work**
 
@@ -157,13 +159,15 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
   is replaced with rollback on failure, MSI upgrades go through Windows Installer and
   keep settings ([updates, in Russian](rust/docs/updates.md), [MSI](rust/docs/msi.md)).
 - **Tests as the safety net.** Regression scenarios for motion, contacts and social
-  scenes, a security review of the updater ([security review](rust/docs/security-review.md)),
+  scenes, an internal security review of the updates by AI agents
+  ([what they found and what remains](rust/docs/security-review.md)),
   and images for this README exported by the renderer itself.
 
 **Timeline.** First Rust build 2026-11-04 · own release and update channel v0.7.1
 on 2026-11-09 · settings and gallery search v0.12.0 on 2026-11-11 · authored timelines
 for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 2026-12-17 ·
-all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23.
+all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
+reviewed updates v0.20.0 on 2026-12-24.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,
