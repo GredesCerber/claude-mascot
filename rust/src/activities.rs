@@ -37,6 +37,57 @@ impl ActivityId {
             3.8
         }
     }
+    /// The scene that took this one in, if it was merged into another.
+    pub fn retired_into(self) -> Option<Self> {
+        MERGED
+            .iter()
+            .find(|(_, absorbed)| absorbed.contains(&self.0))
+            .map(|&(scene, _)| Self(scene))
+    }
+    /// The scene to play when this one is asked for: itself, or the one that
+    /// took it in. Old menu commands and slugs keep working this way.
+    pub fn shown(self) -> Self {
+        self.retired_into().unwrap_or(self)
+    }
+    /// The scene to play for a slug, also for the slug of a merged scene.
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        let spec = CATALOG.iter().find(|spec| spec.slug == slug)?;
+        Some(spec.id.shown())
+    }
+}
+
+/// Scenes that were redrawn, each with the scenes that were merged into it.
+/// The merged ones keep their IDs and slugs, but nothing offers or picks them.
+/// `docs/reforge.md` has the same table with the names.
+const MERGED: &[(u8, &[u8])] = &[
+    (0, &[29, 31]),
+    (2, &[15, 17, 40]),
+    (7, &[32]),
+    (13, &[70]),
+    (20, &[23, 45]),
+    (21, &[24, 47]),
+    (25, &[46, 57]),
+    (27, &[55]),
+    (34, &[9, 51]),
+    (38, &[16, 66, 67]),
+    (42, &[52]),
+    (44, &[77]),
+    (54, &[36, 53]),
+    (60, &[41]),
+    (61, &[5]),
+    (64, &[11, 48]),
+    (68, &[71]),
+    (73, &[3, 69]),
+    (74, &[10, 49, 65]),
+    (75, &[63]),
+    (76, &[4, 14, 35]),
+];
+
+/// The scenes that can be seen and chosen, in the order of the catalog.
+pub fn visible() -> impl Iterator<Item = &'static ActivitySpec> + Clone {
+    CATALOG
+        .iter()
+        .filter(|spec| spec.id.retired_into().is_none())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,6 +157,12 @@ impl ActivitySpec {
     }
     pub fn caption(&self) -> &'static str {
         crate::language::text(self.phrase_en, self.phrase)
+    }
+    /// The scenes that were merged into this one.
+    pub fn absorbed(&self) -> impl Iterator<Item = &'static ActivitySpec> + '_ {
+        CATALOG
+            .iter()
+            .filter(|spec| spec.id.retired_into() == Some(self.id))
     }
 }
 macro_rules! entry {
@@ -935,6 +992,31 @@ mod tests {
         assert!(ActivityId::new(74).is_some());
         assert!(ActivityId::new(77).is_some());
         assert!(ActivityId::new(78).is_none());
+    }
+
+    #[test]
+    fn every_scene_is_either_visible_or_merged_into_a_visible_one() {
+        let shown: Vec<_> = visible().map(|spec| spec.id).collect();
+        assert_eq!(shown.len(), 41);
+        let merged: Vec<_> = MERGED.iter().flat_map(|(_, absorbed)| *absorbed).collect();
+        assert_eq!(merged.len(), 37);
+        for spec in &CATALOG {
+            let times = merged.iter().filter(|&&&id| id == spec.id.0).count();
+            assert_eq!(
+                times,
+                usize::from(!shown.contains(&spec.id)),
+                "{}",
+                spec.slug
+            );
+            assert!(shown.contains(&spec.id.shown()), "{}", spec.slug);
+            assert_eq!(ActivityId::from_slug(spec.slug), Some(spec.id.shown()));
+            assert_eq!(spec.id.retired_into().is_some(), spec.id.shown() != spec.id);
+        }
+        assert_eq!(
+            visible().map(|spec| spec.absorbed().count()).sum::<usize>(),
+            37
+        );
+        assert_eq!(ActivityId::from_slug("no-such-scene"), None);
     }
 
     #[test]

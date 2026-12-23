@@ -444,7 +444,7 @@ fn every_pack_activity_ends_on_its_catalog_duration_and_can_defer_until_landing(
     // Only the requested scenes: none of its own in the gaps between them.
     pet.auto_activities = false;
     pet.state = State::Idle;
-    for spec in claude_mascot::activities::CATALOG {
+    for spec in claude_mascot::activities::visible() {
         pet.state = State::Idle;
         pet.command(claude_mascot::engine::Command::Activity(spec.id), &w);
         assert_eq!(pet.activity, Some(spec.id));

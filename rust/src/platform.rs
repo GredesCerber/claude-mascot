@@ -768,18 +768,15 @@ unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
         check_menu(activities.raw(), id, s.selected_action == id);
     }
     let scenes = MenuGuard::popup()?;
-    for (index, spec) in crate::activities::CATALOG.iter().enumerate() {
-        if crate::activities::CATALOG[..index]
-            .iter()
+    for (index, spec) in crate::activities::visible().enumerate() {
+        if crate::activities::visible()
+            .take(index)
             .any(|previous| previous.group == spec.group)
         {
             continue;
         }
         let group = MenuGuard::popup()?;
-        for scene in crate::activities::CATALOG
-            .iter()
-            .filter(|scene| scene.group == spec.group)
-        {
+        for scene in crate::activities::visible().filter(|scene| scene.group == spec.group) {
             let command = 100 + scene.id.0 as u16;
             if !append_item(group.raw(), command, scene.title(), 0) {
                 return None;
@@ -796,7 +793,7 @@ unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
         &crate::localized_format!(
             "All activities ({})",
             "Все занятия ({})",
-            crate::activities::CATALOG.len()
+            crate::activities::visible().count()
         ),
     ) {
         return None;
@@ -1725,10 +1722,16 @@ mod tests {
             assert_eq!(command_state(menu.raw(), 75) & MF_CHECKED, 0);
             assert_ne!(command_state(menu.raw(), 45) & MF_CHECKED, 0);
             for scene in &crate::activities::CATALOG {
-                assert_eq!(
-                    command_state(menu.raw(), 100 + scene.id.0 as u16) & MF_CHECKED,
-                    0
-                );
+                let command = 100 + scene.id.0 as u16;
+                if scene.id.retired_into().is_some() {
+                    assert!(
+                        find_command(menu.raw(), command).is_none(),
+                        "{}",
+                        scene.slug
+                    );
+                } else {
+                    assert_eq!(command_state(menu.raw(), command) & MF_CHECKED, 0);
+                }
             }
             let selected_scene = build_menu_tree(MenuState {
                 selected_action: 121,

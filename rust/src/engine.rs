@@ -19,7 +19,7 @@ pub use impact_runtime::Knock;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
-use crate::activities::{ActivityId, CATALOG};
+use crate::activities::{self, ActivityId, CATALOG};
 use crate::dialogue::{Dialogue, SpeechEvent};
 use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
@@ -271,7 +271,7 @@ pub struct Pet {
     pub(crate) prior_reaction_windows: Vec<(usize, bool, bool, u64)>,
     pub(crate) current_reaction_windows: Vec<(usize, bool, bool, u64)>,
     pub(crate) reaction_baselined: bool,
-    recent_activities: [Option<ActivityId>; 4],
+    recent_activities: [Option<ActivityId>; 8],
     pub(crate) pending_activity: Option<crate::activities::ActivityId>,
     pub(crate) rng: u64,
     pub(crate) forced_sleep: bool,
@@ -451,7 +451,7 @@ impl Pet {
             prior_reaction_windows: Vec::with_capacity(256),
             current_reaction_windows: Vec::with_capacity(256),
             reaction_baselined: false,
-            recent_activities: [None; 4],
+            recent_activities: [None; 8],
             pending_activity: None,
             rng: id.wrapping_mul(0x9e3779b97f4a7c15).max(1),
             forced_sleep: false,
@@ -1060,6 +1060,7 @@ impl Pet {
             Command::Stretch => self.command_pose(State::Stretch, 2.5, world),
             Command::LookAround => self.command_pose(State::LookAround, 2.0, world),
             Command::Activity(id) => {
+                let id = id.shown();
                 self.chase = false;
                 self.peek_goal = None;
                 self.target = None;
@@ -2676,7 +2677,7 @@ impl Pet {
     fn next_activity(&mut self) -> ActivityId {
         let roll = self.random();
         let previous_group = self.recent_activities[0].map(|id| id.spec().group);
-        let mut available = CATALOG.iter().filter(|spec| {
+        let mut available = activities::visible().filter(|spec| {
             Some(spec.group) != previous_group && !self.recent_activities.contains(&Some(spec.id))
         });
         let index = (roll * available.clone().count() as f64) as usize;
@@ -3932,18 +3933,49 @@ mod responsive_engine_tests {
         let world = World::default();
         let mut pet = Pet::new(8, Skin::Claude, Vec2::new(500., 1040.));
         pet.state = State::Idle;
-        for index in [2, 3, 4, 5, 4] {
+        // 4 is merged into 76, and counts as the scene that was seen.
+        for index in [2, 0, 4, 6, 76] {
             pet.command(Command::Activity(CATALOG[index].id), &world);
         }
         assert_eq!(
-            pet.recent_activities,
-            [4, 5, 3, 2].map(|i| Some(CATALOG[i].id))
+            pet.recent_activities[..5],
+            [Some(76), Some(6), Some(0), Some(2), None].map(|i| i.map(|i: usize| CATALOG[i].id))
         );
+        let mut seen = std::collections::HashSet::new();
         for _ in 0..500 {
             let next = pet.next_activity();
+            assert_eq!(next.retired_into(), None);
+            seen.insert(next);
             assert!(!pet.recent_activities.contains(&Some(next)));
             assert_ne!(next.spec().group, pet.activity.unwrap().spec().group);
             pet.begin_activity(next);
+        }
+        assert_eq!(seen.len(), activities::visible().count());
+    }
+
+    #[test]
+    fn a_merged_scene_plays_the_one_that_took_it_in() {
+        let world = World::default();
+        for spec in &CATALOG {
+            for height in [1040., 500.] {
+                let mut pet = Pet::new(8, Skin::Claude, Vec2::new(500., height));
+                pet.auto_activities = false;
+                pet.state = if height > 1000. {
+                    State::Idle
+                } else {
+                    State::Fall
+                };
+                pet.command(Command::Activity(spec.id), &world);
+                for _ in 0..480 {
+                    if pet.state == State::Activity {
+                        break;
+                    }
+                    pet.update(1. / 240., &world);
+                }
+                assert_eq!(pet.state, State::Activity, "{}", spec.slug);
+                assert_eq!(pet.activity, Some(spec.id.shown()));
+                assert_eq!(pet.state_duration, spec.id.shown().duration());
+            }
         }
     }
 
