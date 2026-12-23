@@ -15,9 +15,10 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -25,7 +26,7 @@ jobs:
       - run: cargo build --locked --release
       - name: Embed executable icon
         run: ./tools/Set-ExecutableIcon.ps1 -InputExe target/release/claude-mascot.exe -IconPath assets/claude-icon.ico
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: claude-mascot-windows-x64
           path: |
@@ -39,14 +40,24 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Toolchain pins agree
         working-directory: .
         run: |
           pinned=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
           echo "rust-toolchain.toml: $pinned"
-          bad=$(grep -rhoE 'uses:[[:space:]]+dtolnay/rust-toolchain@[0-9A-Za-z.]+' .github/workflows | sort -u | grep -v "@$pinned\$" || true)
+          uses=$(grep -rhE '^[[:space:]]*(- )?uses:' .github/workflows)
+          toolchains=$(grep -rhE '^[[:space:]]*toolchain:' .github/workflows | awk '{print $2}')
+          bad=$(echo "$toolchains" | grep -vxF "$pinned" || true)
           if [ -n "$bad" ]; then echo "Workflow pins differ from rust-toolchain.toml: $bad"; exit 1; fi
-      - uses: dtolnay/rust-toolchain@1.100.1
+          if [ "$(echo "$toolchains" | wc -l)" != "$(echo "$uses" | grep -c dtolnay/rust-toolchain)" ]; then
+            echo "Every rust-toolchain step names its toolchain"; exit 1
+          fi
+          # A tag or a branch of an action can move; a commit cannot.
+          bad=$(echo "$uses" | grep -vE '@[0-9a-f]{40}( |$)' || true)
+          if [ -n "$bad" ]; then echo "Pin actions to a full commit: $bad"; exit 1; fi
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
       - run: cargo test --locked
       - run: cargo run --locked -- --headless

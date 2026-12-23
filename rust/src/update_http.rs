@@ -36,7 +36,7 @@ impl Drop for InternetHandle {
     }
 }
 
-pub(crate) fn fetch_latest_json(repo: &str) -> Result<Option<String>, String> {
+pub(crate) fn fetch_latest_json(repo: &str) -> Result<String, String> {
     super::validate_repository(repo)?;
     let path = format!("/repos/{repo}/releases/latest");
     let (status, bytes) = get(
@@ -45,15 +45,17 @@ pub(crate) fn fetch_latest_json(repo: &str) -> Result<Option<String>, String> {
         "application/vnd.github+json",
         MAX_JSON_SIZE,
     )?;
-    if status == 404 {
-        return Ok(None);
+    release_answer(status, bytes)
+}
+
+/// No release at all is not the same as no newer one.
+fn release_answer(status: u32, bytes: Vec<u8>) -> Result<String, String> {
+    match status {
+        200 => {}
+        404 => return Err(super::NO_RELEASE.into()),
+        _ => return Err(format!("GitHub release API returned HTTP {status}")),
     }
-    if status != 200 {
-        return Err(format!("GitHub release API returned HTTP {status}"));
-    }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| "GitHub release metadata was not valid UTF-8".into())
+    String::from_utf8(bytes).map_err(|_| "GitHub release metadata was not valid UTF-8".into())
 }
 
 pub(crate) fn download_and_stage(
@@ -150,11 +152,7 @@ fn validate_download_metadata(repo: &str, release: &ReleaseInfo) -> Result<(), S
 }
 
 fn stage_bytes(bytes: &[u8], kind: AssetKind) -> Result<PathBuf, String> {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("claude-mascot-rust")
-        .join("updates");
+    let base = super::staging_base().ok_or("Cannot locate a folder for the update")?;
     fs::create_dir_all(&base)
         .map_err(|error| format!("Cannot create update staging directory: {error}"))?;
 
@@ -194,6 +192,8 @@ fn stage_bytes(bytes: &[u8], kind: AssetKind) -> Result<PathBuf, String> {
 }
 
 fn get(host: &str, path: &str, accept: &str, max_bytes: u64) -> Result<(u32, Vec<u8>), String> {
+    // Connecting, redirects and headers count too.
+    let started = Instant::now();
     let agent = wide("ClaudeMascotRust updater");
     let host_w = wide(host);
     let path_w = wide(path);
@@ -288,7 +288,6 @@ fn get(host: &str, path: &str, accept: &str, max_bytes: u64) -> Result<(u32, Vec
         ));
     }
 
-    let started = Instant::now();
     let mut body = Vec::new();
     loop {
         if started.elapsed() > REQUEST_DEADLINE {
@@ -359,7 +358,15 @@ fn last_error(api: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::download_path;
+    use super::{download_path, release_answer};
+
+    #[test]
+    fn a_missing_release_is_not_the_latest_version() {
+        assert_eq!(release_answer(200, b"{}".to_vec()).unwrap(), "{}");
+        assert!(release_answer(404, Vec::new()).unwrap_err().contains("404"));
+        assert!(release_answer(503, Vec::new()).is_err());
+        assert!(release_answer(200, vec![0xff]).is_err());
+    }
 
     #[test]
     fn asset_path_matches_github_browser_download_route() {

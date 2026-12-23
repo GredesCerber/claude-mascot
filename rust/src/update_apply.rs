@@ -21,7 +21,9 @@ use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
-    Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH, SYNCHRONIZE},
+    Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, SYNCHRONIZE,
+    },
     System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -104,13 +106,15 @@ pub fn schedule(
         return Err(e);
     }
 
+    let system = msi::system_directory()?;
     let mut command = Command::new(&helper);
     command
         .arg("--apply-update")
         .arg(&plan_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::null())
+        .current_dir(system);
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
@@ -233,6 +237,10 @@ fn apply_inner(plan_path: &Path) -> Result<(), String> {
         plan.executable_sha256.as_deref(),
     )?;
 
+    // Whatever can fail does so before the word is given: after it the old
+    // program quits, and nobody else would start it again.
+    let parent = Parent::open(plan.parent_pid, &target)?;
+    let old_sha256 = hash_file(&target)?;
     let ready_path = stage_dir.join("update-ready");
     let mut ready = OpenOptions::new()
         .write(true)
@@ -243,8 +251,12 @@ fn apply_inner(plan_path: &Path) -> Result<(), String> {
         .write_all(&plan.parent_pid.to_le_bytes())
         .and_then(|_| ready.sync_all())
         .map_err(|e| e.to_string())?;
-    wait_for_parent_exit(plan.parent_pid, &target)?;
-    let old_sha256 = hash_file(&target)?;
+    if let Err(error) = parent.wait_for_exit() {
+        if plan.kind == AssetKind::Msi {
+            msi::note_result(&target, &plan.version, Some(&error));
+        }
+        return Err(error);
+    }
     if plan.kind == AssetKind::Msi {
         return msi::install_and_restart(&plan, &staged, &target, &old_sha256);
     }
@@ -292,6 +304,16 @@ fn validate_update_version(version: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The version whose installation has failed last. It is worth a question
+/// before the pets are sent away for it once more.
+pub fn failed_version(result: Option<&serde_json::Value>) -> Option<&str> {
+    result
+        .filter(|r| r["ok"].as_bool() != Some(true))
+        .and_then(|r| r["version"].as_str())
+        // It runs: Windows has finished the installation at a restart.
+        .filter(|version| *version != env!("CARGO_PKG_VERSION"))
+}
+
 pub fn last_msi_result() -> Option<serde_json::Value> {
     use std::io::Read;
     let exe = std::env::current_exe().ok()?;
@@ -304,76 +326,126 @@ pub fn last_msi_result() -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Copy beside the target, then rename the old and new files without ever
-/// replacing a pre-existing backup or temporary file.
+/// Copy beside the target, keep a copy of the old file, then put the new one in
+/// its place in one step: at no moment is there no program at `target`. Only
+/// if that is refused, as for a file that runs in another session, are the two
+/// renamed one after the other.
 fn replace_transaction(
     staged: &Path,
     target: &Path,
     expected_sha256: &str,
+) -> Result<Replacement, String> {
+    replace_in_steps(staged, target, expected_sha256, &mut || {})
+}
+
+/// `pause` runs between the steps, where a power cut would hit.
+fn replace_in_steps(
+    staged: &Path,
+    target: &Path,
+    expected_sha256: &str,
+    pause: &mut dyn FnMut(),
 ) -> Result<Replacement, String> {
     let parent = target
         .parent()
         .ok_or("Target executable has no parent directory")?;
     let temp = unique_path(parent, "mascot-new", "exe");
     copy_create_new(staged, &temp, MAX_EXECUTABLE_SIZE)?;
+    pause();
     if let Err(error) = verify_staged(&temp, expected_sha256) {
         let _ = fs::remove_file(&temp);
         return Err(format!("Copied update failed verification: {error}"));
     }
 
-    let backup = unique_path(parent, "mascot-backup", "exe");
-    if let Err(e) = move_no_replace(target, &backup) {
+    let mut backup = unique_path(parent, "mascot-backup", "exe");
+    let kept = copy_create_new(target, &backup, MAX_EXECUTABLE_SIZE).and_then(|()| {
+        if hash_file(&backup)? == hash_file(target)? {
+            Ok(())
+        } else {
+            Err("the copy differs".into())
+        }
+    });
+    pause();
+    if let Err(e) = kept {
         let _ = fs::remove_file(&temp);
+        let _ = fs::remove_file(&backup);
         return Err(format!("Cannot preserve current executable: {e}"));
     }
-    if let Err(install_error) = move_no_replace(&temp, target) {
-        let rollback = move_no_replace(&backup, target);
-        let _ = fs::remove_file(&temp);
-        return match rollback {
-            Ok(()) => Err(format!("Cannot install staged executable ({install_error}); previous executable restored")),
-            Err(e) => Err(format!("Cannot install staged executable ({install_error}); automatic rollback failed ({e}); previous executable remains at {}", backup.display())),
-        };
+    if let Err(refused) = move_over(&temp, target) {
+        // Something may still hold the copy, a virus scanner for one: another
+        // name, then.
+        let _ = fs::remove_file(&backup);
+        backup = unique_path(parent, "mascot-backup", "exe");
+        if let Err(error) = swap(&temp, target, &backup, pause) {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("{error} (in one step: {refused})"));
+        }
     }
+    pause();
     Ok(Replacement { backup })
+}
+
+/// A running file can be renamed, but not replaced.
+fn swap(temp: &Path, target: &Path, backup: &Path, pause: &mut dyn FnMut()) -> Result<(), String> {
+    move_no_replace(target, backup)
+        .map_err(|e| format!("Cannot preserve current executable: {e}"))?;
+    pause();
+    let Err(error) = move_no_replace(temp, target) else {
+        return Ok(());
+    };
+    Err(match move_no_replace(backup, target) {
+        Ok(()) => format!("Cannot install staged executable ({error}); previous executable restored"),
+        Err(e) => format!("Cannot install staged executable ({error}); automatic rollback failed ({e}); previous executable remains at {}", backup.display()),
+    })
 }
 
 fn rollback(target: &Path, backup: &Path, installed_sha256: &str) -> Result<(), String> {
     if hash_file(target)? != installed_sha256.to_ascii_lowercase() {
         return Err("target changed after replacement; refusing to remove it".into());
     }
+    if move_over(backup, target).is_ok() {
+        return Ok(());
+    }
     fs::remove_file(target).map_err(|e| format!("Cannot remove failed new executable: {e}"))?;
     move_no_replace(backup, target)
 }
 
-fn wait_for_parent_exit(pid: u32, target: &Path) -> Result<(), String> {
-    if pid == 0 {
-        return Err("Update plan has an invalid parent process ID".into());
-    }
-    let handle = unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        let error = unsafe { GetLastError() };
-        if error == ERROR_INVALID_PARAMETER {
-            return Ok(()); // Parent already exited; the PID no longer exists.
+/// The program that waits for the update to begin. Holding it open also keeps
+/// Windows from giving its number to another one.
+struct Parent(Option<OwnedHandle>);
+
+impl Parent {
+    fn open(pid: u32, target: &Path) -> Result<Self, String> {
+        if pid == 0 {
+            return Err("Update plan has an invalid parent process ID".into());
         }
-        return Err(format!("Cannot inspect update parent process ({error})"));
-    }
-    let _handle = OwnedHandle(handle);
-    let image = process_image(handle)?;
-    if !same_path(&image, target) {
-        return Err("Update parent PID belongs to a different executable".into());
-    }
-    let start = Instant::now();
-    loop {
-        let elapsed = start.elapsed();
-        if elapsed >= WAIT_LIMIT {
-            return Err("Timed out waiting for the old application to exit".into());
+        let handle =
+            unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            let error = unsafe { GetLastError() };
+            if error == ERROR_INVALID_PARAMETER {
+                return Ok(Self(None)); // It has already quit.
+            }
+            return Err(format!("Cannot inspect update parent process ({error})"));
         }
-        let remaining = WAIT_LIMIT - elapsed;
-        let wait_ms = remaining.as_millis().clamp(1, 1000) as u32;
-        match unsafe { WaitForSingleObject(handle, wait_ms) } {
-            WAIT_OBJECT_0 => return Ok(()),
-            WAIT_TIMEOUT => thread::sleep(Duration::from_millis(25)),
-            other => return Err(format!("Waiting for the old application failed ({other})")),
+        let parent = Self(Some(OwnedHandle(handle)));
+        // One that has quit has no image, but stays while others hold it.
+        if unsafe { WaitForSingleObject(handle, 0) } == WAIT_OBJECT_0 {
+            return Ok(parent);
+        }
+        if !same_path(&process_image(handle)?, target) {
+            return Err("Update parent PID belongs to a different executable".into());
+        }
+        Ok(parent)
+    }
+
+    fn wait_for_exit(self) -> Result<(), String> {
+        let Some(OwnedHandle(handle)) = &self.0 else {
+            return Ok(());
+        };
+        match unsafe { WaitForSingleObject(*handle, WAIT_LIMIT.as_millis() as u32) } {
+            WAIT_OBJECT_0 => Ok(()),
+            WAIT_TIMEOUT => Err("Timed out waiting for the old application to exit".into()),
+            other => Err(format!("Waiting for the old application failed ({other})")),
         }
     }
 }
@@ -407,6 +479,10 @@ fn launch(target: &Path, args: &[String]) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // The helper runs from its own folder, which is to be deleted later.
+    if let Some(home) = target.parent() {
+        command.current_dir(msi::installer_argument(home));
+    }
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
@@ -627,20 +703,39 @@ fn write_plan_create_new(path: &Path, plan: &ApplyPlan) -> Result<(), String> {
 }
 
 fn move_no_replace(from: &Path, to: &Path) -> Result<(), String> {
+    move_file(from, to, MOVEFILE_WRITE_THROUGH)
+}
+
+/// Puts `from` in the place of `to`, a file on the same volume, in one step.
+fn move_over(from: &Path, to: &Path) -> Result<(), String> {
+    // Windows replaces no file that is marked read-only.
+    let old = fs::metadata(to).map_err(|e| e.to_string())?.permissions();
+    if old.readonly() {
+        let mut open = old.clone();
+        #[allow(clippy::permissions_set_readonly_false)] // Windows: one attribute.
+        open.set_readonly(false);
+        fs::set_permissions(to, open).map_err(|e| e.to_string())?;
+    }
+    let done = move_file(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if done.is_err() && old.readonly() {
+        let _ = fs::set_permissions(to, old);
+    }
+    done
+}
+
+fn move_file(from: &Path, to: &Path, how: u32) -> Result<(), String> {
     let from_w = wide(from.as_os_str());
     let to_w = wide(to.as_os_str());
     // SAFETY: both nul-terminated UTF-16 buffers remain alive for the call.
-    let ok = unsafe { MoveFileExW(from_w.as_ptr(), to_w.as_ptr(), MOVEFILE_WRITE_THROUGH) };
-    if ok == 0 {
-        Err(format!(
+    if unsafe { MoveFileExW(from_w.as_ptr(), to_w.as_ptr(), how) } == 0 {
+        return Err(format!(
             "{} -> {} failed ({})",
             from.display(),
             to.display(),
             unsafe { GetLastError() }
-        ))
-    } else {
-        Ok(())
+        ));
     }
+    Ok(())
 }
 
 fn wide(value: &OsStr) -> Vec<u16> {
@@ -653,6 +748,19 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn a_failed_version_is_remembered() {
+        let result = |ok: bool| serde_json::json!({"ok": ok, "version": "1.2.3"});
+        assert_eq!(failed_version(Some(&result(false))), Some("1.2.3"));
+        assert_eq!(failed_version(Some(&result(true))), None);
+        assert_eq!(failed_version(None), None);
+        let own = serde_json::json!({"ok": false, "version": env!("CARGO_PKG_VERSION")});
+        assert_eq!(failed_version(Some(&own)), None);
+        // As written by earlier versions, or damaged.
+        let odd = serde_json::json!({"ok": false, "error": "x"});
+        assert_eq!(failed_version(Some(&odd)), None);
+    }
 
     #[test]
     fn helper_refuses_same_old_or_prerelease_versions() {
@@ -722,6 +830,62 @@ mod tests {
     }
 
     #[test]
+    fn a_program_is_in_place_at_every_step() {
+        let f = Fixture::new();
+        let stage = f.file("staged.exe", &minimal_pe());
+        let target = f.file("app.exe", b"old executable");
+        let new = hash_file(&stage).unwrap();
+        let mut steps = 0;
+        let done = replace_in_steps(&stage, &target, &new, &mut || {
+            steps += 1;
+            assert!(target.is_file(), "no program after step {steps}");
+        })
+        .unwrap();
+        assert_eq!(steps, 3);
+        assert_eq!(hash_file(&target).unwrap(), new);
+        assert_eq!(fs::read(done.backup).unwrap(), b"old executable");
+    }
+
+    #[test]
+    fn a_target_in_use_is_left_as_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fixture::new();
+        let stage = f.file("staged.exe", &minimal_pe());
+        let target = f.file("app.exe", b"old executable");
+        let new = hash_file(&stage).unwrap();
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&target)
+            .unwrap();
+        assert!(replace_transaction(&stage, &target, &new).is_err());
+        drop(held);
+        assert_eq!(fs::read(&target).unwrap(), b"old executable");
+        // Neither the new file nor the spare copy stays behind.
+        assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_program_that_still_runs_elsewhere_can_be_replaced() {
+        let f = Fixture::new();
+        let stage = f.file("staged.exe", &minimal_pe());
+        let target = f.0.join("app.exe");
+        fs::copy(msi::system_directory().unwrap().join("PING.EXE"), &target).unwrap();
+        let old = hash_file(&target).unwrap();
+        let mut other = Command::new(&target)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let new = hash_file(&stage).unwrap();
+        let done = replace_transaction(&stage, &target, &new);
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert_eq!(hash_file(&target).unwrap(), new);
+        assert_eq!(hash_file(&done.unwrap().backup).unwrap(), old);
+    }
+
+    #[test]
     fn rename_never_overwrites_existing_destination() {
         let f = Fixture::new();
         let source = f.file("source.bin", b"new");
@@ -729,6 +893,33 @@ mod tests {
         assert!(move_no_replace(&source, &destination).is_err());
         assert_eq!(fs::read(&destination).unwrap(), b"user data");
         assert_eq!(fs::read(&source).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_read_only_program_can_be_replaced() {
+        let f = Fixture::new();
+        let stage = f.file("staged.exe", &minimal_pe());
+        let target = f.file("app.exe", b"old executable");
+        let mut mode = fs::metadata(&target).unwrap().permissions();
+        mode.set_readonly(true);
+        fs::set_permissions(&target, mode).unwrap();
+        let new = hash_file(&stage).unwrap();
+        replace_transaction(&stage, &target, &new).unwrap();
+        assert_eq!(hash_file(&target).unwrap(), new);
+    }
+
+    #[test]
+    fn a_parent_that_has_quit_is_no_obstacle() {
+        let f = Fixture::new();
+        let target = f.file("app.exe", b"old executable");
+        // The child stays known to Windows for as long as it is held here.
+        let mut quit = Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        quit.wait().unwrap();
+        let parent = Parent::open(quit.id(), &target).unwrap();
+        parent.wait_for_exit().unwrap();
+        // One that runs has to be the program that is to be replaced.
+        assert!(Parent::open(std::process::id(), &target).is_err());
+        assert!(Parent::open(std::process::id(), &std::env::current_exe().unwrap()).is_ok());
     }
 
     #[test]

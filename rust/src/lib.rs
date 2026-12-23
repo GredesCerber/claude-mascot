@@ -41,6 +41,8 @@ pub mod typing;
 pub mod update;
 #[cfg(windows)]
 pub mod update_apply;
+#[cfg(windows)]
+pub mod update_cleanup;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec2 {
