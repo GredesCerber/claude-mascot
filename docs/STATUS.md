@@ -12,12 +12,17 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
   hidden (`MERGED` in `activities.rs`; their slugs still work) and the old drawing is gone.
 - The owner accepted the climbs, sitting and sleeping on 2026-12-23. He has the GIFs of all the
   rest since that morning and has not answered yet.
-- Checked by frame reviews of all 41 scenes and all games; faults that anybody would see are
-  fixed. Not done: somebody watching the running app for a while.
-- In work: leftovers of the code review and a long random run of the engine
-  (`reforge-last-check`).
-- Next: README images from the new renderer (`settings-gallery.png` still says 78 of 78), then the
-  owner decides about `main`.
+- Checked: frame reviews of all 41 scenes and all games; the code review is worked off; a long
+  random run of the engine (`rig/soak.rs`: 1, 3 and 8 pets, 10 minutes each, windows that come
+  and go, throws) found six real faults, all fixed. CI on a2a1094: 1076 tests on Windows and
+  Linux, none failed. The app runs, opens a scene by the slug of a merged one, and is not
+  slower than 0.17.1 with 8 pets.
+- Known: the ignored ten-minute test still reports one flight of 2.6 s in 1.3 million pictures
+  (seed 3, 8 pets, a throw that bounces off heads) and one landing 0.09 px over its limit
+  (seed 5).
+- README images are made by the new renderer. The numbers of lines and tests in the README are
+  updated with the release.
+- Next: the owner tries the app and decides about `main`.
 - `reforge-work/` holds prototypes, notes and GIFs (26 MB). Remove it and squash the merge
   before anything goes to `main`, so that they stay out of its history.
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
