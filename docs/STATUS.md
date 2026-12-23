@@ -26,6 +26,13 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## In work: new controls (owner, 2026-12-23)
+
+Branch `feat/menu`: a short right-click menu with "Do not disturb" for a time, a settings window with
+five sections instead of eight, pets that keep clear of the place where the user types. The owner
+approved the mockups. After that: pets that play with parts of other windows (sit on them, bring
+props of their own); they never click or move anything in other programs.
+
 ## Portfolio batch (done except the open issues)
 
 Portfolio push until 2026-12-25 (owner, 2026-12-22): move the open issues as far as
@@ -75,6 +82,7 @@ has no API for it).
 
 ## Releases
 
+- 0.18.1 (2026-12-23, owner's yes): PR #40, a shaken cursor lets go of the pet again.
 - 0.18.0 (2026-12-23, owner's yes): PR #38, all animation redrawn. MSI gate on `main` before the
   tag. winget still offers nothing: 0.17.1 waits for the CLA there.
 - 0.17.1 (2026-12-22): PR #30 smooth cursor hold and frame-rate independent shake-off,
