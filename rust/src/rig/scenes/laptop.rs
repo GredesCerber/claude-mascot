@@ -51,8 +51,8 @@ const ACT: Tracks = Tracks {
             (0.95, -5.25, Both), (1.3, -6.0, Both), (3.02, -6.0, Both), (3.1, 20.25, Out),
             (3.38, 17.25, Both), (3.45, 2.25, Both), (3.72, 24.75, Out), (3.82, -3.75, In),
             (4.0, -0.75, Both), (4.24, -3.75, Both), (5.25, -3.75, Both), (5.7, 21.75, Over),
-            (5.94, 21.75, Both), (6.06, 0.75, Both), (6.12, 6.75, Both), (6.2, 0.75, Both),
-            (6.27, 6.75, Both), (6.38, 0.75, In), (6.48, -14.25, In), (6.58, -17.25, Both),
+            (5.94, 21.75, Both), (6.06, -8.0, Both), (6.12, -3.0, Both), (6.2, -8.0, Both),
+            (6.27, -3.0, Both), (6.38, -8.0, In), (6.48, -14.25, In), (6.58, -17.25, Both),
             (6.76, 0.75, Out), (6.92, -3.75, Both), (7.15, 0.0, Both)],
     ],
     over: [
@@ -93,7 +93,7 @@ const ACT: Tracks = Tracks {
     ..Tracks::REST
 };
 #[rustfmt::skip]
-const DRAWN: &[Key] = &[(0.36, 0.0, Both), (0.62, 1.0, Out), (6.78, 1.0, Both), (6.94, 0.0, In)];
+const DRAWN: &[Key] = &[(0.36, 0.0, Both), (0.6, 1.0, Both), (6.78, 1.0, Both), (6.94, 0.0, In)];
 #[rustfmt::skip]
 const DOWN: &[Key] = &[(0.62, 0.0, Both), (0.8, 1.0, In), (6.56, 1.0, Both), (6.76, 0.0, Both)];
 #[rustfmt::skip]
@@ -160,7 +160,7 @@ fn place(stage: &Stage<'_, '_>) -> Vec2 {
     let t = stage.t;
     let (out, down) = (sample(t, DRAWN), sample(t, DOWN));
     let hand = stage.palm(1);
-    let x = 146.0 + (hand.x + 22.0 - 146.0) * out;
+    let x = CENTER + (hand.x + 33.0 - CENTER) * out;
     let y = 196.0 + (hand.y + 3.0 - 196.0) * out;
     let jumps = 5.0 * bump(t, FAIL, 3.2)
         + 13.0 * bump(t, 3.8, 4.0)
@@ -176,8 +176,11 @@ fn laptop(stage: &mut Stage<'_, '_>) {
     let (x, y) = (f64::from(px(at.x)), f64::from(px(at.y)));
     let lid = px(12.0 * sample(t, LID)) * 2;
     let b = &mut *stage.brush;
-    b.bar(x - 34.0, y - 6.0, 68, 4, CASE_LIGHT);
-    b.bar(x - 32.0, y - 2.0, 64, 2, CASE_DARK);
+    // Shut it is no wider than the back that hides it.
+    let more = f64::from(px(4.0 * part(sample(t, LID), 0.0, 0.5)));
+    let w = 60 + 2 * px(more);
+    b.bar(x - 30.0 - more, y - 6.0, w, 4, CASE_LIGHT);
+    b.bar(x - 28.0 - more, y - 2.0, w - 4, 2, CASE_DARK);
     if lid <= 4 {
         b.bar(x - 30.0, y - 10.0, 60, 4, CASE);
         b.bar(x - 30.0, y - 10.0, 60, 2, CASE_LIGHT);
@@ -213,14 +216,14 @@ fn laptop(stage: &mut Stage<'_, '_>) {
 }
 
 fn behind(stage: &mut Stage<'_, '_>) {
-    if (0.36..0.52).contains(&stage.t) || (6.86..6.94).contains(&stage.t) {
+    if (0.36..0.6).contains(&stage.t) || (6.79..6.94).contains(&stage.t) {
         laptop(stage);
     }
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    if (0.52..=6.86).contains(&t) {
+    if (0.6..6.79).contains(&t) {
         laptop(stage);
     }
     if (0.4..0.8).contains(&t) || (5.95..6.94).contains(&t) {
@@ -233,6 +236,7 @@ fn front(stage: &mut Stage<'_, '_>) {
             let x = at.x + side * (10.0 + 62.0 * far * u);
             let y = at.y - 40.0 - 180.0 * far * u * (1.0 - u) + 45.0 * u * u;
             if y < FLOOR - 6.0 {
+                b.bar(x - 1.0, y - 1.0, 8, 8, CASE_DARK);
                 b.bar(x, y, 6, 6, [CASE_LIGHT, 0xE9EDF3, CASE][i % 3]);
                 b.bar(x, y + 4.0, 6, 2, CASE_DARK);
             }
