@@ -452,3 +452,28 @@ fn a_sleeper_moves_over_if_there_is_no_other_way() {
         assert!(gap >= 74.5, "{dx}: {gap:.1} apart");
     }
 }
+
+/// A pet that drops into the gap between a friend and another one at the wall
+/// is not held up there, pushed from one to the other for ever.
+#[test]
+fn nobody_stays_wedged_between_two_heads() {
+    for gap in [80.0, 100.0, 124.0, 140.0] {
+        for sizes in [[1.0, 1.25, 1.0], [1.0, 1.0, 1.5], [1.5, 1.0, 0.75]] {
+            for dx in [0.2, 0.5, 0.8] {
+                let mut scene = Scene::new(&sizes, 600.0, None);
+                let wall = 1920.0 - 24.0 * sizes[1];
+                scene.pets[1].pos.x = wall;
+                scene.pets[0].pos.x = wall - gap;
+                scene.pets[2].pos = Vec2::new(wall - gap * (1.0 - dx), 800.0);
+                scene.pets[2].state = State::Fall;
+                for _ in 0..(5.0 / STEP) as usize {
+                    scene.step();
+                }
+                for p in &scene.pets {
+                    let at = (p.id, p.state, p.pos.x.round(), p.pos.y.round());
+                    assert!(scene.stands(p), "{gap} {sizes:?} {dx}: {at:?}");
+                }
+            }
+        }
+    }
+}
