@@ -8,6 +8,7 @@ use crate::rig::draw::{self, hand, Body, RIM};
 use crate::rig::{Pins, Pose, TOES};
 use crate::Vec2;
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 /// A readable sign: the box it may fill and its colors.
 type Sign = ([i32; 4], Vec<u32>);
@@ -170,6 +171,7 @@ fn scenes_never_jump() {
 /// all four does not slide: whoever wants to be elsewhere takes a step.
 #[test]
 fn scenes_walk_on_four_feet() {
+    let mut faults = Vec::new();
     for scene in SCENES {
         let mut stood: Option<f64> = None;
         for t in moments(scene) {
@@ -182,7 +184,9 @@ fn scenes_walk_on_four_feet() {
             for pair in [0, 2] {
                 let gap = at[pair + 1] - at[pair];
                 // A foot is 5 px wide.
-                assert!(gap > 5.5, "{} at {t:.3}: a pair {gap:.1}", slug(scene));
+                if gap <= 5.5 {
+                    faults.push(format!("{} at {t:.3}: a pair {gap:.1}", slug(scene)));
+                }
             }
             if pose.feet.iter().any(|foot| foot.y > 0.3) {
                 stood = None;
@@ -191,13 +195,88 @@ fn scenes_walk_on_four_feet() {
             // A wider stance moves the feet apart, not the middle of them.
             let middle = at.iter().sum::<f64>() / 4.0;
             let slid = middle - *stood.get_or_insert(middle);
-            assert!(
-                slid.abs() < 1.5,
-                "{} at {t:.3}: slid {slid:.1}",
-                slug(scene)
-            );
+            if slid.abs() >= 1.5 {
+                faults.push(format!("{} at {t:.3}: slid {slid:.1}", slug(scene)));
+                stood = Some(middle);
+            }
         }
     }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// What may be there or gone at once: dust, smoke, rays, sparks and flashes.
+const EFFECTS: [u32; 14] = [
+    0xB9AE9E, 0x9C9184, 0x8A5C3C, 0x6F4A30, 0xB4BAC6, 0x969DAC, 0xCDD2DB, 0xC9CED8, 0xF6B23C,
+    0xF2BC4B, 0xFFE07A, 0xFFF6CF, 0xF2A93B, 0xF9A03A,
+];
+/// The same in colors of their own: which scene, and when.
+const AT_ONCE: [(usize, f64); 15] = [
+    // Lit.
+    (38, 2.13),
+    (38, 4.23),
+    // The popper, a burst of notes, the closed window, the bang of the wand.
+    (76, 1.97),
+    (76, 2.08),
+    (39, 5.02),
+    (64, 5.2),
+    (2, 3.35),
+    // Two blocks thrown over the shoulder.
+    (21, 1.23),
+    (21, 1.48),
+    // The camera looks this way, and that way.
+    (62, 3.47),
+    (62, 4.07),
+    // The ninja goes and comes in its smoke.
+    (62, 3.93),
+    (62, 4.30),
+    (62, 5.98),
+    // A snowball breaks on the shield.
+    (6, 1.30),
+];
+
+/// A prop comes and goes by a motion: past the edge of the canvas, from behind
+/// the pet, growing or shrinking. No color covers much of the bare ground in
+/// one picture and is missing in the next.
+#[test]
+fn no_prop_comes_or_goes_at_once() {
+    let palette = crate::palette::Palette::from_rgb(DEFAULT_BODY_COLOR);
+    let pet = [
+        palette.body,
+        palette.shadow,
+        palette.highlight,
+        palette.eyes,
+    ];
+    let mut faults = Vec::new();
+    for scene in SCENES {
+        let mut last: Option<Vec<u32>> = None;
+        for t in moments(scene) {
+            let now = picture(scene, t, 1.0).0.pixels;
+            let Some(before) = last.replace(now.clone()) else {
+                continue;
+            };
+            for (seen, other, what) in [(&before, &now, "gone"), (&now, &before, "there")] {
+                let kept: HashSet<u32> = other.iter().copied().collect();
+                let mut lost = HashMap::new();
+                for (i, &v) in seen.iter().enumerate() {
+                    let (x, y) = (i % WIDTH, i / WIDTH);
+                    let inside = (24..WIDTH - 24).contains(&x) && (44..200).contains(&y);
+                    let prop = v >> 24 == 0xFF
+                        && !pet.contains(&v)
+                        && !EFFECTS.contains(&(v & 0xFF_FFFF))
+                        && !kept.contains(&v);
+                    if inside && prop && other[i] >> 24 == 0 {
+                        *lost.entry(v).or_insert(0) += 1;
+                    }
+                }
+                let area: usize = lost.values().sum();
+                let known = |&(id, at): &(usize, f64)| id == scene.id && (t - at).abs() < 0.03;
+                if area >= 150 && !AT_ONCE.iter().any(known) {
+                    faults.push(format!("{} at {t:.3}: {area} px {what}", slug(scene)));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
 }
 
 #[test]
