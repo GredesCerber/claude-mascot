@@ -4,7 +4,7 @@ use super::doll::Doll;
 use super::paint::{life, pop, ALARM};
 use super::{Scene, Stage};
 use crate::rig::draw::{px, Brush};
-use crate::rig::keys::{sample, Ease, Key};
+use crate::rig::keys::{part, sample, Ease, Key};
 use crate::rig::Pose;
 use crate::Vec2;
 
@@ -72,7 +72,7 @@ const ACT: Tracks = Tracks {
 #[rustfmt::skip]
 const SHEET: &[Key] = &[(0.12, -190.0, Both), (0.42, 0.0, In)];
 #[rustfmt::skip]
-const HOLES: &[Key] = &[(0.42, -20.0, Both), (1.12, -20.0, Both), (1.24, -12.0, Out),
+const HOLES: &[Key] = &[(0.42, -14.0, Both), (1.12, -14.0, Both), (1.24, -12.0, Out),
     (1.32, -14.0, Both), (1.46, 0.0, Over)];
 #[rustfmt::skip]
 const OFF: &[Key] = &[(3.3, 0.0, Both), (3.6, 92.0, Out), (3.9, 84.0, Both), (4.5, 0.0, Both),
@@ -222,7 +222,7 @@ fn mirror(stage: &mut Stage<'_, '_>) {
     // The closer it stands, the further the double comes into the glass.
     let head = stage.head();
     let far = ((144.0 - head.x) / 14.0).clamp(0.0, 4.0);
-    if !(0.6..6.1).contains(&t) || far > 3.2 {
+    if t < 0.6 || far > 3.2 {
         return;
     }
     let double = MIRROR + 29.0 * far;
@@ -254,7 +254,7 @@ fn mirror(stage: &mut Stage<'_, '_>) {
         palette.highlight,
         palette.eyes,
     ];
-    let at = Vec2::new(double, FLOOR - 30.0 * sq - up);
+    let at = Vec2::new(double, foot - 30.0 * sq - up);
     stage.brush.figure(at.x, at.y, 60.0, 0.0, |u, v| {
         let (x, y) = (at.x + u, at.y - v);
         let inside = x > clip.0 && x < clip.1 && y < clip.2 && y > clip.2 - 94.0;
@@ -273,17 +273,10 @@ fn empty(b: &mut Brush<'_>, t: f64) {
     let foot = FLOOR - off;
     for i in (-38..38).step_by(2) {
         let v = f64::from(i).abs() / 38.0;
-        let flutter = if off > 4.0 {
-            3.0 * (f64::from(i) * 0.4 + t * 9.0).sin() - 3.0
-        } else {
-            0.0
-        };
+        let wave = (f64::from(i) * 0.4 + t * 9.0).sin();
+        let flutter = 3.0 * (wave - 1.0) * part(off, 0.0, 30.0);
         let hem = (foot + flutter).round();
-        let crumple = if full < 0.4 {
-            3.0 * (f64::from(i) * 0.3).sin()
-        } else {
-            0.0
-        };
+        let crumple = 3.0 * (f64::from(i) * 0.3).sin() * part(-full, -0.6, -0.2);
         let top = (hem - high * (1.0 - v.powi(3)) - 3.0 - crumple).round();
         let x = x + f64::from(i) * (1.0 + 0.25 * (1.0 - full));
         let long = px(hem - top);
@@ -293,16 +286,17 @@ fn empty(b: &mut Brush<'_>, t: f64) {
             b.bar(x, top, 4, 2, CLOTH[2]);
         }
     }
-    if full > 0.5 && t < 5.0 {
+    let hole = 6.0 * full * part(full, 0.2, 0.6);
+    if hole > 1.0 && t < 5.0 {
         for side in [-15.0, 15.0] {
-            b.disc(x + side, foot - high * 0.62, 6.0 * full, DARK);
+            b.disc(x + side, foot - high * 0.62, hole, DARK);
         }
     }
 }
 
 fn behind(stage: &mut Stage<'_, '_>) {
     mirror(stage);
-    if stage.t >= 4.5 {
+    if stage.t >= 3.9 {
         empty(stage.brush, stage.t);
     }
 }
@@ -330,7 +324,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         Sheet::worn(stage, head.x, 1.0).draw(stage.brush, everywhere);
     }
     let b = &mut *stage.brush;
-    if t < 4.5 {
+    if t < 3.9 {
         empty(b, t);
     }
     b.kick(MIRROR, FLOOR, (t - 0.4) / 0.35, 42.0, 6);
