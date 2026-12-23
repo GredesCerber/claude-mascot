@@ -60,10 +60,10 @@ simulation; otherwise the export fails.
 ## Activity GIFs
 
 `claude-flag.gif`, `claude-confetti.gif` and `claude-workout.gif` were assembled from
-frames that the `activity_frames` example exports (12 pose frames per second), cropped
+frames that the `activity_frames` example exports (`--fps 20`), cropped
 to the visible bounds and enlarged with nearest-neighbor scaling. Scenes:
-`pixel-flag-waver`, `pixel-confetti-stomp`, `pixel-dumbbell-workout`.
+`pixel-flag-waver`, `pixel-confetti-stomp`, `lifting-heavy-barbell`.
 
 ```powershell
-cargo run --manifest-path rust/Cargo.toml --example activity_frames -- target/frames pixel-flag-waver
+cargo run --manifest-path rust/Cargo.toml --example activity_frames -- target/frames --fps 20 pixel-flag-waver
 ```
