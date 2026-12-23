@@ -174,3 +174,111 @@ fn shake_off_speed_does_not_depend_on_pointer_sampling_rate() {
         "throw speed depends on sampling: {speeds:?}"
     );
 }
+
+/// A hand does not shake along a line: it draws narrow loops, a little tilted,
+/// never twice the same. `None` if the pet still hangs after three seconds.
+fn shaken_by_hand(hertz: f64, reach: f64, round: f64, tilt: f64, fps: usize) -> Option<f64> {
+    let (mut pet, mut world) = grounded();
+    world.cursor = Vec2::new(900.0, 500.0);
+    pet.chase = true;
+    pet.initialized = true;
+    pet.pos = Vec2::new(900.0, 570.0);
+    assert!(pet.try_catch_cursor(&world));
+    for step in 1..=240 * 3 {
+        let t = step as f64 / 240.0;
+        if step % (240 / fps) == 0 {
+            let phase = t * hertz * std::f64::consts::TAU;
+            let along = reach * (1.0 + 0.15 * (t * 2.3).sin()) * phase.sin();
+            let across = reach * round * phase.cos() + 6.0 * (t * 17.0).sin();
+            world.cursor = Vec2::new(
+                900.0 + along * tilt.cos() - across * tilt.sin(),
+                500.0 + along * tilt.sin() + across * tilt.cos(),
+            );
+        }
+        pet.update(1.0 / 240.0, &world);
+        if pet.state == State::Thrown {
+            return Some(t);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_hand_shakes_a_pet_off_the_pointer() {
+    let mut stuck = Vec::new();
+    for fps in [60, 120, 240] {
+        for hertz in [2.0, 3.0, 4.5, 6.0] {
+            for reach in [35.0, 80.0, 200.0] {
+                for round in [0.0, 0.2, 0.4] {
+                    for tilt in [0.0, 0.5, 1.4] {
+                        let off = shaken_by_hand(hertz, reach, round, tilt, fps);
+                        if off.is_none_or(|t| t > 2.0) {
+                            stuck.push(format!(
+                                "{fps} fps, {hertz} Hz, {reach} px, round {round}, tilt {tilt}: {off:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "{} of 324: {stuck:#?}", stuck.len());
+}
+
+/// What people do with the mouse all day must not throw a pet that hangs on it.
+#[test]
+fn everyday_mouse_moves_do_not_shake_a_pet_off() {
+    let tau = std::f64::consts::TAU;
+    type Way = Box<dyn Fn(f64) -> Vec2>;
+    let ways: [(&str, Way); 6] = [
+        ("still", Box::new(|_| Vec2::default())),
+        // A trembling hand.
+        (
+            "tremble",
+            Box::new(move |t| Vec2::new(9.0 * (t * 8.0 * tau).sin(), 7.0 * (t * 7.0 * tau).cos())),
+        ),
+        // To a target, a stop, to the next one.
+        (
+            "targets",
+            Box::new(|t| {
+                let places = [(0.0, 0.0), (400.0, 120.0), (90.0, 260.0), (520.0, 40.0)];
+                let (a, b) = (places[t as usize % 4], places[(t as usize + 1) % 4]);
+                let u = ((t.fract() - 0.4) / 0.5).clamp(0.0, 1.0);
+                let u = u * u * (3.0 - 2.0 * u);
+                Vec2::new(a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
+            }),
+        ),
+        // Reading along lines, there and back.
+        (
+            "lines",
+            Box::new(move |t| Vec2::new(250.0 * (t * 0.9 * tau).sin(), 20.0 * t)),
+        ),
+        // Slow circles around something.
+        (
+            "circles",
+            Box::new(move |t| {
+                Vec2::new(120.0 * (t * 1.0 * tau).cos(), 120.0 * (t * 1.0 * tau).sin())
+            }),
+        ),
+        // One long move with small stops.
+        (
+            "long",
+            Box::new(|t| Vec2::new(160.0 * t + 14.0 * (t * 20.0).sin(), 30.0 * t)),
+        ),
+    ];
+    for (name, way) in &ways {
+        let (mut pet, mut world) = grounded();
+        let start = way(0.0);
+        world.cursor = Vec2::new(700.0, 400.0);
+        pet.chase = true;
+        pet.initialized = true;
+        pet.pos = Vec2::new(700.0, 470.0);
+        assert!(pet.try_catch_cursor(&world));
+        for step in 1..=240 * 6 {
+            let at = way(step as f64 / 240.0);
+            world.cursor = Vec2::new(700.0 + at.x - start.x, 400.0 + at.y - start.y);
+            pet.update(1.0 / 240.0, &world);
+            assert_eq!(pet.state, State::Hold, "{name} at step {step}");
+        }
+    }
+}

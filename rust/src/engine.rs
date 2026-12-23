@@ -53,7 +53,11 @@ const WALK_SPEED: f64 = 55.0;
 const RUN_SPEED: f64 = 150.0;
 const IDLE_SLEEP: f64 = 60.0;
 const SHAKE_WINDOW: f64 = 1.5;
-const SHAKE_HITS: usize = 7;
+/// Turns of the pointer within that time that let go of it: a hand shakes at
+/// two to six strokes there and back a second.
+const SHAKE_HITS: usize = 5;
+/// Shorter strokes are the trembling of a hand.
+const SHAKE_STROKE: f64 = 35.0;
 /// A shake-off throws with the pointer's speed over this window, so the
 /// throw does not depend on the frame rate or on how often Windows reports
 /// pointer motion.
@@ -285,7 +289,7 @@ pub struct Pet {
     window_motion_sample: Option<WindowMotionSample>,
     ui_surface: Option<crate::UiSurface>,
     pub(crate) surface_id: Option<usize>,
-    pub(crate) shake_samples: VecDeque<(f64, Vec2)>,
+    pub(crate) shake: Shake,
     hold_trail: VecDeque<(f64, Vec2)>,
     pub(crate) hold_offset: Option<Vec2>,
     cursor_air_aim: Option<Vec2>,
@@ -461,7 +465,7 @@ impl Pet {
             window_motion_sample: None,
             ui_surface: None,
             surface_id: None,
-            shake_samples: VecDeque::new(),
+            shake: Shake::default(),
             hold_trail: VecDeque::new(),
             hold_offset: None,
             cursor_air_aim: None,
@@ -623,7 +627,6 @@ impl Pet {
             self.recover(world);
             return;
         }
-        self.prune_shake();
         self.update_floor_motion(dt, world);
 
         if (self.social.is_some() || self.social_motion.is_some())
@@ -2593,13 +2596,6 @@ impl Pet {
             return;
         }
         let delta = Vec2::new(cursor.x - self.last_cursor.x, cursor.y - self.last_cursor.y);
-        let movement = self
-            .shake_samples
-            .back()
-            .map_or(0.0, |(_, p)| distance(cursor, *p));
-        if movement > 35.0 {
-            self.shake_samples.push_back((self.time, cursor));
-        }
         self.last_cursor = cursor;
         // Record when the pointer moved, not every step: between host
         // samples the pointer only looks still.
@@ -2613,9 +2609,7 @@ impl Pet {
         {
             self.hold_trail.pop_front();
         }
-        self.prune_shake();
-        let oscillations = direction_reversals(&self.shake_samples);
-        if oscillations >= SHAKE_HITS {
+        if self.shake.follow(self.time, cursor) >= SHAKE_HITS {
             self.surface = None;
             self.cancel_auto_pursuit();
             let (delta, elapsed) = match self.hold_trail.front() {
@@ -2629,7 +2623,7 @@ impl Pet {
                 (delta.x / elapsed).clamp(-1800.0, 1800.0),
                 (delta.y / elapsed).clamp(-1800.0, 1800.0),
             );
-            self.shake_samples.clear();
+            self.shake = Shake::default();
             self.hold_trail.clear();
             self.grab_cooldown = 1.0;
             self.set_state(State::Thrown, 0.0);
@@ -3766,15 +3760,6 @@ impl Pet {
     fn random_chance(&mut self, chance: f64) -> bool {
         self.random() < chance.clamp(0.0, 1.0)
     }
-    fn prune_shake(&mut self) {
-        while self
-            .shake_samples
-            .front()
-            .is_some_and(|(t, _)| self.time - *t > SHAKE_WINDOW)
-        {
-            self.shake_samples.pop_front();
-        }
-    }
     fn recover(&mut self, world: &World) {
         self.pos = if valid_vec(world.cursor) {
             world.cursor
@@ -3899,8 +3884,7 @@ impl Pet {
         self.surface_prev = None;
         self.ui_surface = None;
         self.vel = Vec2::default();
-        self.shake_samples.clear();
-        self.shake_samples.push_back((self.time, world.cursor));
+        self.shake = Shake::from(world.cursor);
         self.hold_trail.clear();
         self.hold_trail.push_back((self.time, world.cursor));
         self.last_cursor = world.cursor;
@@ -3976,22 +3960,48 @@ pub(crate) fn covered(world: &World, p: Vec2, index: usize) -> bool {
         .skip(index + 1)
         .any(|w| valid_rect(w.rect) && w.rect.contains(p))
 }
-fn direction_reversals(samples: &VecDeque<(f64, Vec2)>) -> usize {
-    let mut last: Option<Vec2> = None;
-    let mut reversals = 0;
-    for (a, b) in samples.iter().zip(samples.iter().skip(1)) {
-        let delta = Vec2::new(b.1.x - a.1.x, b.1.y - a.1.y);
-        let length = delta.x.hypot(delta.y);
-        if length < 10.0 {
-            continue;
+/// Strokes of a pointer that is shaken. A hand turns round in a loop, so the
+/// angle between two samples says nothing; what counts is how far the pointer
+/// has come back from the end of its last stroke.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shake {
+    /// Where the present stroke began, and its farthest point so far.
+    from: Vec2,
+    far: Vec2,
+    /// When the pointer turned round.
+    turns: VecDeque<f64>,
+}
+
+impl Shake {
+    fn from(cursor: Vec2) -> Self {
+        Self {
+            from: cursor,
+            far: cursor,
+            turns: VecDeque::new(),
         }
-        let direction = Vec2::new(delta.x / length, delta.y / length);
-        if last.is_some_and(|p| p.x * direction.x + p.y * direction.y < -0.3) {
-            reversals += 1;
-        }
-        last = Some(direction);
     }
-    reversals
+
+    /// Takes the next place of the pointer; returns its turns of late.
+    fn follow(&mut self, now: f64, cursor: Vec2) -> usize {
+        if distance(cursor, self.from) > distance(self.far, self.from) {
+            self.far = cursor;
+        }
+        let stroke = Vec2::new(self.far.x - self.from.x, self.far.y - self.from.y);
+        let length = stroke.x.hypot(stroke.y);
+        if length >= SHAKE_STROKE {
+            let back =
+                ((self.far.x - cursor.x) * stroke.x + (self.far.y - cursor.y) * stroke.y) / length;
+            // More for a long stroke: a stop on the way is no turn.
+            if back > 0.5 * SHAKE_STROKE + 0.1 * length {
+                self.turns.push_back(now);
+                (self.from, self.far) = (self.far, cursor);
+            }
+        }
+        while self.turns.front().is_some_and(|t| now - t > SHAKE_WINDOW) {
+            self.turns.pop_front();
+        }
+        self.turns.len()
+    }
 }
 
 #[cfg(test)]
