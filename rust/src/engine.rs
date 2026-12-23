@@ -1006,8 +1006,11 @@ impl Pet {
                         world.work_areas.iter().any(across)
                     };
                     let other = ManualClimb { side: -dir, ..goal };
-                    if !seen(goal) && seen(other) {
+                    if !w.is_desktop_icon && !seen(goal) {
                         // The near side is off the screen.
+                        if !seen(other) {
+                            return;
+                        }
                         goal = other;
                     }
                     let dx = goal.grip(self.display_scale) - self.pos.x;
@@ -2358,10 +2361,23 @@ impl Pet {
             self.set_state(State::Idle, 0.);
             return;
         }
-        self.pos.x = next;
         if self.surface.is_none() && self.ui_surface.is_none() {
-            self.pos.y = self.floor_y(world);
+            // The next monitor may have its floor elsewhere: no step up a
+            // wall, and down only by falling.
+            let from = std::mem::replace(&mut self.pos.x, next);
+            let down = self.floor_y(world) - self.pos.y;
+            if down < -3.0 {
+                self.pos.x = from;
+                self.set_state(State::Idle, 0.);
+                return;
+            }
+            if down > 3.0 {
+                self.detach_lost_support();
+                return;
+            }
+            self.pos.y += down;
         }
+        self.pos.x = next;
         if dx.abs() <= speed * dt {
             self.attach_manual_climb(goal, index);
         }
