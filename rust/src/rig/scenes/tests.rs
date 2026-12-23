@@ -5,7 +5,7 @@ use crate::engine::{Pet, Skin, State};
 use crate::palette::DEFAULT_BODY_COLOR;
 use crate::render::{Canvas, FEET_X, FEET_Y, HEIGHT, WIDTH};
 use crate::rig::draw::{self, hand, Body, RIM};
-use crate::rig::{Pins, Pose};
+use crate::rig::{Pins, Pose, TOES};
 use crate::Vec2;
 use std::cell::RefCell;
 
@@ -162,6 +162,40 @@ fn scenes_never_jump() {
                 }
             }
             last = now;
+        }
+    }
+}
+
+/// The two legs of a pair never meet in one point, and a pet that stands on
+/// all four does not slide: whoever wants to be elsewhere takes a step.
+#[test]
+fn scenes_walk_on_four_feet() {
+    for scene in SCENES {
+        let mut stood: Option<f64> = None;
+        for t in moments(scene) {
+            let pose = (scene.pose)(t);
+            if pose.hidden > 0.5 {
+                stood = None;
+                continue;
+            }
+            let at: [f64; 4] = std::array::from_fn(|i| TOES[i] + pose.feet[i].x);
+            for pair in [0, 2] {
+                let gap = at[pair + 1] - at[pair];
+                // A foot is 5 px wide.
+                assert!(gap > 5.5, "{} at {t:.3}: a pair {gap:.1}", slug(scene));
+            }
+            if pose.feet.iter().any(|foot| foot.y > 0.3) {
+                stood = None;
+                continue;
+            }
+            // A wider stance moves the feet apart, not the middle of them.
+            let middle = at.iter().sum::<f64>() / 4.0;
+            let slid = middle - *stood.get_or_insert(middle);
+            assert!(
+                slid.abs() < 1.5,
+                "{} at {t:.3}: slid {slid:.1}",
+                slug(scene)
+            );
         }
     }
 }
