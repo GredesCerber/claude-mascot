@@ -144,7 +144,10 @@ fn leaf(stage: &mut Stage<'_, '_>) {
         let (x, y) = (sample(t, LEAF_X), sample(t, LEAF_Y));
         let speed = sample(t + 0.06, LEAF_X) - sample(t - 0.06, LEAF_X);
         turn = (-0.05 * speed).clamp(-0.9, 0.9);
-        Vec2::new(x, y.min(on_head.y + 4.0))
+        // Down to the head, wherever that is by then.
+        let k = In.at(part(t, 4.8, LANDS));
+        let y = y + (on_head.y - y) * k;
+        Vec2::new(x + (on_head.x - x) * k, y.min(on_head.y + 4.0))
     } else if t < IN_HAND {
         let u = part(t, SLIPS, IN_HAND);
         let to = held(stage.palm(1));
@@ -188,7 +191,9 @@ fn front(stage: &mut Stage<'_, '_>) {
         rise: 3.0,
         ..Puff::SMOKE
     };
-    b.puff(head.x + 40.0, head.y + 18.0, (t - 4.06) / 0.55, &sigh);
+    let u = (t - 4.06) / 0.55;
+    let x = head.x + 12.0 + 38.0 * Out.at(u.clamp(0.0, 1.0));
+    b.puff(x, head.y + 28.0, u, &sigh);
     for i in 0..18 {
         let from = if i < 6 {
             0.1 + 0.1 * i as f64
@@ -196,7 +201,8 @@ fn front(stage: &mut Stage<'_, '_>) {
             5.74 + 0.07 * (i - 6) as f64
         };
         if let Some(u) = life(t, from, 0.45) {
-            let y = 50.0 + 130.0 * chance(i, 4) + 6.0 * (u * 5.0).sin();
+            // Over the eyes, not through them.
+            let y = 50.0 + 106.0 * chance(i, 4) + 6.0 * (u * 5.0).sin();
             b.bar(
                 290.0 - 320.0 * u,
                 y,
