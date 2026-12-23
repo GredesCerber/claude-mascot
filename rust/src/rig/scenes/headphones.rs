@@ -70,7 +70,7 @@ const GROOVE: &[Key] = &[(2.0, 0.0, Both), (2.7, 1.0, Both), (4.2, 1.0, Both),
     (5.92, 0.0, Both)];
 #[rustfmt::skip]
 const GRIP: &[Key] = &[(0.62, 0.0, Both), (0.7, 1.0, Both), (1.2, 1.0, Both), (1.26, 0.0, Both),
-    (5.8, 0.0, Both), (5.85, 1.0, Both), (6.1, 1.0, Both), (6.12, 0.0, Both)];
+    (5.66, 0.0, Both), (5.84, 1.0, Both), (6.1, 1.0, Both), (6.12, 0.0, Both)];
 
 fn pose(t: f64) -> Pose {
     let mut act = Act::at(t, &ACT);
@@ -85,8 +85,9 @@ fn pose(t: f64) -> Pose {
     };
 
     act.lean += 0.17 * groove * sway;
-    // The rig already shifts the shoulders 9 px per unit of lean.
-    act.x = 5.0 * groove * sway - 9.0 * act.lean;
+    // The rig already shifts the shoulders 9 px per unit of lean. The body
+    // sways, the soles stay.
+    act.shake = 5.0 * groove * sway - 9.0 * act.lean;
     act.sq += groove * (0.05 * (PI * phase).sin() - 0.13 * hit);
     if t < 2.2 {
         act.sq -= 0.05 * hit;
@@ -227,8 +228,8 @@ fn front(stage: &mut Stage<'_, '_>) {
         let g = Ease::Out3.at(u);
         for i in 0..9 {
             let angle = fan(i, 9);
-            let x = FEET_X + (34.0 + 78.0 * g) * angle.cos();
-            let y = 170.0 - (24.0 + 92.0 * g) * angle.sin() + 40.0 * u * u;
+            let x = FEET_X + (52.0 + 60.0 * g) * angle.cos();
+            let y = 170.0 - (44.0 + 72.0 * g) * angle.sin() + 40.0 * u * u;
             note(b, x, y, i, if u < 0.8 { 1.0 } else { 0.55 });
         }
     }
