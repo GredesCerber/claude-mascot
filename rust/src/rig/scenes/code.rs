@@ -142,6 +142,7 @@ fn pose(t: f64) -> Pose {
         act.up[1] += 6.0 * (t * 30.0).cos().abs();
     }
     act.hop(&[(0.24, 0.5, 12.0), (6.3, 6.62, 9.0)]);
+    act.steps(&[(2.86, 3.05), (3.9, 4.1)]);
     // It draws the keyboard out from behind the monitor and pushes it back.
     act.touch(1, Vec2::new(SIDE + 2.0, FLOOR - 25.0), sample(t, REACH));
     act.pose()

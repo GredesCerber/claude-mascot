@@ -235,7 +235,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         if let Some(u) = life(t, from, 0.75) {
             let x = at.x + side * (10.0 + 62.0 * far * u);
             let y = at.y - 40.0 - 180.0 * far * u * (1.0 - u) + 45.0 * u * u;
-            if y < FLOOR - 6.0 {
+            if y < FLOOR - 8.0 {
                 b.bar(x - 1.0, y - 1.0, 8, 8, CASE_DARK);
                 b.bar(x, y, 6, 6, [CASE_LIGHT, 0xE9EDF3, CASE][i % 3]);
                 b.bar(x, y + 4.0, 6, 2, CASE_DARK);
