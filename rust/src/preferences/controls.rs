@@ -93,7 +93,9 @@ unsafe fn show_at_once(s: &WindowState) {
     let mut client: RECT = std::mem::zeroed();
     GetClientRect(s.panel, &mut client);
     let (w, h) = (client.right.max(1), client.bottom.max(1));
-    // Of the cache: it does not leave the children out.
+    // This once over the controls as well, not only between them.
+    let style = GetWindowLongW(s.panel, GWL_STYLE);
+    SetWindowLongW(s.panel, GWL_STYLE, style & !(WS_CLIPCHILDREN as i32));
     let screen = GetDCEx(s.panel, null_mut(), DCX_CACHE);
     let memory = CreateCompatibleDC(screen);
     let bitmap = CreateCompatibleBitmap(screen, w, h);
@@ -105,6 +107,7 @@ unsafe fn show_at_once(s: &WindowState) {
     DeleteObject(bitmap);
     DeleteDC(memory);
     ReleaseDC(s.panel, screen);
+    SetWindowLongW(s.panel, GWL_STYLE, style);
     // The same once more in their own way, with the scroll bar, and the bar
     // with the sections along with it.
     RedrawWindow(
