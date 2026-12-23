@@ -2,7 +2,7 @@
 
 Updated: 2026-12-23
 
-## Current goal: reforge (branch `reforge`)
+## Current goal: reforge, ready for `main`
 
 All animation is redone for the same character, and 78 scenes become 41 (owner,
 2026-12-22). Decisions, scene list, design, batches and open work: [reforge.md](reforge.md).
@@ -10,8 +10,7 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Drawn and merged: every movement of one pet, four ways over the rim of a window, all 41
   scenes, everything the pets do together, two or three ways each. The 37 merged scenes are
   hidden (`MERGED` in `activities.rs`; their slugs still work) and the old drawing is gone.
-- The owner accepted the climbs, sitting and sleeping on 2026-12-23. He has the GIFs of all the
-  rest since that morning and has not answered yet.
+- The owner saw GIFs of everything and accepted the look on 2026-12-23.
 - Checked: frame reviews of all 41 scenes and all games; the code review is worked off; a long
   random run of the engine (`rig/soak.rs`: 1, 3 and 8 pets, 10 minutes each, windows that come
   and go, throws) found six real faults, all fixed. CI on a2a1094: 1076 tests on Windows and
@@ -22,14 +21,14 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
   (seed 5).
 - README images are made by the new renderer. The numbers of lines and tests in the README are
   updated with the release.
-- Next: the owner tries the app and decides about `main`.
-- `reforge-work/` holds prototypes, notes and GIFs (26 MB). Remove it and squash the merge
-  before anything goes to `main`, so that they stay out of its history.
+- The working history with prototypes, notes and frame reviews stays on the branch `reforge`; the
+  pull request to `main` carries the same code in four commits, without `reforge-work/`.
+- Next: the owner's yes to the merge, then a release (version, notes, numbers in the README, MSI
+  gate) with a separate "да".
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-The permission to merge green PRs does not cover this work: `main` only after the owner
-approves the GIFs, a release only with a separate "да".
+The permission to merge green PRs does not cover this work.
 
 ## Portfolio batch (done except the open issues)
 

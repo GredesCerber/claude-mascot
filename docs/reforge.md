@@ -13,9 +13,6 @@ Owner's decisions (2026-12-22):
 - Work happens on the `reforge` branch. After each batch the owner gets before/after GIFs.
   Nothing goes to `main` without the owner's approval; a release needs a separate "да".
 
-Work starts in batches after 2026-12-24 21:00 (usage limit reset). At most one heavy
-process at a time on the laptop.
-
 ## Scenes
 
 The first twelve are redone first. "Absorbs" lists catalog IDs that disappear into a scene;
@@ -197,7 +194,7 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
 
 ## Pose channels for the scenes
 
-What the scenes prototype (`reforge/proto/scenes.py`) uses, and where it is:
+What the Python prototypes of the scenes used (not in the repository), and where it is:
 
 | Prototype | Rig |
 | --- | --- |
@@ -220,8 +217,7 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
   cycle driven by `x`, soles planted) or `grip` (a hand closed on a height), then `pose()`.
   Before the start and after the end it is exactly neutral.
 - Units differ from the prototype: hands `up = (h + .55) * 15` and `out = (|h| - .62) * 9` px,
-  `look` = `(5 * lookx, -4 * looky)` px. `reforge/proto/totable.py` in the work folder writes
-  the Rust table from a prototype scene.
+  `look` = `(5 * lookx, -4 * looky)` px.
 - `scenes/paint.rs`: `Art` (a bitmap with its colors that can turn, stretch, flip, ride on the
   tilt of the body), `disc`, `line`, `bar`, `puff` (clouds), `kick` (dust), `star`, `bang`,
   `drop`; on the stage `palm`, `eye`, `head`, `hat`, and `arm`, which paints an arm again over
@@ -291,6 +287,3 @@ Seen in the frame reviews and left on purpose; none of them is a fault that anyb
 - Tests that encode the old drawing are replaced together with the code and listed in the PR.
 - Before/after GIFs at 75%, 100% and 200% on light and dark backgrounds, looked at frame by
   frame; loop seams compared numerically; frame cost not above today's.
-
-The prototype that defines the target lives in the work folder (`reforge/proto/rig.py`,
-`cur.py`), its GIFs in `reforge/gif/now-*.gif`.
