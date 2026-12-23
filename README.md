@@ -38,9 +38,9 @@ several lineups and switch between them.
 | ![Claude typing on a laptop](docs/images/claude-laptop.png) | ![Four Claudes of different colors forming a tower](docs/images/claude-tower.png) |
 | Claude opens a laptop, types for a bit, then puts it away. | The pets jump up one at a time, then climb back down. |
 
-| Flag wave | Confetti | Two reps |
+| Flag in the wind | Confetti | Barbell |
 | :---: | :---: | :---: |
-| ![Claude waving a flag](docs/images/claude-flag.gif) | ![Claude stomping and tossing confetti](docs/images/claude-confetti.gif) | ![Claude lifting and lowering a dumbbell](docs/images/claude-workout.gif) |
+| ![Claude with a flag, then blown up the pole by the wind](docs/images/claude-flag.gif) | ![Claude with a party popper and a heap of confetti](docs/images/claude-confetti.gif) | ![Claude struggling with a barbell and lifting it](docs/images/claude-workout.gif) |
 
 ## What they do
 
