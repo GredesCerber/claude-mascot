@@ -312,12 +312,18 @@ struct Seen {
     still: (Vec2, f64),
     floats: Option<f64>,
     hangs: Option<f64>,
+    scene: Option<usize>,
 }
+
+/// Seed, number of pets, id, second.
+type Who = (u64, usize, u64, u64);
 
 /// All faults of a run by kind: how many, and the worst ones.
 #[derive(Default)]
 struct Report {
-    faults: BTreeMap<&'static str, (usize, Vec<(f64, String)>)>,
+    faults: BTreeMap<&'static str, (usize, Vec<(f64, Who, String)>)>,
+    /// Whom the checks look at.
+    who: Who,
     /// The longest time in every state.
     longest: BTreeMap<String, f64>,
     /// The furthest moves of the drawn body and turns between two pictures.
@@ -331,10 +337,15 @@ impl Report {
     fn fault(&mut self, kind: &'static str, size: f64, what: impl FnOnce() -> String) {
         let (count, worst) = self.faults.entry(kind).or_default();
         *count += 1;
-        if worst.len() < 12 || size > worst.last().unwrap().0 {
-            worst.push((size, what()));
+        if worst.len() < 20 || size > worst.last().unwrap().0 {
+            // Of one and the same fault only the worst picture.
+            match worst.iter_mut().find(|(_, who, _)| *who == self.who) {
+                Some(known) if known.0 >= size => return,
+                Some(known) => *known = (size, self.who, what()),
+                None => worst.push((size, self.who, what())),
+            }
             worst.sort_by(|a, b| b.0.total_cmp(&a.0));
-            worst.truncate(12);
+            worst.truncate(20);
         }
     }
 
@@ -357,7 +368,7 @@ impl Report {
         }
         for (kind, (count, worst)) in &self.faults {
             println!("== {kind}: {count}");
-            for (size, what) in worst {
+            for (size, _, what) in worst {
                 println!("   {size:.2}: {what}");
             }
         }
@@ -403,12 +414,9 @@ const MOVE: f64 = 20.0;
 /// for a half circle. With the steps of 7.5 degrees that is 45 in a picture.
 const TURN: f64 = 45.5;
 
-/// From the ceiling to the floor with all the bounces that are possible.
 fn longest_flight() -> f64 {
-    let fall = (2.0 * AREA.h / GRAVITY).sqrt();
-    let up = 2050.0 / GRAVITY;
-    // Thrown up, down again, and back up with half of the speed each time.
-    2.0 * up + fall + 2.0 * fall * (0.45 + 0.2 + 0.1) + 0.5
+    // Straight up from the ground with the highest speed there is, and down.
+    2.0 * 2050.0 / GRAVITY + 0.2
 }
 
 fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
@@ -418,10 +426,10 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
     let flight = longest_flight();
     // Seed, number of pets, id, from when to when: every picture of that one.
     let trace = match (seed, count) {
-        (1, 8) => Some("1,8,1,100.5,102.1"),
-        (2, 8) => Some("2,8,3,486.3,492.1"),
+        (1, 3) => Some("1,3,2,135.2,135.6"),
         _ => None,
-    }.map(|line| {
+    }
+    .map(|line| {
         let v: Vec<f64> = line.split(',').map(|v| v.parse().unwrap()).collect();
         (v[0] as u64, v[1] as usize, v[2] as u64, v[3], v[4])
     });
@@ -434,10 +442,11 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
             let pose = pose(p);
             let turn = turn(p);
             let last = seen[i];
+            report.who = (seed, count, p.id, now as u64);
             let place = |what: String| {
                 format!(
                     "{what} | seed {seed} of {count}, {now:.2} s, pet {} x{} {:?}<-{:?} {:.2} s at \
-                     {:.0},{:.0} v {:.0},{:.0} {:?} | {}",
+                     {:.0},{:.0} v {:.0},{:.0} {:?} scene {:?} pose {:.0},{:.0} hidden {:.1} | {}",
                     p.id,
                     p.display_scale,
                     p.state,
@@ -448,6 +457,10 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                     p.vel.x,
                     p.vel.y,
                     p.social.map(|s| (s.kind, s.elapsed)),
+                    last.and_then(|l| l.scene).or(p.activity.map(|id| id.index())),
+                    pose.x,
+                    pose.y,
+                    pose.hidden,
                     desktop.event
                 )
             };
@@ -478,7 +491,11 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 report.fault("outside", out, || place(String::new()));
             }
             let flies = matches!(p.state, State::Fall | State::Thrown | State::Jump) && !p.dragging;
-            let air = flies.then(|| last.and_then(|l| l.air).unwrap_or(now));
+            // Every bounce and every push of a friend begins a new flight.
+            let pull = GRAVITY * PER_PICTURE as f64 * STEP;
+            let pushed = last.is_some_and(|l| (p.vel.y - l.vel.y - pull).abs() > 100.0);
+            let since = last.and_then(|l| l.air).filter(|_| !pushed);
+            let air = flies.then(|| since.unwrap_or(now));
             if let Some(since) = air {
                 report.air = report.air.max(now - since);
                 if now - since > flight {
@@ -538,7 +555,9 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 if known {
                     report.moves.push(far);
                 }
-                if known && far > MOVE && !(p.dragging && last.held) {
+                // What a scene does inside of itself is a matter of its own tests.
+                let scene = p.state == State::Activity && last.state == State::Activity;
+                if known && !scene && far > MOVE && !(p.dragging && last.held) {
                     report.fault("body jumps", far, || {
                         place(format!(
                             "{:.0},{:.0} own {:.0},{:.0}",
@@ -558,6 +577,8 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 let limit = 1.3 * speed.max(400.0) * PER_PICTURE as f64 * STEP + 6.0;
                 let carried = desktop.moves.iter().any(|m| Some(m.id) == p.surface_id);
                 let hangs = p.state == State::Hold || last.state == State::Hold;
+                // Somebody in the hand of a person is pressed into the others.
+                let hangs = hangs || desktop.hand.is_some();
                 if way > limit && !hangs && !p.dragging && !last.held && !carried {
                     report.fault("pet is moved", way, || {
                         place(format!("{:.0},{:.0} at {speed:.0}", own.x, own.y))
@@ -597,6 +618,7 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 still,
                 floats,
                 hangs,
+                scene: p.activity.map(|id| id.index()),
             });
         }
     }

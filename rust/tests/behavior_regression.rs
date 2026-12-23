@@ -293,3 +293,37 @@ fn courtesy_needs_safe_launch_and_never_restores_a_cancelled_walk() {
     assert_eq!(pets[1].state, State::Sit);
     assert_eq!(pets[1].pos.x, 520.);
 }
+
+/// In the middle between two friends there is no better place. A pet there
+/// must not start a step to either side again and again.
+#[test]
+fn a_pet_between_two_friends_does_not_fidget() {
+    let world = World::default();
+    for off in [0.0, 1.0, 4.0, 15.0] {
+        let mut pets = [
+            pet(1, 860.0, 1040.0),
+            pet(2, 960.0 + off, 1040.0),
+            pet(3, 1060.0, 1040.0),
+        ];
+        for p in &mut pets {
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            p.activity_intensity = 0;
+        }
+        // The outer ones are busy and do not give way.
+        for i in [0, 2] {
+            pets[i].command(claude_mascot::engine::Command::Sit, &world);
+        }
+        let mut c = BehaviorCoordinator::new(BehaviorSettings::default());
+        let mut changes = 0;
+        for _ in 0..240 * 6 {
+            let state = pets[1].state;
+            for p in &mut pets {
+                p.update(1.0 / 240.0, &world);
+            }
+            c.update(1.0 / 240.0, pets.iter_mut(), &world);
+            changes += usize::from(pets[1].state != state);
+        }
+        assert!(changes <= 4, "{off}: {changes} changes of state");
+    }
+}

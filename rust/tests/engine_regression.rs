@@ -1833,3 +1833,90 @@ fn a_window_that_leaves_the_screen_does_not_take_its_passenger_along() {
         }
     }
 }
+
+fn resting_on(w: &World, at: Vec2, command: Command) -> Pet {
+    let mut p = Pet::new(1, Skin::Claude, at);
+    p.auto_activities = false;
+    p.auto_reactions = false;
+    p.activity_intensity = 0;
+    p.frequencies.wandering = 0;
+    p.frequencies.exploration = 0;
+    p.state = State::Fall;
+    for _ in 0..240 {
+        p.update(1.0 / 240.0, w);
+    }
+    p.command(command, w);
+    p.update(1.0 / 240.0, w);
+    p
+}
+
+/// The list of windows is sorted by their depth. A click on another window
+/// changes the places in it, and nothing under the pet.
+#[test]
+fn a_sitting_pet_stays_on_its_window_when_another_one_is_clicked() {
+    let mut w = world();
+    w.windows = vec![
+        window(1, Rect::new(100.0, 500.0, 300.0, 150.0)),
+        window(2, Rect::new(100.0, 200.0, 300.0, 150.0)),
+    ];
+    for command in [Command::Sit, Command::Sleep] {
+        let mut p = resting_on(&w, Vec2::new(250.0, 198.0), command);
+        let (at, state) = (p.pos, p.state);
+        assert_eq!(at.y, 200.0);
+        for _ in 0..4 {
+            w.windows.swap(0, 1);
+            for _ in 0..8 {
+                p.update(1.0 / 240.0, &w);
+                assert_eq!((p.pos, p.state), (at, state));
+            }
+        }
+    }
+}
+
+/// A window can be pushed down behind the taskbar. Its passenger stays above.
+#[test]
+fn a_window_that_sinks_below_the_floor_leaves_its_passenger_there() {
+    for command in [Command::Sit, Command::Sleep, Command::Wander] {
+        let mut w = world();
+        w.windows = vec![window(1, Rect::new(100.0, 640.0, 300.0, 150.0))];
+        let mut p = resting_on(&w, Vec2::new(250.0, 638.0), command);
+        let state = p.state;
+        assert_eq!(p.pos.y, 640.0);
+        for n in 0..240 {
+            if n % 4 == 0 && n < 80 {
+                w.windows[0].rect.y += 5.0;
+            }
+            let from = p.pos;
+            p.update(1.0 / 240.0, &w);
+            assert!(
+                p.pos.y <= 700.0 && p.pos.y - from.y <= 5.01,
+                "{n}: {:?}",
+                p.pos
+            );
+            assert_eq!(p.state, state, "{n}");
+        }
+        assert_eq!(p.pos.y, 700.0);
+    }
+}
+
+/// One edge of the window is off the screen: the pet climbs the other one.
+#[test]
+fn a_climb_never_leads_off_the_screen() {
+    for (x, start) in [(-60.0, 40.0), (660.0, 960.0)] {
+        let mut w = world();
+        w.windows = vec![window(1, Rect::new(x, 200.0, 400.0, 300.0))];
+        let mut p = resting_on(&w, Vec2::new(start, 698.0), Command::Climb);
+        let mut climbs = false;
+        for _ in 0..240 * 12 {
+            p.update(1.0 / 240.0, &w);
+            assert!(
+                (0.0..=1000.0).contains(&p.pos.x),
+                "{x}: {:?} {:?}",
+                p.state,
+                p.pos
+            );
+            climbs |= p.state == State::Climb;
+        }
+        assert!(climbs && p.pos.y == 200.0, "{x}: {:?} {:?}", p.state, p.pos);
+    }
+}

@@ -1022,11 +1022,21 @@ impl Pet {
                             return;
                         }
                     }
-                    let goal = ManualClimb {
+                    let mut goal = ManualClimb {
                         id: w.id,
                         rect: w.rect,
                         side: dir,
                     };
+                    let seen = |goal: ManualClimb| {
+                        let x = goal.grip(self.display_scale);
+                        let across = |area: &Rect| (area.x..=area.right()).contains(&x);
+                        world.work_areas.iter().any(across)
+                    };
+                    let other = ManualClimb { side: -dir, ..goal };
+                    if !seen(goal) && seen(other) {
+                        // The near side is off the screen.
+                        goal = other;
+                    }
                     let dx = goal.grip(self.display_scale) - self.pos.x;
                     if !w.is_desktop_icon && (self.pos.y <= w.rect.y || w.fullscreen) {
                         return;
@@ -1462,7 +1472,8 @@ impl Pet {
             }
         }
         if self.state == State::Sit {
-            if let Some(i) = self.surface {
+            // By its id: the order of the windows changes with every click.
+            if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
             }
             if self.state_duration > 0.0 && self.state_time >= self.state_duration {
@@ -2181,7 +2192,10 @@ impl Pet {
                 let scale = self.display_scale.clamp(0.5, 3.);
                 let height = crate::exploration_climb::GRIP_REACH * scale;
                 let grip_y = (self.pos.y + dy - height).max(current.y + 1.);
+                let x = self.pos.x + travel;
+                let area = world.area_at(Vec2::new(x, self.pos.y));
                 if world.windows[i].fullscreen
+                    || travel != 0.0 && !(area.x..=area.right()).contains(&x)
                     || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
                     || (grip_y > current.bottom()
                         && (!self.climbing_from_below || current.h < old.h))
@@ -2205,12 +2219,23 @@ impl Pet {
                 return;
             }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
-                let from = self.pos.x;
+                let from = self.pos;
                 self.pos.x += dx;
                 self.pos.y += dy;
-                // A window may leave the screen, its passenger does not.
+                // A window may leave the screen, its passenger does not: to
+                // the side it stays where it is, and below it is the floor.
                 self.clamp_to_area(world);
-                self.rig_carry(self.pos.x - from, dy);
+                let floor = self.floor_y(world);
+                if from.y <= floor && self.pos.y > floor {
+                    self.pos.y = floor;
+                    self.rig_carry(self.pos.x - from.x, floor - from.y);
+                    self.surface = None;
+                    self.surface_id = None;
+                    self.surface_prev = None;
+                    self.window_motion_sample = None;
+                    return;
+                }
+                self.rig_carry(self.pos.x - from.x, dy);
                 if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.

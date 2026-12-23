@@ -113,6 +113,20 @@ struct Stored {
     context_cooldown: f64,
 }
 
+/// Whether somebody stands as near on the other side of `a` as `b` does, at the
+/// distance `d`.
+fn between(a: Entry, d: f64, b: Entry, all: &[Option<Entry>; CAP]) -> bool {
+    all.iter().flatten().any(|c| {
+        c.id != a.id
+            && c.id != b.id
+            && c.key.0 == a.key.0
+            && c.key.1 == a.key.1
+            && (c.key.2 - a.key.2).abs() <= 6
+            && (c.x - a.x) * (b.x - a.x) < 0.0
+            && (c.x - a.x).abs() < d + 6.0 * a.scale
+    })
+}
+
 pub struct BehaviorCoordinator {
     settings: BehaviorSettings,
     accumulator: f64,
@@ -363,6 +377,9 @@ impl BehaviorCoordinator {
                                 2.0,
                             );
                         }
+                    } else if between(a, d, b, &self.entries) {
+                        // Just as near to the one behind it: away from one is
+                        // towards the other, so it stays.
                     } else if d < center_gap || (was_steering && d < preferred - 2.0) {
                         steer = true;
                         let side = if a.x < b.x {

@@ -251,7 +251,8 @@ impl Roll {
         }
         let short = |angle: f64| (angle + PI).rem_euclid(TAU) - PI;
         // The engine keeps its angle from state to state, unless it drops it.
-        let kept = by == By::Engine && was.by == By::Engine && p.tilt != 0.0;
+        let shows = p.tilt != 0.0 && short(now.angle - p.tilt).abs() <= STEP;
+        let kept = by == By::Engine && was.by == By::Engine && shows;
         // A hop with a turn is off the ground before and after that.
         let lifted = |turn: &Turn| turn.ground.map_or(0.0, |(low, _)| (-low).max(0.0));
         let falls = lifted(&was.turn) - lifted(&now) > 1.0;

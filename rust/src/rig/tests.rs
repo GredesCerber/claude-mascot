@@ -2521,3 +2521,37 @@ fn a_run_clears_the_ground_and_keeps_its_front_paws_in_sight() {
         assert!((4.5..9.0).contains(&clear), "{id}: {clear}");
     }
 }
+
+/// Called in the middle of a tumble a pet lands without being dizzy. The
+/// engine drops the angle there, the picture does not.
+#[test]
+fn a_tumble_that_is_called_off_comes_upright_on_the_ground() {
+    use std::f64::consts::{PI, TAU};
+    let w = world();
+    let mut turned = 0;
+    for wait in (4..120).step_by(9) {
+        let mut p = pet(State::Idle);
+        assert!(p.knock_back(crate::engine::Knock {
+            direction: 1.0,
+            strength: 700.0,
+        }));
+        for _ in 0..wait {
+            p.update(STEP, &w);
+        }
+        p.command(Command::Dance, &w);
+        let mut last = turn(&p).angle;
+        for n in 0..480 {
+            let state = p.state;
+            p.update(STEP, &w);
+            if n % 4 == 3 {
+                let now = turn(&p).angle;
+                let off = ((now - last + PI).rem_euclid(TAU) - PI).abs();
+                assert!(off < PI / 4.0, "{wait} {n}: {state:?} {last} {now}");
+                turned += usize::from(p.state == State::Land && now != 0.0);
+                last = now;
+            }
+        }
+        assert_eq!(last, 0.0, "{wait}");
+    }
+    assert!(turned > 10, "{turned}");
+}
