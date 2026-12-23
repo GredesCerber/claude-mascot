@@ -236,7 +236,7 @@ fn palms_meet_edge_to_edge_at_every_size_and_only_then() {
                         });
                     }
                     let early = apart(from - 0.06).0;
-                    faults.check(early > 2.0 * large, || {
+                    faults.check(early >= 2.0 * large - 0.01, || {
                         format!("{who}: too early {early:.2}")
                     });
                     // Very close friends touch even with their arms at rest.

@@ -686,7 +686,9 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
     let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
-    let grounded = stands(p.state);
+    // A game may also begin or go on right out of the air: no sole to keep.
+    let flew = p.state == State::Social && old.feet.iter().all(|foot| foot.y != 0.0);
+    let grounded = stands(p.state) && !flew;
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
@@ -728,7 +730,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             // Touching down means touching: no sole above or under the floor.
             let height = if landed {
                 0.0
-            } else if from.hung || p.state == State::Social {
+            } else if from.hung {
                 old.feet[i].y
             } else {
                 old.feet[i].y.max(0.0)

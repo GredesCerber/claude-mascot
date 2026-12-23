@@ -259,7 +259,7 @@ fn celebrate(act: &mut Act, way: usize, s: &Stack, k: usize, h: f64, top: bool, 
             act.look.x += 5.0 * fear * (h * 7.0 - 0.35 * level).sin();
             // All breathe out.
             let relief = hold(h, 1.72, 2.4, 0.2);
-            act.sq -= 0.045 * relief;
+            act.sq -= 0.045 * relief * (s.carry(k).3 / 2.7).min(1.0);
             if relief > 0.3 {
                 *mood = Happy;
             }
