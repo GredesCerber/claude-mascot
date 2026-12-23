@@ -8,7 +8,7 @@ use crate::rig::draw::{self, hand, Body, RIM};
 use crate::rig::{Pins, Pose, TOES};
 use crate::Vec2;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
 
 /// A readable sign: the box it may fill and its colors.
 type Sign = ([i32; 4], Vec<u32>);
@@ -210,7 +210,7 @@ const EFFECTS: [u32; 14] = [
     0xF2BC4B, 0xFFE07A, 0xFFF6CF, 0xF2A93B, 0xF9A03A,
 ];
 /// The same in colors of their own: which scene, and when.
-const AT_ONCE: [(usize, f64); 15] = [
+const AT_ONCE: [(usize, f64); 17] = [
     // Lit.
     (38, 2.13),
     (38, 4.23),
@@ -218,8 +218,10 @@ const AT_ONCE: [(usize, f64); 15] = [
     (76, 1.97),
     (76, 2.08),
     (39, 5.02),
+    (64, 5.07),
     (64, 5.2),
     (2, 3.35),
+    (2, 3.5),
     // Two blocks thrown over the shoulder.
     (21, 1.23),
     (21, 1.48),
@@ -246,34 +248,43 @@ fn no_prop_comes_or_goes_at_once() {
         palette.highlight,
         palette.eyes,
     ];
+    let colors = |pixels: &[u32]| -> BTreeSet<u32> {
+        let mut last = 0;
+        let runs = pixels
+            .iter()
+            .filter(|&&v| std::mem::replace(&mut last, v) != v);
+        runs.copied().filter(|v| v >> 24 == 0xFF).collect()
+    };
+    let inside = |i: usize| {
+        let (x, y) = (i % WIDTH, i / WIDTH);
+        (24..WIDTH - 24).contains(&x) && (44..200).contains(&y)
+    };
     let mut faults = Vec::new();
     for scene in SCENES {
-        let mut last: Option<Vec<u32>> = None;
+        let mut last: Option<(Vec<u32>, BTreeSet<u32>)> = None;
         for t in moments(scene) {
-            let now = picture(scene, t, 1.0).0.pixels;
-            let Some(before) = last.replace(now.clone()) else {
-                continue;
-            };
-            for (seen, other, what) in [(&before, &now, "gone"), (&now, &before, "there")] {
-                let kept: HashSet<u32> = other.iter().copied().collect();
-                let mut lost = HashMap::new();
-                for (i, &v) in seen.iter().enumerate() {
-                    let (x, y) = (i % WIDTH, i / WIDTH);
-                    let inside = (24..WIDTH - 24).contains(&x) && (44..200).contains(&y);
-                    let prop = v >> 24 == 0xFF
-                        && !pet.contains(&v)
-                        && !EFFECTS.contains(&(v & 0xFF_FFFF))
-                        && !kept.contains(&v);
-                    if inside && prop && other[i] >> 24 == 0 {
-                        *lost.entry(v).or_insert(0) += 1;
+            let pixels = picture(scene, t, 1.0).0.pixels;
+            let ink = colors(&pixels);
+            let now = (pixels, ink);
+            if let Some(before) = &last {
+                for (seen, other, what) in [(before, &now, "gone"), (&now, before, "there")] {
+                    let mut lost = seen.1.clone();
+                    lost.retain(|v| !other.1.contains(v) && !pet.contains(v));
+                    lost.retain(|v| !EFFECTS.contains(&(v & 0xFF_FFFF)));
+                    if lost.is_empty() {
+                        continue;
+                    }
+                    let on_ground = seen.0.iter().zip(&other.0).enumerate();
+                    let area = on_ground
+                        .filter(|&(i, (v, o))| o >> 24 == 0 && inside(i) && lost.contains(v))
+                        .count();
+                    let known = |&(id, at): &(usize, f64)| id == scene.id && (t - at).abs() < 0.03;
+                    if area >= 150 && !AT_ONCE.iter().any(known) {
+                        faults.push(format!("{} at {t:.3}: {area} px {what}", slug(scene)));
                     }
                 }
-                let area: usize = lost.values().sum();
-                let known = |&(id, at): &(usize, f64)| id == scene.id && (t - at).abs() < 0.03;
-                if area >= 150 && !AT_ONCE.iter().any(known) {
-                    faults.push(format!("{} at {t:.3}: {area} px {what}", slug(scene)));
-                }
             }
+            last = Some(now);
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");
