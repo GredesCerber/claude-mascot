@@ -2,7 +2,7 @@
 use claude_mascot::{
     behavior::{BehaviorCoordinator, BehaviorSettings},
     contacts::ContactCoordinator,
-    engine::{Pet, Skin, State},
+    engine::{Command, Pet, Skin, State},
     social::SocialCoordinator,
     Rect, Vec2, World,
 };
@@ -183,17 +183,15 @@ fn a_sleeper_is_not_flung_aside() {
     let mut desk = Desk::company(2, 1920.0, 7);
     for (p, x) in desk.pets.iter_mut().zip([800.0, 820.0]) {
         p.pos.x = x;
-        p.state = State::Sleep;
         p.auto_activities = false;
     }
+    desk.pets[1].command(Command::Sleep, &w);
     let mut shoves = Shoves::default();
-    for _ in 0..(HZ / 10.0) as usize {
+    for _ in 0..HZ as usize {
         let was = desk.pets[1].pos.x;
         desk.step(&w, &mut shoves);
+        assert_eq!(desk.pets[1].state, State::Sleep);
         assert!((desk.pets[1].pos.x - was) * HZ < 100.0);
-    }
-    for _ in 0..(HZ * 2.0) as usize {
-        desk.step(&w, &mut shoves);
     }
     assert!(desk.pets[1].pos.x - desk.pets[0].pos.x > 74.0);
 }
