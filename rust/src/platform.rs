@@ -1,6 +1,6 @@
 //! Native Windows host. Coordinates are physical virtual-desktop pixels and the
 //! pixel surface passed to `present` is premultiplied BGRA (ARGB `u32` values).
-use crate::menu::{self, Item, Mark, MenuState};
+use crate::menu::{self, MenuState};
 use crate::{Rect, Vec2, WindowInfo, World};
 use std::ffi::c_void;
 use std::mem::{size_of, size_of_val, zeroed};
@@ -569,68 +569,6 @@ unsafe fn icon_from_ico(ico: &[u8], requested: i32) -> HICON {
     )
 }
 
-/// Owns a menu tree until it is attached to its parent (or explicitly destroyed).
-/// DestroyMenu recursively frees any submenus already attached to the root.
-struct MenuGuard(HMENU);
-impl MenuGuard {
-    unsafe fn popup() -> Option<Self> {
-        let menu = CreatePopupMenu();
-        (!menu.is_null()).then_some(Self(menu))
-    }
-    fn raw(&self) -> HMENU {
-        self.0
-    }
-    fn into_raw(self) -> HMENU {
-        let menu = self.0;
-        std::mem::forget(self);
-        menu
-    }
-}
-impl Drop for MenuGuard {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.0.is_null() {
-                DestroyMenu(self.0);
-            }
-        }
-    }
-}
-
-/// Turn the menu model into a native popup menu.
-unsafe fn build_menu(items: &[Item]) -> Option<MenuGuard> {
-    let menu = MenuGuard::popup()?;
-    for item in items {
-        let done = match item {
-            Item::Command { id, label, mark } => {
-                let label = wide(label);
-                let id = u32::from(*id);
-                let checked = if *mark == Mark::Check { MF_CHECKED } else { 0 };
-                AppendMenuW(menu.raw(), MF_STRING | checked, id as usize, label.as_ptr()) != 0
-                    && (*mark != Mark::Radio
-                        || CheckMenuRadioItem(menu.raw(), id, id, id, MF_BYCOMMAND) != 0)
-            }
-            Item::Info(label) => {
-                AppendMenuW(menu.raw(), MF_STRING | MF_GRAYED, 0, wide(label).as_ptr()) != 0
-            }
-            Item::Submenu { label, items } => {
-                let child = build_menu(items)?;
-                let label = wide(label);
-                let attached =
-                    AppendMenuW(menu.raw(), MF_POPUP, child.raw() as usize, label.as_ptr()) != 0;
-                if attached {
-                    child.into_raw(); // ownership moved to the parent
-                }
-                attached
-            }
-            Item::Separator => AppendMenuW(menu.raw(), MF_SEPARATOR, 0, null()) != 0,
-        };
-        if !done {
-            return None;
-        }
-    }
-    Some(menu)
-}
-
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == WM_NCCREATE {
         let cs = lparam as *const CREATESTRUCTW;
@@ -647,6 +585,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     // SAFETY: NativeHost keeps HostState in a Box at a stable address until after
     // DestroyWindow returns in Drop. The callback only mutates its Mutex event queue.
     let state = &*ptr;
+    if let Some(result) = crate::native_menu::message(msg, wparam, lparam) {
+        return result;
+    }
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
@@ -682,7 +623,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             if GetCapture() == hwnd {
                 ReleaseCapture();
             }
-            0
+            // Closes an open menu as well.
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_LBUTTONDBLCLK => {
             state
@@ -693,8 +635,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             0
         }
         WM_CONTEXTMENU => {
-            let menu_state = *state.menu_state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(command) = track_menu(hwnd, menu_state) {
+            // Copied: the frame loop does not run while the menu is open, but
+            // nothing should have to rely on that.
+            let menu = state
+                .menu_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let items = menu::pet_items(&menu);
+            if let Some(command) = crate::native_menu::track(hwnd, &items, Some(menu.body_color)) {
                 state
                     .events
                     .lock()
@@ -724,26 +673,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     }
 }
 
-/// Show the context menu at the pointer and wait for the choice.
-pub(crate) fn track_menu(hwnd: HWND, menu_state: MenuState) -> Option<u16> {
+/// Seconds since the local midnight at a moment given in seconds since the Unix
+/// epoch, with the clock changes of the user's time zone.
+pub fn local_seconds(unix: u64) -> u64 {
+    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    /// 1970 in the 100 ns steps since 1601 that Windows counts.
+    const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
+    let ticks = unix.saturating_mul(10_000_000).saturating_add(UNIX_EPOCH);
+    let time = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    // SAFETY: plain data in and out; no zone means the user's own.
     unsafe {
-        let menu = build_menu(&menu::items(&menu_state))?;
-        let mut p = POINT { x: 0, y: 0 };
-        GetCursorPos(&mut p);
-        SetForegroundWindow(hwnd);
-        let chosen = TrackPopupMenu(
-            menu.raw(),
-            TPM_RIGHTBUTTON | TPM_RETURNCMD,
-            p.x,
-            p.y,
-            0,
-            hwnd,
-            null(),
-        );
-        // Required for notification-area menus so Explorer dismisses the menu
-        // after TrackPopupMenu returns.
-        PostMessageW(hwnd, WM_NULL, 0, 0);
-        (chosen != 0).then_some(chosen as u16)
+        let (mut utc, mut local) = (zeroed(), zeroed());
+        if FileTimeToSystemTime(&time, &mut utc) == 0
+            || SystemTimeToTzSpecificLocalTime(null(), &utc, &mut local) == 0
+        {
+            return unix % (24 * 60 * 60);
+        }
+        u64::from(local.wHour) * 3600 + u64::from(local.wMinute) * 60 + u64::from(local.wSecond)
     }
 }
 
@@ -1262,132 +1211,6 @@ mod tests {
         assert_eq!(wait_millis_ceil(Duration::from_millis(1)), 1);
         assert_eq!(wait_millis_ceil(Duration::from_micros(1_001)), 2);
         assert_eq!(wait_millis_ceil(Duration::MAX), u32::MAX);
-    }
-
-    #[test]
-    fn context_menu_offers_resume_at_the_top_only_while_paused() {
-        use super::*;
-        use crate::language::{self, Language};
-
-        unsafe {
-            let running = build_menu(&menu::items(&MenuState::default())).unwrap();
-            assert_eq!(
-                GetMenuState(running.raw(), menu::command::RESUME as u32, MF_BYCOMMAND),
-                u32::MAX
-            );
-            for (language, expected) in [
-                (Language::English, "Resume"),
-                (Language::Russian, "Продолжить"),
-            ] {
-                language::set(language);
-                let paused = build_menu(&menu::items(&MenuState {
-                    paused: true,
-                    ..MenuState::default()
-                }))
-                .unwrap();
-                assert_eq!(GetMenuItemID(paused.raw(), 0), menu::command::RESUME as u32);
-                let state = GetMenuState(paused.raw(), menu::command::RESUME as u32, MF_BYCOMMAND);
-                assert_eq!(state & (MF_DISABLED | MF_GRAYED), 0);
-                let mut label = [0u16; 32];
-                let len = GetMenuStringW(
-                    paused.raw(),
-                    menu::command::RESUME as u32,
-                    label.as_mut_ptr(),
-                    label.len() as i32,
-                    MF_BYCOMMAND,
-                );
-                assert!(len > 0);
-                assert_eq!(String::from_utf16_lossy(&label[..len as usize]), expected);
-            }
-            language::set(Language::English);
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn context_menu_builds_claude_actions_and_valid_native_commands() {
-        use super::*;
-
-        unsafe fn find_command(menu: HMENU, id: u16) -> Option<HMENU> {
-            for index in 0..GetMenuItemCount(menu).max(0) as u32 {
-                let item_id = GetMenuItemID(menu, index as i32);
-                if item_id == id as u32 {
-                    return Some(menu);
-                }
-                let submenu = GetSubMenu(menu, index as i32);
-                if !submenu.is_null() {
-                    if let Some(found) = find_command(submenu, id) {
-                        return Some(found);
-                    }
-                }
-            }
-            None
-        }
-
-        unsafe fn command_state(menu: HMENU, id: u16) -> u32 {
-            let owner =
-                find_command(menu, id).unwrap_or_else(|| panic!("menu command {id} must exist"));
-            let state = GetMenuState(owner, id as u32, MF_BYCOMMAND);
-            assert_ne!(state, u32::MAX, "native menu command {id} must be valid");
-            state
-        }
-
-        unsafe {
-            let native = build_menu(&menu::items(&MenuState {
-                selected_action: 74,
-                chase: true,
-                target_fps: 120,
-                ..MenuState::default()
-            }))
-            .expect("Windows should build the native menu tree");
-
-            for id in [
-                1, 2, 3, 4, 5, 20, 30, 31, 49, 70, 71, 72, 73, 45, 74, 75, 76, 90, 91, 92, 93, 94,
-                95, 96, 97, 98, 99,
-            ] {
-                let _ = command_state(native.raw(), id);
-            }
-            for id in [
-                6, 7, 8, 10, 11, 21, 40, 41, 42, 43, 44, 46, 47, 48, 50, 51, 52, 60, 61, 62, 63,
-                80, 81, 82, 83, 84, 85, 86, 87, 180, 188,
-            ] {
-                assert!(
-                    find_command(native.raw(), id).is_none(),
-                    "removed command {id}"
-                );
-            }
-            assert_eq!(
-                find_command(native.raw(), 49),
-                Some(native.raw()),
-                "direct settings entry"
-            );
-            assert_eq!(command_state(native.raw(), 2) & MF_CHECKED, 0);
-            assert_ne!(command_state(native.raw(), 5) & MF_CHECKED, 0);
-            assert_ne!(command_state(native.raw(), 74) & MF_CHECKED, 0);
-            assert_eq!(command_state(native.raw(), 75) & MF_CHECKED, 0);
-            assert_ne!(command_state(native.raw(), 45) & MF_CHECKED, 0);
-            for scene in &crate::activities::CATALOG {
-                let command = menu::command::scene(scene.id);
-                if scene.id.retired_into().is_some() {
-                    assert!(
-                        find_command(native.raw(), command).is_none(),
-                        "{}",
-                        scene.slug
-                    );
-                } else {
-                    assert_eq!(command_state(native.raw(), command) & MF_CHECKED, 0);
-                }
-            }
-            let selected_scene = build_menu(&menu::items(&MenuState {
-                selected_action: 121,
-                social_enabled: false,
-                auto_activities: false,
-                ..MenuState::default()
-            }))
-            .unwrap();
-            assert_ne!(command_state(selected_scene.raw(), 121) & MF_CHECKED, 0);
-            assert_eq!(command_state(selected_scene.raw(), 45) & MF_CHECKED, 0);
-        }
     }
 }
 

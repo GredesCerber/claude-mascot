@@ -2697,6 +2697,11 @@ impl Pet {
         self.say_activity(id, duration.min(3.0));
     }
 
+    /// A scene for a user who wants to see one: none of the last few.
+    pub fn surprise(&mut self) -> ActivityId {
+        self.next_activity()
+    }
+
     fn next_activity(&mut self) -> ActivityId {
         let roll = self.random();
         let previous_group = self.recent_activities[0].map(|id| id.spec().group);

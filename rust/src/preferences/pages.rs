@@ -15,7 +15,7 @@ pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     s.pet_combo = combo(s, ID_PET, 310, 18, 308)?;
     button(
         s,
-        crate::language::text("Pause all", "Пауза всем"),
+        crate::language::text("Do not disturb", "Не мешать"),
         ID_PAUSE_ALL,
         638,
         16,
@@ -577,7 +577,13 @@ pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
             ID_UI_PERCHES,
             crate::language::text("Perch on window controls", "Опоры на элементах окон"),
         ),
-        (ID_PAUSED, crate::language::text("Pause", "Пауза")),
+        (
+            ID_PAUSED,
+            crate::language::text(
+                "Do not disturb: hide the pets",
+                "Не мешать: спрятать питомцев",
+            ),
+        ),
         (
             ID_AUTO_UPDATES,
             crate::language::text(

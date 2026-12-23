@@ -189,9 +189,9 @@ pub(super) unsafe fn sync_controls(s: &mut WindowState, force: bool) {
     );
     let pause = GetDlgItem(s.hwnd, ID_PAUSE_ALL);
     let title = if s.data.paused {
-        crate::language::text("Resume", "Продолжить")
+        crate::language::text("Bring them back", "Вернуть питомцев")
     } else {
-        crate::language::text("Pause all", "Пауза всем")
+        crate::language::text("Do not disturb", "Не мешать")
     };
     let mut current = [0u16; 64];
     let n = GetWindowTextW(pause, current.as_mut_ptr(), 64);

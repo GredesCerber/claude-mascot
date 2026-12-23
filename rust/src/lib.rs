@@ -18,11 +18,14 @@ pub(crate) mod leapfrog;
 #[cfg(windows)]
 pub mod media;
 pub mod menu;
+#[cfg(windows)]
+mod native_menu;
 pub mod palette;
 #[cfg(windows)]
 pub mod platform;
 #[cfg(windows)]
 pub mod preferences;
+pub mod presence;
 pub mod render;
 pub(crate) mod rig;
 pub mod settings;

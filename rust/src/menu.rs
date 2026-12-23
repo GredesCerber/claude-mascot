@@ -1,4 +1,5 @@
-//! What the context menu contains, apart from how Windows shows it.
+//! What the menus of a pet and of the tray icon contain, apart from how Windows
+//! shows them.
 use crate::language::text;
 
 /// Command numbers of the menus. The settings window and the native host pass
@@ -15,8 +16,14 @@ pub mod command {
     pub const ADD_PET: u16 = 20;
     pub const REMOVE_PET: u16 = 30;
     pub const EXIT: u16 = 31;
-    pub const RESUME: u16 = 40;
-    pub const TOGGLE_FRIENDS: u16 = 45;
+    pub const REST_HALF_HOUR: u16 = 32;
+    pub const REST_HOUR: u16 = 33;
+    pub const REST_TOMORROW: u16 = 34;
+    pub const REST_OPEN_END: u16 = 35;
+    pub const NAME_AND_COLOR: u16 = 36;
+    pub const RETURN_ALL: u16 = 37;
+    /// Ends "do not disturb".
+    pub const BRING_BACK: u16 = 40;
     pub const SETTINGS: u16 = 49;
     pub const CHECK_UPDATES: u16 = 60;
     pub const UPDATE_RESULT: u16 = 63;
@@ -27,6 +34,7 @@ pub mod command {
     pub const LAPTOP: u16 = 74;
     pub const STRETCH: u16 = 75;
     pub const LOOK_AROUND: u16 = 76;
+    pub const ANY_SCENE: u16 = 77;
     pub const PLAY_ANY: u16 = 90;
     pub const PLAY_GREETING: u16 = 91;
     pub const PLAY_HIGH_FIVE: u16 = 92;
@@ -47,6 +55,7 @@ pub mod command {
     pub const TOGGLE_HIDE_FULLSCREEN: u16 = 41;
     pub const TOGGLE_AUTOSTART: u16 = 42;
     pub const TOGGLE_BUBBLES: u16 = 43;
+    pub const TOGGLE_FRIENDS: u16 = 45;
     pub const TOGGLE_ACTIVITIES: u16 = 46;
     pub const TOGGLE_REACTIONS: u16 = 47;
     pub const TOGGLE_DESKTOP: u16 = 48;
@@ -64,6 +73,19 @@ pub mod command {
     pub const SPACING_NORMAL: u16 = 86;
     pub const SPACING_WIDE: u16 = 87;
 
+    /// Whether the command asks a pet to do something the user wants to see.
+    /// Pets that rest come back for it.
+    pub fn needs_pets(command: u16) -> bool {
+        matches!(
+            command,
+            WALK..=CHASE
+                | ADD_PET
+                | RETURN_ALL
+                | JUMP..=ANY_SCENE
+                | PLAY_ANY..=PLAY_FIGHT
+        ) || scene_of(command).is_some()
+    }
+
     pub fn scene(id: ActivityId) -> u16 {
         SCENES.start() + id.0 as u16
     }
@@ -76,59 +98,30 @@ pub mod command {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// The pet whose menu it is, and the company it lives in.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuState {
-    pub selected_action: u16,
-    pub paused: bool,
-    pub hide_fullscreen: bool,
-    pub autostart: bool,
-    pub auto_updates: bool,
-    pub auto_install_updates: bool,
-    pub chase: bool,
-    pub scale: f64,
-    pub target_fps: u32,
-    pub show_bubbles: bool,
-    pub social_enabled: bool,
-    pub auto_activities: bool,
-    pub auto_reactions: bool,
-    pub desktop_perches: bool,
-    pub personal_space_min: f64,
-    pub personal_space_max: f64,
-    pub body_color: u32,
+    pub name: String,
+    /// 0 to 100.
     pub satisfaction: u8,
+    pub body_color: u32,
+    pub chase: bool,
+    /// How many pets there are.
+    pub pets: usize,
+    /// While the pets rest: "until 14:30".
+    pub resting: Option<String>,
 }
 impl Default for MenuState {
     fn default() -> Self {
         Self {
-            selected_action: 1,
-            paused: false,
-            hide_fullscreen: false,
-            autostart: false,
-            auto_updates: true,
-            auto_install_updates: false,
-            chase: false,
-            scale: 1.0,
-            target_fps: crate::timing::DEFAULT_FPS,
-            show_bubbles: true,
-            social_enabled: true,
-            auto_activities: true,
-            auto_reactions: true,
-            desktop_perches: true,
-            personal_space_min: 24.0,
-            personal_space_max: 96.0,
-            body_color: crate::palette::DEFAULT_BODY_COLOR,
+            name: text("Claude", "Клод").into(),
             satisfaction: 75,
+            body_color: crate::palette::DEFAULT_BODY_COLOR,
+            chase: false,
+            pets: 1,
+            resting: None,
         }
     }
-}
-
-/// How an item shows that it is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mark {
-    None,
-    Check,
-    /// One of a group of which only one can be on.
-    Radio,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,10 +129,15 @@ pub enum Item {
     Command {
         id: u16,
         label: String,
-        mark: Mark,
+        /// Shown as a check mark.
+        on: bool,
+        enabled: bool,
     },
-    /// A line to read, not to choose.
-    Info(String),
+    /// Whose menu it is. To read, not to choose.
+    Header {
+        title: String,
+        note: String,
+    },
     Submenu {
         label: String,
         items: Vec<Item>,
@@ -148,22 +146,11 @@ pub enum Item {
 }
 
 fn item(id: u16, label: &str) -> Item {
-    marked(id, label, Mark::None)
-}
-
-fn marked(id: u16, label: &str, mark: Mark) -> Item {
     Item::Command {
         id,
         label: label.into(),
-        mark,
-    }
-}
-
-fn check(on: bool) -> Mark {
-    if on {
-        Mark::Check
-    } else {
-        Mark::None
+        on: false,
+        enabled: true,
     }
 }
 
@@ -174,69 +161,185 @@ fn submenu(label: &str, items: Vec<Item>) -> Item {
     }
 }
 
-/// The context menu of a pet, from top to bottom.
-pub fn items(s: &MenuState) -> Vec<Item> {
-    let mut root = Vec::new();
-    if s.paused {
-        root.push(item(command::RESUME, text("Resume", "Продолжить")));
-        root.push(Item::Separator);
-    }
-    root.push(submenu(text("Activities", "Заняться"), activities(s)));
-    root.push(Item::Info(crate::localized_format!(
-        "Mood: {} · {}%",
-        "Настроение: {} · {}%",
-        if s.satisfaction >= 70 {
-            text("happy", "доволен")
-        } else if s.satisfaction >= 35 {
-            text("calm", "спокоен")
-        } else {
-            text("angry", "сердится")
+/// The menu of a pet, from top to bottom.
+pub fn pet_items(s: &MenuState) -> Vec<Item> {
+    let mood = if s.satisfaction >= 70 {
+        text("Happy", "Доволен")
+    } else if s.satisfaction >= 35 {
+        text("Calm", "Спокоен")
+    } else {
+        text("Angry", "Сердится")
+    };
+    vec![
+        Item::Header {
+            title: s.name.clone(),
+            note: mood.into(),
         },
-        s.satisfaction.min(100)
-    )));
-    root.push(Item::Separator);
-    root.push(submenu(text("Behavior", "Поведение"), behavior(s)));
-    root.push(submenu(text("Friends", "Друзья"), friends(s)));
-    root.push(item(
-        command::SETTINGS,
-        text("Open settings…", "Открыть настройки…"),
-    ));
-    root.push(Item::Separator);
-    root.push(item(command::EXIT, text("Exit", "Выход")));
-    root
+        Item::Separator,
+        item(command::PET, text("Pet", "Погладить")),
+        item(command::ANY_SCENE, text("Show a scene", "Показать сценку")),
+        submenu(text("What to do", "Чем заняться"), actions(s)),
+        submenu(text("Play together", "Поиграть вместе"), games()),
+        Item::Separator,
+        do_not_disturb(),
+        item(
+            command::NAME_AND_COLOR,
+            text("Name and color…", "Имя и цвет…"),
+        ),
+        call_another(s),
+        Item::Command {
+            id: command::REMOVE_PET,
+            label: text("Remove this pet", "Убрать этого питомца").into(),
+            on: false,
+            // Without its last pet the program would be gone too.
+            enabled: s.pets > 1,
+        },
+        Item::Separator,
+        settings(),
+        quit(),
+    ]
 }
 
-fn activities(s: &MenuState) -> Vec<Item> {
+/// The menu of the tray icon: what concerns all pets.
+pub fn tray_items(s: &MenuState) -> Vec<Item> {
+    let note = match &s.resting {
+        Some(end) => crate::localized_format!("Hidden {end}", "Спрятались {end}"),
+        None if crate::language::russian() => {
+            let pets = if s.pets == 1 {
+                "питомец"
+            } else if s.pets < 5 {
+                "питомца"
+            } else {
+                "питомцев"
+            };
+            format!("На столе {} {pets}", s.pets)
+        }
+        None if s.pets == 1 => "1 pet on the desktop".into(),
+        None => format!("{} pets on the desktop", s.pets),
+    };
     let mut items = vec![
-        item(command::JUMP, text("Jump", "Прыгнуть")),
-        item(command::PET, text("Pet", "Погладить")),
-        item(command::DANCE, text("Dance", "Потанцевать")),
-        item(command::WAVE, text("Wave", "Помахать")),
+        Item::Header {
+            title: "Claude Mascot".into(),
+            note,
+        },
+        Item::Separator,
     ];
-    for (id, label) in [
-        (
-            command::LAPTOP,
-            text("Type on laptop", "Печатать на ноутбуке"),
-        ),
+    if s.resting.is_some() {
+        items.push(item(
+            command::BRING_BACK,
+            text("Bring the pets back", "Вернуть питомцев"),
+        ));
+        items.push(do_not_disturb());
+    } else {
+        items.extend([
+            do_not_disturb(),
+            item(
+                command::RETURN_ALL,
+                text("Bring everyone back on screen", "Вернуть всех на экран"),
+            ),
+            item(
+                command::PLAY_TOWER,
+                text("Build a tower", "Построить башню"),
+            ),
+            call_another(s),
+        ]);
+    }
+    items.extend([Item::Separator, settings(), quit()]);
+    items
+}
+
+fn do_not_disturb() -> Item {
+    submenu(
+        text("Do not disturb", "Не мешать"),
+        vec![
+            item(command::REST_HALF_HOUR, text("30 minutes", "30 минут")),
+            item(command::REST_HOUR, text("1 hour", "1 час")),
+            item(command::REST_TOMORROW, text("Until tomorrow", "До завтра")),
+            item(
+                command::REST_OPEN_END,
+                text("Until I bring them back", "Пока не верну сам"),
+            ),
+        ],
+    )
+}
+
+fn call_another(s: &MenuState) -> Item {
+    Item::Command {
+        id: command::ADD_PET,
+        label: text("Call another pet", "Позвать ещё питомца").into(),
+        on: false,
+        enabled: s.pets < crate::company::MOST_PETS,
+    }
+}
+
+fn settings() -> Item {
+    item(command::SETTINGS, text("Settings…", "Настройки…"))
+}
+
+fn quit() -> Item {
+    item(command::EXIT, text("Quit", "Выйти из программы"))
+}
+
+/// What one pet can be asked to do, in the words of the menu and the window.
+pub fn action_names() -> [(u16, &'static str); 11] {
+    [
+        (command::DANCE, text("Dance", "Потанцевать")),
+        (command::WAVE, text("Wave", "Помахать")),
+        (command::JUMP, text("Jump", "Прыгнуть")),
+        (command::WALK, text("Walk", "Погулять")),
+        (command::SIT, text("Sit", "Сесть")),
+        (command::SLEEP, text("Sleep", "Поспать")),
+        (command::CLIMB, text("Climb a window", "Залезть на окно")),
+        (command::CHASE, text("Chase the mouse", "Бегать за мышкой")),
+        (command::LAPTOP, text("Use the laptop", "Сесть за ноутбук")),
         (command::STRETCH, text("Stretch", "Потянуться")),
         (command::LOOK_AROUND, text("Look around", "Осмотреться")),
-    ] {
-        items.push(marked(id, label, check(s.selected_action == id)));
-    }
+    ]
+}
+
+/// What pets can be asked to do together.
+pub fn game_names() -> [(u16, &'static str); 9] {
+    [
+        (
+            command::PLAY_TOWER,
+            text("Build a tower", "Построить башню"),
+        ),
+        (command::PLAY_HIGH_FIVE, text("High five", "Дать пять")),
+        (command::PLAY_TAG, text("Tag", "Догонялки")),
+        (command::PLAY_LEAPFROG, text("Leapfrog", "Чехарда")),
+        (command::PLAY_DANCE, text("Dance together", "Общий танец")),
+        (
+            command::PLAY_LAPTOP,
+            text("Share a laptop", "Один ноутбук на двоих"),
+        ),
+        (command::PLAY_COMFORT, text("Cheer up", "Утешить")),
+        (command::PLAY_FIGHT, text("Play fight", "Повозиться")),
+        (command::PLAY_GREETING, text("Say hello", "Поздороваться")),
+    ]
+}
+
+fn actions(s: &MenuState) -> Vec<Item> {
+    let mut items: Vec<_> = action_names()
+        .into_iter()
+        .map(|(id, label)| Item::Command {
+            id,
+            label: label.into(),
+            on: id == command::CHASE && s.chase,
+            enabled: true,
+        })
+        .collect();
     // Groups in the order of their first scene.
     let mut groups: Vec<(_, Vec<Item>)> = Vec::new();
-    let mut count = 0;
     for scene in crate::activities::visible() {
-        count += 1;
-        let id = command::scene(scene.id);
-        let entry = marked(id, scene.title(), check(s.selected_action == id));
+        let entry = item(command::scene(scene.id), scene.title());
         match groups.iter_mut().find(|(group, _)| *group == scene.group) {
             Some((_, scenes)) => scenes.push(entry),
             None => groups.push((scene.group, vec![entry])),
         }
     }
+    items.push(Item::Separator);
     items.push(submenu(
-        &crate::localized_format!("All activities ({})", "Все занятия ({})", count),
+        text("All scenes", "Все сценки"),
         groups
             .into_iter()
             .map(|(group, scenes)| submenu(group.label(), scenes))
@@ -245,75 +348,17 @@ fn activities(s: &MenuState) -> Vec<Item> {
     items
 }
 
-fn behavior(s: &MenuState) -> Vec<Item> {
-    let mut items: Vec<_> = [
-        (command::WALK, text("Walk", "Гулять")),
-        (command::SIT, text("Sit", "Сидеть")),
-        (command::SLEEP, text("Sleep", "Спать")),
-        (command::CLIMB, text("Climb", "Карабкаться")),
-    ]
-    .into_iter()
-    .map(|(id, label)| {
-        let mark = if s.selected_action == id {
-            Mark::Radio
-        } else {
-            Mark::None
-        };
-        marked(id, label, mark)
-    })
-    .collect();
-    items.push(marked(
-        command::CHASE,
-        text("Chase cursor", "Бегать за курсором"),
-        check(s.chase),
+fn games() -> Vec<Item> {
+    let mut items: Vec<_> = game_names()
+        .into_iter()
+        .map(|(id, label)| item(id, label))
+        .collect();
+    items.push(Item::Separator);
+    items.push(item(
+        command::PLAY_ANY,
+        text("Let them choose", "Пусть выберут сами"),
     ));
     items
-}
-
-fn friends(s: &MenuState) -> Vec<Item> {
-    let together = vec![
-        item(command::PLAY_ANY, text("Choose together", "Выбрать вместе")),
-        item(command::PLAY_GREETING, text("Say hello", "Поздороваться")),
-        item(command::PLAY_HIGH_FIVE, text("High five", "Дать пять")),
-        item(
-            command::PLAY_DANCE,
-            text("Dance together", "Потанцевать вместе"),
-        ),
-        item(
-            command::PLAY_LAPTOP,
-            text("Share a laptop", "Посидеть за ноутбуком"),
-        ),
-        item(
-            command::PLAY_COMFORT,
-            text("Cheer up a friend", "Подбодрить друга"),
-        ),
-        item(command::PLAY_TAG, text("Play tag", "Поиграть в догонялки")),
-        item(
-            command::PLAY_TOWER,
-            text("Build a tower together", "Построить башню всем вместе"),
-        ),
-        item(
-            command::PLAY_LEAPFROG,
-            text("Play leapfrog", "Поиграть в чехарду"),
-        ),
-        item(
-            command::PLAY_FIGHT,
-            text("Start a play fight", "Устроить дружескую потасовку"),
-        ),
-    ];
-    vec![
-        item(command::ADD_PET, text("Invite Claude", "Позвать Claude")),
-        submenu(text("With a friend", "Вместе с другом"), together),
-        marked(
-            command::TOGGLE_FRIENDS,
-            text("Interact with friends", "Взаимодействовать с друзьями"),
-            check(s.social_enabled),
-        ),
-        item(
-            command::REMOVE_PET,
-            text("Remove this pet", "Убрать этого питомца"),
-        ),
-    ]
 }
 
 #[cfg(test)]
@@ -326,16 +371,18 @@ mod tests {
         let indent = "  ".repeat(depth);
         for item in items {
             match item {
-                Item::Command { id, label, mark } if !command::SCENES.contains(id) => {
-                    let mark = match mark {
-                        Mark::None => "",
-                        Mark::Check => " [x]",
-                        Mark::Radio => " (o)",
-                    };
-                    out.push(format!("{indent}{id}{mark} {label}"));
+                Item::Command {
+                    id,
+                    label,
+                    on,
+                    enabled,
+                } if !command::SCENES.contains(id) => {
+                    let mark = if *on { " [x]" } else { "" };
+                    let gray = if *enabled { "" } else { " (gray)" };
+                    out.push(format!("{indent}{id}{mark} {label}{gray}"));
                 }
                 Item::Command { .. } => {}
-                Item::Info(label) => out.push(format!("{indent}- {label}")),
+                Item::Header { title, note } => out.push(format!("{indent}{title}: {note}")),
                 Item::Submenu { label, items } => {
                     out.push(format!("{indent}{label} >"));
                     outline(items, depth + 1, out);
@@ -345,34 +392,41 @@ mod tests {
         }
     }
 
-    #[test]
-    fn menu_keeps_its_order_words_and_marks() {
+    fn text_of(items: &[Item]) -> String {
         let mut lines = Vec::new();
-        outline(
-            &items(&MenuState {
-                selected_action: command::SIT,
-                chase: true,
-                paused: true,
-                satisfaction: 40,
-                ..MenuState::default()
-            }),
-            0,
-            &mut lines,
-        );
+        outline(items, 0, &mut lines);
+        lines.join("\n")
+    }
+
+    #[test]
+    fn pet_menu_keeps_its_order_words_and_marks() {
+        let menu = text_of(&pet_items(&MenuState {
+            name: "Ginger".into(),
+            chase: true,
+            satisfaction: 40,
+            ..MenuState::default()
+        }));
         assert_eq!(
-            lines.join("\n"),
+            menu,
             "\
-40 Resume
+Ginger: Calm
 ---
-Activities >
-  70 Jump
-  71 Pet
+71 Pet
+77 Show a scene
+What to do >
   72 Dance
   73 Wave
-  74 Type on laptop
+  70 Jump
+  1 Walk
+  2 Sit
+  3 Sleep
+  4 Climb a window
+  5 [x] Chase the mouse
+  74 Use the laptop
   75 Stretch
   76 Look around
-  All activities (41) >
+  ---
+  All scenes >
     Work and coding >
     Food >
     Mood >
@@ -383,74 +437,154 @@ Activities >
     Funny mishaps >
     Nature >
     Celebrations >
-- Mood: calm · 40%
+Play together >
+  97 Build a tower
+  92 High five
+  96 Tag
+  98 Leapfrog
+  93 Dance together
+  94 Share a laptop
+  95 Cheer up
+  99 Play fight
+  91 Say hello
+  ---
+  90 Let them choose
 ---
-Behavior >
-  1 Walk
-  2 (o) Sit
-  3 Sleep
-  4 Climb
-  5 [x] Chase cursor
-Friends >
-  20 Invite Claude
-  With a friend >
-    90 Choose together
-    91 Say hello
-    92 High five
-    93 Dance together
-    94 Share a laptop
-    95 Cheer up a friend
-    96 Play tag
-    97 Build a tower together
-    98 Play leapfrog
-    99 Start a play fight
-  45 [x] Interact with friends
-  30 Remove this pet
-49 Open settings…
+Do not disturb >
+  32 30 minutes
+  33 1 hour
+  34 Until tomorrow
+  35 Until I bring them back
+36 Name and color…
+20 Call another pet
+30 Remove this pet (gray)
 ---
-31 Exit"
+49 Settings…
+31 Quit"
         );
     }
 
-    fn scenes(items: &[Item], out: &mut Vec<(u16, String, Mark)>) {
+    #[test]
+    fn tray_menu_is_about_everyone_and_offers_the_way_back_first() {
+        let company = MenuState {
+            pets: 4,
+            ..MenuState::default()
+        };
+        let rests = "\
+Do not disturb >
+  32 30 minutes
+  33 1 hour
+  34 Until tomorrow
+  35 Until I bring them back";
+        assert_eq!(
+            text_of(&tray_items(&company)),
+            format!(
+                "\
+Claude Mascot: 4 pets on the desktop
+---
+{rests}
+37 Bring everyone back on screen
+97 Build a tower
+20 Call another pet
+---
+49 Settings…
+31 Quit"
+            )
+        );
+        assert_eq!(
+            text_of(&tray_items(&MenuState {
+                resting: Some("until 14:30".into()),
+                ..company
+            })),
+            format!(
+                "\
+Claude Mascot: Hidden until 14:30
+---
+40 Bring the pets back
+{rests}
+---
+49 Settings…
+31 Quit"
+            )
+        );
+    }
+
+    #[test]
+    fn company_is_counted_in_both_languages_and_its_limits_are_gray() {
+        let of = |pets| MenuState {
+            pets,
+            ..MenuState::default()
+        };
+        let note = |pets| match &tray_items(&of(pets))[0] {
+            Item::Header { note, .. } => note.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(note(1), "1 pet on the desktop");
+        assert_eq!(note(8), "8 pets on the desktop");
+        language::set(Language::Russian);
+        assert_eq!(note(1), "На столе 1 питомец");
+        assert_eq!(note(4), "На столе 4 питомца");
+        assert_eq!(note(5), "На столе 5 питомцев");
+        language::set(Language::English);
+        let enabled = |pets, wanted| {
+            pet_items(&of(pets)).iter().any(
+                |item| matches!(item, Item::Command { id, enabled: true, .. } if *id == wanted),
+            )
+        };
+        assert!(!enabled(1, command::REMOVE_PET) && enabled(1, command::ADD_PET));
+        assert!(enabled(8, command::REMOVE_PET) && !enabled(8, command::ADD_PET));
+    }
+
+    fn commands(items: &[Item], out: &mut Vec<(u16, String)>) {
         for item in items {
             match item {
-                Item::Command { id, label, mark } if command::SCENES.contains(id) => {
-                    out.push((*id, label.clone(), *mark));
-                }
-                Item::Submenu { items, .. } => scenes(items, out),
+                Item::Command { id, label, .. } => out.push((*id, label.clone())),
+                Item::Submenu { items, .. } => commands(items, out),
                 _ => {}
             }
         }
     }
 
     #[test]
-    fn every_visible_scene_is_in_the_menu_once_and_only_the_playing_one_is_marked() {
+    fn every_command_and_every_visible_scene_is_in_the_menu_once() {
         for language in [Language::English, Language::Russian] {
             language::set(language);
-            let playing = crate::activities::visible().nth(5).unwrap();
             let mut found = Vec::new();
-            scenes(
-                &items(&MenuState {
-                    selected_action: command::scene(playing.id),
-                    ..MenuState::default()
-                }),
-                &mut found,
-            );
-            found.sort_by_key(|(id, ..)| *id);
+            commands(&pet_items(&MenuState::default()), &mut found);
+            found.sort();
+            assert!(found.windows(2).all(|pair| pair[0].0 != pair[1].0));
+            found.retain(|(id, _)| command::SCENES.contains(id));
             let mut expected: Vec<_> = crate::activities::visible()
-                .map(|scene| {
-                    (
-                        command::scene(scene.id),
-                        scene.title().to_owned(),
-                        check(scene.id == playing.id),
-                    )
-                })
+                .map(|scene| (command::scene(scene.id), scene.title().to_owned()))
                 .collect();
-            expected.sort_by_key(|(id, ..)| *id);
+            expected.sort();
             assert_eq!(found, expected);
         }
         language::set(Language::English);
+    }
+
+    #[test]
+    fn resting_pets_return_for_actions_but_not_for_settings() {
+        use command::*;
+        for id in [
+            WALK, CHASE, ADD_PET, RETURN_ALL, JUMP, PET, ANY_SCENE, PLAY_ANY, PLAY_TOWER, 100,
+        ] {
+            assert!(needs_pets(id), "{id}");
+        }
+        for id in [
+            REMOVE_PET,
+            EXIT,
+            REST_HALF_HOUR,
+            REST_OPEN_END,
+            NAME_AND_COLOR,
+            SETTINGS,
+            CHECK_UPDATES,
+            FIRST_COLOR,
+            CHOOSE_COLOR,
+            178,
+        ] {
+            assert!(!needs_pets(id), "{id}");
+        }
     }
 
     #[test]

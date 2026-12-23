@@ -41,9 +41,10 @@ pub fn within_reach(areas: &[Rect], feet: Vec2, scale: f64) -> bool {
     let middle = Vec2::new(feet.x, feet.y - 20.0 * scale);
     areas.iter().any(|area| area.contains(middle))
 }
+pub const MOST_PETS: usize = 8;
 /// Arrange up to eight pets without body contacts when the work area permits.
 pub fn positions(area: Rect, scale: f64, count: usize) -> Vec<Vec2> {
-    let count = count.min(8);
+    let count = count.min(MOST_PETS);
     if count == 0 || !area.is_valid() || !scale.is_finite() || scale <= 0.0 {
         return Vec::new();
     }

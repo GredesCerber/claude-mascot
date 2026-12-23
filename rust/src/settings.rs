@@ -62,10 +62,10 @@ pub enum DoNotDisturb {
     Until(u64),
 }
 impl DoNotDisturb {
-    /// No choice lasts longer: the next morning is at most a day away, plus the
-    /// hour of a clock change. A later deadline comes from a clock that was
-    /// wrong when it was set, and must not keep the pets away for years.
-    pub const LONGEST: u64 = 25 * 60 * 60;
+    /// No choice lasts longer: "tomorrow" is at most a day and three hours away,
+    /// plus the hour of a clock change. A later deadline comes from a clock that
+    /// was wrong when it was set, and must not keep the pets away for years.
+    pub const LONGEST: u64 = 28 * 60 * 60;
 
     pub fn active(self, now: u64) -> bool {
         match self {
@@ -130,6 +130,10 @@ pub struct Settings {
     /// Up to 0.18.0 a pause that froze the pets. `load` turns it into `dnd`, so
     /// it is always false here; it is still written for older versions.
     pub paused: bool,
+    /// This profile was saved with that pause: the user has to hear what became
+    /// of it.
+    #[serde(skip)]
+    pub was_paused: bool,
     /// Keep the pets clear of the place where the user types.
     pub avoid_typing: bool,
     pub auto_updates: bool,
@@ -165,6 +169,7 @@ impl Default for Settings {
             quiet_mode: false,
             dnd: None,
             paused: false,
+            was_paused: false,
             avoid_typing: true,
             auto_updates: true,
             auto_install_updates: false,
@@ -322,6 +327,7 @@ impl Settings {
         }
         if std::mem::take(&mut value.paused) {
             value.dnd = Some(DoNotDisturb::OpenEnd);
+            value.was_paused = true;
         }
         Ok(value)
     }
@@ -432,7 +438,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string());
         match exe {
             Ok(exe) => {
-                let value = wide(std::ffi::OsStr::new(&format!("\"{}\"", exe.display())));
+                let value = wide(std::ffi::OsStr::new(&autostart_value(&exe)));
                 unsafe {
                     RegSetValueExW(
                         key,
@@ -459,8 +465,32 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Up to 0.18 the entry had no option. Give an entry of this very program its
+/// present form, so that a start by Windows can be told from one by the user.
+#[cfg(windows)]
+pub fn refresh_autostart() -> Result<(), String> {
+    match own_autostart()? {
+        Some(value) if value != autostart_value(&current_exe()?) => set_autostart(true),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+fn current_exe() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| e.to_string())
+}
+
 #[cfg(windows)]
 pub fn clear_own_autostart() -> Result<(), String> {
+    if own_autostart()?.is_some() {
+        set_autostart(false)?;
+    }
+    Ok(())
+}
+
+/// The startup entry, if it starts this very program.
+#[cfg(windows)]
+fn own_autostart() -> Result<Option<String>, String> {
     use windows_sys::Win32::System::Registry::*;
 
     const MAX_AUTOSTART_BYTES: usize = 32 * 1024;
@@ -472,82 +502,59 @@ pub fn clear_own_autostart() -> Result<(), String> {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
     ));
     let name = wide(std::ffi::OsStr::new("ClaudeMascotRust"));
-    let mut key = std::ptr::null_mut();
-    // SAFETY: opens only the current user's Run key. The handle is closed below.
+    let mut value_type = 0u32;
+    let mut size = MAX_AUTOSTART_BYTES as u32;
+    let mut buffer = vec![0u16; MAX_AUTOSTART_BYTES / 2];
+    // SAFETY: buffer is writable and size is its byte capacity; the names outlive the call.
     let code = unsafe {
-        RegOpenKeyExW(
+        RegGetValueW(
             HKEY_CURRENT_USER,
             sub.as_ptr(),
-            0,
-            KEY_QUERY_VALUE | KEY_SET_VALUE,
-            &mut key,
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            &mut value_type,
+            buffer.as_mut_ptr().cast(),
+            &mut size,
         )
     };
-    if code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND {
-        return Ok(());
+    if matches!(
+        code,
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_MORE_DATA
+    ) {
+        return Ok(None);
     }
     if code != 0 {
-        return Err(format!("Cannot open startup settings ({code})"));
+        return Err(format!("Cannot read startup settings ({code})"));
     }
+    let units = size as usize / 2;
+    if value_type != REG_SZ
+        || !size.is_multiple_of(2)
+        || units == 0
+        || units > buffer.len()
+        || buffer[units - 1] != 0
+    {
+        return Ok(None);
+    }
+    let Ok(value) = String::from_utf16(&buffer[..units - 1]) else {
+        return Ok(None);
+    };
+    Ok(matches_own_autostart_value(&value, &current_exe()?).then_some(value))
+}
 
-    let result = (|| {
-        let mut value_type = 0u32;
-        let mut size = MAX_AUTOSTART_BYTES as u32;
-        let mut buffer = vec![0u16; MAX_AUTOSTART_BYTES / 2];
-        // SAFETY: buffer is writable and size is its byte capacity; key/name remain valid.
-        let code = unsafe {
-            RegGetValueW(
-                key,
-                std::ptr::null(),
-                name.as_ptr(),
-                RRF_RT_REG_SZ,
-                &mut value_type,
-                buffer.as_mut_ptr().cast(),
-                &mut size,
-            )
-        };
-        if code == ERROR_FILE_NOT_FOUND || code == ERROR_MORE_DATA {
-            return Ok(());
-        }
-        if code != 0 {
-            return Err(format!("Cannot read startup settings ({code})"));
-        }
-        if value_type != REG_SZ
-            || size == 0
-            || size as usize > MAX_AUTOSTART_BYTES
-            || !size.is_multiple_of(2)
-        {
-            return Ok(());
-        }
-        let units = size as usize / 2;
-        if buffer[units - 1] != 0 {
-            return Ok(());
-        }
-        let Ok(value) = String::from_utf16(&buffer[..units - 1]) else {
-            return Ok(());
-        };
-        let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-        if !matches_own_autostart_value(&value, &executable) {
-            return Ok(());
-        }
+/// Tells the program that Windows started it, not the user.
+pub const AUTOSTART_OPTION: &str = "--autostart";
 
-        // SAFETY: removes only this named value after verifying its exact command path.
-        let code = unsafe { RegDeleteValueW(key, name.as_ptr()) };
-        if code == 0 || code == ERROR_FILE_NOT_FOUND {
-            Ok(())
-        } else {
-            Err(format!("Cannot remove startup settings ({code})"))
-        }
-    })();
-    // SAFETY: key was opened successfully and is owned by this function.
-    unsafe { RegCloseKey(key) };
-    result
+#[cfg(any(windows, test))]
+fn autostart_value(executable: &Path) -> String {
+    format!("\"{}\" {AUTOSTART_OPTION}", executable.display())
 }
 
 #[cfg(any(windows, test))]
 fn matches_own_autostart_value(value: &str, executable: &Path) -> bool {
-    let expected = format!("\"{}\"", executable.display());
-    value.to_lowercase() == expected.to_lowercase()
+    let expected = autostart_value(executable).to_lowercase();
+    let value = value.to_lowercase();
+    // Up to 0.18 without the option.
+    value == expected || Some(value.as_str()) == expected.strip_suffix(" --autostart")
 }
 
 #[cfg(test)]
@@ -635,8 +642,8 @@ mod tests {
             (now - 1, false),
             (now, false),
             (now + 1, true),
-            (now + 25 * 3600, true),
-            (now + 25 * 3600 + 1, false),
+            (now + 28 * 3600, true),
+            (now + 28 * 3600 + 1, false),
             (u64::MAX, false),
         ] {
             assert_eq!(DoNotDisturb::Until(end).active(now), active, "{end}");
@@ -717,10 +724,22 @@ mod tests {
             r#""C:\Other\claude-mascot.exe""#,
             executable
         ));
-        assert!(!matches_own_autostart_value(
-            r#""C:\Program Files\Claude Mascot\claude-mascot.exe" --autostart"#,
+        // Written by this version, so that the program knows who started it.
+        assert_eq!(
+            autostart_value(executable),
+            r#""C:\Program Files\Claude Mascot\claude-mascot.exe" --autostart"#
+        );
+        assert!(matches_own_autostart_value(
+            &autostart_value(executable),
             executable
         ));
+        for foreign in [
+            r#""C:\Program Files\Claude Mascot\claude-mascot.exe" --pets 3"#,
+            r#""C:\Program Files\Claude Mascot\claude-mascot.exe" --autostart --pets 3"#,
+            r#""C:\Other\claude-mascot.exe" --autostart"#,
+        ] {
+            assert!(!matches_own_autostart_value(foreign, executable));
+        }
     }
 
     #[test]

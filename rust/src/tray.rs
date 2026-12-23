@@ -2,8 +2,8 @@
 //! shown, so it depends on no pet, and a second start of the program finds the
 //! running one through that window.
 
-use crate::menu::MenuState;
-use crate::platform::{application_icon, last_error, track_menu, wide, InstanceGuard};
+use crate::menu::{self, MenuState};
+use crate::platform::{application_icon, last_error, wide, InstanceGuard};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -31,6 +31,8 @@ struct TrayState {
     events: Mutex<Vec<TrayEvent>>,
     menu_state: Mutex<MenuState>,
     tooltip: Mutex<String>,
+    /// When to offer the icon again, while the taskbar has not taken it.
+    retry_at: Mutex<Option<Instant>>,
     hwnd: HWND,
     icon: HICON,
 }
@@ -51,6 +53,7 @@ impl TrayHost {
             events: Mutex::new(Vec::new()),
             menu_state: Mutex::new(MenuState::default()),
             tooltip: Mutex::new(tooltip.to_owned()),
+            retry_at: Mutex::new(None),
             hwnd: null_mut(),
             icon: null_mut(),
         });
@@ -90,9 +93,8 @@ impl TrayHost {
         if host.state.icon.is_null() {
             return Err("embedded tray icon could not be decoded".into());
         }
-        if !notify(&host.state, NIM_ADD) {
-            return Err(last_error("Shell_NotifyIconW(NIM_ADD)"));
-        }
+        // Right after sign-in the taskbar may be missing or too busy to answer.
+        add_icon(&host.state);
         Ok(host)
     }
 
@@ -106,6 +108,10 @@ impl TrayHost {
 
     /// Cheap to call on every frame: the shell hears only of changes.
     pub fn set_tooltip(&self, tooltip: &str) {
+        let retry = *lock(&self.state.retry_at);
+        if retry.is_some_and(|at| Instant::now() >= at) {
+            add_icon(&self.state);
+        }
         {
             let mut current = lock(&self.state.tooltip);
             if *current == tooltip {
@@ -114,6 +120,19 @@ impl TrayHost {
             tooltip.clone_into(&mut current);
         }
         notify(&self.state, NIM_MODIFY);
+    }
+
+    /// Say something once, in a notification of Windows.
+    pub fn announce(&self, title: &str, message: &str) {
+        let mut data = icon_data(&self.state);
+        data.uFlags |= NIF_INFO;
+        data.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
+        fill_text(&mut data.szInfoTitle, title);
+        fill_text(&mut data.szInfo, message);
+        // SAFETY: the window and the icon belong to this host and are alive.
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
     }
 }
 
@@ -173,7 +192,18 @@ fn taskbar_created_message() -> u32 {
     *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) })
 }
 
+fn add_icon(state: &TrayState) {
+    // An icon that is there already cannot be added again, only changed.
+    let added = notify(state, NIM_ADD) || notify(state, NIM_MODIFY);
+    *lock(&state.retry_at) = (!added).then(|| Instant::now() + Duration::from_secs(5));
+}
+
 fn notify(state: &TrayState, action: NOTIFY_ICON_MESSAGE) -> bool {
+    // SAFETY: the window and the icon belong to `state` and are alive.
+    unsafe { Shell_NotifyIconW(action, &icon_data(state)) != 0 }
+}
+
+fn icon_data(state: &TrayState) -> NOTIFYICONDATAW {
     // SAFETY: NOTIFYICONDATAW is plain data, all zero is a valid value.
     let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
     data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
@@ -182,13 +212,12 @@ fn notify(state: &TrayState, action: NOTIFY_ICON_MESSAGE) -> bool {
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = ICON_MESSAGE;
     data.hIcon = state.icon;
-    fill_tip(&mut data.szTip, &lock(&state.tooltip));
-    // SAFETY: the window and the icon belong to `state` and are alive.
-    unsafe { Shell_NotifyIconW(action, &data) != 0 }
+    fill_text(&mut data.szTip, &lock(&state.tooltip));
+    data
 }
 
-/// Cut a long tooltip between characters and always leave room for the zero.
-fn fill_tip(tip: &mut [u16], text: &str) {
+/// Cut a long text between characters and always leave room for the zero.
+fn fill_text(tip: &mut [u16], text: &str) {
     let mut used = 0;
     for c in text.chars() {
         if used + c.len_utf16() >= tip.len() {
@@ -235,10 +264,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     // SAFETY: TrayHost keeps the state in a Box until DestroyWindow has returned;
     // the callback changes only what is behind a Mutex.
     let state = &*ptr;
+    if let Some(result) = crate::native_menu::message(msg, wparam, lparam) {
+        return result;
+    }
     if msg == taskbar_created_message() {
         // While `TrayHost::new` still runs there is no icon to bring back.
         if !state.icon.is_null() {
-            notify(state, NIM_ADD);
+            add_icon(state);
         }
         return 0;
     }
@@ -249,8 +281,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     match msg {
         ICON_MESSAGE => {
             if matches!(lparam as u32, WM_RBUTTONUP | WM_CONTEXTMENU | WM_LBUTTONUP) {
-                let menu_state = *lock(&state.menu_state);
-                if let Some(command) = track_menu(hwnd, menu_state) {
+                let items = menu::tray_items(&lock(&state.menu_state));
+                if let Some(command) = crate::native_menu::track(hwnd, &items, None) {
                     lock(&state.events).push(TrayEvent::Command(command));
                 }
             }
@@ -349,16 +381,16 @@ mod tests {
     #[test]
     fn long_tooltip_is_cut_between_characters_and_stays_terminated() {
         let mut tip = [7u16; 8];
-        fill_tip(&mut tip, "Клод");
+        fill_text(&mut tip, "Клод");
         assert_eq!(String::from_utf16_lossy(&tip[..4]), "Клод");
         assert_eq!(tip[4], 0);
-        fill_tip(&mut tip, "abcdefghij");
+        fill_text(&mut tip, "abcdefghij");
         assert_eq!(tip, [97, 98, 99, 100, 101, 102, 103, 0]);
         // The paw takes two units and would leave no room for the zero.
-        fill_tip(&mut tip, "abcdef\u{1f43e}");
+        fill_text(&mut tip, "abcdef\u{1f43e}");
         assert_eq!(tip[..7], [97, 98, 99, 100, 101, 102, 0]);
         tip = [7; 8];
-        fill_tip(&mut tip, "");
+        fill_text(&mut tip, "");
         assert_eq!(tip[0], 0);
     }
 }

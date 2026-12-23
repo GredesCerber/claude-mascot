@@ -346,6 +346,14 @@ impl PreferencesWindow {
             SetFocus(GetDlgItem(self.hwnd, ID_LANGUAGE));
         }
     }
+    pub fn focus_name(&mut self) {
+        unsafe {
+            select_page(&mut self.state, 3);
+            let name = GetDlgItem(self.hwnd, ID_NAME_EDIT);
+            SetFocus(name);
+            SendMessageW(name, EM_SETSEL, 0, -1);
+        }
+    }
     pub fn company_message(&mut self, message: &str) {
         unsafe {
             set_text(self.state.company_status, message);
