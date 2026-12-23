@@ -871,6 +871,7 @@ mod native {
     struct Entry {
         pet: Pet,
         host: NativeHost,
+        picture: claude_mascot::render::Shown,
         drag: Option<Drag>,
     }
     fn panel_state(
@@ -975,7 +976,8 @@ mod native {
             "Claude Mascot Rust",
             (WIDTH as f64 * settings.scale).round() as i32,
             (HEIGHT as f64 * settings.scale).round() as i32,
-        )
+        )?
+        .with_room()
     }
     fn spawn(mut pet: Pet, settings: &Settings) -> Result<Entry, String> {
         static SESSION_SPEECH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -994,6 +996,7 @@ mod native {
         Ok(Entry {
             pet,
             host: host(settings)?,
+            picture: Default::default(),
             drag: None,
         })
     }
@@ -1156,6 +1159,7 @@ mod native {
         let mut accumulator = 0.0;
         let mut frames = 0u64;
         let mut presented_frames = 0u64;
+        let mut painted_frames = 0u64;
         let mut activity_presented_frames = 0u64;
         let mut social_presented_frames = 0u64;
         let mut drag_presented_frames = 0u64;
@@ -2091,11 +2095,17 @@ mod native {
                 if !here {
                     e.pet.note_desktop_hidden();
                 } else if render_due {
-                    let frame =
-                        renderer.frame_scaled(&e.pet, settings.show_bubbles, settings.scale);
+                    let changed = renderer.repaint(
+                        &mut e.picture,
+                        &e.pet,
+                        settings.show_bubbles,
+                        settings.scale,
+                    );
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
-                    e.host.present(&frame.pixels, x, y)?;
+                    if e.host.present_changed(e.picture.pixels(), changed, x, y)? {
+                        painted_frames += 1;
+                    }
                     e.pet.note_desktop_presented(false);
                     presented_frames += 1;
                     if e.pet.state == claude_mascot::engine::State::Activity {
@@ -2130,6 +2140,7 @@ mod native {
                 "version": env!("CARGO_PKG_VERSION"),
                 "native_frames": frames,
                 "presented_frames": presented_frames,
+                "painted_frames": painted_frames,
                 "activity_presented_frames": activity_presented_frames,
                 "social_presented_frames": social_presented_frames,
                 "drag_presented_frames": drag_presented_frames,

@@ -39,6 +39,96 @@ thread_local! {
     static CLIPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// A part of a canvas: from `left` and `top` up to `right` and `bottom`, those
+/// two not included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub left: usize,
+    pub top: usize,
+    pub right: usize,
+    pub bottom: usize,
+}
+impl Area {
+    pub fn of(canvas: &Canvas) -> Self {
+        Self {
+            left: 0,
+            top: 0,
+            right: canvas.width,
+            bottom: canvas.height,
+        }
+    }
+    /// The smallest part that holds both.
+    pub(crate) fn and(self, other: Self) -> Self {
+        Self {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+    pub(crate) fn shifted(self, (x, y): (i32, i32)) -> Self {
+        let (x, y) = (x as usize, y as usize);
+        Self {
+            left: self.left + x,
+            top: self.top + y,
+            right: self.right + x,
+            bottom: self.bottom + y,
+        }
+    }
+    /// The smallest part that holds everything that is not empty.
+    pub(crate) fn used(pixels: &[u32], width: usize) -> Option<Self> {
+        Self::around(pixels.chunks(width).enumerate(), width, |row, x| {
+            row[x] != 0
+        })
+    }
+    /// The smallest part that holds every difference between two pictures of
+    /// the same size.
+    fn changed(old: &[u32], new: &[u32], width: usize) -> Option<Self> {
+        let rows = old.chunks(width).zip(new.chunks(width)).enumerate();
+        // Most rows are equal, and that is quick to tell.
+        let rows = rows.filter(|(_, (a, b))| a != b);
+        Self::around(rows, width, |(a, b), x| a[x] != b[x])
+    }
+    fn around<R>(
+        rows: impl Iterator<Item = (usize, R)>,
+        width: usize,
+        counts: impl Fn(&R, usize) -> bool,
+    ) -> Option<Self> {
+        let mut area: Option<Self> = None;
+        for (y, row) in rows {
+            let Some(left) = (0..width).find(|&x| counts(&row, x)) else {
+                continue;
+            };
+            let right = (left..width).rfind(|&x| counts(&row, x)).unwrap_or(left) + 1;
+            let line = Self {
+                left,
+                top: y,
+                right,
+                bottom: y + 1,
+            };
+            area = Some(area.map_or(line, |area| area.and(line)));
+        }
+        area
+    }
+}
+
+/// What the window of one pet shows. The pose changes a few times a second and
+/// the screen is painted up to 240 times: this tells what is left to do.
+#[derive(Default)]
+pub struct Shown {
+    /// Before it is enlarged.
+    small: Vec<u32>,
+    speech: Option<String>,
+    scale: f64,
+    canvas: Canvas,
+}
+impl Shown {
+    pub fn pixels(&self) -> &[u32] {
+        &self.canvas.pixels
+    }
+}
+
+#[derive(Default)]
 pub struct Canvas {
     pub pixels: Vec<u32>,
     pub width: usize,
@@ -118,17 +208,49 @@ impl Canvas {
         }
     }
     pub fn scaled(&self, scale: f64) -> Self {
-        let w = (self.width as f64 * scale).round() as usize;
-        let h = (self.height as f64 * scale).round() as usize;
-        let mut out = Self::new(w, h);
-        for y in 0..h {
-            for x in 0..w {
-                out.pixels[y * w + x] =
-                    self.pixels[((y as f64 / scale) as usize).min(self.height - 1) * self.width
-                        + ((x as f64 / scale) as usize).min(self.width - 1)];
+        let mut out = Self::new(0, 0);
+        self.scale_into(&mut out, scale, Area::of(self));
+        out
+    }
+    /// Bring `part` of this canvas up to date in its enlarged copy, and tell
+    /// where that is. A copy of another size is made anew.
+    fn scale_into(&self, out: &mut Self, scale: f64, part: Area) -> Area {
+        let size = |v: usize| (v as f64 * scale).round() as usize;
+        let mut part = part;
+        if (out.width, out.height) != (size(self.width), size(self.height)) {
+            *out = Self::new(size(self.width), size(self.height));
+            part = Area::of(self);
+        }
+        // Where a row or column comes from, and so the first one that comes
+        // from `v` or from behind it.
+        let from = |v: usize, end: usize| ((v as f64 / scale) as usize).min(end - 1);
+        let first = |v: usize, end: usize, out_end: usize| {
+            let near = ((v as f64 * scale) as usize).saturating_sub(1);
+            (near..out_end)
+                .find(|&at| from(at, end) >= v)
+                .unwrap_or(out_end)
+        };
+        let to = Area {
+            left: first(part.left, self.width, out.width),
+            top: first(part.top, self.height, out.height),
+            right: first(part.right, self.width, out.width),
+            bottom: first(part.bottom, self.height, out.height),
+        };
+        let columns: Vec<usize> = (to.left..to.right).map(|x| from(x, self.width)).collect();
+        for y in to.top..to.bottom {
+            let sy = from(y, self.height);
+            let row = y * out.width + to.left..y * out.width + to.right;
+            if y > to.top && from(y - 1, self.height) == sy {
+                out.pixels
+                    .copy_within(row.start - out.width..row.end - out.width, row.start);
+                continue;
+            }
+            let source = &self.pixels[sy * self.width..][..self.width];
+            for (pixel, &sx) in out.pixels[row].iter_mut().zip(&columns) {
+                *pixel = source[sx];
             }
         }
-        out
+        to
     }
     pub fn save_png(&self, path: &Path) -> Result<(), String> {
         let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
@@ -265,11 +387,7 @@ impl Renderer {
     /// Render the pixel-art scene at its logical size, then draw speech at the
     /// final output resolution so small fonts are never reduced by nearest-neighbor scaling.
     pub fn frame_scaled(&mut self, pet: &Pet, show_bubbles: bool, scale: f64) -> &Canvas {
-        let scale = if scale.is_finite() {
-            scale.clamp(0.5, 3.0)
-        } else {
-            1.0
-        };
+        let scale = valid_scale(scale);
         if scale == 1.0 {
             return self.frame(pet, show_bubbles);
         }
@@ -289,6 +407,51 @@ impl Renderer {
             }
         }
         &self.scaled_canvas
+    }
+    /// The same picture as [`Self::frame_scaled`], kept in `picture`. Returns
+    /// the part that is not as it was, if there is one.
+    pub fn repaint(
+        &mut self,
+        picture: &mut Shown,
+        pet: &Pet,
+        show_bubbles: bool,
+        scale: f64,
+    ) -> Option<Area> {
+        let scale = valid_scale(scale);
+        // At its own size a picture has the speech in it, see `frame_scaled`.
+        let enlarged = scale != 1.0;
+        self.frame(pet, show_bubbles && !enlarged);
+        let speech = pet
+            .bubble
+            .as_deref()
+            .filter(|_| enlarged && show_bubbles && pet.bubble_time > 0.0 && speech_visible(pet));
+        let fresh = picture.scale != scale || picture.small.len() != self.canvas.pixels.len();
+        let mut changed = if fresh || picture.speech.as_deref() != speech {
+            Some(Area::of(&self.canvas))
+        } else {
+            Area::changed(&picture.small, &self.canvas.pixels, self.canvas.width)
+        }?;
+        if speech.is_some() {
+            // It lies over the pet: both anew.
+            changed = Area::of(&self.canvas);
+        }
+        picture.scale = scale;
+        picture.small.clone_from(&self.canvas.pixels);
+        if picture.speech.as_deref() != speech {
+            picture.speech = speech.map(String::from);
+        }
+        let changed = self.canvas.scale_into(&mut picture.canvas, scale, changed);
+        if let Some(text) = speech {
+            draw_bubble(
+                &mut picture.canvas,
+                self.font.as_ref(),
+                &mut self.glyphs,
+                text,
+                false,
+                scale,
+            );
+        }
+        Some(changed)
     }
     fn text(&mut self, text: &str, x: f64, y: f64, size: f32, color: u32) {
         draw_text(
@@ -310,6 +473,14 @@ impl Renderer {
             tall,
             1.0,
         );
+    }
+}
+
+fn valid_scale(scale: f64) -> f64 {
+    if scale.is_finite() {
+        scale.clamp(0.5, 3.0)
+    } else {
+        1.0
     }
 }
 
