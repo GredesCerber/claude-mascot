@@ -199,8 +199,8 @@ struct Clip {
 fn batch(clip: &str) -> &'static str {
     match clip.split('-').next().unwrap_or(clip) {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
-        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "wake"
-        | "look" | "peek" | "happy" => "b3",
+        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "land" | "stretch"
+        | "wake" | "look" | "peek" | "happy" => "b3",
         "salto" | "vault" | "pull" | "clumsy" | "low" | "route" => "b2-climb",
         _ => "b2",
     }
@@ -268,6 +268,24 @@ fn watch(tick: usize, p: &mut Pet, w: &mut World) {
     } else if at(tick, 0.5) {
         p.state = State::Peek;
         p.state_time = 0.0;
+    }
+}
+
+/// Idle for a while: what each temperament does every third time.
+fn habit(tick: usize, p: &mut Pet, w: &mut World) {
+    if tick == 0 {
+        let span = [111.0, 85.0, 144.0, 67.0][p.id as usize - 1];
+        p.time = (2.0 * span - 17.0 * (p.id as f64 - 1.0)) / 12.0 - 1.4;
+        for _ in 0..360 {
+            p.update(STEP, w);
+        }
+    }
+}
+
+fn topple(tick: usize, p: &mut Pet) {
+    if tick == 0 {
+        p.state = State::Fall;
+        p.pos.y -= 340.0;
     }
 }
 
@@ -413,6 +431,31 @@ fn clips() -> Vec<Clip> {
                 watch(tick, p, w);
             })
         },
+        act("laptop-away", 6.4, |tick, p, w| {
+            // Called away twice, facing the other way: a walk, and a jump.
+            if tick == 0 {
+                p.facing = -1.0;
+            }
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Laptop);
+            if at(tick, 2.6) {
+                p.state = State::Walk;
+                p.state_time = 0.0;
+            } else if at(tick, 3.4) {
+                p.command(Command::Laptop, w);
+            } else if at(tick, 5.2) {
+                p.jump();
+            }
+        }),
+        act("idle-habits", 3.4, habit),
+        act("land-heavy", 2.4, |tick, p, _| {
+            p.show_variant(Some(1));
+            topple(tick, p);
+        }),
+        act("land-rubber", 2.4, |tick, p, _| {
+            p.show_variant(Some(2));
+            topple(tick, p);
+        }),
         Clip {
             name: "idle",
             seconds: 6.0,
@@ -984,7 +1027,10 @@ fn temperaments(clip: &Clip, out: &Path, renderers: &mut [Renderer; 2]) -> Resul
         })
         .collect::<Result<_>>()?;
     let (w, h) = (clip.size.0, clip.size.1);
-    let mut gif = Gif::new(&out.join("b1-idle-four.gif"), (w * 8, h * 4))?;
+    let mut gif = Gif::new(
+        &out.join(format!("{}-{}-four.gif", batch(clip.name), clip.name)),
+        (w * 8, h * 4),
+    )?;
     for n in 0..runs[0].len() {
         let mut sheet = Image::new(w * 8, h * 4, LIGHT);
         for (row, renderer) in renderers.iter_mut().enumerate() {
@@ -1083,14 +1129,19 @@ fn main() -> Result<()> {
         }
     }
     if want("four") {
-        temperaments(
-            clips.iter().find(|clip| clip.name == "idle").unwrap(),
-            out,
-            &mut renderers,
-        )?;
+        for clip in clips.iter().filter(|clip| clip.name.starts_with("idle")) {
+            temperaments(clip, out, &mut renderers)?;
+        }
     }
     if want("scales") {
-        for name in ["walk", "jump", "run"] {
+        for name in [
+            "walk",
+            "jump",
+            "run",
+            "dance-disco",
+            "laptop-stuck",
+            "wake-startled",
+        ] {
             let clip = clips.iter().find(|clip| clip.name == name).unwrap();
             scales(clip, out, &font, &mut renderers)?;
         }

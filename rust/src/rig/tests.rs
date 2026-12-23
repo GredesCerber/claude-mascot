@@ -441,6 +441,7 @@ fn a_landing_compresses_rebounds_and_settles() {
     let mut heights = Vec::new();
     for drop in [30.0, 330.0] {
         let mut p = pet(State::Fall);
+        p.show_variant(Some(0));
         p.pos.y = FLOOR - drop;
         while p.state != State::Land {
             p.update(STEP, &w);
@@ -464,6 +465,36 @@ fn a_landing_compresses_rebounds_and_settles() {
         heights.push(low);
     }
     assert!(heights[1] + 0.08 < heights[0], "{heights:?}");
+}
+
+#[test]
+fn a_heavy_landing_stays_down_and_a_rubber_one_bounces() {
+    let w = world();
+    let sq = |way: usize| {
+        let mut p = pet(State::Fall);
+        p.show_variant(Some(way));
+        p.pos.y = FLOOR - 330.0;
+        while p.state != State::Land {
+            p.update(STEP, &w);
+        }
+        let mut track = Vec::new();
+        while p.state == State::Land {
+            track.push(pose(&p).sq);
+            assert!(pose(&p).feet.iter().all(|foot| foot.y >= 0.0));
+            p.update(STEP, &w);
+        }
+        assert!(track.windows(2).all(|v| (v[0] - v[1]).abs() * BODY_H < 2.5));
+        assert!((track[track.len() - 1] - 1.0).abs() < 0.01);
+        track
+    };
+    let [soft, heavy, rubber] = [0, 1, 2].map(sq);
+    let at = |track: &[f64], t: f64| track[(t / STEP) as usize];
+    assert!(at(&heavy, 0.2) < 0.85 && at(&soft, 0.2) > 1.0);
+    let turns = |track: &[f64]| {
+        let up = track.windows(2).map(|v| v[1] > v[0]).collect::<Vec<_>>();
+        up.windows(2).filter(|v| v[0] != v[1]).count()
+    };
+    assert!(turns(&rubber) > turns(&soft), "bounces");
 }
 
 /// Screen columns where each planted sole starts, as the application shows it.

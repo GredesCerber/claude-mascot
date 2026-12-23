@@ -76,6 +76,11 @@ pub(in crate::rig) fn begin(p: &mut Pet, next: State) {
         .rest
         .filter(|rest| woken && rest.drowsy)
         .map(|rest| Waking::begin(p, rest.depth));
+    if next == State::Land {
+        // Softly; like a sack; on rubber legs.
+        let odds: [&[u32]; 4] = [&[4, 2, 2], &[2, 1, 4], &[4, 3, 1], &[2, 3, 3]];
+        p.cast.pick(p.id, Action::Land, odds[p.motion_profile()]);
+    }
     if let Some(calm) = told(next) {
         let odds = calm.odds[p.motion_profile()];
         p.cast.pick(p.id, calm.action, odds);

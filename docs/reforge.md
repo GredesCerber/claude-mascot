@@ -237,6 +237,8 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 4. Done: three ways each for Dance, Wave, Laptop, waking up, Stretch, LookAround and Happy, two
    for Peek; `RestExit`, `SleepOrigin`, `SleepToSit`, `sit_from_dance` and `chase_plant` are gone.
    Sitting down and falling asleep have one way each so far.
+   Landing has three ways (`acts::land`: soft, heavy, rubber), and every third time an idle pet
+   looks around it follows the habit of its temperament instead (`acts::fidget`).
 5. What the old drawing still draws: the pair scenes until the social branch is merged, and the
    retired scenes. `acts::outgoing` goes with them.
 6. After the merge of the social branch: `Laptop` belongs to `calm` only without a `social`; its
