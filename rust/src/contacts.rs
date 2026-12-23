@@ -229,12 +229,7 @@ impl ContactCoordinator {
                         }
                     } else if hit.penetration > 0.0 {
                         let deep = (hit.penetration - 0.05).max(0.0);
-                        // On a head it stands at once; in the air there is time.
-                        let deep = if vertical && (a.supported || b.supported) {
-                            deep
-                        } else {
-                            deep.min(PART.max(1.2 * normal_speed.abs()) * dt)
-                        };
+                        let deep = deep.min(PART.max(1.2 * normal_speed.abs()) * dt);
                         let (inv_a, inv_b) = if undisturbed(a, b, &bodies, world) {
                             (0.0, 1.0)
                         } else if undisturbed(b, a, &bodies, world) {
@@ -352,13 +347,16 @@ fn contact(a: Body, b: Body) -> Option<Hit> {
         let horizontal_motion = (a.vel.x - b.vel.x).abs() >= (a.vel.y - b.vel.y).abs();
         let small = a.scale.min(b.scale);
         let level = a.supported && b.supported;
-        if !level && ox < ARMS * small && oy < GRAZE * small {
+        // Falls past: nothing at first, and then it is a friend at its side.
+        let past = !level && ox < ARMS * small;
+        if past && oy < GRAZE * small {
             return None;
         }
         let graze = oy < GRAZE * small && ox > oy;
         if (a.supported && b.supported)
             || ((a.supported || b.supported) && horizontal_motion && !graze)
             || ox <= oy
+            || past
         {
             Some(Hit {
                 normal: Vec2::new(
@@ -471,17 +469,12 @@ fn rests(state: State) -> bool {
 
 type Bodies = [Option<Body>; CAP];
 
-/// Whether there is room for one body beside the other: no wall, and nobody
-/// who stands there. Between two friends it would push without end.
-fn fits(body: Body, other: Body, side: f64, all: &Bodies, world: &World) -> bool {
-    let x = other.pos.x + side * HALF_WIDTH * (body.scale + other.scale);
+/// Whether `body` has room at `x` among those who stand where `level` does: no
+/// wall, and no friend. Between two of them it would push without end.
+fn free(x: f64, body: Body, level: Body, all: &Bodies, world: &World) -> bool {
     let half = HALF_WIDTH * body.scale;
-    let taken = all.iter().flatten().any(|c| {
-        let near = HALF_WIDTH * (c.scale + body.scale) - ARMS * c.scale.min(body.scale);
-        c.id != body.id
-            && c.id != other.id
-            && (c.pos.x - x).abs() < near
-            && (c.pos.y - other.pos.y).abs() < HALF_HEIGHT * c.scale.min(other.scale)
+    let taken = beside(level, body, all).any(|c| {
+        (c.pos.x - x).abs() < HALF_WIDTH * (c.scale + body.scale) - ARMS * c.scale.min(body.scale)
     });
     !taken
         && world.work_areas.iter().any(|area| {
@@ -491,18 +484,46 @@ fn fits(body: Body, other: Body, side: f64, all: &Bodies, world: &World) -> bool
         })
 }
 
+/// All that stand as high as `level`, itself included, but not `body`.
+fn beside(level: Body, body: Body, all: &Bodies) -> impl Iterator<Item = &Body> {
+    all.iter().flatten().filter(move |c| {
+        let high = HALF_HEIGHT * c.scale.min(level.scale);
+        c.id != body.id && (c.pos.y - level.pos.y).abs() < high
+    })
+}
+
+/// The place for one body right at the side of another one.
+fn next_to(other: Body, body: Body, side: f64) -> f64 {
+    other.pos.x + side * HALF_WIDTH * (body.scale + other.scale)
+}
+
+/// How far it is for `upper` over the heads to the next free place.
+fn way(upper: Body, lower: Body, side: f64, all: &Bodies, world: &World) -> Option<f64> {
+    beside(lower, upper, all)
+        .filter(|c| (c.pos.x - lower.pos.x) * side >= 0.0)
+        .map(|c| next_to(*c, upper, side))
+        .filter(|x| free(*x, upper, lower, all, world))
+        .map(|x| (x - upper.pos.x).abs())
+        .min_by(f64::total_cmp)
+}
+
 /// Whether `body` lies or sits there while `other` comes down beside it, and
 /// has room to do so: then the whole way is up to that one.
 fn undisturbed(body: Body, other: Body, all: &Bodies, world: &World) -> bool {
     let side = (other.pos.x - body.pos.x).signum();
-    rests(body.state) && body.supported && other.loose && fits(other, body, side, all, world)
+    rests(body.state)
+        && body.supported
+        && other.loose
+        && free(next_to(body, other, side), other, body, all, world)
 }
 
 /// Where a body goes that lies on another one: on the way it already has, or
-/// to the nearer side, unless there is a wall. And whether it fits in there.
+/// the shorter one, as long as there is a free place at the end of it. And
+/// whether there is one at all.
 fn way_off(upper: Body, lower: Body, all: &Bodies, world: &World) -> (f64, bool) {
     let dx = upper.pos.x - lower.pos.x;
-    let side = if upper.vel.x.abs() >= 40.0 {
+    let moves = upper.vel.x.abs() >= 40.0;
+    let side = if moves {
         upper.vel.x.signum()
     } else if dx.abs() > 2.0 {
         dx.signum()
@@ -511,12 +532,12 @@ fn way_off(upper: Body, lower: Body, all: &Bodies, world: &World) -> (f64, bool)
     } else {
         -1.0
     };
-    if fits(upper, lower, side, all, world) {
-        (side, true)
-    } else if fits(upper, lower, -side, all, world) {
-        (-side, true)
-    } else {
-        (side, false)
+    let [there, back] = [side, -side].map(|side| way(upper, lower, side, all, world));
+    match (there, back) {
+        (Some(there), Some(back)) if !moves && back + 1.0 < there => (-side, true),
+        (Some(_), _) => (side, true),
+        (None, Some(_)) => (-side, true),
+        (None, None) => (side, false),
     }
 }
 

@@ -299,7 +299,7 @@ fn courtesy_needs_safe_launch_and_never_restores_a_cancelled_walk() {
 #[test]
 fn a_pet_between_two_friends_does_not_fidget() {
     let world = World::default();
-    for off in [0.0, 1.0, 4.0, 15.0] {
+    for off in [0.0, 1.0, 4.0, 8.0, 15.0] {
         let mut pets = [
             pet(1, 860.0, 1040.0),
             pet(2, 960.0 + off, 1040.0),
