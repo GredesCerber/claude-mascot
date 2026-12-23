@@ -1,5 +1,6 @@
 //! Native Windows host. Coordinates are physical virtual-desktop pixels and the
 //! pixel surface passed to `present` is premultiplied BGRA (ARGB `u32` values).
+use crate::menu::{self, Item, Mark, MenuState};
 use crate::{Rect, Vec2, WindowInfo, World};
 use std::ffi::c_void;
 use std::mem::{size_of, size_of_val, zeroed};
@@ -25,7 +26,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const CLASS_NAME: &[u16] = &[
     99, 108, 97, 117, 100, 101, 45, 109, 97, 115, 99, 111, 116, 45, 110, 97, 116, 105, 118, 101, 0,
 ];
-pub const RESUME_COMMAND_ID: u16 = 40;
 const APPLICATION_ICON: &[u8] = include_bytes!("../assets/claude-icon.ico");
 // Always return to the frame loop even if mouse input keeps arriving faster
 // than it can be dispatched. The next iteration resumes draining the queue.
@@ -40,52 +40,6 @@ pub enum InputEvent {
     DoubleClick,
     Command(u16),
     Quit,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct MenuState {
-    pub selected_action: u16,
-    pub paused: bool,
-    pub hide_fullscreen: bool,
-    pub autostart: bool,
-    pub auto_updates: bool,
-    pub auto_install_updates: bool,
-    pub chase: bool,
-    pub scale: f64,
-    pub target_fps: u32,
-    pub show_bubbles: bool,
-    pub social_enabled: bool,
-    pub auto_activities: bool,
-    pub auto_reactions: bool,
-    pub desktop_perches: bool,
-    pub personal_space_min: f64,
-    pub personal_space_max: f64,
-    pub body_color: u32,
-    pub satisfaction: u8,
-}
-impl Default for MenuState {
-    fn default() -> Self {
-        Self {
-            selected_action: 1,
-            paused: false,
-            hide_fullscreen: false,
-            autostart: false,
-            auto_updates: true,
-            auto_install_updates: false,
-            chase: false,
-            scale: 1.0,
-            target_fps: crate::timing::DEFAULT_FPS,
-            show_bubbles: true,
-            social_enabled: true,
-            auto_activities: true,
-            auto_reactions: true,
-            desktop_perches: true,
-            personal_space_min: 24.0,
-            personal_space_max: 96.0,
-            body_color: crate::palette::DEFAULT_BODY_COLOR,
-            satisfaction: 75,
-        }
-    }
 }
 
 /// Own this guard for the lifetime of the process. `Ok(None)` means another copy is running.
@@ -642,231 +596,39 @@ impl Drop for MenuGuard {
     }
 }
 
-unsafe fn append_item(menu: HMENU, id: u16, label: &str, flags: u32) -> bool {
-    let label = wide(label);
-    AppendMenuW(menu, flags | MF_STRING, id as usize, label.as_ptr()) != 0
-}
-
-unsafe fn append_submenu(parent: HMENU, child: MenuGuard, label: &str) -> bool {
-    let label = wide(label);
-    if AppendMenuW(parent, MF_POPUP, child.raw() as usize, label.as_ptr()) == 0 {
-        return false;
-    }
-    child.into_raw(); // ownership moved to parent
-    true
-}
-
-unsafe fn build_menu_tree(s: MenuState) -> Option<MenuGuard> {
-    let root = MenuGuard::popup()?;
-    if s.paused
-        && (!append_item(
-            root.raw(),
-            RESUME_COMMAND_ID,
-            crate::language::text("Resume", "Продолжить"),
-            0,
-        ) || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0)
-    {
-        return None;
-    }
-    let activities = MenuGuard::popup()?;
-    for (id, label) in [
-        (70, crate::language::text("Jump", "Прыгнуть")),
-        (71, crate::language::text("Pet", "Погладить")),
-        (72, crate::language::text("Dance", "Потанцевать")),
-        (73, crate::language::text("Wave", "Помахать")),
-        (
-            74,
-            crate::language::text("Type on laptop", "Печатать на ноутбуке"),
-        ),
-        (75, crate::language::text("Stretch", "Потянуться")),
-        (76, crate::language::text("Look around", "Осмотреться")),
-    ] {
-        if !append_item(activities.raw(), id, label, 0) {
-            return None;
-        }
-    }
-    for id in 74..=76 {
-        check_menu(activities.raw(), id, s.selected_action == id);
-    }
-    let scenes = MenuGuard::popup()?;
-    for (index, spec) in crate::activities::visible().enumerate() {
-        if crate::activities::visible()
-            .take(index)
-            .any(|previous| previous.group == spec.group)
-        {
-            continue;
-        }
-        let group = MenuGuard::popup()?;
-        for scene in crate::activities::visible().filter(|scene| scene.group == spec.group) {
-            let command = 100 + scene.id.0 as u16;
-            if !append_item(group.raw(), command, scene.title(), 0) {
-                return None;
+/// Turn the menu model into a native popup menu.
+unsafe fn build_menu(items: &[Item]) -> Option<MenuGuard> {
+    let menu = MenuGuard::popup()?;
+    for item in items {
+        let done = match item {
+            Item::Command { id, label, mark } => {
+                let label = wide(label);
+                let id = u32::from(*id);
+                let checked = if *mark == Mark::Check { MF_CHECKED } else { 0 };
+                AppendMenuW(menu.raw(), MF_STRING | checked, id as usize, label.as_ptr()) != 0
+                    && (*mark != Mark::Radio
+                        || CheckMenuRadioItem(menu.raw(), id, id, id, MF_BYCOMMAND) != 0)
             }
-            check_menu(group.raw(), command, s.selected_action == command);
-        }
-        if !append_submenu(scenes.raw(), group, spec.group.label()) {
+            Item::Info(label) => {
+                AppendMenuW(menu.raw(), MF_STRING | MF_GRAYED, 0, wide(label).as_ptr()) != 0
+            }
+            Item::Submenu { label, items } => {
+                let child = build_menu(items)?;
+                let label = wide(label);
+                let attached =
+                    AppendMenuW(menu.raw(), MF_POPUP, child.raw() as usize, label.as_ptr()) != 0;
+                if attached {
+                    child.into_raw(); // ownership moved to the parent
+                }
+                attached
+            }
+            Item::Separator => AppendMenuW(menu.raw(), MF_SEPARATOR, 0, null()) != 0,
+        };
+        if !done {
             return None;
         }
     }
-    if !append_submenu(
-        activities.raw(),
-        scenes,
-        &crate::localized_format!(
-            "All activities ({})",
-            "Все занятия ({})",
-            crate::activities::visible().count()
-        ),
-    ) {
-        return None;
-    }
-    if !append_submenu(
-        root.raw(),
-        activities,
-        crate::language::text("Activities", "Заняться"),
-    ) || !append_item(
-        root.raw(),
-        0,
-        &crate::localized_format!(
-            "Mood: {} · {}%",
-            "Настроение: {} · {}%",
-            if s.satisfaction >= 70 {
-                crate::language::text("happy", "доволен")
-            } else if s.satisfaction >= 35 {
-                crate::language::text("calm", "спокоен")
-            } else {
-                crate::language::text("angry", "сердится")
-            },
-            s.satisfaction.min(100)
-        ),
-        MF_GRAYED,
-    ) || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0
-    {
-        return None;
-    }
-
-    let actions = MenuGuard::popup()?;
-    for (id, label) in [
-        (1, crate::language::text("Walk", "Гулять")),
-        (2, crate::language::text("Sit", "Сидеть")),
-        (3, crate::language::text("Sleep", "Спать")),
-        (4, crate::language::text("Climb", "Карабкаться")),
-        (
-            5,
-            crate::language::text("Chase cursor", "Бегать за курсором"),
-        ),
-    ] {
-        if !append_item(actions.raw(), id, label, 0) {
-            return None;
-        }
-    }
-    if (1..=4).contains(&s.selected_action) {
-        CheckMenuRadioItem(actions.raw(), 1, 4, s.selected_action as u32, MF_BYCOMMAND);
-    } else {
-        for id in 1..=4 {
-            check_menu(actions.raw(), id, false);
-        }
-    }
-    check_menu(actions.raw(), 5, s.chase);
-    if !append_submenu(
-        root.raw(),
-        actions,
-        crate::language::text("Behavior", "Поведение"),
-    ) {
-        return None;
-    }
-
-    let friends = MenuGuard::popup()?;
-    let together = MenuGuard::popup()?;
-    for (id, label) in [
-        (
-            90,
-            crate::language::text("Choose together", "Выбрать вместе"),
-        ),
-        (91, crate::language::text("Say hello", "Поздороваться")),
-        (92, crate::language::text("High five", "Дать пять")),
-        (
-            93,
-            crate::language::text("Dance together", "Потанцевать вместе"),
-        ),
-        (
-            94,
-            crate::language::text("Share a laptop", "Посидеть за ноутбуком"),
-        ),
-        (
-            95,
-            crate::language::text("Cheer up a friend", "Подбодрить друга"),
-        ),
-        (
-            96,
-            crate::language::text("Play tag", "Поиграть в догонялки"),
-        ),
-        (
-            97,
-            crate::language::text("Build a tower together", "Построить башню всем вместе"),
-        ),
-        (
-            98,
-            crate::language::text("Play leapfrog", "Поиграть в чехарду"),
-        ),
-        (
-            99,
-            crate::language::text("Start a play fight", "Устроить дружескую потасовку"),
-        ),
-    ] {
-        if !append_item(together.raw(), id, label, 0) {
-            return None;
-        }
-    }
-    if !append_item(
-        friends.raw(),
-        20,
-        crate::language::text("Invite Claude", "Позвать Claude"),
-        0,
-    ) || !append_submenu(
-        friends.raw(),
-        together,
-        crate::language::text("With a friend", "Вместе с другом"),
-    ) || !append_item(
-        friends.raw(),
-        45,
-        crate::language::text("Interact with friends", "Взаимодействовать с друзьями"),
-        0,
-    ) {
-        return None;
-    }
-    check_menu(friends.raw(), 45, s.social_enabled);
-    if !append_item(
-        friends.raw(),
-        30,
-        crate::language::text("Remove this pet", "Убрать этого питомца"),
-        0,
-    ) || !append_submenu(
-        root.raw(),
-        friends,
-        crate::language::text("Friends", "Друзья"),
-    ) {
-        return None;
-    }
-
-    if !append_item(
-        root.raw(),
-        49,
-        crate::language::text("Open settings…", "Открыть настройки…"),
-        0,
-    ) || AppendMenuW(root.raw(), MF_SEPARATOR, 0, null()) == 0
-        || !append_item(root.raw(), 31, crate::language::text("Exit", "Выход"), 0)
-    {
-        return None;
-    }
-    Some(root)
-}
-
-unsafe fn check_menu(menu: HMENU, id: u16, checked: bool) {
-    CheckMenuItem(
-        menu,
-        id as u32,
-        MF_BYCOMMAND | if checked { MF_CHECKED } else { MF_UNCHECKED },
-    );
+    Some(menu)
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -965,7 +727,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 /// Show the context menu at the pointer and wait for the choice.
 pub(crate) fn track_menu(hwnd: HWND, menu_state: MenuState) -> Option<u16> {
     unsafe {
-        let menu = build_menu_tree(menu_state)?;
+        let menu = build_menu(&menu::items(&menu_state))?;
         let mut p = POINT { x: 0, y: 0 };
         GetCursorPos(&mut p);
         SetForegroundWindow(hwnd);
@@ -1508,9 +1270,9 @@ mod tests {
         use crate::language::{self, Language};
 
         unsafe {
-            let running = build_menu_tree(MenuState::default()).unwrap();
+            let running = build_menu(&menu::items(&MenuState::default())).unwrap();
             assert_eq!(
-                GetMenuState(running.raw(), RESUME_COMMAND_ID as u32, MF_BYCOMMAND),
+                GetMenuState(running.raw(), menu::command::RESUME as u32, MF_BYCOMMAND),
                 u32::MAX
             );
             for (language, expected) in [
@@ -1518,18 +1280,18 @@ mod tests {
                 (Language::Russian, "Продолжить"),
             ] {
                 language::set(language);
-                let paused = build_menu_tree(MenuState {
+                let paused = build_menu(&menu::items(&MenuState {
                     paused: true,
                     ..MenuState::default()
-                })
+                }))
                 .unwrap();
-                assert_eq!(GetMenuItemID(paused.raw(), 0), RESUME_COMMAND_ID as u32);
-                let state = GetMenuState(paused.raw(), RESUME_COMMAND_ID as u32, MF_BYCOMMAND);
+                assert_eq!(GetMenuItemID(paused.raw(), 0), menu::command::RESUME as u32);
+                let state = GetMenuState(paused.raw(), menu::command::RESUME as u32, MF_BYCOMMAND);
                 assert_eq!(state & (MF_DISABLED | MF_GRAYED), 0);
                 let mut label = [0u16; 32];
                 let len = GetMenuStringW(
                     paused.raw(),
-                    RESUME_COMMAND_ID as u32,
+                    menu::command::RESUME as u32,
                     label.as_mut_ptr(),
                     label.len() as i32,
                     MF_BYCOMMAND,
@@ -1571,57 +1333,57 @@ mod tests {
         }
 
         unsafe {
-            let menu = build_menu_tree(MenuState {
+            let native = build_menu(&menu::items(&MenuState {
                 selected_action: 74,
                 chase: true,
                 target_fps: 120,
                 ..MenuState::default()
-            })
+            }))
             .expect("Windows should build the native menu tree");
 
             for id in [
                 1, 2, 3, 4, 5, 20, 30, 31, 49, 70, 71, 72, 73, 45, 74, 75, 76, 90, 91, 92, 93, 94,
                 95, 96, 97, 98, 99,
             ] {
-                let _ = command_state(menu.raw(), id);
+                let _ = command_state(native.raw(), id);
             }
             for id in [
                 6, 7, 8, 10, 11, 21, 40, 41, 42, 43, 44, 46, 47, 48, 50, 51, 52, 60, 61, 62, 63,
                 80, 81, 82, 83, 84, 85, 86, 87, 180, 188,
             ] {
                 assert!(
-                    find_command(menu.raw(), id).is_none(),
+                    find_command(native.raw(), id).is_none(),
                     "removed command {id}"
                 );
             }
             assert_eq!(
-                find_command(menu.raw(), 49),
-                Some(menu.raw()),
+                find_command(native.raw(), 49),
+                Some(native.raw()),
                 "direct settings entry"
             );
-            assert_eq!(command_state(menu.raw(), 2) & MF_CHECKED, 0);
-            assert_ne!(command_state(menu.raw(), 5) & MF_CHECKED, 0);
-            assert_ne!(command_state(menu.raw(), 74) & MF_CHECKED, 0);
-            assert_eq!(command_state(menu.raw(), 75) & MF_CHECKED, 0);
-            assert_ne!(command_state(menu.raw(), 45) & MF_CHECKED, 0);
+            assert_eq!(command_state(native.raw(), 2) & MF_CHECKED, 0);
+            assert_ne!(command_state(native.raw(), 5) & MF_CHECKED, 0);
+            assert_ne!(command_state(native.raw(), 74) & MF_CHECKED, 0);
+            assert_eq!(command_state(native.raw(), 75) & MF_CHECKED, 0);
+            assert_ne!(command_state(native.raw(), 45) & MF_CHECKED, 0);
             for scene in &crate::activities::CATALOG {
-                let command = 100 + scene.id.0 as u16;
+                let command = menu::command::scene(scene.id);
                 if scene.id.retired_into().is_some() {
                     assert!(
-                        find_command(menu.raw(), command).is_none(),
+                        find_command(native.raw(), command).is_none(),
                         "{}",
                         scene.slug
                     );
                 } else {
-                    assert_eq!(command_state(menu.raw(), command) & MF_CHECKED, 0);
+                    assert_eq!(command_state(native.raw(), command) & MF_CHECKED, 0);
                 }
             }
-            let selected_scene = build_menu_tree(MenuState {
+            let selected_scene = build_menu(&menu::items(&MenuState {
                 selected_action: 121,
                 social_enabled: false,
                 auto_activities: false,
                 ..MenuState::default()
-            })
+            }))
             .unwrap();
             assert_ne!(command_state(selected_scene.raw(), 121) & MF_CHECKED, 0);
             assert_eq!(command_state(selected_scene.raw(), 45) & MF_CHECKED, 0);

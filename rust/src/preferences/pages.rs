@@ -511,7 +511,7 @@ pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     button(
         s,
         crate::language::text("Check for updates", "Проверить обновления"),
-        ID_QUICK_BASE + 60,
+        quick_id(cmd::CHECK_UPDATES),
         20,
         270,
         260,
@@ -519,7 +519,7 @@ pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     button(
         s,
         crate::language::text("Last result", "Последний результат"),
-        ID_QUICK_BASE + 63,
+        quick_id(cmd::UPDATE_RESULT),
         300,
         270,
         260,
@@ -704,32 +704,31 @@ pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     )?;
     y += 30;
     for (idx, (text, action)) in [
-        (crate::language::text("Walk", "Погулять"), 1u16),
-        (crate::language::text("Sit", "Сесть"), 2),
-        (crate::language::text("Sleep", "Спать"), 3),
-        (crate::language::text("Climb", "Залезть"), 4),
-        (crate::language::text("Chase cursor", "Бежать за мышкой"), 5),
-        (crate::language::text("Jump", "Прыжок"), 70),
-        (crate::language::text("Pet", "Погладить"), 71),
-        (crate::language::text("Dance", "Танец"), 72),
-        (crate::language::text("Wave", "Помахать"), 73),
-        (crate::language::text("Laptop", "Ноутбук"), 74),
-        (crate::language::text("Stretch", "Потянуться"), 75),
-        (crate::language::text("Look around", "Оглядеться"), 76),
+        (crate::language::text("Walk", "Погулять"), cmd::WALK),
+        (crate::language::text("Sit", "Сесть"), cmd::SIT),
+        (crate::language::text("Sleep", "Спать"), cmd::SLEEP),
+        (crate::language::text("Climb", "Залезть"), cmd::CLIMB),
+        (
+            crate::language::text("Chase cursor", "Бежать за мышкой"),
+            cmd::CHASE,
+        ),
+        (crate::language::text("Jump", "Прыжок"), cmd::JUMP),
+        (crate::language::text("Pet", "Погладить"), cmd::PET),
+        (crate::language::text("Dance", "Танец"), cmd::DANCE),
+        (crate::language::text("Wave", "Помахать"), cmd::WAVE),
+        (crate::language::text("Laptop", "Ноутбук"), cmd::LAPTOP),
+        (crate::language::text("Stretch", "Потянуться"), cmd::STRETCH),
+        (
+            crate::language::text("Look around", "Оглядеться"),
+            cmd::LOOK_AROUND,
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let col = (idx % 3) as i32;
         let row = (idx / 3) as i32;
-        button(
-            s,
-            text,
-            ID_QUICK_BASE + action as i32,
-            20 + col * 190,
-            y + row * 38,
-            175,
-        )?;
+        button(s, text, quick_id(action), 20 + col * 190, y + row * 38, 175)?;
     }
     s.friends_status = add_child(s, "STATIC", "", 0, 0, 0, 20, 362, 570, 22);
     y = 332;
@@ -742,29 +741,40 @@ pub(super) unsafe fn build_controls(s: &mut WindowState) -> Result<(), String> {
     )?;
     y += 66;
     for (idx, (text, action)) in [
-        (crate::language::text("Say hello", "Приветствие"), 91u16),
-        (crate::language::text("High five", "Дать пять"), 92),
-        (crate::language::text("Dance", "Танец"), 93),
-        (crate::language::text("Share laptop", "Общий ноутбук"), 94),
-        (crate::language::text("Comfort", "Утешить"), 95),
-        (crate::language::text("Tag", "Догонялки"), 96),
-        (crate::language::text("Tower", "Башня"), 97),
-        (crate::language::text("Leapfrog", "Чехарда"), 98),
-        (crate::language::text("Play fight", "Потасовка"), 99),
+        (
+            crate::language::text("Say hello", "Приветствие"),
+            cmd::PLAY_GREETING,
+        ),
+        (
+            crate::language::text("High five", "Дать пять"),
+            cmd::PLAY_HIGH_FIVE,
+        ),
+        (crate::language::text("Dance", "Танец"), cmd::PLAY_DANCE),
+        (
+            crate::language::text("Share laptop", "Общий ноутбук"),
+            cmd::PLAY_LAPTOP,
+        ),
+        (
+            crate::language::text("Comfort", "Утешить"),
+            cmd::PLAY_COMFORT,
+        ),
+        (crate::language::text("Tag", "Догонялки"), cmd::PLAY_TAG),
+        (crate::language::text("Tower", "Башня"), cmd::PLAY_TOWER),
+        (
+            crate::language::text("Leapfrog", "Чехарда"),
+            cmd::PLAY_LEAPFROG,
+        ),
+        (
+            crate::language::text("Play fight", "Потасовка"),
+            cmd::PLAY_FIGHT,
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let col = (idx % 3) as i32;
         let row = (idx / 3) as i32;
-        button(
-            s,
-            text,
-            ID_QUICK_BASE + action as i32,
-            20 + col * 190,
-            y + row * 38,
-            175,
-        )?;
+        button(s, text, quick_id(action), 20 + col * 190, y + row * 38, 175)?;
     }
     s.built = true;
     select_page(s, 0);

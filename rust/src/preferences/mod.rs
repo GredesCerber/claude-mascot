@@ -2,6 +2,7 @@
 //! queue; the application frame loop remains the sole message pump.
 use crate::activities::{self, CATALOG};
 use crate::animation_gallery::{AnimationGallery, CHANGED as GALLERY_CHANGED};
+use crate::menu::command as cmd;
 use crate::settings::Frequencies;
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -106,6 +107,7 @@ const ID_RUN_ACTIVITY: i32 = 131;
 const ID_ACTIVITY_SEARCH: i32 = 132;
 const ID_CLEAR_SEARCH: i32 = 133;
 const ID_PAUSE_ALL: i32 = 3100;
+// A button with this offset runs the menu command of the same number.
 const ID_QUICK_BASE: i32 = 140;
 const DARK_RGB: u32 = 0x252220;
 const PANEL_RGB: u32 = 0x302B27;
@@ -454,6 +456,9 @@ fn scale(value: i32, dpi: f64) -> i32 {
 }
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+fn quick_id(command: u16) -> i32 {
+    ID_QUICK_BASE + i32::from(command)
 }
 fn last_error(api: &str) -> String {
     format!("{api} failed ({})", unsafe { GetLastError() })

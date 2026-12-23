@@ -17,6 +17,7 @@ pub mod language;
 pub(crate) mod leapfrog;
 #[cfg(windows)]
 pub mod media;
+pub mod menu;
 pub mod palette;
 #[cfg(windows)]
 pub mod platform;

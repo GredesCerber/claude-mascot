@@ -1,13 +1,17 @@
 //! Turning control notifications into events.
 use super::*;
 
+fn scene_command(catalog_index: usize) -> u16 {
+    cmd::scene(CATALOG[catalog_index].id)
+}
+
 pub(super) fn drain_gallery_runs(s: &mut WindowState) {
     if let Some(gallery) = s.gallery.as_mut() {
         s.events.extend(
             gallery
                 .take_runs()
                 .into_iter()
-                .map(|id| PreferencesEvent::RunAction(100 + id as u16)),
+                .map(|id| PreferencesEvent::RunAction(scene_command(id))),
         );
     }
 }
@@ -160,7 +164,9 @@ pub(super) unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam:
         (id, BN_CLICKED) if (ID_NAV_BASE..ID_NAV_BASE + PAGES.len() as i32).contains(&id) => {
             select_page(s, (id - ID_NAV_BASE) as usize);
         }
-        (id, BN_CLICKED) if id == ID_QUICK_BASE + 60 || id == ID_QUICK_BASE + 63 => {
+        (id, BN_CLICKED)
+            if id == quick_id(cmd::CHECK_UPDATES) || id == quick_id(cmd::UPDATE_RESULT) =>
+        {
             s.events
                 .push(PreferencesEvent::RunAction((id - ID_QUICK_BASE) as u16));
         }
@@ -195,14 +201,16 @@ pub(super) unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam:
             set_text(s.scale_value, "100%");
             s.events.push(PreferencesEvent::SetScale(1.0));
         }
-        (ID_DISTINCT_COLORS, BN_CLICKED) => s.events.push(PreferencesEvent::RunAction(189)),
+        (ID_DISTINCT_COLORS, BN_CLICKED) => s
+            .events
+            .push(PreferencesEvent::RunAction(cmd::DISTINCT_COLORS)),
         (ID_COLOR_BUTTON, BN_CLICKED) => s.events.push(PreferencesEvent::ChooseColor),
         (ID_RESET_COLOR, BN_CLICKED) => s.events.push(PreferencesEvent::ResetColor),
         (ID_ACTIVITY, GALLERY_CHANGED) => update_activity_status(s),
         (ID_RUN_ACTIVITY, BN_CLICKED) => {
             if let Some(catalog_index) = s.gallery.as_mut().and_then(|g| g.restart_selected()) {
                 s.events
-                    .push(PreferencesEvent::RunAction(100 + catalog_index as u16));
+                    .push(PreferencesEvent::RunAction(scene_command(catalog_index)));
             }
         }
         (ID_MIN_GAP, EN_KILLFOCUS) | (ID_MAX_GAP, EN_KILLFOCUS) => {
@@ -303,15 +311,21 @@ pub(super) unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam:
                 }
             }
         }
-        _ if code == BN_CLICKED && (ID_QUICK_BASE + 1..=ID_QUICK_BASE + 5).contains(&id) => s
+        _ if code == BN_CLICKED && (quick_id(cmd::WALK)..=quick_id(cmd::CHASE)).contains(&id) => s
             .events
             .push(PreferencesEvent::RunAction((id - ID_QUICK_BASE) as u16)),
-        _ if code == BN_CLICKED && (ID_QUICK_BASE + 70..=ID_QUICK_BASE + 76).contains(&id) => s
-            .events
-            .push(PreferencesEvent::RunAction((id - ID_QUICK_BASE) as u16)),
-        _ if code == BN_CLICKED && (ID_QUICK_BASE + 90..=ID_QUICK_BASE + 99).contains(&id) => s
-            .events
-            .push(PreferencesEvent::RunAction((id - ID_QUICK_BASE) as u16)),
+        _ if code == BN_CLICKED
+            && (quick_id(cmd::JUMP)..=quick_id(cmd::LOOK_AROUND)).contains(&id) =>
+        {
+            s.events
+                .push(PreferencesEvent::RunAction((id - ID_QUICK_BASE) as u16))
+        }
+        _ if code == BN_CLICKED
+            && (quick_id(cmd::PLAY_ANY)..=quick_id(cmd::PLAY_FIGHT)).contains(&id) =>
+        {
+            s.events
+                .push(PreferencesEvent::RunAction((id - ID_QUICK_BASE) as u16))
+        }
         _ => {}
     }
 }

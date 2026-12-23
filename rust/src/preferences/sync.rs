@@ -165,8 +165,8 @@ pub(super) unsafe fn sync_controls(s: &mut WindowState, force: bool) {
         s.color_value = color;
     }
     let has_friends = s.data.pet_ids.len() >= 2;
-    for action in 91..=99 {
-        let button = GetDlgItem(s.hwnd, ID_QUICK_BASE + action);
+    for action in cmd::PLAY_GREETING..=cmd::PLAY_FIGHT {
+        let button = GetDlgItem(s.hwnd, quick_id(action));
         let was_enabled = GetWindowLongW(button, GWL_STYLE) as u32 & WS_DISABLED == 0;
         if was_enabled != has_friends {
             EnableWindow(button, i32::from(has_friends));

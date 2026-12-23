@@ -2,7 +2,8 @@
 //! shown, so it depends on no pet, and a second start of the program finds the
 //! running one through that window.
 
-use crate::platform::{application_icon, last_error, track_menu, wide, InstanceGuard, MenuState};
+use crate::menu::MenuState;
+use crate::platform::{application_icon, last_error, track_menu, wide, InstanceGuard};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, MutexGuard, OnceLock};

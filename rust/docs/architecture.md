@@ -20,6 +20,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | dialogue.rs / activity_dialogue.rs | Contextual phrase banks, independent speech RNG, recent-line history and chatter cooldowns |
 | render.rs | Canvas, composition of a frame, body rotation, cached fonts and bubbles, transparent BGRA and PNG previews |
 | platform.rs | Win32 windows, DPI, alpha hit testing, bounded message pump, capture, menus |
+| menu.rs | What the context menu contains (`items`), as plain data, and the named command numbers shared with the settings window |
 | tray.rs | Notification-area icon on a hidden window of its own; a second start asks the running copy to show its pets |
 | desktop.rs | Dedicated UIA worker, bounded cached desktop-icon geometry, stale-cache expiry |
 | main.rs | Fixed-step simulation, frame deadlines, input routing, visibility and lifecycle |
