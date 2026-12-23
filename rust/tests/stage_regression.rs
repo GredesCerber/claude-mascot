@@ -1,10 +1,11 @@
 //! A scene needs more floor than a body. Friends keep off it, and two scenes
 //! never play into each other.
 use claude_mascot::{
-    activities::ActivityId,
+    activities::{ActivityId, Answer},
     behavior::{BehaviorCoordinator, BehaviorSettings},
     contacts::ContactCoordinator,
     engine::{Command, Pet, Skin, State},
+    settings::Settings,
     social::SocialCoordinator,
     Rect, Vec2, World,
 };
@@ -293,4 +294,104 @@ fn a_sleeper_is_left_alone_and_a_scene_of_ones_own_goes_elsewhere() {
     assert_eq!(desk.pets[1].pos.x, there);
     assert_eq!((r.trespass, r.double), (0, 0), "{r:?}");
     assert!(r.scenes > 0, "{r:?}");
+}
+
+/// The friend stands about next to a scene that was asked for.
+fn audience(slug: &str, seed: u64, change: fn(&mut Pet)) -> Desk {
+    // Not every friend cares every time: the seed decides.
+    let mut pets = vec![pet(1, 900.0), pet(seed, 1040.0)];
+    pets[1].auto_activities = true;
+    change(&mut pets[1]);
+    let mut desk = Desk::new(pets);
+    desk.social.enabled = false;
+    let w = world(1920.0);
+    desk.step(&w);
+    desk.pets[0].command(scene(slug), &w);
+    desk
+}
+
+#[test]
+fn a_friend_answers_the_scene_and_turns_to_it() {
+    for (slug, answer) in [
+        ("fine-under-pressure", Answer::Marshmallow),
+        ("lifting-heavy-barbell", Answer::Cheer),
+        ("in-constant-loop", Answer::Groove),
+        ("angry-powerful-lightning", Answer::Applause),
+        ("broken-heart-sad", Answer::Worry),
+        ("baking-steaming-pie", Answer::Sniff),
+        ("sleeping-soundly", Answer::Hush),
+    ] {
+        let w = world(1920.0);
+        let seen = (2..14).any(|seed| {
+            let mut desk = audience(slug, seed, |_| {});
+            (0..(9.0 * HZ) as usize).any(|_| {
+                desk.step(&w);
+                let friend = &desk.pets[1];
+                let watches = friend.state == State::Watch;
+                if watches {
+                    assert_eq!(friend.watch, Some((1, answer)), "{slug}");
+                    assert_eq!(friend.facing, -1.0, "{slug}");
+                    if let Some(own) = stage(&desk.pets[0]) {
+                        assert!(depth(own, body(friend)) <= 4.0, "{slug}: beside it");
+                    }
+                }
+                watches
+            })
+        });
+        assert!(seen, "{slug}");
+    }
+}
+
+#[test]
+fn a_quiet_or_busy_friend_does_not_answer() {
+    let cases: [fn(&mut Pet); 4] = [
+        |p| {
+            let quiet = Settings {
+                quiet_mode: true,
+                ..Settings::default()
+            };
+            quiet.apply_behavior(p);
+        },
+        |p| p.auto_reactions = false,
+        |p| p.activity_intensity = 0,
+        |p| p.command(Command::Sleep, &world(1920.0)),
+    ];
+    for change in cases {
+        let w = world(1920.0);
+        let mut desk = audience("in-constant-loop", 2, change);
+        for _ in 0..(8.0 * HZ) as usize {
+            desk.step(&w);
+            assert_ne!(desk.pets[1].state, State::Watch);
+        }
+    }
+}
+
+#[test]
+fn an_answer_ends_when_the_friend_is_picked_up_or_the_fire_goes_out() {
+    let w = world(1920.0);
+    let watching = || {
+        for seed in 2..14 {
+            let mut desk = audience("fine-under-pressure", seed, |_| {});
+            for _ in 0..(5.0 * HZ) as usize {
+                desk.step(&w);
+                if desk.pets[1].state == State::Watch {
+                    return desk;
+                }
+            }
+        }
+        panic!("nobody toasts anything")
+    };
+    let mut desk = watching();
+    let up = Vec2::new(desk.pets[1].pos.x, 700.0);
+    desk.pets[1].drag_to(up);
+    desk.step(&w);
+    assert_ne!(desk.pets[1].state, State::Watch);
+    assert_eq!(desk.pets[1].watch, None);
+
+    let mut desk = watching();
+    desk.pets[0].command(Command::Wander, &w);
+    desk.step(&w);
+    desk.step(&w);
+    assert_eq!(desk.pets[1].state, State::Idle);
+    assert_eq!(desk.pets[1].watch, None);
 }

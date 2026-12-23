@@ -385,3 +385,32 @@ fn every_scene_keeps_to_the_floor_it_says_it_takes() {
         }
     }
 }
+
+#[test]
+fn every_answer_starts_and_ends_at_rest_and_stays_in_the_picture() {
+    use crate::activities::Answer;
+    let mut renderer = crate::render::Renderer::new().unwrap();
+    for answer in Answer::ALL {
+        let scene = super::answer(answer);
+        assert_eq!((scene.pose)(0.0), Pose::NEUTRAL, "{answer:?}");
+        assert_eq!((scene.pose)(answer.duration()), Pose::NEUTRAL, "{answer:?}");
+        let mut seen = BTreeSet::new();
+        for frame in 0..(answer.duration() * 60.0) as usize {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+            p.state = State::Watch;
+            p.watch = Some((2, answer));
+            p.time = frame as f64 / 60.0;
+            p.state_time = p.time;
+            let picture = renderer.frame(&p, false);
+            let edge = (0..WIDTH)
+                .flat_map(|x| [(x, 0), (x, HEIGHT - 1)])
+                .chain((0..HEIGHT).flat_map(|y| [(0, y), (WIDTH - 1, y)]));
+            for (x, y) in edge {
+                let there = picture.pixels[y * WIDTH + x] >> 24 != 0;
+                assert!(!there, "{answer:?} at {:.2} touches ({x}, {y})", p.time);
+            }
+            seen.insert(picture.pixels.clone());
+        }
+        assert!(seen.len() > 60, "{answer:?} moves");
+    }
+}

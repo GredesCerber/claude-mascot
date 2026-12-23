@@ -108,3 +108,26 @@ climbs down if there is none, or stays. Walks, routes, scenes and games that pet
 themselves do not lead into the area. Dragged, airborne and commanded pets are left
 alone, and running games end first. Without an area nothing changes, not even the
 sequence of random numbers.
+
+## Room for scenes, and an audience
+
+A scene takes more floor than a body: `activities::reach` has the measured width of every
+one, and a test compares it with the pictures. `stage.rs` runs inside the behavior
+coordinator after every step:
+
+- A scene of a pet's own starts only where it fits, facing either way, or another scene
+  that does; otherwise the pet does something small and tries again later. Friends who
+  stand or stroll in the way step off on their own side; nobody else is moved for it.
+- Walks, hops, spacing and pair games do not lead onto a running scene. Tag needs the whole
+  support and waits until no friend performs on it.
+- An order always plays. Friends in its way leave what they are doing, also a scene of
+  their own. Two scenes that were both ordered both play.
+- An idle friend next to a scene may answer it (`State::Watch`): a marshmallow over the
+  fire, flags for the barbell, dancing to the music, applause, worry, a sniff at the pie, a
+  finger to the lips next to a sleeper. Two at most, one after the other, and not from pets that
+  are quiet, busy or were told what to do. `rig/scenes/audience.rs` draws them.
+
+A pet that is alone on its support behaves as before, down to the random numbers. With eight
+pets on one floor somebody stood in a friend's scene 31% of its time, now under 3%, while
+they step off; two scenes in one place (11%) no longer happen. `cargo test --test
+stage_regression -- --ignored --nocapture` prints the numbers.

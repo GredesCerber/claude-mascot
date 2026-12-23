@@ -45,6 +45,12 @@ The owner approved the mockups. The branch is finished and not merged; there is 
 - `examples/settings_screenshot.rs` and `menu_screenshot.rs` open the real windows on a
   hidden desktop: use them to look at the UI without disturbing anyone.
 
+### Room for scenes and an audience: branch `feat/scene-room`, on top of `feat/menu`
+
+The owner saw one pet burn while another lifted a barbell in its fire (2026-12-23) and asked
+for a safe zone, or for reactions and joint variants. Both are done, see
+`rust/docs/behavior-model.md`, "Room for scenes". Not merged, no PR yet.
+
 Next: pets that play with parts of other windows (sit on them, bring props of their own, grab
 an edge when they are carried to it and decide what to do there). They never click or move
 anything in other programs. Ask the owner whether a carried pet grabs the edge while the

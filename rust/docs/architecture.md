@@ -12,6 +12,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | exploration*.rs | Pure geometry for varied jump targets, edge approaches and voluntary descent |
 | contacts.rs | Body contacts, swept crossings, scaled masses and impact impulses |
 | behavior.rs | Personal space, safe jump-over avoidance and context decisions |
+| stage.rs | Room for scenes: who may start one where, who steps off it, who answers it |
 | preferences/ | The settings window. `pages.rs` and `spec.rs` describe a page as a list of controls, `controls.rs` changes the native ones where the list differs, `paint.rs` draws them, `commands.rs` turns input into the events of `model.rs` |
 | palette.rs | User-selected body colors with consistent shading and readable eyes |
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |

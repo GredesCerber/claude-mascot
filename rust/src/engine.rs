@@ -23,7 +23,7 @@ mod typing_runtime;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
-use crate::activities::{self, ActivityId, CATALOG};
+use crate::activities::{self, ActivityId, Answer, CATALOG};
 use crate::dialogue::{Dialogue, SpeechEvent};
 use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
@@ -124,6 +124,8 @@ pub enum State {
     LookAround,
     Social,
     Activity,
+    /// Answers a friend's scene; `Pet::watch` tells how.
+    Watch,
     /// Brief grounded recovery after a knock-back tumble.
     Dizzy,
 }
@@ -320,6 +322,9 @@ pub struct Pet {
     pub(crate) stages: [Option<Rect>; 2],
     /// A scene that waits for the coordinator to find room for it.
     pub(crate) wish: Option<ActivityId>,
+    /// While it watches: the friend's id and the answer to the scene.
+    pub watch: Option<(u64, Answer)>,
+    pub(crate) watch_cooldown: f64,
     /// The state the user told the pet to be in, for as long as it lasts.
     ordered: Option<State>,
     /// Short, interruptible pause while another walker crosses overhead.
@@ -503,6 +508,8 @@ impl Pet {
             company: false,
             stages: [None; 2],
             wish: None,
+            watch: None,
+            watch_cooldown: 0.0,
             ordered: None,
             yield_time: 0.0,
             exploration_route: None,
@@ -592,6 +599,7 @@ impl Pet {
         self.time += dt;
         self.behavior_manual_lock = (self.behavior_manual_lock - dt).max(0.0);
         self.aside_rest = (self.aside_rest - dt).max(0.0);
+        self.watch_cooldown = (self.watch_cooldown - dt).max(0.0);
         self.yield_time = if self.state == State::Walk && self.social.is_none() {
             (self.yield_time - dt).max(0.0)
         } else {
@@ -961,6 +969,7 @@ impl Pet {
                 | State::Social
                 | State::Crouch
                 | State::Activity
+                | State::Watch
                 | State::Dizzy
         ) {
             self.set_state(
@@ -1314,6 +1323,7 @@ impl Pet {
                 | State::Social
                 | State::Crouch
                 | State::Activity
+                | State::Watch
                 | State::Dizzy
         ) {
             self.set_state(State::Happy, 1.1);
@@ -1353,6 +1363,7 @@ impl Pet {
                     | State::Stretch
                     | State::LookAround
                     | State::Activity
+                    | State::Watch
                     | State::Social
                     | State::Hold
                     | State::Chase
@@ -1389,6 +1400,7 @@ impl Pet {
                 | State::Stretch
                 | State::LookAround
                 | State::Activity
+                | State::Watch
         ) {
             if self.state_time >= self.state_duration.max(0.1) {
                 if self.state == State::Activity {
@@ -3789,6 +3801,7 @@ impl Pet {
             if self.ordered == Some(self.state) {
                 self.ordered = None;
             }
+            self.watch = None;
         }
         self.post_run_until = 0.0;
         if matches!(state, State::Jump | State::Fall | State::Thrown) {

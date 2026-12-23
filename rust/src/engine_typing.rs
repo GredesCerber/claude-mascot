@@ -9,7 +9,7 @@
 //! on the same support.
 
 use super::{Pet, State, BODY_HALF_WIDTH};
-use crate::activities::{self, ActivityId};
+use crate::activities::{self, ActivityId, Answer};
 use crate::{exploration_descent, Rect, Vec2, World};
 
 /// The body as contacts see it, arms included.
@@ -31,6 +31,8 @@ const DESCENT_REST: f64 = 8.0;
 const FINISH: f64 = 2.0;
 /// Until the next try when there was no room for a scene.
 const NO_ROOM_REST: f64 = 8.0;
+/// How often an idle friend turns to a scene.
+const WATCHES: f64 = 0.8;
 /// How far ahead a walk looks before it sets off.
 const LOOKAHEAD: f64 = 40.0;
 
@@ -160,6 +162,7 @@ impl Pet {
             | State::Sleep
             | State::Laptop
             | State::Activity
+            | State::Watch
             | State::Approach => true,
             // Its own short game with the pointer.
             State::Chase => self.auto_pursuit,
@@ -293,6 +296,45 @@ impl Pet {
     pub(crate) fn no_room_for_scene(&mut self) {
         self.auto_activity_cooldown = NO_ROOM_REST;
         self.small_gesture();
+    }
+
+    /// Whether the pet, standing about, would turn to a friend's scene now. A
+    /// "no" holds for a while.
+    pub(crate) fn cares_to_watch(&mut self, world: &World) -> bool {
+        if self.state != State::Idle
+            || self.watch_cooldown > 0.0
+            || self.aside.is_some()
+            || !self.auto_reactions
+            || !self.auto_activities
+            || self.quiet_mode
+            || self.activity_intensity == 0
+            || self.stays_put(world)
+            || self.keeping_clear(world)
+            || self.has_exploration_route()
+        {
+            return false;
+        }
+        let cares = self.random_chance(WATCHES);
+        self.watch_cooldown = if cares { 1.0 } else { 8.0 };
+        cares
+    }
+
+    pub(crate) fn begin_watch(&mut self, friend: u64, at: Vec2, answer: Option<Answer>) {
+        self.facing = if at.x < self.pos.x { -1.0 } else { 1.0 };
+        self.vel = Vec2::default();
+        self.watch_cooldown = 14.0 + self.random() * 14.0;
+        let Some(answer) = answer else {
+            self.attention_target = Some(at);
+            self.attention_time = 2.5;
+            return;
+        };
+        self.set_state(State::Watch, answer.duration());
+        self.watch = Some((friend, answer));
+    }
+
+    /// The scene broke off, and with it the reason to watch.
+    pub(crate) fn end_watch(&mut self) {
+        self.set_state(State::Idle, 1.0);
     }
 
     /// A friend's scene has the right of way.

@@ -5,10 +5,10 @@
 //! starts one of its own only where it fits, friends who have nothing to do
 //! step off it, and nobody walks onto it. Runs inside the behavior
 //! coordinator, after every step of the pets.
-use crate::activities::{self, ActivityId};
+use crate::activities::{self, ActivityId, Answer};
 use crate::engine::{Pet, State};
 use crate::social::SocialKind;
-use crate::{Rect, World};
+use crate::{Rect, Vec2, World};
 
 const CAP: usize = 8;
 /// Half a body, arms included.
@@ -19,6 +19,10 @@ const CLEARANCE: f64 = 8.0;
 const GAP: f64 = 14.0;
 /// Nobody walks farther than this to make room for a scene that may wait.
 const FARTHEST: f64 = 200.0;
+/// A scene is watched from this far beyond its edge.
+const EARSHOT: f64 = 170.0;
+/// As near as a stick reaches into the fire.
+const AT_THE_FIRE: f64 = CLEARANCE + 6.0;
 /// Overlap that nobody sees.
 const TOUCH: f64 = 4.0;
 /// To get off a scene that is running they go twice as far, not more.
@@ -172,8 +176,8 @@ fn plan(
     let mut goals = [None; CAP];
     let mut on_it = [(0.0, 0usize); CAP];
     let mut n = 0;
-    for i in 0..CAP {
-        let Some(other) = facts[i].filter(|o| i != owner && o.shares_support(&me)) else {
+    for (i, fact) in facts.iter_mut().enumerate() {
+        let Some(other) = fact.filter(|o| i != owner && o.shares_support(&me)) else {
             continue;
         };
         if overlap(stage, other.keeps.unwrap_or(other.body())) <= TOUCH {
@@ -185,7 +189,7 @@ fn plan(
         on_it[n] = ((other.x - me.x).abs(), i);
         n += 1;
         // Nobody walks across the scene to get out of it.
-        if let Some(friend) = facts[i].as_mut() {
+        if let Some(friend) = fact.as_mut() {
             if friend.x < me.x {
                 friend.span.1 = friend.span.1.min(me.x);
             } else {
@@ -227,6 +231,7 @@ pub(crate) fn direct(slots: &mut [Option<&mut Pet>], world: &World) {
     end_collisions(&mut facts, slots);
     begin_scenes(&mut facts, slots, world);
     clear_stages(&mut facts, slots, world);
+    seat_audience(&mut facts, slots, world);
     for (i, slot) in slots.iter_mut().enumerate().take(CAP) {
         let Some(p) = slot.as_deref_mut() else {
             continue;
@@ -244,7 +249,9 @@ pub(crate) fn direct(slots: &mut [Option<&mut Pet>], world: &World) {
             // The nearest one on each side is all that a walk can meet.
             let side = usize::from((stage.0 + stage.1) * 0.5 > p.pos.x);
             let away = |r: Rect| (r.x + r.w * 0.5 - p.pos.x).abs();
-            let rect = Rect::new(stage.0, p.pos.y - tall, stage.1 - stage.0, tall + 1.0);
+            // Whoever only touches it is not on it.
+            let (left, right) = (stage.0 + TOUCH, stage.1 - TOUCH);
+            let rect = Rect::new(left, p.pos.y - tall, right - left, tall + 1.0);
             if p.stages[side].is_none_or(|old| away(rect) < away(old)) {
                 p.stages[side] = Some(rect);
             }
@@ -358,6 +365,85 @@ fn clear_stages(facts: &mut Facts, slots: &mut [Option<&mut Pet>], world: &World
                 }
             }
             None => p.no_way_aside(),
+        }
+    }
+}
+
+/// Friends who stand about near a scene answer it, two at most.
+fn seat_audience(facts: &mut Facts, slots: &mut [Option<&mut Pet>], world: &World) {
+    let count = slots.len().min(CAP);
+    for i in 0..count {
+        let Some(actor) = slots[i].as_deref() else {
+            continue;
+        };
+        let (id, feet) = (actor.id, actor.pos);
+        let playing = actor.activity.filter(|_| actor.state == State::Activity);
+        let clock = actor.state_time;
+        let eyes = actor.eye_position();
+        let mut watchers = 0;
+        let mut newest = f64::INFINITY;
+        for slot in slots.iter_mut().take(count).flatten() {
+            let Some((_, answer)) = slot.watch.filter(|w| w.0 == id) else {
+                continue;
+            };
+            if answer == Answer::Marshmallow && playing.is_none() {
+                slot.end_watch();
+                continue;
+            }
+            watchers += 1;
+            newest = newest.min(slot.state_time);
+        }
+        let (Some(scene), Some(me)) = (playing, facts[i]) else {
+            continue;
+        };
+        let Some(stage) = me.keeps else { continue };
+        let answer = Answer::to(scene);
+        let long = answer.map_or(0.0, Answer::duration);
+        let first = Answer::cue(scene);
+        let last = (scene.duration() - long).max(first + 0.9);
+        // One after the other, and not before there is something to see.
+        if watchers >= 2 || newest < 0.5 || !(first..last).contains(&clock) {
+            continue;
+        }
+        let gap = |o: &Fact| (stage.0 - o.body().1).max(o.body().0 - stage.1);
+        let nearest = (0..count)
+            .filter(|&j| j != i)
+            .filter_map(|j| facts[j].map(|o| (j, o)))
+            .filter(|(_, o)| o.free && o.shares_support(&me) && gap(o) < EARSHOT * o.half / HALF)
+            .min_by(|a, b| gap(&a.1).total_cmp(&gap(&b.1)));
+        let Some((j, friend)) = nearest else { continue };
+        let Some(p) = slots[j].as_deref_mut() else {
+            continue;
+        };
+        if answer == Some(Answer::Marshmallow) && gap(&friend) > AT_THE_FIRE * friend.half / HALF {
+            // Nearer to the fire first; the next pass finds it there.
+            let edge = if friend.x < me.x { stage.0 } else { stage.1 };
+            let side = (friend.x - me.x).signum();
+            let x = edge + side * (friend.half + CLEARANCE);
+            let alone = !facts.iter().enumerate().any(|(k, o)| {
+                k != j
+                    && k != i
+                    && o.is_some_and(|o| {
+                        o.shares_support(&me)
+                            && overlap(
+                                o.keeps.unwrap_or(o.body()),
+                                (x - friend.half, x + friend.half),
+                            ) > 0.0
+                    })
+            });
+            if alone && p.watch_cooldown <= 0.0 && p.cares_to_watch(world) {
+                p.watch_cooldown = 0.0;
+                p.walk_aside(x);
+                facts[j] = Some(Fact { x, ..friend });
+            }
+            continue;
+        }
+        if p.cares_to_watch(world) {
+            p.begin_watch(id, Vec2::new(feet.x, eyes.y), answer);
+            facts[j] = Some(Fact {
+                free: false,
+                ..friend
+            });
         }
     }
 }
