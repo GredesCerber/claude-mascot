@@ -25,6 +25,8 @@ pub(super) struct Art<'a> {
     sign: bool,
     ride: Option<&'a Body>,
     slant: f64,
+    /// Where the slant is zero, from the pivot.
+    axis: i32,
 }
 
 impl<'a> Art<'a> {
@@ -40,6 +42,7 @@ impl<'a> Art<'a> {
             sign: false,
             ride: None,
             slant: 0.0,
+            axis: 0,
         }
     }
     /// Placed by another column.
@@ -161,7 +164,7 @@ impl Brush<'_> {
         let flip = art.flip != (art.sign && self.flip);
         let drop = |at: i32| {
             let ride = art.ride.map_or(0, |body| body.slope(at));
-            ride + px(f64::from(at - x) * art.slant)
+            ride + px(f64::from(at - x - art.axis) * art.slant)
         };
         if art.turn == 0.0 && art.size == (1.0, 1.0) {
             for j in 0..h {
@@ -432,9 +435,15 @@ impl Stage<'_, '_> {
         let head = self.head();
         for (j, row) in rows.iter().enumerate() {
             let up = (rows.len() - j) as f64;
-            let art = Art::new(std::slice::from_ref(row), colors).row(0.0);
+            // Whole cells aside, and steps in the same columns for every row:
+            // otherwise the background shows between them.
+            let back = grid(lag * up * 2.0);
+            let art = Art {
+                axis: px(back),
+                ..Art::new(std::slice::from_ref(row), colors).row(0.0)
+            };
             self.brush.art(
-                head.x - f64::from(px(lag * up * 2.0)),
+                head.x - back,
                 head.y + 4.0 - raised - 2.0 * up,
                 &art.on(self.body).slant(slant),
             );
