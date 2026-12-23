@@ -1600,6 +1600,105 @@ fn a_flourish_ends_softly_and_at_once_when_the_pet_walks_off() {
     assert!(left.is_some());
 }
 
+/// Where the trunk is in the world: half of the painted pixels lie to each side
+/// of it, whatever a thin arm does.
+fn trunk(renderer: &mut Renderer, p: &Pet) -> Vec2 {
+    let c = renderer.frame(p, false);
+    let ink = c.pixels.iter().enumerate().filter(|(_, &v)| v != 0);
+    let (mut x, mut y): (Vec<_>, Vec<_>) = ink.map(|(i, _)| (i % WIDTH, i / WIDTH)).unzip();
+    x.sort_unstable();
+    y.sort_unstable();
+    let half = x.len() / 2;
+    Vec2::new(x[half] as f64 + p.pos.x, y[half] as f64 + p.pos.y)
+}
+
+#[test]
+fn an_interrupted_turn_is_handed_over_and_comes_upright() {
+    use crate::engine::Knock;
+    use std::f64::consts::{PI, TAU};
+    let mut renderer = Renderer::new().unwrap();
+    // How far two angles are apart, the short way.
+    let apart = |a: f64, b: f64| ((a - b + PI).rem_euclid(TAU) - PI).abs();
+    let phases = [0.05, 0.15, 0.21, 0.26, 0.33, 0.40, 0.50, 1.10, 1.22];
+    for (way, side) in [
+        (0, -1.0),
+        (0, 1.0),
+        (1, -1.0),
+        (1, 1.0),
+        (2, 1.0),
+        (3, -1.0),
+    ] {
+        let mut starts = Vec::new();
+        over_rim(1.0, side, 90.0, Some(way), |p, w| {
+            let due = phases.get(starts.len()).copied().unwrap_or(f64::MAX);
+            if finish::since(p).is_some_and(|t| t >= due) {
+                starts.push((p.clone(), w.clone()));
+            }
+        });
+        assert_eq!(starts.len(), phases.len());
+        let turned = starts.iter().filter(|(p, _)| turn(p).angle != 0.0).count();
+        assert_eq!(turned, [5, 5, 0, 2][way], "way {way}");
+        let reasons = [
+            "sit", "wander", "dance", "jump", "drag", "contact", "knock", "closed",
+        ];
+        for ((start, world), reason) in starts
+            .iter()
+            .flat_map(|start| reasons.map(|reason| (start, reason)))
+        {
+            let (mut p, mut w) = (start.clone(), world.clone());
+            let place = format!("{reason} way {way} at {}", finish::since(&p).unwrap());
+            let mut angle = turn(&p).angle;
+            let mut at = trunk(&mut renderer, &p);
+            match reason {
+                "sit" => p.command(Command::Sit, &w),
+                "wander" => p.command(Command::Wander, &w),
+                "dance" => p.command(Command::Dance, &w),
+                "jump" => p.jump(),
+                "drag" => {
+                    let hand = Vec2::new(p.pos.x, p.pos.y - 40.0);
+                    p.drag_from_pointer(p.pos, hand, Vec2::default());
+                }
+                "contact" => p.contact_impact(Vec2::new(300.0, -100.0), true, None),
+                "knock" => assert!(p.knock_back(Knock {
+                    direction: side,
+                    strength: 500.0,
+                })),
+                _ => w.windows.clear(),
+            }
+            for picture in 0..28 {
+                // The very first one is painted before the next step.
+                let from = p.pos;
+                for _ in 0..if picture == 0 { 0 } else { 2 } {
+                    p.update(STEP, &w);
+                }
+                let now = turn(&p).angle;
+                let jump = apart(now, angle);
+                assert!(jump < PI / 6.0, "{place} {picture}: {angle} {now}");
+                angle = now;
+                // The dance still has its old drawing, which starts on the spot.
+                if reason != "dance" {
+                    let to = trunk(&mut renderer, &p);
+                    let (x, y) = (to.x - at.x, to.y - at.y);
+                    // What a jump or a fall covers meanwhile is no pop.
+                    let own = (x - p.pos.x + from.x).hypot(y - p.pos.y + from.y);
+                    let far = x.hypot(y).min(own);
+                    assert!(far < 12.5, "{place} {picture}: {at:?} {to:?}");
+                    at = to;
+                }
+            }
+            assert!(p.rig.roll.is_none(), "{place}");
+            // A gesture has to wait for the pet to be on top, and a pet that
+            // stands there already may go on; a knock turns the body itself.
+            let goes_on = finish::since(&p).is_some();
+            assert!(!goes_on || ["dance", "wander"].contains(&reason), "{place}");
+            assert!(
+                angle == 0.0 || goes_on || reason == "knock",
+                "{place}: {angle}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_flourish_goes_along_with_a_dragged_window() {
     let mut w = world();

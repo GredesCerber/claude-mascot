@@ -140,11 +140,15 @@ their slugs keep working as aliases for `--activity`.
   that time, at the `Pace` of the way: the feet wait through the dip (`hold`), are at the rim
   at `up` (`Climb` becomes `Ledge`) and on the window at `land`. 0.12 s later the pet is `Idle`.
   Anything that changes the state or the window ends it; a route that is cleared does not.
+  A pet that came by a route turns to the window after the flourish (`turn_inwards_at`), as it
+  always did: looking outwards it walks across the window instead of off it, and roams less.
 - `rig/finish.rs` draws the same ways. Tracks are places of the window; the picture makes up
   for the difference to the engine, which knows nothing of the arc above the rim. After the
   landing `Memory::finish` keeps the flourish going in `Idle` until 2 s after the grip, as long
   as the pet does not move by itself. Hands are pins on the edge, also while the whole picture
-  turns. The canvas ends 24 px under the feet: after a change of a track or a pace look at
+  turns. Interrupted in the middle of a turn, the body comes upright the short way within 0.2 s
+  (`air::Roll`), on top of the hand-off of the pose. The canvas ends 24 px under the feet:
+  after a change of a track or a pace look at
   `the_picture_of_a_finish_stays_on_the_canvas_and_lands_with_the_engine`.
 - A rim that is lower than the raised hands at the start has no finish: `climb::climb` and
   `climb::ledge` step over it.
@@ -205,12 +209,9 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 ## Open work after the merge of the scene branch
 
 1. The merge is verified: fmt, clippy and all tests on Windows and Linux (31fc43a).
-2. Done: the engine follows the finish of a climb. What is left of it:
-   - A climb that is interrupted in the middle of a somersault or a vault shows the body
-     upright in the next picture: a hand-off knows no turn of the whole picture.
-   - `life_cycle_roams_rests_naps_and_roams_again` depends on luck and fails with the new
-     timing (home after 1697 s of the 1600 allowed; 865 s before). Over 300 seeds the pet is
-     home in time in 76% of the runs, before in 84%.
+2. Done: the engine follows the finish of a climb. Interrupted into a state that still has its
+   old drawing (Dance, Wave and so on), the body turns upright but starts at once on the spot,
+   up to 28 px lower; that ends when those states move to the rig.
 3. **Faults of batches 1 and 2 seen in the frames**, with their causes:
    - Done: bounce of a thrown pet above the ground.
    - Done: sideways jump of a thrown pet that lands on its feet.

@@ -29,7 +29,7 @@ mod variants;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
-pub(crate) use air::{turn, Turn};
+pub(crate) use air::{righted, turn, Turn};
 pub(crate) use draw::draw;
 pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
@@ -372,6 +372,8 @@ struct Shown {
     rim: bool,
     /// The same, drawn by `finish`: at its end the pet is on top.
     finish: bool,
+    /// Turn of the whole picture meanwhile, clockwise.
+    turn: f64,
 }
 
 impl HandOff {
@@ -438,6 +440,7 @@ impl Shown {
             },
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
             finish: finish::current(p).is_some(),
+            turn: finish::turn(p).map_or(0.0, |(angle, _)| angle * facing(p)),
         }
     }
 
@@ -480,6 +483,8 @@ pub(crate) struct Memory {
     rest: Option<rest::Rest>,
     /// The engine's way over a rim, kept until the flourish after it ends.
     finish: Option<ClimbFinish>,
+    /// Interrupted while the whole picture was turned.
+    roll: Option<air::Roll>,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// Shift of the gait in cycles, so that a turn goes on from the same soles.
@@ -943,6 +948,7 @@ impl Pet {
         {
             self.rig.leaving = None;
         }
+        self.rig.roll = self.rig.roll.filter(|roll| !roll.over(self.time));
         if self
             .rig
             .lost
@@ -1034,6 +1040,7 @@ impl Memory {
         self.rest = Some(rest::Rest::after(last, self.rest, next, held));
         self.phase = 0.0;
         self.lost = drop::lost(last, at, leaves).or(self.lost);
+        self.roll = air::Roll::new(last.turn, at).or(self.roll);
         // The springs go on underneath: leave their share out of the old pose.
         let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
         self.leaving = Some(HandOff {

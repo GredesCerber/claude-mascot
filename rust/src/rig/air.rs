@@ -172,6 +172,9 @@ pub(crate) struct Turn {
     pub press: f64,
     /// The point to turn around, from the feet, if it is not the usual one.
     pub middle: Option<Vec2>,
+    /// 1 leaves the picture where the turn puts it. 0 lifts it so far that
+    /// nothing gets under the feet.
+    pub free: f64,
     /// The ground under the picture: how far below the feet anchor, and how
     /// firmly (0 to 1) the lowest point of the outline stays on it.
     pub ground: Option<(f64, f64)>,
@@ -182,22 +185,83 @@ impl Turn {
         angle: 0.0,
         press: 1.0,
         middle: None,
+        free: 0.0,
         ground: None,
     };
 }
 
 /// Steps of 7.5 degrees keep the cells crisp; they follow the engine's angle
 /// at the moment of drawing.
+const STEP: f64 = PI / 24.0;
+
+/// What is left of a turn that was interrupted on the way over a rim.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Roll {
+    /// Clockwise in the world, the short way to upright.
+    angle: f64,
+    at: f64,
+}
+
+impl Roll {
+    pub fn new(angle: f64, at: f64) -> Option<Self> {
+        let angle = (angle + PI).rem_euclid(TAU) - PI;
+        (angle.abs() > STEP / 2.0).then_some(Self { angle, at })
+    }
+
+    /// How much of it is left, 1 to 0: about as fast as it was turning.
+    fn left(self, now: f64) -> f64 {
+        let length = 0.07 + 0.13 * self.angle.abs() / PI;
+        1.0 - ease((now - self.at) / length)
+    }
+
+    pub fn over(self, now: f64) -> bool {
+        self.left(now) <= 0.0
+    }
+}
+
 pub(crate) fn turn(p: &Pet) -> Turn {
-    use crate::engine::State;
     if let Some((angle, middle)) = super::finish::turn(p) {
         let side = facing(p);
         return Turn {
             angle: angle * side,
             middle: Some(Vec2::new(middle.x * side, middle.y)),
+            free: 1.0,
             ..Turn::NONE
         };
     }
+    righted(p, tumble(p))
+}
+
+/// Adds what is left of an interrupted turn. The body comes upright around
+/// its own middle and passes over to the pivot of what follows.
+pub(crate) fn righted(p: &Pet, mut turn: Turn) -> Turn {
+    // Interrupted since the last step, by a contact for example.
+    let fresh = p.rig.last.filter(|l| l.time == p.time && l.outdated(p));
+    let fresh = fresh.and_then(|last| Roll::new(last.turn, last.time));
+    let Some(roll) = fresh.or(p.rig.roll) else {
+        return turn;
+    };
+    let left = roll.left(p.time);
+    if left <= 0.0 {
+        return turn;
+    }
+    turn.angle = ((turn.angle + roll.angle * left) / STEP).round() * STEP;
+    let own = super::finish::middle(&super::pose(p));
+    let usual = -crate::render::BODY_PIVOT_Y;
+    turn.middle = Some(Vec2::new(
+        own.x * facing(p) * left,
+        usual + (own.y - usual) * left,
+    ));
+    turn.free = left;
+    if turn.angle == 0.0 && turn.press == 1.0 && turn.ground.is_none() {
+        return Turn::NONE;
+    }
+    turn
+}
+
+/// The engine's own turn.
+fn tumble(p: &Pet) -> Turn {
+    use crate::engine::State;
     if p.dragging || !p.tilt.is_finite() {
         return Turn::NONE;
     }
@@ -205,7 +269,6 @@ pub(crate) fn turn(p: &Pet) -> Turn {
         State::Thrown | State::Fall | State::Jump | State::Dizzy => {}
         _ => return Turn::NONE,
     }
-    const STEP: f64 = PI / 24.0;
     let angle = (p.tilt / STEP).round() * STEP;
     if p.state == State::Dizzy {
         // Flattened towards the ground, whichever side is down.
@@ -213,7 +276,7 @@ pub(crate) fn turn(p: &Pet) -> Turn {
             angle,
             press: 1.0 - 0.26 * blow(p) * (1.0 - upright(p)),
             ground: (angle != 0.0).then_some((0.0, 1.0)),
-            middle: None,
+            ..Turn::NONE
         };
     }
     let press = if turning(p) {
@@ -224,8 +287,8 @@ pub(crate) fn turn(p: &Pet) -> Turn {
     Turn {
         angle,
         press,
-        middle: None,
         ground: contact(p),
+        ..Turn::NONE
     }
 }
 
