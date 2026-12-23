@@ -3367,7 +3367,7 @@ impl Pet {
         self.vel = Vec2::default();
         self.social_motion = Some(SocialMotion::Leap { target, owner_id });
     }
-    fn update_social_motion(&mut self, _dt: f64, world: &World) -> bool {
+    fn update_social_motion(&mut self, dt: f64, world: &World) -> bool {
         match self.social_motion {
             Some(SocialMotion::Perch { target, .. }) => {
                 if !valid_vec(target) || distance(self.pos, target) > 80.0 || self.dragging {
@@ -3411,7 +3411,14 @@ impl Pet {
                             self.surface_id = None;
                             self.surface_prev = None;
                         } else if self.state == State::Jump && self.pos.y <= arc.start_y {
-                            self.vel.x = arc.vx;
+                            // By the time that is left in steps like this one, so
+                            // that it comes down on the spot and is not put there.
+                            let down = self.vel.y + GRAVITY * dt / 2.0;
+                            let fall = 2.0 * GRAVITY * (target.y - self.pos.y);
+                            let left = (down * down + fall).max(0.0).sqrt() - down;
+                            let left = (left / GRAVITY).max(1e-3);
+                            let wanted = (target.x - self.pos.x) / left / arc.vx;
+                            self.vel.x = arc.vx * wanted.clamp(0.8, 1.2);
                             self.facing = arc.vx.signum();
                             self.leapfrog_arc = None;
                         }
