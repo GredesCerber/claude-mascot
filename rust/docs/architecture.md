@@ -12,7 +12,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | exploration*.rs | Pure geometry for varied jump targets, edge approaches and voluntary descent |
 | contacts.rs | Body contacts, swept crossings, scaled masses and impact impulses |
 | behavior.rs | Personal space, safe jump-over avoidance and context decisions |
-| preferences.rs | Modeless native controls, bubble-style theme and settings events |
+| preferences/ | Modeless native controls (`pages.rs`), bubble-style theme (`theme.rs`), layout and settings events (`model.rs`, `commands.rs`) |
 | palette.rs | User-selected body colors with consistent shading and readable eyes |
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |
 | activities.rs | Catalog of scenes: stable IDs, slugs, titles, durations, and which entry was merged into which scene |

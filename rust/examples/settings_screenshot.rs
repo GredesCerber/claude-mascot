@@ -54,7 +54,7 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // Stable page IDs from `PAGES` in preferences.rs.
+    // Stable page IDs from `PAGES` in preferences/mod.rs.
     // Gallery tiles animate, so wait until the first scenes are mid-action.
     for (page, name, wait) in [(0, "appearance", 600), (5, "gallery", 2200)] {
         // SAFETY: `hwnd` is our live window; this is its own navigation command.
