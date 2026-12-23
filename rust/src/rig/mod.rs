@@ -886,7 +886,7 @@ impl Pet {
         self.rig.creep = rig.creep;
         rig.catch_up(self);
         self.rig = rig;
-        self.rig.last = None;
+        let before = self.rig.last.take();
         self.rig.handed = false;
         let k = scale(self) * dt;
         if creeping(self) {

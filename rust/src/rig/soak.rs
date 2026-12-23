@@ -9,7 +9,7 @@ use crate::behavior::{BehaviorCoordinator, BehaviorSettings};
 use crate::contacts::ContactCoordinator;
 use crate::engine::{Command, Skin, GRAVITY};
 use crate::render::{Renderer, WIDTH};
-use crate::social::SocialCoordinator;
+use crate::social::{SocialCoordinator, SocialKind};
 use crate::{Rect, WindowInfo, World};
 use std::collections::BTreeMap;
 
@@ -305,7 +305,6 @@ struct Seen {
     angle: f64,
     state: State,
     held: bool,
-    owned: bool,
     /// Since when it is in the air, in this state, on this spot.
     air: Option<f64>,
     state_since: f64,
@@ -552,14 +551,13 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 let own = Vec2::new(p.pos.x - last.pos.x, p.pos.y - last.pos.y);
                 let all = Vec2::new(body.x - last.body.x, body.y - last.body.y);
                 let far = all.x.hypot(all.y).min((all.x - own.x).hypot(all.y - own.y)) / scale(p);
-                // Scenes of the old drawing begin without a hand-off.
                 // A costume or a cloud covers a part of the body: then the pose tells.
                 let far = if last.scene.is_some() {
                     far.min((pose.x - last.at.x).hypot(pose.y - last.at.y))
                 } else {
                     far
                 };
-                let known = last.body.x.is_finite() && last.owned && owns(p);
+                let known = last.body.x.is_finite();
                 if known {
                     report.moves.push(far);
                 }
@@ -629,7 +627,6 @@ fn soak(seed: u64, count: usize, minutes: f64, report: &mut Report) {
                 angle: turn.angle,
                 state: p.state,
                 held: p.dragging,
-                owned: owns(p),
                 air,
                 state_since,
                 still,
