@@ -55,6 +55,11 @@ pub(super) unsafe fn refresh(s: &mut WindowState) {
     let scroll = s.scroll().clamp(0, furthest);
     s.moved = scroll != s.scroll();
     s.scrolls[s.view.page] = scroll;
+    // Other controls: nothing of them shows before all are in place.
+    let rebuilt = !same_controls(&s.items, &page.specs) && IsWindowVisible(s.panel) != 0;
+    if rebuilt {
+        SendMessageW(s.panel, WM_SETREDRAW, 0, 0);
+    }
     let mut controls = std::mem::take(&mut s.items);
     reconcile(s, s.panel, &mut controls, page.specs, scroll);
     s.items = controls;
@@ -62,6 +67,53 @@ pub(super) unsafe fn refresh(s: &mut WindowState) {
         InvalidateRect(s.panel, null(), 1);
     }
     show_scroll(s);
+    if rebuilt {
+        SendMessageW(s.panel, WM_SETREDRAW, 1, 0);
+        show_at_once(s);
+    }
+}
+
+/// Whether the page has the same controls as before, one after the other.
+fn same_controls(controls: &[Control], specs: &[Spec]) -> bool {
+    controls.len() == specs.len()
+        && controls
+            .iter()
+            .zip(specs)
+            .all(|(old, new)| old.spec.id == new.id && reusable(&old.spec, new))
+}
+
+/// Put the page on the screen as one picture. Each control paints itself, and
+/// one by one they would come up on top of what was there before.
+unsafe fn show_at_once(s: &WindowState) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> i32;
+    }
+    const CLIENT_ONLY: u32 = 1;
+    let mut client: RECT = std::mem::zeroed();
+    GetClientRect(s.panel, &mut client);
+    let (w, h) = (client.right.max(1), client.bottom.max(1));
+    // Of the cache: it does not leave the children out.
+    let screen = GetDCEx(s.panel, null_mut(), DCX_CACHE);
+    let memory = CreateCompatibleDC(screen);
+    let bitmap = CreateCompatibleBitmap(screen, w, h);
+    let previous = SelectObject(memory, bitmap);
+    if PrintWindow(s.panel, memory, CLIENT_ONLY) != 0 {
+        BitBlt(screen, 0, 0, w, h, memory, 0, 0, SRCCOPY);
+    }
+    SelectObject(memory, previous);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(s.panel, screen);
+    // The same once more in their own way, with the scroll bar, and the bar
+    // with the sections along with it.
+    RedrawWindow(
+        s.panel,
+        null(),
+        null_mut(),
+        RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN,
+    );
+    RedrawWindow(s.hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
 unsafe fn reconcile(
@@ -71,11 +123,7 @@ unsafe fn reconcile(
     specs: Vec<Spec>,
     scroll: i32,
 ) {
-    let same_order = controls.len() == specs.len()
-        && controls
-            .iter()
-            .zip(&specs)
-            .all(|(old, new)| old.spec.id == new.id && reusable(&old.spec, new));
+    let same_order = same_controls(controls, &specs);
     let mut old: Vec<Option<Control>> = std::mem::take(controls).into_iter().map(Some).collect();
     // The tab stop of a group is at its choice, or at its first member.
     let mut stops = vec![false; specs.len()];

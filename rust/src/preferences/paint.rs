@@ -204,8 +204,10 @@ struct State {
 /// NM_CUSTOMDRAW of buttons, check boxes and radio buttons.
 pub(super) unsafe fn paint_control(s: &WindowState, draw: &NMCUSTOMDRAW) -> LRESULT {
     let hwnd = draw.hdr.hwndFrom;
+    // Not in the list while it is brought into line; then it is painted
+    // afterwards, and never in the look of Windows.
     let Some(control) = s.control_of(hwnd) else {
-        return CDRF_DODEFAULT as LRESULT;
+        return CDRF_SKIPDEFAULT as LRESULT;
     };
     if control.spec.kind == Kind::Slider {
         return paint_slider(s, draw);
