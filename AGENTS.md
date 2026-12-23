@@ -18,8 +18,10 @@ not affiliated with Anthropic.
 | --- | --- |
 | `rust/` | The app: `Cargo.toml`, `src/`, `tests/`, `examples/`, build scripts, installer |
 | `rust/src/engine*.rs`, `contacts.rs`, `social.rs`, `exploration*.rs` | Platform-independent, deterministic simulation (no drawing, no Win32) |
-| `rust/src/render.rs` | Procedural pixel renderer (no image assets for the pets) |
-| `rust/src/platform.rs`, `desktop.rs`, `main.rs` | Win32 host: windows, input, tray, frame pacing |
+| `rust/src/rig/` | Every pose and scene of the pets: movement, `scenes/`, `social/`, `calm/`, ways of doing a thing (`variants.rs`), long random run (`soak.rs`); design in `docs/reforge.md` |
+| `rust/src/render.rs` | Procedural pixel renderer around the rig (no image assets for the pets) |
+| `rust/src/platform.rs`, `desktop.rs`, `main.rs` | Win32 host: windows, input, frame pacing |
+| `rust/src/menu.rs`, `tray.rs`, `preferences/` | Right-click menu (model and command numbers), tray icon and second start, settings window |
 | `rust/src/update*.rs`, `rust/installer/` | Verified GitHub updates, WiX MSI |
 | `rust/docs/` | Architecture, behavior model, release notes (`releases/<version>.md`), verification logs |
 | `rust/examples/readme_gallery.rs` | Regenerates README images from the real renderer |

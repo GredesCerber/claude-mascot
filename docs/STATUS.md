@@ -26,12 +26,22 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## In work: new controls (owner, 2026-12-23)
+## In work: new controls (owner, 2026-12-23), branch `feat/menu`
 
-Branch `feat/menu`: a short right-click menu with "Do not disturb" for a time, a settings window with
-five sections instead of eight, pets that keep clear of the place where the user types. The owner
-approved the mockups. After that: pets that play with parts of other windows (sit on them, bring
-props of their own); they never click or move anything in other programs.
+A short right-click menu with "Do not disturb" for a time, a settings window with five sections
+instead of eight, pets that keep clear of the place where the user types. The owner approved the
+mockups ("Да, делай").
+
+- Done, without a visible change: `preferences.rs` split into `preferences/`; the tray icon on its
+  own hidden window, and a second start that shows the pets (`tray.rs`); the menu as a pure model
+  with named commands (`menu.rs`).
+- Next: settings `dnd`, `avoid_typing` and `World::typing`; presence and do not disturb; the new
+  menus; the window; keeping clear of the caret.
+- Open question: painting of real check boxes needs comctl32 v6, and the exe has no manifest for it.
+  Try an activation context first.
+- After that (owner's wishes): a pet that is carried to the edge of a window or a block takes hold and
+  decides itself whether to climb up, go down, hang or sit; pets that play with parts of other
+  windows and bring props of their own. They never click or move anything in other programs.
 
 ## Portfolio batch (done except the open issues)
 
