@@ -17,7 +17,7 @@ pub(super) const SCENE: Scene = Scene {
     pose,
     // One of its own eyes.
     holds: |t| [false, (CAUGHT..4.14).contains(&t)],
-    behind: ghost,
+    behind,
     front,
     ..Scene::BARE
 };
@@ -123,12 +123,36 @@ fn runner(t: f64) -> Doll {
     let low = if leaves { 0.84 } else { 0.9 };
     Doll {
         at: Vec2::new(x, FLOOR - 30.0 * low - 2.0),
-        turn: if leaves { -0.1 } else { -0.05 },
+        turn: if leaves {
+            0.24 - 0.34 * Both.at(part(t, LEAVES, 1.32))
+        } else {
+            -0.05
+        },
         size: (1.2, low),
         swing: 9.0 * (t * 70.0).sin(),
         blank: !leaves,
         ..Doll::STANDING
     }
+}
+
+fn behind(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    if (0.5..1.26).contains(&t) {
+        for k in 0..3 {
+            let u = (t * 5.0 + 0.33 * k as f64).fract();
+            let smoke = Puff {
+                r: 9.0 * sample(t, &[(0.5, 0.4, Both), (1.2, 1.2, Both)]),
+                n: 4,
+                rise: 8.0,
+                seed: k,
+                ..Puff::SMOKE
+            };
+            stage
+                .brush
+                .puff(MIDDLE - 34.0 - 26.0 * u, FLOOR - 14.0, u, &smoke);
+        }
+    }
+    ghost(stage);
 }
 
 /// Its own shape in dust, eaten away cell by cell.
@@ -177,7 +201,7 @@ fn eyes(stage: &mut Stage<'_, '_>) {
         (4.08, 0.0, Both),
     ];
     let first = Vec2::new(home[0].x + flown.min(0.0) + sample(t, &settle), home[0].y);
-    let caught = Vec2::new(hand.x - 1.0, hand.y - 7.0);
+    let caught = Vec2::new(hand.x - 5.0, hand.y - 7.0);
     let second = if t < CAUGHT {
         let u = part(t, EYES, CAUGHT);
         Vec2::new(
@@ -215,19 +239,6 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     eyes(stage);
     let b = &mut *stage.brush;
-    if (0.5..1.26).contains(&t) {
-        for k in 0..3 {
-            let u = (t * 5.0 + 0.33 * k as f64).fract();
-            let smoke = Puff {
-                r: 9.0 * sample(t, &[(0.5, 0.4, Both), (1.2, 1.2, Both)]),
-                n: 4,
-                rise: 8.0,
-                seed: k,
-                ..Puff::SMOKE
-            };
-            b.puff(MIDDLE - 34.0 - 26.0 * u, FLOOR - 14.0, u, &smoke);
-        }
-    }
     for (from, x) in [(1.22, 130.0), (2.12, -10.0)] {
         for i in 0..7 {
             if let Some(u) = life(t, from + 0.012 * i as f64, 0.32) {
@@ -272,5 +283,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         rise: 4.0,
         ..Puff::SMOKE
     };
-    b.puff(head.x - 40.0, head.y + 20.0, (t - 4.8) / 0.5, &phew);
+    let u = (t - 4.8) / 0.5;
+    let x = head.x + 10.0 + 38.0 * Out.at(u.clamp(0.0, 1.0));
+    b.puff(x, head.y + 27.0, u, &phew);
 }
