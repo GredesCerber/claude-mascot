@@ -35,15 +35,18 @@ another user of the computer to put code into an update.
 | "Nothing found" was shown as "you have the latest version". | low | Said as it is |
 | An installation that failed silently was tried again at every start. | low | The program asks first |
 
-Each fix in the program has a test. The helper that installs an update is a copy of
+Each fix in the program has a test. A whole update of the portable program was also
+run with the new helper in a folder of its own: an ordinary one, one while the same
+program ran a second time, and one with the file swapped after its check, which was
+refused and the old program started again. The helper that installs an update is a copy of
 the *old* program, so the fixes in it work from the second update on.
 
 ## Checked and found sound
 
 - HTTPS with the certificate checks of Windows, no redirects to plain HTTP. A
   redirect may lead to another host, but size and digest have to match.
-- At most 1 MiB for the answer and 64 MiB for a file, whatever the server claims; 180
-  seconds for the whole request.
+- At most 1 MiB for the answer and 64 MiB for a file, whatever the server claims. A
+  slow server is given up after 180 seconds.
 - Only a higher stable version, checked when found, when downloaded and when
   installed. The address is built from checked parts, not taken from the answer.
 - The package is locked against changes from its check until Windows Installer is
@@ -74,7 +77,8 @@ the *old* program, so the fixes in it work from the second update on.
   it would be worse.
 - `installer.log` contains the names of the computer and the user. Look through it
   before you attach it to an issue.
-- Not tried: a power cut during an MSI upgrade, an update while running as
-  administrator, two users at once.
-- Builds with the GNU toolchain lack the linker flag for libraries. Releases are
-  built with MSVC.
+- Not tried: an MSI update by the new helper, a power cut during an MSI upgrade, an
+  update while running as administrator, two users at once.
+- The rule for libraries was tried on Windows 11 only. Windows 10 before version 1607
+  does not know the linker flag, and builds with the GNU toolchain lack it. Releases
+  are built with MSVC.
