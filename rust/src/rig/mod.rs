@@ -343,8 +343,8 @@ struct HandOff {
     settle: bool,
     /// Sat on a rim: the soles are below the ground they will stand on.
     hung: bool,
-    /// Came down onto something in a game: no time to float.
-    alight: bool,
+    /// Came down onto something in a game: no time to float. How long it takes.
+    alight: Option<f64>,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -382,8 +382,8 @@ impl HandOff {
             run::BRAKE
         } else if self.about == Some(State::Run) {
             run::TURN
-        } else if self.alight {
-            0.06
+        } else if let Some(time) = self.alight {
+            time
         } else if self.settle {
             0.34
         } else {
@@ -698,7 +698,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
     let w = corner_ease(u);
     let mut pose = old.zip(to, |a, b| a + (b - a) * w);
     let running = matches!(p.state, State::Run | State::Chase) && !creeping(p);
-    let grounded = stands(p.state) && !from.alight;
+    let grounded = stands(p.state) && from.alight.is_none();
     if from.turned && grounded {
         pose.sq += 0.05 * (std::f64::consts::PI * u).sin();
     }
@@ -1081,7 +1081,8 @@ impl Memory {
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
-            alight: next == State::Social && airborne(last.drawn.state),
+            alight: (next == State::Social && airborne(last.drawn.state))
+                .then(|| self.play.landing()),
         });
     }
 }

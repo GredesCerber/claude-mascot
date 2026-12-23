@@ -47,7 +47,7 @@ const EDGE: f64 = 7.0;
 /// The moments of the stories.
 const SLIP: f64 = 2.3;
 const SCARE: f64 = 5.7;
-const SHUT: f64 = 6.28;
+const SHUT: f64 = 6.27;
 const WRONG: [f64; 2] = [2.3, 3.4];
 const RIGHT: f64 = 5.1;
 const SNAP: f64 = 5.9;
@@ -318,7 +318,7 @@ fn pose(cue: &Cue) -> Pose {
             act.up[0] +=
                 24.0 * shock * (1.0 - rise(t, 6.05, 6.3)) - 4.0 * rise(t, 6.05, 6.3) * shock;
             act.up[1] += 24.0 * shock * (1.0 - rise(t, 6.05, 6.3));
-            grip *= 1.0 - hold(t, fright - 0.02, if lead { 6.2 } else { 7.6 }, 0.07);
+            grip *= 1.0 - hold(t, fright - 0.02, if lead { 6.2 } else { 7.6 }, 0.1);
             if (6.2..7.05).contains(&t) {
                 act.shake += 0.9 * (t * 62.0).sin();
             }
@@ -368,7 +368,7 @@ fn pose(cue: &Cue) -> Pose {
                 hop(&mut act, t, 5.5, 5.72, 10.0);
                 hop(&mut act, t, 5.92, 6.12, 12.0);
             }
-            let joy = hold(t, 5.38 + 0.6 * late, 6.6, 0.12);
+            let joy = hold(t, 5.38 + 0.6 * late, 6.6 + late, 0.12);
             grip *= 1.0 - joy;
             act.up[0] += 23.0 * joy;
             act.up[1] += 23.0 * joy;

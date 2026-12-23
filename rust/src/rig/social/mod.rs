@@ -123,6 +123,16 @@ pub(in crate::rig) struct Play {
 const TUCK: f64 = 0.16;
 
 impl Play {
+    /// How long the soles take to come down for good: on a head at once, on the
+    /// ground after a leap a little longer, since the legs come from far apart.
+    pub fn landing(&self) -> f64 {
+        if self.jump.is_some() {
+            0.1
+        } else {
+            0.06
+        }
+    }
+
     /// After every step of the simulation.
     pub fn follow(&mut self, p: &Pet) {
         if let Some(cue) = cue(p) {

@@ -289,7 +289,8 @@ fn one_laptop_stands_in_the_middle_and_belongs_to_one() {
                     let frame = renderer.frame(&pets[i], false);
                     let lit = frame.pixels.iter().enumerate();
                     let xs: Vec<_> = lit
-                        .filter(|(_, &v)| v == 0xFFB3BECE)
+                        // The bottom rail: no hand ever covers it.
+                        .filter(|(_, &v)| v == 0xFF5D6A80)
                         .map(|(i, _)| (i % WIDTH) as f64)
                         .collect();
                     let low = xs.iter().copied().fold(f64::MAX, f64::min);

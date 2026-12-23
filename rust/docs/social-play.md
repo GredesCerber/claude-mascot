@@ -15,7 +15,7 @@ Manual commands, long-distance menu requests and loss of support take priority.
 Tag lasts about 7.5 seconds on a shared, sufficiently wide floor or visible
 window ledge. One pet runs after its friend and the other runs toward the
 available runway. A gentle catch swaps roles with a short cooldown. Both actors
-remain within the support bounds. Dragging either pet, issuing a command,
+remain within the support bounds. A catch in the last 1.6 seconds ends the game. Dragging either pet, issuing a command,
 removing a participant, closing their supporting window, or disabling social
 play cancels the pair and clears its motion intents.
 
@@ -28,14 +28,22 @@ descending head crossing. The complete group must fit by height and jump range;
 an unsafe group is refused with a bubble instead of taking a silent subset.
 
 After about 2.5 seconds together, upper pets dismount one by one, waiting for
-the preceding pet to clear the column horizontally. Mixed sizes, support loss,
-input, removal and timeout have explicit cancellation rules. Reserved members
-do not receive mutual free-steering or body impulses during planned stack motion.
+the preceding pet to clear the column horizontally. Each one jumps to a landing
+place of its own, to both sides in turn while there is room. Mixed sizes, support
+loss, input, removal and timeout have explicit cancellation rules. Reserved members
+do not receive mutual free-steering or body impulses during planned stack motion;
+whoever has jumped off is an ordinary body again.
+
+A tower that breaks topples: the upper pets are pushed to alternating sides, the
+higher the faster, away from a wall that is too close, and the fastest roll. A
+body that comes to rest on a head slides off it, so nobody stays in the air.
 
 ## Leapfrog
 
 Two friends alternate between crouching and jumping across one another, changing
-roles after landing. Headroom and a safe shared runway are required. Ordinary
+roles after landing. The arc is just high enough for the jumper to touch the bent
+back, and the two do not collide with each other during the game. Headroom and a
+safe shared runway are required. Ordinary
 walking can also trigger a single jump over a friend, separate from this game.
 
 Greeting, dancing and comfort work from a distance without pulling friends
@@ -55,7 +63,8 @@ both work out their pictures from the same few numbers: the clock of the pair
 (`SocialActivity::elapsed`), the role, the distance, the size of the partner and
 the way they play. The coordinator picks one of three ways for all
 participants by the temperament of the initiator, never the last way of any of
-them if that leaves one, and hands over what the picture needs: how large the
+them if that leaves one, and leaves out what is thrown over (the heart, the wave)
+when the gap is too wide for two windows to show it whole. It hands over what the picture needs: how large the
 partner is, who feels worse, when a jump began, who was caught, and for a
 tower the whole stack.
 
