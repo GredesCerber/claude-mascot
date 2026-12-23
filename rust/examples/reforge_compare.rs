@@ -356,6 +356,18 @@ fn clips() -> Vec<Clip> {
             p.show_variant(Some(2));
             doze(tick, p, w);
         }),
+        act("look-curious", 3.0, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::LookAround);
+        }),
+        act("look-sailor", 3.0, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::LookAround);
+        }),
+        act("look-watched", 3.0, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::LookAround);
+        }),
         Clip {
             name: "idle",
             seconds: 6.0,

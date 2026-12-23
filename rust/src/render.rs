@@ -3676,7 +3676,8 @@ mod tests {
             renderer.frame(&p, false).pixels == neutral,
             "no raised-paw pop at entry"
         );
-        p.state_time = 1.0;
+        // The hand-off from the pose before is over.
+        (p.time, p.state_time) = (1.0, 1.0);
         assert!(
             renderer.frame(&p, false).pixels != neutral,
             "stretch actually opens"

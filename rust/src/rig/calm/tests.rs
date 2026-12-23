@@ -7,11 +7,12 @@ use crate::World;
 
 const FLOOR: f64 = 1040.0;
 const STEP: f64 = 1.0 / 240.0;
-const TOLD: [(State, Command); 4] = [
+const TOLD: [(State, Command); 5] = [
     (State::Dance, Command::Dance),
     (State::Wave, Command::Wave),
     (State::Laptop, Command::Laptop),
     (State::Stretch, Command::Stretch),
+    (State::LookAround, Command::LookAround),
 ];
 
 fn world() -> World {
@@ -316,6 +317,40 @@ fn a_sleeper_may_be_called_away_at_any_moment() {
                     );
                     last = now;
                 }
+            }
+        }
+    }
+}
+
+/// The engine glances for a third of a second and looks for two.
+#[test]
+fn a_glance_fits_any_time_and_yields_to_what_the_pet_looks_at() {
+    let w = world();
+    for way in 0..3 {
+        for given in [1.0 / 3.0, 0.8, 1.0, 1.8] {
+            for gaze in [0.0, 1.0] {
+                let mut p = pet(1);
+                p.show_variant(Some(way));
+                p.gaze = Vec2::new(0.65 * gaze, gaze);
+                p.update(STEP, &w);
+                p.set_state_for_test(State::LookAround);
+                p.state_duration = given;
+                let mut last = (pose(&p), 1.0);
+                let mut away = 0.0_f64;
+                while p.state == State::LookAround {
+                    p.gaze = Vec2::new(0.65 * gaze, gaze);
+                    p.update(STEP, &w);
+                    let now = (pose(&p), 1.0);
+                    let far = change(&last, &now);
+                    assert!(far < 4.0, "{way} {given}: {far}\n{last:?}\n{now:?}");
+                    away = away.max(now.0.look.x.abs());
+                    if gaze > 0.0 && p.state_time > 0.2 && p.state_time < given - 0.05 {
+                        let look = now.0.look;
+                        assert!(look.x > 1.0 && look.y > 1.0, "{way} {given}: {look:?}");
+                    }
+                    last = now;
+                }
+                assert!(away > 2.0, "{way} {given}: {away}");
             }
         }
     }

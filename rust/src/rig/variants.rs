@@ -13,6 +13,7 @@ pub(crate) enum Action {
     Wave,
     Laptop,
     Stretch,
+    Look,
     /// Out of sleep, whatever comes next.
     Wake,
 }
