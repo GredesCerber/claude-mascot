@@ -3128,7 +3128,7 @@ mod tests {
                 .any(|&id| CATALOG[id].title_en == title)
         };
         assert!(has_title("Tiny trees"));
-        assert!(!has_title("Blue suit")); // "es" only spans the space in "bluesuit".
+        assert!(!has_title("Welcome sign")); // "es" only spans the space in "welcomesign".
     }
 
     #[test]
@@ -3145,7 +3145,7 @@ mod tests {
                 ("on-screen note", "On-screen note"),
                 ("onscreen note", "On-screen note"),
                 ("checkmark", "Green check mark"),
-                ("lightbulb", "Light bulb moment"),
+                ("lightbulb", "Light bulb idea"),
             ] {
                 set_text(search, query);
                 let expected = CATALOG
@@ -3198,7 +3198,7 @@ mod tests {
                 ID_PET as usize | ((CBN_SELCHANGE as usize) << 16),
                 combo as LPARAM,
             );
-            filter_activities(&mut panel.state, "green orb");
+            filter_activities(&mut panel.state, "globe");
             let second = panel.state.gallery.as_ref().unwrap().selected().unwrap();
             SendMessageW(GetDlgItem(panel.hwnd, ID_RUN_ACTIVITY), BM_CLICK, 0, 0);
             assert_eq!(

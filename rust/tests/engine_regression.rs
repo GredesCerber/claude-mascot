@@ -137,7 +137,7 @@ fn horizontal_floor_throw_rebounds_during_landing_slide() {
 }
 
 #[test]
-fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
+fn running_and_grounded_chase_plant_one_pair_at_a_time_and_fly_between() {
     use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
     let mut renderer = Renderer::new().unwrap();
     for kind in [State::Run, State::Chase] {
@@ -157,17 +157,16 @@ fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
                     p.state = State::Run;
                 }
                 let mut start = None;
-                for frame in 0..23 {
-                    for _ in 0..2 {
-                        p.update(1. / 240., &w);
-                    }
+                let (mut contacts, mut flights) = (0, 0);
+                for frame in 0..160 {
+                    p.update(1. / 240., &w);
                     assert_eq!((p.state, p.pos.y), (kind, 700.));
-                    if frame % 4 != 3 {
+                    // The first step still grows out of standing.
+                    if frame < 60 {
                         continue;
                     }
                     let f = renderer.frame_scaled(&p, false, scale);
-                    let floor = f.pixels.iter().rposition(|&c| c != 0).unwrap() / f.width;
-                    assert!((floor as f64 - (FEET_Y * scale - 1.0)).abs() <= 1.0);
+                    let floor = (FEET_Y * scale).ceil() as usize - 1;
                     let row = &f.pixels[floor * f.width..(floor + 1) * f.width];
                     let paws: Vec<_> = row
                         .iter()
@@ -175,11 +174,16 @@ fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
                         .filter(|&(i, c)| *c != 0 && (i == 0 || row[i - 1] == 0))
                         .map(|(i, _)| p.pos.x + i as f64 - FEET_X * scale)
                         .collect();
-                    assert_eq!(
-                        paws.len(),
-                        2,
+                    assert!(
+                        paws.len() <= 2,
                         "only one pair carries weight through the middle of the stride"
                     );
+                    if paws.len() < 2 {
+                        flights += usize::from(paws.is_empty());
+                        start = None;
+                        continue;
+                    }
+                    contacts += 1;
                     let prior = *start.get_or_insert(paws[0]);
                     assert!(
                         (prior - paws[0]).abs() <= scale + 0.65,
@@ -187,6 +191,7 @@ fn running_and_grounded_chase_keep_support_while_the_other_pair_passes() {
                         paws[0]
                     );
                 }
+                assert!(contacts > 20 && flights > 5, "{contacts} {flights}");
             }
         }
     }
@@ -554,8 +559,17 @@ fn short_drop_compresses_less_than_full_jump_and_both_keep_ground_contact() {
                 assert!((bottom as f64 - (FEET_Y * scale - 1.)).abs() <= 1.);
                 bottom - top
             };
-            let slight = bounds(&mut render, &fallen);
-            let full = bounds(&mut render, &jumper);
+            // The landing sinks over a few pictures: compare the lowest ones.
+            let mut lowest = |p: &mut Pet| {
+                let mut low = bounds(&mut render, p);
+                for _ in 0..30 {
+                    p.update(1. / 240., &w);
+                    low = low.min(bounds(&mut render, p));
+                }
+                low
+            };
+            let slight = lowest(&mut fallen);
+            let full = lowest(&mut jumper);
             assert!(slight >= full + (6. * scale).round() as usize,
                 "a tiny drop has the same crushed silhouette as a jump: {scale}/{facing}: {slight}, {full}");
         }
@@ -1201,7 +1215,7 @@ fn corner_grip_releases_before_teleport_or_occlusion() {
 }
 
 #[test]
-fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
+fn a_paw_holds_the_visible_rim_and_then_the_pet_stands_on_it() {
     use claude_mascot::render::{Renderer, FEET_X, FEET_Y};
     let mut renderer = Renderer::new().unwrap();
     for scale in [0.75, 1., 1.5, 3.] {
@@ -1212,7 +1226,7 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
             let mut p = Pet::new(
                 1,
                 Skin::Claude,
-                Vec2::new(475. + 200. * side, 300. + 58. * scale),
+                Vec2::new(475. + 200. * side, 300. + 90. * scale),
             );
             let settings = claude_mascot::settings::Settings {
                 quiet_mode: side < 0.,
@@ -1222,11 +1236,11 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
             p.display_scale = scale;
             p.squash = 1.;
             approach_manual_climb(&mut p, &mut w);
-            for gap in [55., 37., 18., 4.] {
+            for gap in [69., 37., 18., 4.] {
                 // Both a moving window and a moving right edge on resize.
                 w.windows[0].rect.x += 3.;
                 w.windows[0].rect.w += 2.;
-                for _ in 0..120 {
+                for _ in 0..240 {
                     step(&mut p, &w, 1);
                     assert_eq!(p.state, State::Climb);
                     if (p.pos.y - 300.) / scale <= gap {
@@ -1240,13 +1254,18 @@ fn corner_grip_pins_paw_to_visible_rim_through_last_pull() {
                     w.windows[0].rect.right()
                 };
                 let frame = renderer.frame_scaled(&p, false, scale);
-                let x = (FEET_X * scale + edge - p.pos.x - side * 8. * scale).round() as usize;
-                let y = (FEET_Y * scale + 300. - p.pos.y).round() as usize;
-                assert_ne!(
-                    frame.pixels[y * frame.width + x] >> 24,
-                    0,
-                    "no grip: scale {scale}, side {side}, gap {gap}"
-                );
+                let solid = |inwards: f64, up: f64| {
+                    let x = FEET_X * scale + edge - p.pos.x - side * inwards * scale;
+                    let y = FEET_Y * scale + 300. - p.pos.y - up * scale;
+                    frame.pixels[y.round() as usize * frame.width + x.round() as usize] >> 24 != 0
+                };
+                let place = format!("scale {scale}, side {side}, gap {gap}");
+                if gap > 60. {
+                    assert!(solid(5., 0.), "no grip: {place}");
+                } else {
+                    // The picture is on top before the engine is.
+                    assert!(solid(24., 30.) && !solid(-20., -20.), "{place}");
+                }
             }
             p.drag_to(Vec2::new(420., 440.));
             assert!(p.dragging);
@@ -1566,9 +1585,16 @@ fn body_drag_preserves_the_chosen_hit_and_lets_limbs_lag_on_either_side() {
             p.facing = side;
             p.display_scale = scale;
             let mut calm = p.clone();
-            let hit = Vec2::new(pos.x + side * 26. * scale, pos.y - 35. * scale);
-            for _ in 0..16 {
-                p.drag_from_pointer(pos, hit, Vec2::new(1500. * side, 0.));
+            // Near the middle: a pet held by its side hangs turned even at rest.
+            let hit = Vec2::new(pos.x + side * 8. * scale, pos.y - 45. * scale);
+            for n in 0..16 {
+                // A real pull that arrives at the place where the other hangs.
+                let back = f64::from(15 - n) * 5. * side * scale;
+                p.drag_from_pointer(
+                    Vec2::new(pos.x - back, pos.y),
+                    Vec2::new(hit.x - back, hit.y),
+                    Vec2::new(600. * side * scale, 0.),
+                );
                 calm.drag_from_pointer(pos, hit, Vec2::default());
                 p.update(1. / 120., &w);
                 calm.update(1. / 120., &w);
@@ -1585,10 +1611,11 @@ fn body_drag_preserves_the_chosen_hit_and_lets_limbs_lag_on_either_side() {
                     0,
                     "the clicked body pixel separates"
                 );
-                let y = ((FEET_Y - 6.) * scale).round() as usize;
+                // All of the legs: a turned body lifts one pair over the other.
+                let y = ((FEET_Y - 13.) * scale).round() as usize;
                 let mut total = 0.;
                 let mut n = 0;
-                for yy in y..((FEET_Y + 3.) * scale).ceil() as usize {
+                for yy in y..f.height {
                     for (xx, col) in f.pixels[yy * f.width..(yy + 1) * f.width]
                         .iter()
                         .enumerate()
@@ -1747,6 +1774,11 @@ fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
     regrabbed.update(0.02, &w);
     fresh.update(0.02, &w);
     assert_eq!(regrabbed.pos, new_root);
+    // The second grab grows out of what was shown, and forgets it soon.
+    for _ in 0..10 {
+        regrabbed.update(0.02, &w);
+        fresh.update(0.02, &w);
+    }
     let grabbed = renderer.frame_scaled(&regrabbed, false, 1.).pixels.clone();
     assert_eq!(grabbed, renderer.frame_scaled(&fresh, false, 1.).pixels);
     assert!(

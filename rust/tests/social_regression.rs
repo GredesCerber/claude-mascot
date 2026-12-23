@@ -441,6 +441,8 @@ fn petting_or_jump_cancels_an_activity_waiting_for_landing() {
 fn every_pack_activity_ends_on_its_catalog_duration_and_can_defer_until_landing() {
     let w = world();
     let mut pet = Pet::new(800, Skin::Claude, Vec2::new(300.0, 700.0));
+    // Only the requested scenes: none of its own in the gaps between them.
+    pet.auto_activities = false;
     pet.state = State::Idle;
     for spec in claude_mascot::activities::CATALOG {
         pet.state = State::Idle;

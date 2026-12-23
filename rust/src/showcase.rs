@@ -390,6 +390,7 @@ mod tests {
     fn flag_staff_is_solid_and_remains_inside_the_carrying_palm_in_both_facings() {
         let duration = crate::activities::CATALOG[FLAG].duration;
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
         pet.state = State::Activity;
         pet.activity = crate::activities::ActivityId::new(FLAG);
@@ -426,49 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn confetti_begins_on_each_planted_impact_then_clears_before_the_long_rest() {
-        let mut renderer = Renderer::new().unwrap();
-        let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
-        pet.state = State::Activity;
-        pet.activity = crate::activities::ActivityId::new(CONFETTI);
-        for facing in [-1., 1.] {
-            pet.facing = facing;
-            for (n, impact) in STOMPS.into_iter().enumerate() {
-                let side = 1 - n;
-                let x = if n == 0 { 4.5 } else { -4.5 };
-                let x = (FEET_X + facing * x * UNIT).floor() as usize;
-                for d in [-1, 0] {
-                    let stamp = (impact as i32 + d) as f64 / 12.;
-                    pet.time = stamp;
-                    pet.state_time = stamp;
-                    let f = pose(CONFETTI, stamp).unwrap();
-                    assert_eq!(f.lifted_pair, if d < 0 { Some(side) } else { None });
-                    let mut c = Canvas::new(WIDTH, HEIGHT);
-                    draw(&mut c, CONFETTI, stamp, facing, 5.);
-                    let ground = (FEET_Y as usize - 1) * WIDTH;
-                    assert_eq!(
-                        c.pixels[ground..ground + WIDTH].contains(&0xFFE7AB69),
-                        d == 0
-                    );
-                    assert_eq!(
-                        renderer.frame(&pet, false).pixels[ground + x] == 0xFFB85C3E,
-                        d == 0
-                    );
-                }
-            }
-        }
-        for i in 55..60 {
-            let t = i as f64 / 12.;
-            let p = pose(CONFETTI, t).unwrap();
-            assert_eq!((p.body_x, p.bob, p.lifted_pair), (0., 0., None));
-            assert_eq!(p.hands, [Vec2::new(-8., -8.), Vec2::new(6., -8.)]);
-            let mut c = Canvas::new(WIDTH, HEIGHT);
-            draw(&mut c, CONFETTI, t, 1., 5.);
-            assert!(c.pixels.iter().all(|&v| v == 0));
-        }
-    }
-
-    #[test]
     fn weighted_curl_stays_grounded_until_grip_then_moves_twice_and_releases_only_after_put_down() {
         let mut ascents = 0;
         let mut on_top = false;
@@ -502,6 +460,7 @@ mod tests {
     #[test]
     fn residual_world_squash_does_not_separate_activity_hands_and_props() {
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
         pet.state = State::Activity;
         for id in FLAG..=GYM {

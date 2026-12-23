@@ -422,6 +422,7 @@ mod tests {
         let scene = &CATALOG[17];
         let body = Palette::from_rgb(0x609BD5);
         let mut renderer = Renderer::new().unwrap();
+        renderer.old_drawing = true;
         for facing in [-1., 1.] {
             let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
             pet.body_color = 0x609BD5;

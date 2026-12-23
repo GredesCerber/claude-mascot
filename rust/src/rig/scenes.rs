@@ -1,0 +1,154 @@
+//! The table of redrawn scenes. A scene is a pure function of its own time.
+use super::draw::{Body, Brush};
+use super::{coffee, Pins, Pose};
+use crate::engine::{Pet, State};
+use crate::palette::Palette;
+
+// The scenes are ported one by one; the last one uses the last helper.
+mod banner;
+mod barbell;
+mod blocks;
+mod book;
+mod bulb;
+#[allow(dead_code)]
+mod cast;
+mod check;
+mod code;
+mod confetti;
+mod costume;
+mod dash;
+mod detective;
+mod dizzy;
+mod doll;
+mod duck;
+mod error;
+mod fire;
+mod flag;
+mod game;
+mod globe;
+mod headphones;
+mod heart;
+mod hourglass;
+mod lab;
+mod laptop;
+mod leaf;
+mod lock;
+mod map;
+mod mushroom;
+mod ninja;
+#[allow(dead_code)]
+mod paint;
+mod pie;
+mod pipes;
+mod plant;
+mod plug;
+mod rocket;
+mod scales;
+mod servers;
+mod shield;
+mod sleep;
+mod talk;
+mod tangle;
+#[cfg(test)]
+mod tests;
+mod wizard;
+
+/// What a prop drawer works with. Coordinates are those of the forward-facing
+/// sprite; the brush mirrors.
+pub(super) struct Stage<'a, 'b> {
+    pub brush: &'a mut Brush<'b>,
+    pub body: &'a Body,
+    pub pose: &'a Pose,
+    pub t: f64,
+    pub palette: &'a Palette,
+}
+
+pub(super) struct Scene {
+    /// Index in the catalog.
+    pub id: usize,
+    /// Neutral at the start and at the end.
+    pub pose: fn(f64) -> Pose,
+    /// Hands, feet or head held to a point of the scene.
+    pub pins: fn(f64) -> Pins,
+    /// Arms the scene paints itself.
+    pub hides: fn(f64) -> [bool; 2],
+    /// Hands that carry a prop; the shared tests look for it there.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub holds: fn(f64) -> [bool; 2],
+    pub behind: fn(&mut Stage<'_, '_>),
+    /// Over the body and the face, under a hand laid on them.
+    pub mid: fn(&mut Stage<'_, '_>),
+    pub front: fn(&mut Stage<'_, '_>),
+    /// The loose prop at this moment, drawn or not: where its picture is on
+    /// the canvas. None if an interruption leaves nothing to drop.
+    pub loose: fn(&Body, &Pose, f64) -> Option<(i32, i32)>,
+    /// That prop on its own: top left corner, tipped over, opacity.
+    pub fallen: fn(&mut Brush<'_>, (i32, i32), bool, f64),
+}
+
+impl Scene {
+    /// A scene without props and pins, to be completed with `..Scene::BARE`.
+    pub const BARE: Self = Self {
+        id: usize::MAX,
+        pose: |_| Pose::NEUTRAL,
+        pins: |_| Pins::NONE,
+        hides: |_| [false; 2],
+        holds: |_| [false; 2],
+        behind: |_| {},
+        mid: |_| {},
+        front: |_| {},
+        loose: |_, _, _| None,
+        fallen: |_, _, _, _| {},
+    };
+}
+
+/// Add a scene here and nowhere else.
+pub(super) const SCENES: &[Scene] = &[
+    coffee::SCENE,
+    detective::SCENE,
+    headphones::SCENE,
+    barbell::SCENE,
+    bulb::SCENE,
+    ninja::SCENE,
+    wizard::SCENE,
+    heart::SCENE,
+    confetti::SCENE,
+    rocket::SCENE,
+    fire::SCENE,
+    laptop::SCENE,
+    plug::SCENE,
+    duck::SCENE,
+    game::SCENE,
+    code::SCENE,
+    lab::SCENE,
+    blocks::SCENE,
+    pipes::SCENE,
+    servers::SCENE,
+    pie::SCENE,
+    plant::SCENE,
+    mushroom::SCENE,
+    lock::SCENE,
+    shield::SCENE,
+    flag::SCENE,
+    banner::SCENE,
+    scales::SCENE,
+    book::SCENE,
+    map::SCENE,
+    hourglass::SCENE,
+    sleep::SCENE,
+    tangle::SCENE,
+    dizzy::SCENE,
+    error::SCENE,
+    check::SCENE,
+    dash::SCENE,
+    leaf::SCENE,
+    talk::SCENE,
+    costume::SCENE,
+    globe::SCENE,
+];
+
+/// The scene the rig plays for this pet, if any.
+pub(super) fn of(p: &Pet) -> Option<&'static Scene> {
+    let id = p.activity.filter(|_| p.state == State::Activity)?;
+    SCENES.iter().find(|scene| scene.id == id.index())
+}

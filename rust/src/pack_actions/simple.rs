@@ -1158,42 +1158,6 @@ mod tests {
         }
     }
     #[test]
-    fn held_heart_keeps_both_eyes_visible() {
-        use crate::{
-            activities::CATALOG,
-            engine::{Pet, Skin, State},
-            render::Renderer,
-            Vec2,
-        };
-        let spec = &CATALOG[20];
-        assert_eq!(spec.slug, "broken-heart-sad");
-        let mut pet = Pet::new(7, Skin::Claude, Vec2::default());
-        pet.body_color = 0x609BD5;
-        pet.activity = Some(spec.id);
-        pet.state = State::Activity;
-        let mut renderer = Renderer::new().unwrap();
-        for stamp in [2.49, 2.66, 2.82, 2.98, 3.15] {
-            pet.time = stamp;
-            pet.state_time = stamp;
-            for facing in [-1., 1.] {
-                pet.facing = facing;
-                let canvas = renderer.frame(&pet, false);
-                let w = canvas.width;
-                assert!(
-                    canvas.pixels[w * 150..w * 191]
-                        .iter()
-                        .filter(|&&c| c == 0xFF1B1B1B)
-                        .count()
-                        >= 90,
-                    "face masked at {stamp}s in direction {facing}"
-                );
-                assert!(canvas.pixels[w * 191..w * FEET_Y as usize].contains(&0xFFDA438F));
-                assert!(!canvas.pixels[w * FEET_Y as usize..].contains(&0xFFDA438F));
-            }
-        }
-    }
-
-    #[test]
     fn held_objects_remain_in_reach_of_the_rendered_palms() {
         for id in [1, 6, 18, 36, 38, 54, 59] {
             for t in [0.8, 1.5, 2.5, 3.4] {

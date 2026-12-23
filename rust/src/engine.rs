@@ -249,6 +249,8 @@ pub struct Pet {
     pub(crate) rest_exit: Option<crate::render::RestExit>,
     /// Rendering handoff only; an explicit Sit command still acts immediately.
     pub(crate) sleep_to_sit: Option<crate::render::SleepToSit>,
+    /// Pose hand-offs and inertia of the drawing. Never read by the simulation.
+    pub(crate) rig: crate::rig::Memory,
     settling_to_sleep: bool,
     pub(crate) reaction_scan: f64,
     pub(crate) reaction_cooldown: f64,
@@ -430,6 +432,7 @@ impl Pet {
             sleep_origin: None,
             rest_exit: None,
             sleep_to_sit: None,
+            rig: crate::rig::Memory::default(),
             settling_to_sleep: false,
             reaction_scan: 0.0,
             reaction_cooldown: 0.0,
@@ -504,6 +507,7 @@ impl Pet {
         } else {
             0.0
         };
+        self.rig_resume();
         let gait = |p: &Pet| {
             !p.dragging
                 && matches!(
@@ -607,6 +611,7 @@ impl Pet {
             }
             self.walk_distance += distance;
         }
+        self.rig_advance(dt);
     }
 
     fn update_frame(&mut self, dt: f64, world: &World) {
@@ -882,6 +887,7 @@ impl Pet {
     /// Only a pet previously presented on the desktop may greet a return.
     /// Hidden at startup is not a return. Repeated hidden ticks are idempotent.
     pub fn note_desktop_hidden(&mut self) {
+        self.rig_pause();
         self.counterbalance = None;
         self.window_motion_sample = None;
         if self.was_presented {
@@ -893,6 +899,9 @@ impl Pet {
     /// Called after a successful presentation, never by gallery previews.
     pub fn note_desktop_presented(&mut self, paused: bool) {
         self.was_presented = true;
+        if paused {
+            self.rig_pause();
+        }
         if std::mem::take(&mut self.awaiting_return) && !paused && self.can_nod() {
             self.return_nod_started = Some(self.time);
         }
@@ -916,6 +925,12 @@ impl Pet {
         self.return_nod_started.is_some_and(|start| {
             (2.0 / 12.0..4.0 / 12.0).contains(&(self.time - start)) && self.can_nod()
         })
+    }
+
+    /// Seconds since the start of the visible return nod.
+    pub(crate) fn returning_nod_age(&self) -> Option<f64> {
+        let start = self.return_nod_started.filter(|_| self.returning_nod())?;
+        Some(self.time - start - 2.0 / 12.0)
     }
 
     pub fn command(&mut self, command: Command, world: &World) {
@@ -1644,6 +1659,9 @@ impl Pet {
                         self.squash = (impact / 900.0).clamp(0.10, 0.85);
                         self.set_state(State::Land, 0.55);
                     }
+                    if self.vel.y < 0.0 {
+                        self.rig_bounce(ground_y);
+                    }
                 }
             }
             self.facing = if self.vel.x < -1.0 {
@@ -1983,6 +2001,7 @@ impl Pet {
             {
                 self.pos.x += dx;
                 self.pos.y += dy;
+                self.rig_carry(dx, dy);
                 self.ui_surface = Some(current.clone());
                 self.yield_ui_surface_to_cursor(world);
                 return;
@@ -2082,6 +2101,14 @@ impl Pet {
         }
         let beat = ((elapsed * 12.0 + 1e-8).floor() as u8).min(ticks - 1);
         Some((cue.offset, beat, cue.pace))
+    }
+
+    /// The same reaction without the sprite clock: side, seconds since the
+    /// shift, length.
+    pub(crate) fn balance_cue(&self) -> Option<(f64, f64, f64, BalancePace)> {
+        let (side, _, pace) = self.balance_pose()?;
+        let elapsed = self.time - self.counterbalance?.started;
+        Some((side, elapsed, f64::from(pace.ticks()) / 12.0, pace))
     }
 
     #[cfg(test)]
@@ -2195,12 +2222,16 @@ impl Pet {
                 }
                 self.pos.x += travel;
                 self.pos.y += dy;
+                if travel != 0.0 || dy != 0.0 {
+                    self.rig_shaken();
+                }
                 self.surface_prev = Some(current);
                 return;
             }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
                 self.pos.x += dx;
                 self.pos.y += dy;
+                self.rig_carry(dx, dy);
                 if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.
@@ -2379,6 +2410,8 @@ impl Pet {
         };
         let corner = !self.climb_front && !self.has_exploration_route() && !w.is_desktop_icon;
         let scale = self.display_scale.clamp(0.5, 3.0);
+        let above = w.rect.y - world.area_at(self.pos).y;
+        self.rig_room((!w.is_desktop_icon).then_some(above / scale));
         let gap = (self.pos.y - w.rect.y) / scale;
         let speed = if corner && gap < CORNER_REACH {
             // Nearly still as the paw takes the load; quicker once pulled
@@ -3607,6 +3640,7 @@ impl Pet {
     }
     fn set_state(&mut self, state: State, duration: f64) {
         if self.state != state {
+            self.rig_leave(state);
             self.manual_climb = None;
             self.rest_exit = crate::render::RestExit::capture(self, state);
             // Both poses must be sampled before either old handoff is lost.
@@ -3646,6 +3680,10 @@ impl Pet {
             self.wake_stretch = false;
         }
         self.state_duration = duration;
+    }
+    #[cfg(test)]
+    pub(crate) fn set_state_for_test(&mut self, state: State) {
+        self.set_state(state, 0.0);
     }
     pub fn reseed_speech(&mut self, seed: u64) {
         self.dialogue = Dialogue::new(seed);
@@ -4679,7 +4717,10 @@ mod responsive_engine_tests {
                     } else {
                         assert_eq!(animated[lifted.clone()], reference[lifted]);
                     }
-                    if step < 6 {
+                    if step == 0 {
+                        // It grows out of the standing pose.
+                        assert_eq!(&animated, reference);
+                    } else if step < 6 {
                         assert_ne!(&animated, reference);
                     } else {
                         assert_eq!(&animated, reference);
