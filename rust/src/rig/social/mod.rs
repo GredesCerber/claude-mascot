@@ -302,6 +302,18 @@ pub(in crate::rig) fn overlay(p: &Pet, pose: &mut Pose) {
     }
 }
 
+/// Whether a game or the end of one may turn this pet over.
+pub(in crate::rig) fn turns(p: &Pet) -> bool {
+    cue(p).is_some() || leaps(p) || nod::lies(p)
+}
+
+/// In the air for a game of leapfrog.
+pub(in crate::rig) fn leaps(p: &Pet) -> bool {
+    matches!(p.state, State::Jump | State::Fall)
+        && !p.dragging
+        && p.social.is_some_and(|s| s.kind == SocialKind::Leapfrog)
+}
+
 pub(in crate::rig) fn turn(p: &Pet) -> Option<Turn> {
     let flies = matches!(p.state, State::Jump | State::Fall) && !p.dragging;
     let turn = match (&p.social, cue(p)) {
@@ -397,16 +409,6 @@ impl Pet {
         if let Some(jump) = &mut self.rig.play.jump {
             jump.landed = Some(at);
         }
-    }
-
-    /// Jumped off a finished tower that is still coming down.
-    pub(crate) fn has_left_tower(&self) -> bool {
-        self.social.is_some_and(|s| s.kind == SocialKind::Tower)
-            && self
-                .rig
-                .play
-                .stack
-                .is_some_and(|s| s.left[s.level].is_finite())
     }
 
     /// The game is over for this pet.

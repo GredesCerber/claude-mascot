@@ -149,7 +149,9 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
   landing `Memory::finish` keeps the flourish going in `Idle` until 2 s after the grip, as long
   as the pet does not move by itself. Hands are pins on the edge, also while the whole picture
   turns. Interrupted in the middle of a turn, the body comes upright the short way within 0.2 s
-  (`air::Roll`), on top of the hand-off of the pose. The canvas ends 24 px under the feet:
+  (`air::Roll`), on top of the hand-off of the pose. That holds for every turn, also those of the
+  games and a tumble that the engine drops: `Shown::turn` is how the last picture was turned, and
+  `Roll::after` compares it with what the pet does now. The canvas ends 24 px under the feet:
   after a change of a track or a pace look at
   `the_picture_of_a_finish_stays_on_the_canvas_and_lands_with_the_engine`.
 - A rim that is lower than the raised hands at the start has no finish: `climb::climb` and
@@ -182,6 +184,16 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
 - `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
 - GIFs: `cargo run --release --example reforge_compare -- OUTPUT [CLIP ...]`; the clip `cost`
   prints the time per frame.
+
+- The engine never reads `Pet::rig`. `towers_do_not_depend_on_the_memory_of_the_picture` erases
+  it after every step; what a coordinator has to know belongs into the pet (`left_tower`).
+- `rig/soak.rs`: pets on a desktop where windows open, move and close, and a person who commands,
+  drags and throws them, at random but the same every time. Every picture is checked: nobody
+  outside, in the air for too long, standing on nothing or stuck, no jump of the painted body.
+  The short run is a normal test, the long one is ignored (its header says how to start it).
+  `SOAK_TRACE=seed,pets,id,from,to` prints every picture of one pet.
+- `examples/company_cost.rs` measures steps and pictures of eight pets. Its last column is a print
+  of all pixels: the same number means that a change was only a faster way to the same picture.
 
 ## Pose channels for the scenes
 

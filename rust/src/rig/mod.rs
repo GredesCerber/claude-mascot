@@ -23,6 +23,8 @@ mod rest;
 mod run;
 mod scenes;
 #[cfg(test)]
+mod soak;
+#[cfg(test)]
 mod tests;
 mod variants;
 
@@ -304,6 +306,8 @@ struct Drawn {
     activity: Option<ActivityId>,
     /// Carried by the pointer.
     held: bool,
+    /// Flies over a friend.
+    leaps: bool,
 }
 
 impl Drawn {
@@ -318,6 +322,7 @@ impl Drawn {
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
             held: p.dragging,
+            leaps: scenes::social::leaps(p),
         }
     }
 }
@@ -344,6 +349,9 @@ struct HandOff {
     hung: bool,
     /// Came down onto something in a game: no time to float. How long it takes.
     alight: Option<f64>,
+    /// Up in the air from far off its feet, out of a scene or a leap over a
+    /// friend that is none any more: this is no push-off.
+    adrift: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -372,8 +380,8 @@ struct Shown {
     rim: bool,
     /// The same, drawn by `finish`: at its end the pet is on top.
     finish: bool,
-    /// Turn of the whole picture meanwhile, clockwise.
-    turn: f64,
+    /// Turn of the whole picture meanwhile.
+    turn: air::Turned,
     /// Not quite awake yet.
     waking: bool,
     /// The laptop it was working on.
@@ -388,6 +396,8 @@ impl HandOff {
             run::TURN
         } else if let Some(time) = self.alight {
             time
+        } else if self.adrift {
+            0.16
         } else if self.settle {
             0.34
         } else {
@@ -459,7 +469,7 @@ impl Shown {
             },
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
             finish: finish::current(p).is_some(),
-            turn: finish::turn(p).map_or(0.0, |(angle, _)| angle * facing(p)),
+            turn: air::Turned::of(p),
         }
     }
 
@@ -936,6 +946,9 @@ impl Pet {
         {
             self.rig.leaving = None;
         }
+        if let Some(before) = &before {
+            self.rig.roll = air::Roll::after(before, self);
+        }
         self.rig.roll = self.rig.roll.filter(|roll| !roll.over(self.time));
         if self
             .rig
@@ -1026,7 +1039,6 @@ impl Memory {
         self.rest = Some(rest::Rest::after(last, self.rest, next, held));
         self.phase = 0.0;
         self.lost = drop::lost(last, at, leaves).or(self.lost);
-        self.roll = air::Roll::new(last.turn, at).or(self.roll);
         // The springs go on underneath: leave their share out of the old pose.
         let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
         self.leaving = Some(HandOff {
@@ -1040,6 +1052,8 @@ impl Memory {
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
+            adrift: airborne(next)
+                && (last.drawn.leaps || last.pose.x.hypot(last.pose.y.max(0.0)) > 12.0),
             alight: (next == State::Social && airborne(last.drawn.state))
                 .then(|| self.play.landing()),
         });

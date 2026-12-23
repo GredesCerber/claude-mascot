@@ -6,7 +6,7 @@ use super::keys::{
     sample,
     Ease::{Both, Out},
 };
-use super::{facing, soft, Pose, Spring, BODY_H, BODY_W, LEG};
+use super::{facing, soft, Pose, Shown, Spring, BODY_H, BODY_W, LEG};
 use crate::engine::Pet;
 use crate::Vec2;
 use std::f64::consts::{PI, TAU};
@@ -194,18 +194,82 @@ impl Turn {
 /// at the moment of drawing.
 const STEP: f64 = PI / 24.0;
 
-/// What is left of a turn that was interrupted on the way over a rim.
+/// Who turns the picture over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    /// The engine, or nobody.
+    Engine,
+    /// The way over a rim.
+    Finish,
+    Game,
+}
+
+/// How a finished picture was turned.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Turned {
+    by: By,
+    turn: Turn,
+    /// What an earlier turn added to that.
+    rest: f64,
+}
+
+impl Turned {
+    pub fn of(p: &Pet) -> Self {
+        let (turn, by) = own(p);
+        let rest = match p.rig.roll {
+            Some(roll) if by != By::Finish => roll.angle * roll.left(p.time),
+            _ => 0.0,
+        };
+        Self { by, turn, rest }
+    }
+}
+
+/// Rows of the canvas under the feet anchor.
+const ROOM: f64 = 22.0;
+
+/// What is left of a turn that was interrupted.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Roll {
-    /// Clockwise in the world, the short way to upright.
+    /// Clockwise in the world, the short way to what follows.
     angle: f64,
     at: f64,
+    /// Where it turned around, if that does not go along with the body.
+    middle: Option<Vec2>,
+    /// The ground it lay on.
+    ground: Option<(f64, f64)>,
+    free: f64,
 }
 
 impl Roll {
-    pub fn new(angle: f64, at: f64) -> Option<Self> {
-        let angle = (angle + PI).rem_euclid(TAU) - PI;
-        (angle.abs() > STEP / 2.0).then_some(Self { angle, at })
+    /// From the picture of the last step to what the pet does now. A turn that
+    /// goes on in other hands is none.
+    pub fn after(last: &Shown, p: &Pet) -> Option<Self> {
+        let (now, by) = own(p);
+        let was = last.turn;
+        if by == was.by && !last.outdated(p) {
+            return p.rig.roll;
+        }
+        let short = |angle: f64| (angle + PI).rem_euclid(TAU) - PI;
+        // The engine keeps its angle from state to state, unless it drops it.
+        let shows = p.tilt != 0.0 && short(now.angle - p.tilt).abs() <= STEP;
+        let most = crate::engine::MAX_SPIN * (p.time - last.time).max(1.0 / 240.0) + STEP;
+        let goes_on = shows && short(was.turn.angle - now.angle).abs() <= most;
+        let kept = by == By::Engine && was.by == By::Engine && goes_on;
+        // Off the ground in a hop, or down on it while the engine is up again.
+        let off = |turn: &Turn| turn.ground.map_or(0.0, |(low, firm)| low * firm);
+        let falls = off(&was.turn).abs() > 1.0 && (off(&was.turn) - off(&now)).abs() > 1.0;
+        if kept || !falls && short(was.turn.angle - now.angle).abs() <= STEP / 2.0 {
+            return p.rig.roll;
+        }
+        let angle = short(was.turn.angle + was.rest - now.angle);
+        let usual = Vec2::new(0.0, -crate::render::BODY_PIVOT_Y);
+        (falls || angle.abs() > STEP / 2.0).then_some(Self {
+            angle,
+            at: last.time,
+            middle: (was.by != By::Finish).then(|| was.turn.middle.unwrap_or(usual)),
+            ground: was.turn.ground,
+            free: was.turn.free,
+        })
     }
 
     /// How much of it is left, 1 to 0: about as fast as it was turning.
@@ -220,39 +284,76 @@ impl Roll {
 }
 
 pub(crate) fn turn(p: &Pet) -> Turn {
-    if let Some((angle, middle)) = super::finish::turn(p) {
-        let side = facing(p);
-        return Turn {
-            angle: angle * side,
-            middle: Some(Vec2::new(middle.x * side, middle.y)),
-            free: 1.0,
-            ..Turn::NONE
-        };
+    match own(p) {
+        (turn, By::Finish) => turn,
+        (turn, _) => righted(p, turn),
     }
-    righted(p, tumble(p))
+}
+
+/// The turn that belongs to what the pet does.
+fn own(p: &Pet) -> (Turn, By) {
+    if super::finish::current(p).is_some() {
+        let turned = super::finish::turn(p).map_or(Turn::NONE, |(angle, middle)| {
+            let side = facing(p);
+            Turn {
+                angle: angle * side,
+                middle: Some(Vec2::new(middle.x * side, middle.y)),
+                free: 1.0,
+                ..Turn::NONE
+            }
+        });
+        if turned != Turn::NONE {
+            return (turned, By::Finish);
+        }
+        return (tumble(p), By::Finish);
+    }
+    let by = if super::scenes::social::turns(p) {
+        By::Game
+    } else {
+        By::Engine
+    };
+    (tumble(p), by)
 }
 
 /// Adds what is left of an interrupted turn. The body comes upright around
 /// its own middle and passes over to the pivot of what follows.
 pub(crate) fn righted(p: &Pet, mut turn: Turn) -> Turn {
     // Interrupted since the last step, by a contact for example.
-    let fresh = p.rig.last.filter(|l| l.time == p.time && l.outdated(p));
-    let fresh = fresh.and_then(|last| Roll::new(last.turn, last.time));
-    let Some(roll) = fresh.or(p.rig.roll) else {
+    let fresh = p.rig.last.filter(|last| last.time == p.time);
+    let roll = fresh.map_or(p.rig.roll, |last| Roll::after(&last, p));
+    let Some(roll) = roll else {
         return turn;
     };
     let left = roll.left(p.time);
     if left <= 0.0 {
         return turn;
     }
-    turn.angle = ((turn.angle + roll.angle * left) / STEP).round() * STEP;
-    let own = super::finish::middle(&super::pose(p));
-    let usual = -crate::render::BODY_PIVOT_Y;
+    // Up in the air nothing has to be kept over the feet meanwhile.
+    let bare = turn == Turn::NONE && super::airborne(p.state);
+    let from = roll.middle.unwrap_or_else(|| {
+        let middle = super::finish::middle(&super::pose(p));
+        Vec2::new(middle.x * facing(p), middle.y)
+    });
+    let usual = Vec2::new(0.0, -crate::render::BODY_PIVOT_Y);
+    let to = turn.middle.unwrap_or(usual);
     turn.middle = Some(Vec2::new(
-        own.x * facing(p) * left,
-        usual + (own.y - usual) * left,
+        to.x + (from.x - to.x) * left,
+        to.y + (from.y - to.y) * left,
     ));
-    turn.free = left;
+    let free = if bare { 1.0 } else { turn.free };
+    turn.free = free + (roll.free - free) * left;
+    turn.angle = ((turn.angle + roll.angle * left) / STEP).round() * STEP;
+    turn.ground = match (roll.ground, turn.ground) {
+        // The ground lets go of it; in the air there is the room of the canvas.
+        (Some((low, firm)), None) => {
+            let to = if super::airborne(p.state) { ROOM } else { 0.0 };
+            Some((to + (low - to) * left, firm * left))
+        }
+        (Some(from), Some(to)) => {
+            Some((to.0 + (from.0 - to.0) * left, to.1 + (from.1 - to.1) * left))
+        }
+        (None, ground) => ground,
+    };
     if turn.angle == 0.0 && turn.press == 1.0 && turn.ground.is_none() {
         return Turn::NONE;
     }
@@ -306,8 +407,6 @@ fn touch(p: &Pet) -> Option<(f64, f64)> {
 /// show the touch. The outline stays on the ground for two of them, flattened,
 /// and then goes after the real position.
 fn contact(p: &Pet) -> Option<(f64, f64)> {
-    /// Rows of the canvas under the feet anchor.
-    const ROOM: f64 = 22.0;
     let (t, ground) = touch(p)?;
     let below = ((ground - p.pos.y) / super::scale(p)).max(0.0);
     let firm = 1.0 - ease((t - 0.035) / 0.06);

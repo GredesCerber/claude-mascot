@@ -16,6 +16,7 @@ pub(crate) use climb_runtime::{ClimbFinish, FLOURISH, GRIP, PULL, SALTO, VAULT};
 #[path = "engine_impact.rs"]
 mod impact_runtime;
 pub use impact_runtime::Knock;
+pub(crate) use impact_runtime::MAX_SPIN;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
@@ -235,6 +236,8 @@ pub struct Pet {
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
     leapfrog_arc: Option<crate::leapfrog::Arc>,
+    /// Told by the tower it belongs to: it has jumped off already.
+    pub(crate) left_tower: bool,
     /// Short lived point of interest for the renderer (for example, a newly opened file manager).
     pub attention_target: Option<Vec2>,
     /// Enables gentle reactions to visible desktop activity.
@@ -414,6 +417,7 @@ impl Pet {
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
+            left_tower: false,
             attention_target: None,
             auto_reactions: true,
             activity: None,
@@ -991,11 +995,21 @@ impl Pet {
                             return;
                         }
                     }
-                    let goal = ManualClimb {
+                    let mut goal = ManualClimb {
                         id: w.id,
                         rect: w.rect,
                         side: dir,
                     };
+                    let seen = |goal: ManualClimb| {
+                        let x = goal.grip(self.display_scale);
+                        let across = |area: &Rect| (area.x..=area.right()).contains(&x);
+                        world.work_areas.iter().any(across)
+                    };
+                    let other = ManualClimb { side: -dir, ..goal };
+                    if !seen(goal) && seen(other) {
+                        // The near side is off the screen.
+                        goal = other;
+                    }
                     let dx = goal.grip(self.display_scale) - self.pos.x;
                     if !w.is_desktop_icon && (self.pos.y <= w.rect.y || w.fullscreen) {
                         return;
@@ -1225,6 +1239,7 @@ impl Pet {
         self.attention_target = None;
         self.attention_time = 0.0;
         self.cancel_leapfrog();
+        let perched = matches!(self.social_motion, Some(SocialMotion::Perch { .. }));
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -1235,7 +1250,11 @@ impl Pet {
         self.hearts = 1.5;
         self.squash = 0.35;
         self.speak(SpeechEvent::Petted, 1.8);
-        if matches!(
+        if perched {
+            // Down from the tower first.
+            self.set_state(State::Fall, 0.0);
+            self.pending_ground = Some(State::Happy);
+        } else if matches!(
             self.state,
             State::Idle
                 | State::Walk
@@ -1427,7 +1446,8 @@ impl Pet {
             }
         }
         if self.state == State::Sit {
-            if let Some(i) = self.surface {
+            // By its id: the order of the windows changes with every click.
+            if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
             }
             if self.state_duration > 0.0 && self.state_time >= self.state_duration {
@@ -2146,7 +2166,11 @@ impl Pet {
                 let scale = self.display_scale.clamp(0.5, 3.);
                 let height = crate::exploration_climb::GRIP_REACH * scale;
                 let grip_y = (self.pos.y + dy - height).max(current.y + 1.);
+                let x = self.pos.x + travel;
+                let area = world.area_at(Vec2::new(x, self.pos.y));
                 if world.windows[i].fullscreen
+                    || travel != 0.0 && !(area.x..=area.right()).contains(&x)
+                    || dy > 0.0 && self.pos.y + dy > area.bottom()
                     || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
                     || (grip_y > current.bottom()
                         && (!self.climbing_from_below || current.h < old.h))
@@ -2170,9 +2194,23 @@ impl Pet {
                 return;
             }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
+                let from = self.pos;
                 self.pos.x += dx;
                 self.pos.y += dy;
-                self.rig_carry(dx, dy);
+                // A window may leave the screen, its passenger does not: to
+                // the side it stays where it is, and below it is the floor.
+                self.clamp_to_area(world);
+                let floor = self.floor_y(world);
+                if from.y <= floor && self.pos.y > floor {
+                    self.pos.y = floor;
+                    self.rig_carry(self.pos.x - from.x, floor - from.y);
+                    self.surface = None;
+                    self.surface_id = None;
+                    self.surface_prev = None;
+                    self.window_motion_sample = None;
+                    return;
+                }
+                self.rig_carry(self.pos.x - from.x, dy);
                 if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.
@@ -2321,6 +2359,9 @@ impl Pet {
             return;
         }
         self.pos.x = next;
+        if self.surface.is_none() && self.ui_surface.is_none() {
+            self.pos.y = self.floor_y(world);
+        }
         if dx.abs() <= speed * dt {
             self.attach_manual_climb(goal, index);
         }
@@ -2764,6 +2805,14 @@ impl Pet {
         (self.pos.y - self.floor_y(world)).abs() <= 3.0
     }
 
+    /// Jumped off a finished tower that is still coming down.
+    pub(crate) fn has_left_tower(&self) -> bool {
+        self.left_tower
+            && self
+                .social
+                .is_some_and(|s| s.kind == crate::social::SocialKind::Tower)
+    }
+
     pub(crate) fn socially_supported(&self, world: &World) -> bool {
         !self.dragging && self.ui_surface.is_none() && self.has_support(world)
     }
@@ -2893,6 +2942,21 @@ impl Pet {
                 self.pos.x = self.pos.x.clamp(left, right);
             }
         }
+    }
+
+    /// Pushed aside a little, but never off the place it stands on.
+    pub(crate) fn shift_on_support(&mut self, dx: f64, world: &World, body_half_width: f64) {
+        let from = self.pos.x;
+        self.contact_position(Vec2::new(from + dx, self.pos.y), world, body_half_width);
+        let place = match (&self.ui_surface, self.current_surface_index(world)) {
+            (Some(s), _) => s.rect,
+            (None, Some(i)) => world.windows[i].rect,
+            (None, None) => return,
+        };
+        // Both feet on it; one that is over the edge already stays where it is.
+        let half = body_half_width.min(place.w / 2.0);
+        let (left, right) = (place.x + half, place.right() - half);
+        self.pos.x = self.pos.x.clamp(left.min(from), right.max(from));
     }
 
     /// Apply a resolved body contact. `knock` is present only for genuinely
@@ -3401,8 +3465,7 @@ impl Pet {
                     || !speed.is_finite()
                     || !self.has_support(world)
                 {
-                    self.social_motion = None;
-                    self.social = None;
+                    self.break_off_run(world);
                     return false;
                 }
                 let area = world.area_at(self.pos);
@@ -3426,6 +3489,25 @@ impl Pet {
                 false
             }
             None => false,
+        }
+    }
+
+    /// The game is over for a pet that runs in it, or catches its breath.
+    /// Without a game nothing would ever end the state of one.
+    fn break_off_run(&mut self, world: &World) {
+        self.social_motion = None;
+        self.social = None;
+        if self.dragging || !matches!(self.state, State::Social | State::Run) {
+            return;
+        }
+        // A window that has moved takes the pet along in this same step, or
+        // throws it off.
+        let on_window = self.current_surface_index(world).is_some();
+        if on_window || self.has_support(world) {
+            self.vel = Vec2::default();
+            self.set_state(State::Idle, 0.0);
+        } else {
+            self.detach_lost_support();
         }
     }
 
