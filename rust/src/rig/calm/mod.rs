@@ -13,6 +13,7 @@ use super::Stage;
 
 mod dance;
 mod desk;
+mod happy;
 mod look;
 mod stretch;
 #[cfg(test)]
@@ -55,6 +56,7 @@ fn told(state: State) -> Option<&'static Calm> {
         State::Laptop => &desk::DESK,
         State::Stretch => &stretch::STRETCH,
         State::LookAround => &look::LOOK,
+        State::Happy => &happy::HAPPY,
         _ => return None,
     })
 }

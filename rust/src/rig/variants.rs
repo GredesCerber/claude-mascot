@@ -14,6 +14,8 @@ pub(crate) enum Action {
     Laptop,
     Stretch,
     Look,
+    /// Being petted.
+    Happy,
     /// Out of sleep, whatever comes next.
     Wake,
 }

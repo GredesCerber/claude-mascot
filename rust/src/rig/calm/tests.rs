@@ -7,13 +7,28 @@ use crate::World;
 
 const FLOOR: f64 = 1040.0;
 const STEP: f64 = 1.0 / 240.0;
-const TOLD: [(State, Command); 5] = [
-    (State::Dance, Command::Dance),
-    (State::Wave, Command::Wave),
-    (State::Laptop, Command::Laptop),
-    (State::Stretch, Command::Stretch),
-    (State::LookAround, Command::LookAround),
+const TOLD: [State; 6] = [
+    State::Dance,
+    State::Wave,
+    State::Laptop,
+    State::Stretch,
+    State::LookAround,
+    State::Happy,
 ];
+
+/// The way a pet gets into the state.
+fn start(p: &mut Pet, state: State, w: &World) {
+    let command = match state {
+        State::Dance => Command::Dance,
+        State::Wave => Command::Wave,
+        State::Laptop => Command::Laptop,
+        State::Stretch => Command::Stretch,
+        State::LookAround => Command::LookAround,
+        State::Happy => return p.pet(),
+        _ => return p.set_state_for_test(state),
+    };
+    p.command(command, w);
+}
 
 fn world() -> World {
     World {
@@ -39,11 +54,11 @@ fn ways(state: State) -> usize {
 }
 
 /// Every state in every way by every temperament.
-fn everyone(mut see: impl FnMut(State, Command, usize, u64)) {
-    for (state, command) in TOLD {
+fn everyone(mut see: impl FnMut(State, usize, u64)) {
+    for state in TOLD {
         for way in 0..ways(state) {
             for id in 1..=4 {
-                see(state, command, way, id);
+                see(state, way, id);
             }
         }
     }
@@ -66,7 +81,7 @@ fn change(a: &(Pose, f64), b: &(Pose, f64)) -> f64 {
 
 #[test]
 fn a_way_begins_and_ends_neutral() {
-    everyone(|state, _, way, id| {
+    everyone(|state, way, id| {
         let calm = told(state).unwrap();
         let p = pet(id);
         for t in [0.0, calm.length, calm.length + 1.0] {
@@ -81,14 +96,14 @@ fn a_way_begins_and_ends_neutral() {
 
 #[test]
 fn a_way_moves_without_a_jump_and_never_under_the_floor() {
-    everyone(|state, command, way, id| {
+    everyone(|state, way, id| {
         let w = world();
         let mut p = pet(id);
         p.show_variant(Some(way));
         let mut last = (pose(&p), facing(&p));
         for tick in 0..(12.0 / STEP) as usize {
             if tick == 100 {
-                p.command(command, &w);
+                start(&mut p, state, &w);
             }
             p.update(STEP, &w);
             let now = (pose(&p), facing(&p));
@@ -112,7 +127,7 @@ fn a_way_moves_without_a_jump_and_never_under_the_floor() {
 /// A sole on the ground stays where it is until it is lifted.
 #[test]
 fn soles_do_not_slide() {
-    everyone(|state, _, way, id| {
+    everyone(|state, way, id| {
         let calm = told(state).unwrap();
         let p = pet(id);
         let feet = |tick: usize| (calm.pose)(&p, way, tick as f64 * STEP).feet;
@@ -136,7 +151,7 @@ const SLIDE: f64 = 5.5;
 
 #[test]
 fn every_picture_mirrors_and_stays_on_the_canvas() {
-    everyone(|state, _, way, id| {
+    everyone(|state, way, id| {
         let calm = told(state).unwrap();
         let mut p = pet(id);
         p.show_variant(Some(way));
@@ -174,14 +189,14 @@ fn every_picture_mirrors_and_stays_on_the_canvas() {
 #[test]
 fn an_interruption_never_pops() {
     use Command::{Sit, Sleep, Wander, Wave};
-    everyone(|state, command, way, id| {
+    everyone(|state, way, id| {
         let w = world();
         let mut acting = pet(id);
         acting.show_variant(Some(way));
         for _ in 0..60 {
             acting.update(STEP, &w);
         }
-        acting.command(command, &w);
+        start(&mut acting, state, &w);
         let mut tick = 0;
         while acting.state == state {
             acting.update(STEP, &w);
@@ -220,14 +235,14 @@ fn an_interruption_never_pops() {
 /// Real pets take turns between the ways.
 #[test]
 fn no_way_twice_in_a_row() {
-    for (state, command) in TOLD {
+    for state in TOLD {
         let w = world();
         let mut seen = std::collections::HashSet::new();
         for id in 1..=4 {
             let mut p = pet(id);
             let mut last = None;
             for _ in 0..12 {
-                p.command(command, &w);
+                start(&mut p, state, &w);
                 assert_eq!(p.state, state);
                 let now = variant(&p, told(state).unwrap().action);
                 assert_ne!(last, Some(now), "{state:?} of pet {id}");

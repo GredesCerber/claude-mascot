@@ -368,6 +368,24 @@ fn clips() -> Vec<Clip> {
             p.show_variant(Some(2));
             order(tick, p, w, Command::LookAround);
         }),
+        act("happy-melt", 2.2, |tick, p, _| {
+            p.show_variant(Some(0));
+            if at(tick, 0.5) {
+                p.pet();
+            }
+        }),
+        act("happy-jump", 2.2, |tick, p, _| {
+            p.show_variant(Some(1));
+            if at(tick, 0.5) {
+                p.pet();
+            }
+        }),
+        act("happy-drum", 2.2, |tick, p, _| {
+            p.show_variant(Some(2));
+            if at(tick, 0.5) {
+                p.pet();
+            }
+        }),
         Clip {
             name: "idle",
             seconds: 6.0,

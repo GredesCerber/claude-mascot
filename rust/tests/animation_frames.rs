@@ -370,6 +370,8 @@ fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
             pet.facing = facing;
             pet.auto_activities = false;
             pet.auto_reactions = false;
+            // A sleeper that takes its time.
+            pet.show_variant(Some(0));
             pet.command(start, &world);
             if target != State::Laptop {
                 for _ in 0..480 {
@@ -388,7 +390,11 @@ fn quiet_rest_handoffs_move_at_most_two_cells_per_pose() {
             let mut tops = vec![torso_top(&pet)];
             pet.command(command, &world);
             // A rise goes a little past the standing height and settles.
-            let poses = if target == State::Laptop { 5 } else { 9 };
+            let poses = match (target, start) {
+                (State::Laptop, _) => 5,
+                (_, Command::Sleep) => 33,
+                _ => 9,
+            };
             for _ in 0..poses {
                 assert_eq!(pet.state, target);
                 assert_eq!(pet.facing, facing);
