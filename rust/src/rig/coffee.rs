@@ -195,8 +195,8 @@ const SIP: &[Key] = &[
 const TILT: &[Key] = &[
     (0.0, 0.0, Both),
     (1.36, 0.0, Both),
-    (1.52, -0.16, Both),
-    (1.92, -0.34, Both),
+    (1.52, -0.07, Both),
+    (1.92, -0.15, Both),
     (2.04, 0.0, Both),
 ];
 /// Height of the mug over its place: thrown in from above, thrown out again.
@@ -307,7 +307,7 @@ fn place(body: &Body, pose: &Pose, p: &Props) -> (i32, i32) {
     let arc = 12.0 * (std::f64::consts::PI * p.sip).sin().max(0.0).sqrt();
     (
         px(mix(hx + hw - 5, body.center - 9)),
-        px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - p.fly),
+        px(mix(hy - 5, body.top + px(17.0 * body.sq)) + arc - 18.0 * p.tilt - p.fly),
     )
 }
 
