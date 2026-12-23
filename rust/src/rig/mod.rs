@@ -728,7 +728,7 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
             // Touching down means touching: no sole above or under the floor.
             let height = if landed {
                 0.0
-            } else if from.hung {
+            } else if from.hung || p.state == State::Social {
                 old.feet[i].y
             } else {
                 old.feet[i].y.max(0.0)

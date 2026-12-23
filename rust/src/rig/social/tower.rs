@@ -64,12 +64,12 @@ impl Stack {
     }
 
     /// How far `k` gives way under a heavy load, how much it stretches for a
-    /// larger pet on its head, and how far its arms have to reach beyond that,
-    /// in its own pixels.
+    /// larger pet on its head, how far its arms have to reach beyond that, and
+    /// what room is left for a jolt; all in its own pixels.
     ///
     /// All pets above follow a head that comes down, and the smallest of them
     /// has the least room in its picture for that.
-    fn carry(&self, k: usize) -> (f64, f64, f64) {
+    fn carry(&self, k: usize) -> (f64, f64, f64, f64) {
         let scales = &self.scales[..self.len];
         let room = BELOW * scales.iter().copied().fold(3.0, f64::min);
         let (mut left, mut own) = (room, (0.0, 0.0));
@@ -83,8 +83,9 @@ impl Stack {
                 own = (stretch, (rest - down) / two[0]);
             }
         }
-        let share = 0.77 * left / (self.len as f64 - 1.0).max(1.0);
-        ((share / self.scales[k]).min(6.5), own.0, own.1)
+        let each = left / (self.len as f64 - 1.0).max(1.0) / self.scales[k];
+        let share = (0.77 * each).min(6.5);
+        (share, own.0, own.1, (each - 0.8 * share).clamp(0.0, 7.0))
     }
 
     /// Weight on the head of `k`, in pets of its own size.
@@ -124,7 +125,7 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     let t = cue.t;
     let load = s.load(k, t);
     let top = load < 0.5;
-    let (share, stretch, arms) = s.carry(k);
+    let (share, stretch, arms, _) = s.carry(k);
     let mut act = Act::at(
         t.max(1e-6),
         &Tracks {
@@ -299,8 +300,9 @@ fn celebrate(act: &mut Act, way: usize, s: &Stack, k: usize, h: f64, top: bool, 
             } else {
                 // The jolt runs down, and everybody jumps with it.
                 let late = h - sneeze - 0.045 * (n - 2.0 - level);
-                act.sq -= 0.07 * shock(late);
-                act.crouch += 3.0 * shock(late).max(0.0);
+                let jolt = s.carry(k).3 / 7.0;
+                act.sq -= 0.07 * jolt * shock(late);
+                act.crouch += 3.0 * jolt * shock(late).max(0.0);
                 if (0.0..0.4).contains(&late) {
                     *mood = Squeeze;
                 } else if h > 1.3 && h < 2.42 {

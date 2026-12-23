@@ -122,6 +122,7 @@ fn cornered(cue: &Cue) -> Pose {
         }
         PLANE => {
             // Wings in front of the eyes: cannot be seen now.
+            act.look.x -= 7.0 * near;
             for side in [0, 1] {
                 act.over[side] += 20.0 * near;
                 act.up[side] += 7.0 * near;

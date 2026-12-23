@@ -88,7 +88,7 @@ const WATCHING: [Tracks; 2] = [
     },
     Tracks {
         end: END,
-        sq: &[(4.1, 1.0, Both), (5.5, 0.88, Both), (5.74, 0.88, Both), (5.82, 1.24, Out),
+        sq: &[(4.1, 1.0, Both), (5.5, 0.88, Both), (5.74, 0.88, Both), (5.88, 1.2, Both),
             (6.06, 1.08, Both), (6.2, 0.74, Out), (6.4, 0.84, Both), (7.25, 0.86, Both),
             (7.6, 1.0, Both)],
         lean: &[(1.0, 0.0, Both), (1.4, 0.06, Both), (4.0, 0.06, Both), (5.4, 0.16, Both),
@@ -265,7 +265,7 @@ fn pose(cue: &Cue) -> Pose {
                 t,
                 fright + 0.03,
                 fright + 0.38,
-                if lead { 19.0 } else { 26.0 },
+                if lead { 19.0 } else { 23.0 },
             );
             let shock = hold(t, fright, 6.5, 0.07);
             act.crouch *= 1.0 - 0.8 * bump(t, fright, fright + 0.42);

@@ -41,15 +41,48 @@ walking can also trigger a single jump over a friend, separate from this game.
 Greeting, dancing and comfort work from a distance without pulling friends
 together. High-five and shared laptop use separate, closer, scale-aware ranges.
 
-Completing a high-five, dance or shared laptop scene leaves a five-frame
-acknowledgment: the initiator raises a palm and their friend nods. It plays
-after both are free, never on cancellation. Dragging, sitting or starting
-another scene takes precedence immediately.
+Completing a high-five, dance or shared laptop scene leaves a short
+acknowledgment of five twelfths of a second: the initiator raises a palm,
+salutes or points with a wink, and their friend nods once, twice or with the
+whole body. It plays after both are free, never on cancellation. Dragging,
+sitting or starting another scene takes precedence immediately. Tag, leapfrog,
+rough play and the tower end with a laugh or a sigh of relief instead.
+
+## How it is drawn
+
+`rig/social/` holds one file per kind of play. Every pet has its own window, so
+both work out their pictures from the same few numbers: the clock of the pair
+(`SocialActivity::elapsed`), the role, the distance, the size of the partner and
+the way they play. The coordinator picks one of three ways for all
+participants by the temperament of the initiator, never the last way of any of
+them if that leaves one, and hands over what the picture needs: how large the
+partner is, who feels worse, when a jump began, who was caught, and for a
+tower the whole stack.
+
+| Kind | Ways |
+| --- | --- |
+| Greeting | a hop answered twice as loud; bow against bow until one falls on its nose; shy |
+| High five | clean; past each other first; so hard that the partner spins |
+| Dance | copy my step; a wave through both; robot against headspin |
+| Comfort | the rain cloud is blown away; a heart is thrown over; a clown who falls by accident |
+| Shared laptop | a funny film that turns scary; a mistake found together; a tug of war |
+| Tag | giggling; as an airplane; teasing |
+| Leapfrog | legs apart; a roll; on the belly |
+| Tower | a wave of arms; a wobble; a sneeze |
+| Rough play | boxing; bull and matador; out of the blue |
+
+Palms of a high five meet edge to edge, shared by size, so that a small and a
+large pet reach the same point. In a tower every pet computes the poses of all
+below it and puts its soles on the head that this gives: the stack sags under
+its weight, shocks run down through it and a sway travels up. The smallest
+member limits how far it may sag, because a window has 22 px below the feet.
+
+Pictures: `cargo run --release --example social_gif -- OUTPUT gif [CLIP ...]`.
 
 ## Rough play
 
 A short, friendly shove between two content Claudes on one wide support. Both
-square up for 0.8 seconds with hands forward, the initiator runs in and stops
+square up for 0.8 seconds, the initiator runs in and stops
 just short of body contact, and the partner receives a small playful hop with
 about one roll, a short dizzy beat and a laugh. The shove needs room on the
 partner's far side, both moods at least 40, and for autonomous selection random

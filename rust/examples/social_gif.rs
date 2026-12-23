@@ -503,11 +503,13 @@ fn main() -> Result<()> {
     }
     for clip in wanted {
         let ((w, h), zoom) = (clip.size, clip.zoom);
+        // A picture of eight pets is large enough on one desktop.
+        let dark = h < 500;
         let (small_x, small_y) = if zoom > 1 { (w * zoom, 0) } else { (0, h) };
         let size = if zoom > 1 {
             (w * zoom + w, (h * zoom).max(2 * h))
         } else {
-            (w, 2 * h)
+            (w, if dark { 2 * h } else { h })
         };
         let path = dir.join(format!("soc-{}.gif", clip.name));
         let mut gif = Gif::new(&path, size)?;
@@ -523,7 +525,7 @@ fn main() -> Result<()> {
             if zoom > 1 {
                 out.paste(&light, small_x, 0, 1);
                 out.paste(&view(frames, clip.size, DARK), small_x, h, 1);
-            } else {
+            } else if dark {
                 out.paste(&view(frames, clip.size, DARK), small_x, small_y, 1);
             }
             out.text(font, clip.title, 10, 24, 17.0, 0x57504C);
