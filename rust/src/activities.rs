@@ -1,13 +1,6 @@
-//! Catalog of timed activities and their dispatch to authored animations.
-//!
-//! Scenes 0..75 are drawn by their timelines in `pack_actions`, the three
-//! extra scenes by `showcase`. Everything is procedural pixel art; the app
-//! loads no image files.
+//! Catalog of timed activities. `rig::scenes` draws them. Everything is
+//! procedural pixel art; the app loads no image files.
 
-use crate::render::Canvas;
-use crate::Vec2;
-
-const SCENE_COUNT: usize = 75;
 const ACTIVITY_COUNT: usize = 78;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,6 +30,57 @@ impl ActivityId {
             3.8
         }
     }
+    /// The scene that took this one in, if it was merged into another.
+    pub fn retired_into(self) -> Option<Self> {
+        MERGED
+            .iter()
+            .find(|(_, absorbed)| absorbed.contains(&self.0))
+            .map(|&(scene, _)| Self(scene))
+    }
+    /// The scene to play when this one is asked for: itself, or the one that
+    /// took it in. Old menu commands and slugs keep working this way.
+    pub fn shown(self) -> Self {
+        self.retired_into().unwrap_or(self)
+    }
+    /// The scene to play for a slug, also for the slug of a merged scene.
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        let spec = CATALOG.iter().find(|spec| spec.slug == slug)?;
+        Some(spec.id.shown())
+    }
+}
+
+/// Scenes that were redrawn, each with the scenes that were merged into it.
+/// The merged ones keep their IDs and slugs, but nothing offers or picks them.
+/// `docs/reforge.md` has the same table with the names.
+const MERGED: &[(u8, &[u8])] = &[
+    (0, &[29, 31]),
+    (2, &[15, 17, 40]),
+    (7, &[32]),
+    (13, &[70]),
+    (20, &[23, 45]),
+    (21, &[24, 47]),
+    (25, &[46, 57]),
+    (27, &[55]),
+    (34, &[9, 51]),
+    (38, &[16, 66, 67]),
+    (42, &[52]),
+    (44, &[77]),
+    (54, &[36, 53]),
+    (60, &[41]),
+    (61, &[5]),
+    (64, &[11, 48]),
+    (68, &[71]),
+    (73, &[3, 69]),
+    (74, &[10, 49, 65]),
+    (75, &[63]),
+    (76, &[4, 14, 35]),
+];
+
+/// The scenes that can be seen and chosen, in the order of the catalog.
+pub fn visible() -> impl Iterator<Item = &'static ActivitySpec> + Clone {
+    CATALOG
+        .iter()
+        .filter(|spec| spec.id.retired_into().is_none())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,6 +151,12 @@ impl ActivitySpec {
     pub fn caption(&self) -> &'static str {
         crate::language::text(self.phrase_en, self.phrase)
     }
+    /// The scenes that were merged into this one.
+    pub fn absorbed(&self) -> impl Iterator<Item = &'static ActivitySpec> + '_ {
+        CATALOG
+            .iter()
+            .filter(|spec| spec.id.retired_into() == Some(self.id))
+    }
 }
 macro_rules! entry {
     ($index:literal, $slug:literal, $title_en:literal, $title:literal, $group:ident, $phrase_en:literal, $phrase:literal, $duration:literal) => {
@@ -123,7 +173,7 @@ macro_rules! entry {
     };
 }
 
-/// Stable IDs: 75 authored scenes, followed by the three showcase activities.
+/// Stable IDs, also of the scenes that were merged into others.
 pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     entry!(
         0,
@@ -907,21 +957,9 @@ pub const CATALOG: [ActivitySpec; ACTIVITY_COUNT] = [
     ),
 ];
 
-/// Draw props and cosmetic effects for one activity. The caller draws its
-/// canonical Claude body separately; this function never paints a mascot.
-pub fn draw_activity(canvas: &mut Canvas, id: ActivityId, elapsed: f64, facing: f64, _gaze: Vec2) {
-    if (SCENE_COUNT..ACTIVITY_COUNT).contains(&id.index()) {
-        crate::showcase::draw(canvas, id.index(), elapsed, facing, id.duration());
-        return;
-    }
-    // Every scene is drawn by its authored timeline in `pack_actions`.
-    crate::pack_actions::draw(canvas, id.index(), elapsed, facing, id.duration());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::{FEET_X, FEET_Y, UNIT};
 
     #[test]
     fn catalog_has_stable_imported_ids_and_appended_procedural_entries() {
@@ -938,113 +976,37 @@ mod tests {
     }
 
     #[test]
-    fn activity_layer_never_draws_a_mascot_body_or_face() {
-        let mut canvas = Canvas::new(280, 240);
-        for (i, spec) in CATALOG.iter().enumerate() {
-            let mut has_props = false;
-            for phase in 0..=12 {
-                let t = spec.duration * f64::from(phase) / 12.0;
-                canvas.clear();
-                draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
-                crate::pack_actions::draw_foreground(&mut canvas, i, t, 1.0, spec.duration);
-                assert!(
-                    !canvas.pixels.contains(&0xFFD97757),
-                    "scene {} drew source body orange at phase {phase}",
-                    spec.slug
-                );
-                has_props |= canvas.pixels.iter().any(|&p| p != 0);
-            }
-            assert!(has_props, "scene {} has no prop/effect activity", spec.slug);
-        }
-    }
-
-    #[test]
-    fn sleepy_scene_leaves_anticipation_empty_and_adds_zs_only_in_the_sleep_hold() {
-        let spec = &CATALOG[5];
-        assert_eq!(spec.slug, "artboard-24cla2");
-        let mut canvas = Canvas::new(280, 240);
-        for (t, expected) in [
-            (0.0, false),
-            (1.2, false),
-            (spec.duration * 0.5, true),
-            (spec.duration, false),
-        ] {
-            canvas.clear();
-            draw_activity(&mut canvas, spec.id, t, 1.0, Vec2::default());
-            crate::pack_actions::draw_foreground(
-                &mut canvas,
-                spec.id.index(),
-                t,
-                1.0,
-                spec.duration,
+    fn every_scene_is_either_visible_or_merged_into_a_visible_one() {
+        let shown: Vec<_> = visible().map(|spec| spec.id).collect();
+        assert_eq!(shown.len(), 41);
+        let merged: Vec<_> = MERGED.iter().flat_map(|(_, absorbed)| *absorbed).collect();
+        assert_eq!(merged.len(), 37);
+        for spec in &CATALOG {
+            let times = merged.iter().filter(|&&&id| id == spec.id.0).count();
+            assert_eq!(
+                times,
+                usize::from(!shown.contains(&spec.id)),
+                "{}",
+                spec.slug
             );
-            assert_eq!(canvas.pixels.iter().any(|&px| px != 0), expected, "t={t}");
+            assert!(shown.contains(&spec.id.shown()), "{}", spec.slug);
+            assert_eq!(ActivityId::from_slug(spec.slug), Some(spec.id.shown()));
+            assert_eq!(spec.id.retired_into().is_some(), spec.id.shown() != spec.id);
         }
+        assert_eq!(
+            visible().map(|spec| spec.absorbed().count()).sum::<usize>(),
+            37
+        );
+        assert_eq!(ActivityId::from_slug("no-such-scene"), None);
     }
 
     #[test]
-    fn back_layer_props_are_there_early() {
-        for i in [0, 44, 57, 66, 72] {
-            let mut canvas = Canvas::new(280, 240);
-            draw_activity(&mut canvas, ActivityId(i), 1.2, 1.0, Vec2::new(0.4, -0.2));
-            assert_eq!(canvas.pixels.len(), 280 * 240);
-            assert!(
-                canvas.pixels.iter().any(|&p| p != 0),
-                "{} should already have a back-layer prop",
-                CATALOG[i as usize].slug
-            );
-        }
-    }
-
-    #[test]
-    fn animated_greenery_starts_in_the_paw_then_roots_at_the_planter_rim() {
-        let spec = &CATALOG[34];
-        assert_eq!(spec.slug, "growing-pixel-nature");
-        let mut back = Canvas::new(280, 240);
-        let mut front = Canvas::new(280, 240);
-        let draw = |back: &mut Canvas, front: &mut Canvas, t| {
-            back.clear();
-            front.clear();
-            draw_activity(back, spec.id, t, 1.0, Vec2::new(0.4, -0.2));
-            crate::pack_actions::draw_foreground(front, 34, t, 1.0, spec.duration);
-        };
-
-        draw(&mut back, &mut front, 1.2);
-        assert!(
-            back.pixels.iter().all(|&p| p == 0),
-            "no stem while the paw carries the planter"
-        );
-        assert!(
-            front.pixels.contains(&0xFFEBA984),
-            "the carried planter has an opaque rim"
-        );
-
-        draw(&mut back, &mut front, 2.1);
-        let x = (FEET_X + 14.5 * UNIT) as usize;
-        let rim_row = (FEET_Y - 4.0 * UNIT) as usize;
-        assert_eq!(
-            back.pixels[(rim_row - 1) * back.width + x],
-            0xFF559A72,
-            "the stem touches the rim"
-        );
-        assert_eq!(
-            front.pixels[rim_row * front.width + x],
-            0xFFEBA984,
-            "the rim stays at the planted support"
-        );
-        assert_eq!(
-            back.pixels[rim_row * back.width + x],
-            0,
-            "the stem does not sink through the rim"
-        );
-    }
-
-    #[test]
-    fn every_catalog_scene_has_multiple_held_poses_and_clears_both_prop_layers() {
+    fn every_visible_scene_has_several_poses() {
         use std::hash::{Hash, Hasher};
         let mut renderer = crate::render::Renderer::new().unwrap();
-        for spec in &CATALOG {
-            let mut pet = crate::engine::Pet::new(1, crate::engine::Skin::Claude, Vec2::default());
+        for spec in visible() {
+            let at = crate::Vec2::default();
+            let mut pet = crate::engine::Pet::new(1, crate::engine::Skin::Claude, at);
             pet.state = crate::engine::State::Activity;
             pet.activity = Some(spec.id);
             pet.time = 1.0;
@@ -1060,26 +1022,6 @@ mod tests {
                 "{} has too few genuine poses: {}",
                 spec.slug,
                 poses.len()
-            );
-            let mut props = Canvas::new(280, 240);
-            draw_activity(
-                &mut props,
-                spec.id,
-                spec.duration + 0.1,
-                1.0,
-                Vec2::default(),
-            );
-            crate::pack_actions::draw_foreground(
-                &mut props,
-                spec.id.index(),
-                spec.duration + 0.1,
-                1.0,
-                spec.duration,
-            );
-            assert!(
-                props.pixels.iter().all(|p| *p == 0),
-                "{} leaves props after ending",
-                spec.slug
             );
         }
     }

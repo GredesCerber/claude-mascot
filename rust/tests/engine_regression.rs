@@ -1781,3 +1781,167 @@ fn body_drag_releases_physics_immediately_but_does_not_snap_the_draped_paws() {
     let first = renderer.frame_scaled(&p, false, 1.).pixels.clone();
     assert_eq!(first, renderer.frame_scaled(&reference, false, 1.).pixels);
 }
+
+/// A window may be pushed half off the screen. Whoever sits on it stays where
+/// it can be seen, and falls when there is no window under it any more.
+#[test]
+fn a_window_that_leaves_the_screen_does_not_take_its_passenger_along() {
+    for state in [State::Sit, State::Sleep, State::Idle] {
+        for side in [-1.0, 1.0] {
+            let mut w = World {
+                cursor: Vec2::new(-5000.0, -5000.0),
+                ..World::default()
+            };
+            let area = w.work_areas[0];
+            w.windows = vec![WindowInfo {
+                id: 5,
+                rect: Rect::new(760.0, 500.0, 400.0, 300.0),
+                title: String::new(),
+                active: false,
+                fullscreen: false,
+                is_file_manager: false,
+                is_desktop_icon: false,
+            }];
+            let mut p = Pet::new(1, Skin::Claude, Vec2::new(960.0 + side * 150.0, 498.0));
+            p.auto_activities = false;
+            p.auto_reactions = false;
+            p.activity_intensity = 0;
+            p.frequencies.wandering = 0;
+            p.frequencies.exploration = 0;
+            p.state = State::Fall;
+            for _ in 0..240 {
+                p.update(1.0 / 240.0, &w);
+            }
+            match state {
+                State::Sit => p.command(Command::Sit, &w),
+                State::Sleep => p.command(Command::Sleep, &w),
+                _ => {}
+            }
+            let mut fell = false;
+            for n in 0..240 * 6 {
+                if n % 4 == 0 && n < 240 * 3 {
+                    w.windows[0].rect.x += side * 8.0;
+                }
+                let from = p.pos.x;
+                p.update(1.0 / 240.0, &w);
+                let place = format!("{state:?} {side} {n}: {:?}", p.pos);
+                assert!((area.x..=area.right()).contains(&p.pos.x), "{place}");
+                assert!((p.pos.x - from).abs() < 9.0, "{place} from {from}");
+                fell |= p.state == State::Fall;
+            }
+            assert!(fell && p.pos.y == area.bottom(), "{state:?} {side}");
+        }
+    }
+}
+
+fn resting_on(w: &World, at: Vec2, command: Command) -> Pet {
+    let mut p = Pet::new(1, Skin::Claude, at);
+    p.auto_activities = false;
+    p.auto_reactions = false;
+    p.activity_intensity = 0;
+    p.frequencies.wandering = 0;
+    p.frequencies.exploration = 0;
+    p.state = State::Fall;
+    for _ in 0..240 {
+        p.update(1.0 / 240.0, w);
+    }
+    p.command(command, w);
+    p.update(1.0 / 240.0, w);
+    p
+}
+
+/// The list of windows is sorted by their depth. A click on another window
+/// changes the places in it, and nothing under the pet.
+#[test]
+fn a_sitting_pet_stays_on_its_window_when_another_one_is_clicked() {
+    let mut w = world();
+    w.windows = vec![
+        window(1, Rect::new(100.0, 500.0, 300.0, 150.0)),
+        window(2, Rect::new(100.0, 200.0, 300.0, 150.0)),
+    ];
+    for command in [Command::Sit, Command::Sleep] {
+        let mut p = resting_on(&w, Vec2::new(250.0, 198.0), command);
+        let (at, state) = (p.pos, p.state);
+        assert_eq!(at.y, 200.0);
+        for _ in 0..4 {
+            w.windows.swap(0, 1);
+            for _ in 0..8 {
+                p.update(1.0 / 240.0, &w);
+                assert_eq!((p.pos, p.state), (at, state));
+            }
+        }
+    }
+}
+
+/// A window can be pushed down behind the taskbar. Its passenger stays above.
+#[test]
+fn a_window_that_sinks_below_the_floor_leaves_its_passenger_there() {
+    for command in [Command::Sit, Command::Sleep, Command::Wander] {
+        let mut w = world();
+        w.windows = vec![window(1, Rect::new(100.0, 640.0, 300.0, 150.0))];
+        let mut p = resting_on(&w, Vec2::new(250.0, 638.0), command);
+        let state = p.state;
+        assert_eq!(p.pos.y, 640.0);
+        for n in 0..240 {
+            if n % 4 == 0 && n < 80 {
+                w.windows[0].rect.y += 5.0;
+            }
+            let from = p.pos;
+            p.update(1.0 / 240.0, &w);
+            assert!(
+                p.pos.y <= 700.0 && p.pos.y - from.y <= 5.01,
+                "{n}: {:?}",
+                p.pos
+            );
+            assert_eq!(p.state, state, "{n}");
+        }
+        assert_eq!(p.pos.y, 700.0);
+    }
+}
+
+/// One edge of the window is off the screen: the pet climbs the other one.
+#[test]
+fn a_climb_never_leads_off_the_screen() {
+    for (x, start) in [(-60.0, 40.0), (660.0, 960.0)] {
+        let mut w = world();
+        w.windows = vec![window(1, Rect::new(x, 200.0, 400.0, 300.0))];
+        let mut p = resting_on(&w, Vec2::new(start, 698.0), Command::Climb);
+        let mut climbs = false;
+        for _ in 0..240 * 12 {
+            p.update(1.0 / 240.0, &w);
+            assert!(
+                (0.0..=1000.0).contains(&p.pos.x),
+                "{x}: {:?} {:?}",
+                p.state,
+                p.pos
+            );
+            climbs |= p.state == State::Climb;
+        }
+        assert!(climbs && p.pos.y == 200.0, "{x}: {:?} {:?}", p.state, p.pos);
+    }
+}
+
+/// Somebody drags the window down on which a pet climbs. It lets go when its
+/// feet come to the floor.
+#[test]
+fn a_climber_is_not_pulled_under_the_floor() {
+    let mut w = world();
+    w.windows = vec![window(1, Rect::new(300.0, 200.0, 400.0, 480.0))];
+    let mut p = resting_on(&w, Vec2::new(240.0, 698.0), Command::Climb);
+    while p.state != State::Climb {
+        p.update(1.0 / 240.0, &w);
+        assert!(p.time < 9.0);
+    }
+    for _ in 0..240 {
+        p.update(1.0 / 240.0, &w);
+    }
+    assert_eq!(p.state, State::Climb);
+    for n in 0..480 {
+        if n % 4 == 0 && n < 240 {
+            w.windows[0].rect.y += 8.0;
+        }
+        p.update(1.0 / 240.0, &w);
+        assert!(p.pos.y <= 700.0, "{n}: {:?} {:?}", p.state, p.pos);
+    }
+    assert_eq!(p.pos.y, 700.0);
+}

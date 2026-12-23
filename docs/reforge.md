@@ -19,11 +19,12 @@ process at a time on the laptop.
 ## Scenes
 
 The first twelve are redone first. "Absorbs" lists catalog IDs that disappear into a scene;
-their slugs keep working as aliases for `--activity`.
+their slugs keep working as aliases for `--activity`. The code has the same table in
+`MERGED` (`rust/src/activities.rs`), and a test keeps that one complete.
 
 | # | Scene | Built from | Absorbs |
 | --- | --- | --- | --- |
-| 1 | Headphones and dancing notes | new | 39 |
+| 1 | Headphones and dancing notes | new, in entry 39 | |
 | 2 | Detective with a magnifier finds a bug | 25 | 46, 57 |
 | 3 | Wizard: wand, sparks, a trick that misfires | 2 | 15, 17, 40 |
 | 4 | Coffee: sleepy, sip, wide awake | 1 | |
@@ -83,20 +84,21 @@ their slugs keep working as aliases for `--activity`.
 - **No pose clock in targets.** Sample at render time; round only when drawing. Feet use the
   engine's world plant positions. Sub-cell tilt and squash are the approved look, unlike the
   old whole-cell, 15-degree steps.
-- **Migration.** New and old drawing are dispatched per state and per scene; the old code goes
-  at the end. All 78 IDs stay until then, with `retired_into` hiding merged scenes from the
-  menu, the Gallery and automatic choice. The last PR renumbers, replaces the literal `78`
-  and adds slug aliases.
+- **Migration.** The old drawing (`pack_actions`, `showcase.rs`, the 0.17.1 body in
+  `render.rs`) is gone; the rig draws every state. The catalog keeps all 78 entries with their IDs and slugs, nothing is renumbered.
+  `activities::visible()` gives the 41 that the menu, the Gallery, the previews and automatic
+  choice know; `ActivityId::retired_into` tells where another one went, and
+  `Command::Activity` plays that scene. Gallery search also finds a scene by the names of
+  what it absorbed. Automatic choice remembers the last eight scenes (four of 78 before) and
+  never takes the group of the last one.
 
 ## Code map (batches 1 and 2)
 
 - `rust/src/rig/mod.rs`: `Pose`, `Pins`, `Memory` in `Pet` (the last picture, the pose being
-  left, two springs), `owns()` (which states and scenes the rig draws), `pins()`. Move a
-  state over by adding it to `owns()` and `target()`, and by giving `outgoing()` a rough
-  shape as long as its old drawing can hand over to a new one.
-- Hand-offs are keyed by what is drawn: state, activity, owned by the rig. `set_state` starts
-  one through `rig_leave`; a direct write of the state, a restarted scene or a change of
-  `owns()` is found by comparing with the last picture, so pair scenes need no extra call.
+  left, two springs), `target()` (the pose of every state), `pins()`.
+- Hand-offs are keyed by what is drawn: state, activity, held by the pointer. `set_state` starts
+  one through `rig_leave`; a direct write of the state or a restarted scene is found by
+  comparing with the last picture, so pair scenes need no extra call.
 - Planted feet stay with their support. Engine code that moves a pet together with its
   support calls `rig_carry`; what is left is clamped to `STRIDE`. `rig_pause` (paused or
   hidden) makes the next step ignore how far the pet was moved meanwhile.
@@ -147,7 +149,9 @@ their slugs keep working as aliases for `--activity`.
   landing `Memory::finish` keeps the flourish going in `Idle` until 2 s after the grip, as long
   as the pet does not move by itself. Hands are pins on the edge, also while the whole picture
   turns. Interrupted in the middle of a turn, the body comes upright the short way within 0.2 s
-  (`air::Roll`), on top of the hand-off of the pose. The canvas ends 24 px under the feet:
+  (`air::Roll`), on top of the hand-off of the pose. That holds for every turn, also those of the
+  games and a tumble that the engine drops: `Shown::turn` is how the last picture was turned, and
+  `Roll::after` compares it with what the pet does now. The canvas ends 24 px under the feet:
   after a change of a track or a pace look at
   `the_picture_of_a_finish_stays_on_the_canvas_and_lands_with_the_engine`.
 - A rim that is lower than the raised hands at the start has no finish: `climb::climb` and
@@ -175,12 +179,21 @@ their slugs keep working as aliases for `--activity`.
   whatever the engine's speed. `Pins::far` is the second hand at a wall, behind the body.
 - `Memory::lost` is the prop of an interrupted scene. A rig scene gives `loose` (where its
   prop is) and `fallen` (the prop alone); it falls, bounces, lies and fades in the world.
-  Props of the old scenes shrink behind the pet within 0.16 s.
+  What cannot fall shrinks behind the pet within 0.16 s.
 - Units are sprite pixels at 100%, x forward, y up; only the drawer rounds and mirrors.
-- `Renderer::old_drawing` draws everything the old way (comparisons only).
-  `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
+- `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
 - GIFs: `cargo run --release --example reforge_compare -- OUTPUT [CLIP ...]`; the clip `cost`
-  prints the time per frame, old and new.
+  prints the time per frame.
+
+- The engine never reads `Pet::rig`. `towers_do_not_depend_on_the_memory_of_the_picture` erases
+  it after every step; what a coordinator has to know belongs into the pet (`left_tower`).
+- `rig/soak.rs`: pets on a desktop where windows open, move and close, and a person who commands,
+  drags and throws them, at random but the same every time. Every picture is checked: nobody
+  outside, in the air for too long, standing on nothing or stuck, no jump of the painted body.
+  The short run is a normal test, the long one is ignored (its header says how to start it).
+  `SOAK_TRACE=seed,pets,id,from,to` prints every picture of one pet.
+- `examples/company_cost.rs` measures steps and pictures of eight pets. Its last column is a print
+  of all pixels: the same number means that a change was only a faster way to the same picture.
 
 ## Pose channels for the scenes
 
@@ -239,10 +252,25 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
    Sitting down and falling asleep have one way each so far.
    Landing has three ways (`acts::land`: soft, heavy, rubber), and every third time an idle pet
    looks around it follows the habit of its temperament instead (`acts::fidget`).
-5. What the old drawing still draws: the pair scenes until the social branch is merged, and the
-   retired scenes. `acts::outgoing` goes with them.
-6. After the merge of the social branch: `Laptop` belongs to `calm` only without a `social`; its
-   pair version has its own drawing.
+5. Done: the old drawing is removed. Frames of all 41 scenes and of the base states were
+   byte-identical before and after.
+6. Done: the social branch is merged; the one laptop of a shared game belongs to the game.
+
+## Known weak spots
+
+Seen in the frame reviews and left on purpose; none of them is a fault that anybody would notice.
+
+- A jump that is not commanded by a crouch has little anticipation. Sitting down and falling
+  asleep have one way each.
+- Tall towers: every pet sinks by 2 or 3 px only, there is no more room under the picture.
+- A pet carries a much larger one by stretching; from about twice its size no test covers it.
+- Tag: the hand is on the friend's back exactly only for pets of about the same size.
+- On a floor hardly wider than the pets some still bounce off a head on their way down.
+- The drawn double of the scenes (7, 12, 28, 50, 73, 75) has no soft lean or squash of single
+  parts; it is shown only in fast moments and in the mirror.
+- Error window: the text vanishes as the window shuts. Ghost: the falling cloth becomes the
+  costume in one frame. Barbell: the bar touches the eyes in the deepest crouch. Laboratory: the
+  cork appears in the hand. Peek: the hind part hangs beside the window.
 
 ## Batches
 
@@ -250,10 +278,11 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 2. Run, Chase, Approach, Crouch, Climb, Ledge, drag, Thrown, Dizzy, the balance reaction,
    props of interrupted scenes. Done; Peek is left to batch 3, where it is listed.
 3. Sit, Sleep, Wave, Dance, Stretch, LookAround, Peek, Laptop, Happy. Done.
-4. Social play and the tower.
-5. Scenes 1-12 (without Coffee).
-6. The other scenes, eight to ten at a time.
-7. Removal of the old code, catalog renumbering, README images, app icon check, docs.
+4. Social play and the tower. Done.
+5. Scenes 1-12 (without Coffee). Done.
+6. The other scenes. Done.
+7. Removal of the old code (done), README images, app icon check, docs. The catalog is not
+   renumbered.
 
 ## Checks for every batch
 

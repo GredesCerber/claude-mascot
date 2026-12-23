@@ -338,3 +338,13 @@ fn the_smell_of_the_pie_moves_and_the_pie_does_not() {
     assert!(!same(180..230, 120..176), "the smell stands still");
     assert!(same(200..256, 186..216), "the pie moves");
 }
+
+#[test]
+fn every_visible_scene_has_exactly_one_drawing() {
+    for spec in &CATALOG {
+        let id = spec.id.index();
+        let drawn = SCENES.iter().filter(|scene| scene.id == id).count();
+        let visible = spec.id.retired_into().is_none();
+        assert_eq!(drawn, usize::from(visible), "{}", spec.slug);
+    }
+}

@@ -1,6 +1,6 @@
 //! Export actual renderer frames for visual review (12 frames a second unless told otherwise).
 use claude_mascot::{
-    activities::CATALOG,
+    activities::visible,
     engine::{Pet, Skin, State},
     render::Renderer,
     Vec2,
@@ -34,10 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     fs::create_dir_all(&out)?;
     let mut renderer = Renderer::new()?;
-    for spec in CATALOG
-        .iter()
-        .filter(|spec| slugs.is_empty() || slugs.iter().any(|s| s == spec.slug))
-    {
+    for spec in visible().filter(|spec| slugs.is_empty() || slugs.iter().any(|s| s == spec.slug)) {
         let dir = out.join(spec.slug);
         fs::create_dir_all(&dir)?;
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());

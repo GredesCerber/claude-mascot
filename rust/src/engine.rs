@@ -16,10 +16,11 @@ pub(crate) use climb_runtime::{ClimbFinish, FLOURISH, GRIP, PULL, SALTO, VAULT};
 #[path = "engine_impact.rs"]
 mod impact_runtime;
 pub use impact_runtime::Knock;
+pub(crate) use impact_runtime::MAX_SPIN;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
-use crate::activities::{ActivityId, CATALOG};
+use crate::activities::{self, ActivityId, CATALOG};
 use crate::dialogue::{Dialogue, SpeechEvent};
 use crate::social::SocialMotion;
 use crate::{Rect, Vec2, WindowInfo, World};
@@ -235,6 +236,8 @@ pub struct Pet {
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
     leapfrog_arc: Option<crate::leapfrog::Arc>,
+    /// Told by the tower it belongs to: it has jumped off already.
+    pub(crate) left_tower: bool,
     /// Short lived point of interest for the renderer (for example, a newly opened file manager).
     pub attention_target: Option<Vec2>,
     /// Enables gentle reactions to visible desktop activity.
@@ -245,9 +248,6 @@ pub struct Pet {
     post_run_until: f64,
     last_idle_gesture: Option<usize>,
     pub(crate) walk_distance: f64,
-    pub(crate) sampled_walk_distance: f64,
-    // Last walk pose on a natural stop. Visual-only, never used by physics.
-    pub(crate) walk_idle_distance: Option<f64>,
     /// Presentation-only: begin the natural wake stretch low, on planted paws.
     pub(crate) wake_stretch: bool,
     /// Pose hand-offs and inertia of the drawing. Never read by the simulation.
@@ -271,7 +271,7 @@ pub struct Pet {
     pub(crate) prior_reaction_windows: Vec<(usize, bool, bool, u64)>,
     pub(crate) current_reaction_windows: Vec<(usize, bool, bool, u64)>,
     pub(crate) reaction_baselined: bool,
-    recent_activities: [Option<ActivityId>; 4],
+    recent_activities: [Option<ActivityId>; 8],
     pub(crate) pending_activity: Option<crate::activities::ActivityId>,
     pub(crate) rng: u64,
     pub(crate) forced_sleep: bool,
@@ -309,9 +309,6 @@ pub struct Pet {
     exploration_route: Option<ExploreRoute>,
     /// Visual body rotation in radians (clockwise on screen). Zero when upright.
     pub tilt: f64,
-    /// `tilt` sampled on the shared 12 Hz pose clock for crisp rendering.
-    pub(crate) visual_tilt: f64,
-    pub(crate) visual_tilt_tick: i64,
     pub(crate) spin: f64,
     pub(crate) impact_bounces: u8,
     pub(crate) dizzy_next: bool,
@@ -420,6 +417,7 @@ impl Pet {
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
+            left_tower: false,
             attention_target: None,
             auto_reactions: true,
             activity: None,
@@ -428,8 +426,6 @@ impl Pet {
             post_run_until: 0.0,
             last_idle_gesture: None,
             walk_distance: 0.0,
-            sampled_walk_distance: 0.0,
-            walk_idle_distance: None,
             wake_stretch: false,
             rig: crate::rig::Memory::default(),
             settling_to_sleep: false,
@@ -451,7 +447,7 @@ impl Pet {
             prior_reaction_windows: Vec::with_capacity(256),
             current_reaction_windows: Vec::with_capacity(256),
             reaction_baselined: false,
-            recent_activities: [None; 4],
+            recent_activities: [None; 8],
             pending_activity: None,
             rng: id.wrapping_mul(0x9e3779b97f4a7c15).max(1),
             forced_sleep: false,
@@ -487,8 +483,6 @@ impl Pet {
             yield_time: 0.0,
             exploration_route: None,
             tilt: 0.0,
-            visual_tilt: 0.0,
-            visual_tilt_tick: -1,
             spin: 0.0,
             impact_bounces: 0,
             dizzy_next: false,
@@ -515,10 +509,7 @@ impl Pet {
                 )
         };
         let before = gait(self);
-        let stopped_pose = (!self.dragging && matches!(self.state, State::Walk | State::Approach))
-            .then_some((self.walk_distance, self.facing));
         let x = self.pos.x;
-        let time = self.time;
         self.update_frame(dt, world);
         if self.dragging {
             if let Some(pose) = &mut self.pointer_drag_pose {
@@ -540,13 +531,6 @@ impl Pet {
             .then_some(world.cursor);
         if self.counterbalance.is_some() && self.balance_pose().is_none() {
             self.counterbalance = None;
-        }
-        if self.state != State::Idle || self.dragging || self.balance_pose().is_some() {
-            self.walk_idle_distance = None;
-        } else if let Some((distance, facing)) = stopped_pose {
-            self.walk_idle_distance = (distance > 0. && facing == self.facing).then_some(distance);
-        } else if self.state_time >= crate::render::WALK_SETTLE_TIME {
-            self.walk_idle_distance = None;
         }
         // Overlay the existing landing only: never own motion or queue a
         // pose. A bounce, lost support or new command cancels the glance.
@@ -572,17 +556,10 @@ impl Pet {
         }
         if !before || !gait(self) {
             self.walk_distance = 0.0;
-            self.sampled_walk_distance = 0.0;
         } else if dt > 0.0 {
             // Ground motion is often kinematic with zero stored velocity.
             // Sample actual travel and reject large monitor-layout jumps.
-            let distance = (self.pos.x - x).abs().min(400.0 * dt);
-            let pose = crate::render::pose_time(self.time);
-            if pose > crate::render::pose_time(time) {
-                let step = ((pose - time) / dt).clamp(0.0, 1.0);
-                self.sampled_walk_distance = self.walk_distance + distance * step;
-            }
-            self.walk_distance += distance;
+            self.walk_distance += (self.pos.x - x).abs().min(400.0 * dt);
         }
         self.rig_advance(dt);
     }
@@ -923,7 +900,6 @@ impl Pet {
         self.window_motion_sample = None;
         self.placement_look = false;
         self.return_nod_started = None;
-        self.walk_idle_distance = None;
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.yield_time = 0.0;
@@ -1019,11 +995,21 @@ impl Pet {
                             return;
                         }
                     }
-                    let goal = ManualClimb {
+                    let mut goal = ManualClimb {
                         id: w.id,
                         rect: w.rect,
                         side: dir,
                     };
+                    let seen = |goal: ManualClimb| {
+                        let x = goal.grip(self.display_scale);
+                        let across = |area: &Rect| (area.x..=area.right()).contains(&x);
+                        world.work_areas.iter().any(across)
+                    };
+                    let other = ManualClimb { side: -dir, ..goal };
+                    if !seen(goal) && seen(other) {
+                        // The near side is off the screen.
+                        goal = other;
+                    }
                     let dx = goal.grip(self.display_scale) - self.pos.x;
                     if !w.is_desktop_icon && (self.pos.y <= w.rect.y || w.fullscreen) {
                         return;
@@ -1060,6 +1046,7 @@ impl Pet {
             Command::Stretch => self.command_pose(State::Stretch, 2.5, world),
             Command::LookAround => self.command_pose(State::LookAround, 2.0, world),
             Command::Activity(id) => {
+                let id = id.shown();
                 self.chase = false;
                 self.peek_goal = None;
                 self.target = None;
@@ -1252,6 +1239,7 @@ impl Pet {
         self.attention_target = None;
         self.attention_time = 0.0;
         self.cancel_leapfrog();
+        let perched = matches!(self.social_motion, Some(SocialMotion::Perch { .. }));
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -1262,7 +1250,11 @@ impl Pet {
         self.hearts = 1.5;
         self.squash = 0.35;
         self.speak(SpeechEvent::Petted, 1.8);
-        if matches!(
+        if perched {
+            // Down from the tower first.
+            self.set_state(State::Fall, 0.0);
+            self.pending_ground = Some(State::Happy);
+        } else if matches!(
             self.state,
             State::Idle
                 | State::Walk
@@ -1454,7 +1446,8 @@ impl Pet {
             }
         }
         if self.state == State::Sit {
-            if let Some(i) = self.surface {
+            // By its id: the order of the windows changes with every click.
+            if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
             }
             if self.state_duration > 0.0 && self.state_time >= self.state_duration {
@@ -2173,7 +2166,11 @@ impl Pet {
                 let scale = self.display_scale.clamp(0.5, 3.);
                 let height = crate::exploration_climb::GRIP_REACH * scale;
                 let grip_y = (self.pos.y + dy - height).max(current.y + 1.);
+                let x = self.pos.x + travel;
+                let area = world.area_at(Vec2::new(x, self.pos.y));
                 if world.windows[i].fullscreen
+                    || travel != 0.0 && !(area.x..=area.right()).contains(&x)
+                    || dy > 0.0 && self.pos.y + dy > area.bottom()
                     || travel.abs() + dy.abs() > MAX_SUPPORT_STEP
                     || (grip_y > current.bottom()
                         && (!self.climbing_from_below || current.h < old.h))
@@ -2197,9 +2194,23 @@ impl Pet {
                 return;
             }
             if dx.abs() > 0.01 || dy.abs() > 0.01 {
+                let from = self.pos;
                 self.pos.x += dx;
                 self.pos.y += dy;
-                self.rig_carry(dx, dy);
+                // A window may leave the screen, its passenger does not: to
+                // the side it stays where it is, and below it is the floor.
+                self.clamp_to_area(world);
+                let floor = self.floor_y(world);
+                if from.y <= floor && self.pos.y > floor {
+                    self.pos.y = floor;
+                    self.rig_carry(self.pos.x - from.x, floor - from.y);
+                    self.surface = None;
+                    self.surface_id = None;
+                    self.surface_prev = None;
+                    self.window_motion_sample = None;
+                    return;
+                }
+                self.rig_carry(self.pos.x - from.x, dy);
                 if (dx.abs() + dy.abs()) > MAX_SUPPORT_STEP {
                     // Preserve explicit rest across lost support, just as
                     // when the supporting window disappears.
@@ -2348,6 +2359,9 @@ impl Pet {
             return;
         }
         self.pos.x = next;
+        if self.surface.is_none() && self.ui_surface.is_none() {
+            self.pos.y = self.floor_y(world);
+        }
         if dx.abs() <= speed * dt {
             self.attach_manual_climb(goal, index);
         }
@@ -2676,7 +2690,7 @@ impl Pet {
     fn next_activity(&mut self) -> ActivityId {
         let roll = self.random();
         let previous_group = self.recent_activities[0].map(|id| id.spec().group);
-        let mut available = CATALOG.iter().filter(|spec| {
+        let mut available = activities::visible().filter(|spec| {
             Some(spec.group) != previous_group && !self.recent_activities.contains(&Some(spec.id))
         });
         let index = (roll * available.clone().count() as f64) as usize;
@@ -2789,6 +2803,14 @@ impl Pet {
             });
         }
         (self.pos.y - self.floor_y(world)).abs() <= 3.0
+    }
+
+    /// Jumped off a finished tower that is still coming down.
+    pub(crate) fn has_left_tower(&self) -> bool {
+        self.left_tower
+            && self
+                .social
+                .is_some_and(|s| s.kind == crate::social::SocialKind::Tower)
     }
 
     pub(crate) fn socially_supported(&self, world: &World) -> bool {
@@ -2920,6 +2942,21 @@ impl Pet {
                 self.pos.x = self.pos.x.clamp(left, right);
             }
         }
+    }
+
+    /// Pushed aside a little, but never off the place it stands on.
+    pub(crate) fn shift_on_support(&mut self, dx: f64, world: &World, body_half_width: f64) {
+        let from = self.pos.x;
+        self.contact_position(Vec2::new(from + dx, self.pos.y), world, body_half_width);
+        let place = match (&self.ui_surface, self.current_surface_index(world)) {
+            (Some(s), _) => s.rect,
+            (None, Some(i)) => world.windows[i].rect,
+            (None, None) => return,
+        };
+        // Both feet on it; one that is over the edge already stays where it is.
+        let half = body_half_width.min(place.w / 2.0);
+        let (left, right) = (place.x + half, place.right() - half);
+        self.pos.x = self.pos.x.clamp(left.min(from), right.max(from));
     }
 
     /// Apply a resolved body contact. `knock` is present only for genuinely
@@ -3428,8 +3465,7 @@ impl Pet {
                     || !speed.is_finite()
                     || !self.has_support(world)
                 {
-                    self.social_motion = None;
-                    self.social = None;
+                    self.break_off_run(world);
                     return false;
                 }
                 let area = world.area_at(self.pos);
@@ -3453,6 +3489,25 @@ impl Pet {
                 false
             }
             None => false,
+        }
+    }
+
+    /// The game is over for a pet that runs in it, or catches its breath.
+    /// Without a game nothing would ever end the state of one.
+    fn break_off_run(&mut self, world: &World) {
+        self.social_motion = None;
+        self.social = None;
+        if self.dragging || !matches!(self.state, State::Social | State::Run) {
+            return;
+        }
+        // A window that has moved takes the pet along in this same step, or
+        // throws it off.
+        let on_window = self.current_surface_index(world).is_some();
+        if on_window || self.has_support(world) {
+            self.vel = Vec2::default();
+            self.set_state(State::Idle, 0.0);
+        } else {
+            self.detach_lost_support();
         }
     }
 
@@ -3932,18 +3987,49 @@ mod responsive_engine_tests {
         let world = World::default();
         let mut pet = Pet::new(8, Skin::Claude, Vec2::new(500., 1040.));
         pet.state = State::Idle;
-        for index in [2, 3, 4, 5, 4] {
+        // 4 is merged into 76, and counts as the scene that was seen.
+        for index in [2, 0, 4, 6, 76] {
             pet.command(Command::Activity(CATALOG[index].id), &world);
         }
         assert_eq!(
-            pet.recent_activities,
-            [4, 5, 3, 2].map(|i| Some(CATALOG[i].id))
+            pet.recent_activities[..5],
+            [Some(76), Some(6), Some(0), Some(2), None].map(|i| i.map(|i: usize| CATALOG[i].id))
         );
+        let mut seen = std::collections::HashSet::new();
         for _ in 0..500 {
             let next = pet.next_activity();
+            assert_eq!(next.retired_into(), None);
+            seen.insert(next);
             assert!(!pet.recent_activities.contains(&Some(next)));
             assert_ne!(next.spec().group, pet.activity.unwrap().spec().group);
             pet.begin_activity(next);
+        }
+        assert_eq!(seen.len(), activities::visible().count());
+    }
+
+    #[test]
+    fn a_merged_scene_plays_the_one_that_took_it_in() {
+        let world = World::default();
+        for spec in &CATALOG {
+            for height in [1040., 500.] {
+                let mut pet = Pet::new(8, Skin::Claude, Vec2::new(500., height));
+                pet.auto_activities = false;
+                pet.state = if height > 1000. {
+                    State::Idle
+                } else {
+                    State::Fall
+                };
+                pet.command(Command::Activity(spec.id), &world);
+                for _ in 0..480 {
+                    if pet.state == State::Activity {
+                        break;
+                    }
+                    pet.update(1. / 240., &world);
+                }
+                assert_eq!(pet.state, State::Activity, "{}", spec.slug);
+                assert_eq!(pet.activity, Some(spec.id.shown()));
+                assert_eq!(pet.state_duration, spec.id.shown().duration());
+            }
         }
     }
 
@@ -3994,21 +4080,18 @@ mod responsive_engine_tests {
     }
 
     #[test]
-    fn gait_samples_kinematic_walk_only_at_pose_ticks() {
+    fn a_gait_counts_kinematic_travel_and_forgets_it_when_it_ends() {
         let world = World::default();
         let mut pet = Pet::new(1, Skin::Claude, Vec2::new(500.0, 1040.0));
         pet.set_state(State::Walk, 5.0);
         pet.update(0.05, &world);
-        assert!(pet.walk_distance > 0.0);
-        assert_eq!(pet.sampled_walk_distance, 0.0);
+        let first = pet.walk_distance;
+        assert!(first > 0.0);
         pet.update(0.05, &world);
-        let sampled = pet.sampled_walk_distance;
-        assert!(sampled > 0.0 && sampled < pet.walk_distance);
-        pet.update(0.05, &world);
-        assert_eq!(pet.sampled_walk_distance, sampled);
+        assert!(pet.walk_distance > first);
         pet.set_state(State::Sit, 1.0);
         pet.update(0.05, &world);
-        assert_eq!(pet.sampled_walk_distance, 0.0);
+        assert_eq!(pet.walk_distance, 0.0);
     }
 
     #[test]
@@ -4543,22 +4626,14 @@ mod responsive_engine_tests {
     }
 
     #[test]
-    fn motion_preview_balance_owns_the_idle_handoff_then_releases_for_landing() {
+    fn balance_goes_on_over_a_second_shift_and_ends_with_a_jump() {
         let mut p = shifted_window(12., |p| p.state_duration = 10.);
         assert!(p.balance_pose().is_some());
         p.time += 2. / 12.;
-        p.walk_idle_distance = Some(10.);
-        let mut renderer = crate::render::Renderer::new().unwrap();
-        let overlay = renderer.frame(&p, false).pixels.clone();
-        let mut control = p.clone();
-        control.walk_idle_distance = None;
-        assert!(overlay == renderer.frame(&control, false).pixels);
-
         let mut world = support_world(Rect::new(0., 0., 1000., 1000.), 200.);
         world.windows[0].rect.x += 12.;
         p.update(1. / 240., &world);
         assert!(p.balance_pose().is_some());
-        assert_eq!(p.walk_idle_distance, None);
         let before = p.pos;
         p.jump();
         assert_eq!(p.state, State::Jump);
@@ -4574,7 +4649,6 @@ mod responsive_engine_tests {
         assert!(p.squash > 0.375);
         assert!(p.balance_pose().is_none());
         assert!(p.corner_grip().is_none());
-        assert_eq!(p.walk_idle_distance, None);
     }
 
     #[test]

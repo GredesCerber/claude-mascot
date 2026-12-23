@@ -1,25 +1,11 @@
 use claude_mascot::{
-    activities::CATALOG,
+    activities::visible,
     engine::{Pet, Skin, State},
-    render::{drawn_by_rig, Renderer},
+    render::Renderer,
     Vec2,
 };
 
-// Native grid coordinates of the readable passes. Inside each pass compare
-// in reading order, everywhere else reflect around the feet.
-fn lettering(id: usize, n: usize) -> Option<(usize, usize, usize, &'static str)> {
-    match (id, n) {
-        (3, 6..=16) => Some((
-            [30, 30, 35, 35, 40, 40, 40, 40, 50, 50, 50][n - 6],
-            [131, 131, 121, 121, 116, 116, 116, 116, 126, 126, 136][n - 6],
-            55,
-            "API",
-        )),
-        _ => None,
-    }
-}
-
-// Where a scene drawn by the rig shows a readable sign: x, y, width, height.
+// Where a scene shows a readable sign: x, y, width, height.
 // `rig::scenes::tests` checks the sign itself.
 fn sign(id: usize) -> Option<(usize, usize, usize, usize)> {
     match id {
@@ -37,32 +23,12 @@ fn sign(id: usize) -> Option<(usize, usize, usize, usize)> {
     }
 }
 
-fn glyph(text: &str, x: usize, y: usize) -> bool {
-    let rows = match text.as_bytes()[x / 20] as char {
-        'A' => [2, 5, 7, 5, 5],
-        'P' => [6, 5, 6, 4, 4],
-        'I' => [7, 2, 2, 2, 7],
-        'T' => [7, 2, 2, 2, 2],
-        'D' => [6, 5, 5, 5, 6],
-        'E' => [7, 4, 6, 4, 7],
-        'N' => [5, 7, 7, 7, 5],
-        'S' => [3, 4, 2, 1, 6],
-        'W' => [5, 5, 7, 7, 5],
-        'L' => [4, 4, 4, 4, 7],
-        'C' => [3, 4, 4, 4, 3],
-        'O' => [2, 5, 5, 5, 2],
-        'M' => [5, 7, 7, 5, 5],
-        _ => [0; 5],
-    };
-    x % 20 < 15 && rows[y / 5] & (4 >> ((x % 20) / 5)) != 0
-}
-
 #[test]
-fn every_catalog_tick_mirrors_with_readable_letters() {
+fn every_scene_mirrors_except_its_signs() {
     let mut r = Renderer::new().unwrap();
     let mut p = Pet::new(1, Skin::Claude, Vec2::default());
     p.state = State::Activity;
-    for spec in &CATALOG {
+    for spec in visible() {
         let id = spec.id.index();
         p.activity = Some(spec.id);
         for n in 0..=(spec.duration * 12.).ceil() as usize {
@@ -72,54 +38,16 @@ fn every_catalog_tick_mirrors_with_readable_letters() {
             let right = r.frame(&p, false).pixels.clone();
             p.facing = -1.;
             let l = r.frame(&p, false);
-            let text = lettering(id, n);
-            let mut ink = 0;
             for (i, &v) in right.iter().enumerate() {
                 let x = i % l.width;
                 let y = i / l.width;
                 let other = l.pixels[y * l.width + l.width - 1 - x];
-                if let Some((x0, y0, w, word)) = text {
-                    if (x0..x0 + w).contains(&x) && (y0..y0 + 25).contains(&y) {
-                        assert_eq!(
-                            v,
-                            l.pixels[y * l.width + l.width - x0 - w + x - x0],
-                            "reading order {id}/{n}"
-                        );
-                        // Top left of the A is blank. The other words start in ink.
-                        let first = right[y0 * l.width + x0];
-                        assert_eq!(
-                            v == first,
-                            glyph(word, x - x0, y - y0) == glyph(word, 0, 0),
-                            "glyph {id}/{n}"
-                        );
-                        if other != v {
-                            assert_ne!(
-                                glyph(word, x - x0, y - y0),
-                                glyph(word, w - 1 - (x - x0), y - y0),
-                                "non-letter {id}/{n}"
-                            );
-                            ink += 1;
-                        }
-                        continue;
-                    }
-                }
                 if sign(id).is_some_and(|(x0, y0, w, h)| {
                     (x0..x0 + w).contains(&x) && (y0..y0 + h).contains(&y)
                 }) {
                     continue;
                 }
                 assert_eq!(v, other, "scene {id}/{n} at {x},{y}");
-            }
-            if text.is_some() {
-                assert_eq!(
-                    ink,
-                    match id {
-                        3 => 750,
-                        42 => 2200,
-                        _ => 1200,
-                    },
-                    "glyphs {id}/{n}"
-                );
             }
         }
     }
@@ -130,7 +58,7 @@ fn endpoints_match_neutral_rig() {
     let mut r = Renderer::new().unwrap();
     let mut p = Pet::new(1, Skin::Claude, Vec2::default());
     p.state = State::Activity;
-    for spec in &CATALOG {
+    for spec in visible() {
         for n in [0., (spec.duration * 12.).ceil()] {
             for facing in [-1., 1.] {
                 p.facing = facing;
@@ -138,19 +66,8 @@ fn endpoints_match_neutral_rig() {
                 p.state_time = p.time;
                 p.activity = Some(spec.id);
                 let frame = r.frame(&p, false).pixels.clone();
-                // A different track at its resting key. Only the pose clock resets,
-                // preserving global blink time, skin and satisfaction.
-                if drawn_by_rig(&p) {
-                    // A redrawn scene starts and ends as the standing pet
-                    // itself, without the light corners of the old scene hands.
-                    p.state = State::Idle;
-                } else {
-                    let other = CATALOG.iter().find(|other| {
-                        p.activity = Some(other.id);
-                        other.id != spec.id && !drawn_by_rig(&p)
-                    });
-                    p.activity = Some(other.expect("another old scene").id);
-                }
+                // A scene starts and ends as the standing pet itself.
+                p.state = State::Idle;
                 p.state_time = 0.;
                 assert!(
                     frame == r.frame(&p, false).pixels,
@@ -320,31 +237,6 @@ fn walking_stride_reflects_every_pixel() {
         }
     }
     assert!(p.pos.x - start >= 32.);
-}
-
-#[test]
-fn gift_lid_clears_lower_face() {
-    let mut r = Renderer::new().unwrap();
-    let mut p = Pet::new(1, Skin::Claude, Vec2::default());
-    p.state = State::Activity;
-    let scene = &CATALOG[4];
-    p.activity = Some(scene.id);
-    for facing in [-1., 1.] {
-        p.facing = facing;
-        let mut lid_seen = false;
-        for tick in 0..=(scene.duration * 12.).ceil() as usize {
-            p.time = tick as f64 / 12.;
-            p.state_time = p.time;
-            let c = r.frame(&p, false);
-            lid_seen |= c.pixels.contains(&0xFFED_A8B8);
-            // Between the eyes, six cells above the soles.
-            for y in 186..191 {
-                let strip = &c.pixels[y * c.width + 125..y * c.width + 155];
-                assert!(!strip.contains(&0xFFED_A8B8), "tick {tick} facing {facing}");
-            }
-        }
-        assert!(lid_seen, "lid colour changed; update this test");
-    }
 }
 
 #[test]

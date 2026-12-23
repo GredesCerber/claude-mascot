@@ -13,7 +13,7 @@ const ROLL: usize = 1;
 pub(super) const DUET: Duet = Duet {
     kind: SocialKind::Leapfrog,
     pose,
-    turn: |cue| match cue.jump.landed {
+    turn: |cue| match landed(cue) {
         Some(at) if cue.jump.mine => flop(cue.t - at, cue.way),
         _ => Turn::NONE,
     },
@@ -70,6 +70,12 @@ fn flown(cue: &Cue) -> f64 {
     ((cue.t - cue.jump.at - LOAD) / cue.jump.flight.max(0.1)).clamp(0.0, 1.0)
 }
 
+/// When it came down. The coordinator hears of it one step later.
+fn landed(cue: &Cue) -> Option<f64> {
+    let down = cue.jump.mine && flown(cue) > 0.5;
+    cue.jump.landed.or(down.then_some(cue.t))
+}
+
 /// The moment one is above the other, on the clock of the game.
 fn over(cue: &Cue) -> f64 {
     cue.jump.at + LOAD + cue.jump.over
@@ -117,7 +123,7 @@ fn blank(t: f64) -> Act {
 
 fn pose(cue: &Cue) -> Pose {
     if cue.jump.mine {
-        return match cue.jump.landed {
+        return match landed(cue) {
             Some(at) => landing(cue.t - at, cue.way),
             None => blank(cue.t).pose(),
         };

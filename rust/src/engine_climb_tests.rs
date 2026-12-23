@@ -145,7 +145,7 @@ fn a_finish_can_be_stopped_at_any_moment() {
                     "sit" => p.command(Command::Sit, &w),
                     "sleep" => p.command(Command::Sleep, &w),
                     "wander" => p.command(Command::Wander, &w),
-                    "scene" => p.command(Command::Activity(CATALOG[4].id), &w),
+                    "scene" => p.command(Command::Activity(CATALOG[76].id), &w),
                     "jump" => p.jump(),
                     "drag" | "throw" => {
                         p.drag_to(p.pos);

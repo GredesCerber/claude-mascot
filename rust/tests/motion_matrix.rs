@@ -1,5 +1,5 @@
 use claude_mascot::{
-    activities::CATALOG,
+    activities::{visible, CATALOG},
     engine::{Pet, Skin, State},
     render::Renderer,
     Vec2,
@@ -85,7 +85,7 @@ fn every_state_renders_at_min_default_and_max_scale() {
 #[test]
 fn every_catalog_scene_renders_its_first_middle_and_last_pose() {
     let mut render = Renderer::new().unwrap();
-    for spec in CATALOG {
+    for spec in visible() {
         for id in 1..=4 {
             let mut pet = Pet::new(id, Skin::Claude, Vec2::default());
             pet.state = State::Activity;

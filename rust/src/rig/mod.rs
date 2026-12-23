@@ -9,7 +9,6 @@
 //! Values stay fractional; only `draw` rounds.
 use crate::activities::ActivityId;
 use crate::engine::{corner_ease, ClimbFinish, Pet, State};
-use crate::social::SocialKind;
 use crate::Vec2;
 
 mod acts;
@@ -24,12 +23,14 @@ mod rest;
 mod run;
 mod scenes;
 #[cfg(test)]
+mod soak;
+#[cfg(test)]
 mod tests;
 mod variants;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
-pub(crate) use air::{righted, turn, Turn};
+pub(crate) use air::{turn, Turn};
 pub(crate) use draw::draw;
 pub(crate) use drop::{fallen, tucked};
 pub(crate) use rest::{asleep, breath};
@@ -303,10 +304,10 @@ impl Spring {
 struct Drawn {
     state: State,
     activity: Option<ActivityId>,
-    /// Drawn by the rig; the old drawing is only known roughly.
-    owned: bool,
     /// Carried by the pointer.
     held: bool,
+    /// Flies over a friend.
+    leaps: bool,
 }
 
 impl Drawn {
@@ -320,8 +321,8 @@ impl Drawn {
                 state => drawn_as(state),
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
-            owned: owns(p),
             held: p.dragging,
+            leaps: scenes::social::leaps(p),
         }
     }
 }
@@ -348,6 +349,9 @@ struct HandOff {
     hung: bool,
     /// Came down onto something in a game: no time to float. How long it takes.
     alight: Option<f64>,
+    /// Up in the air from far off its feet, out of a scene or a leap over a
+    /// friend that is none any more: this is no push-off.
+    adrift: bool,
 }
 
 /// The pair that is in the air anyway steps first.
@@ -369,7 +373,6 @@ struct Shown {
     clock: f64,
     x: f64,
     y: f64,
-    gaze: Vec2,
     /// How far the gait has gone, and how many of its cycles that is.
     distance: f64,
     cycles: f64,
@@ -377,8 +380,8 @@ struct Shown {
     rim: bool,
     /// The same, drawn by `finish`: at its end the pet is on top.
     finish: bool,
-    /// Turn of the whole picture meanwhile, clockwise.
-    turn: f64,
+    /// Turn of the whole picture meanwhile.
+    turn: air::Turned,
     /// Not quite awake yet.
     waking: bool,
     /// The laptop it was working on.
@@ -393,6 +396,8 @@ impl HandOff {
             run::TURN
         } else if let Some(time) = self.alight {
             time
+        } else if self.adrift {
+            0.16
         } else if self.settle {
             0.34
         } else {
@@ -456,7 +461,6 @@ impl Shown {
             clock: clock(p),
             x: p.pos.x,
             y: p.pos.y,
-            gaze: p.gaze,
             distance: p.walk_distance,
             cycles: match drawn_as(p.state) {
                 _ if creeping(p) => acts::cycles(p, p.rig.crept),
@@ -465,7 +469,7 @@ impl Shown {
             },
             rim: p.state == State::Ledge && p.corner_grip().is_some(),
             finish: finish::current(p).is_some(),
-            turn: finish::turn(p).map_or(0.0, |(angle, _)| angle * facing(p)),
+            turn: air::Turned::of(p),
         }
     }
 
@@ -559,49 +563,7 @@ fn creeping(p: &Pet) -> bool {
         }
 }
 
-/// Whether the rig draws this pet. Everything else keeps its old drawing.
-pub(crate) fn owns(p: &Pet) -> bool {
-    if p.dragging {
-        return true;
-    }
-    if scenes::social::plays(p) {
-        return true;
-    }
-    if let Some(social) = &p.social {
-        // The other pair scenes draw their gestures over any state.
-        if !matches!(
-            social.kind,
-            SocialKind::Tag | SocialKind::Leapfrog | SocialKind::Tower
-        ) {
-            return false;
-        }
-    }
-    match p.state {
-        State::Idle
-        | State::Walk
-        | State::Approach
-        | State::Run
-        | State::Chase
-        | State::Crouch
-        | State::Jump
-        | State::Fall
-        | State::Thrown
-        | State::Land
-        | State::Dizzy
-        | State::Climb
-        | State::Ledge
-        | State::Hold
-        | State::Sit
-        | State::Sleep => true,
-        State::Activity => scenes::of(p).is_some(),
-        state => calm::tells(state),
-    }
-}
-
 fn target(p: &Pet) -> Pose {
-    if !owns(p) {
-        return acts::outgoing(p);
-    }
     if creeping(p) {
         return acts::walk(p, p.rig.crept);
     }
@@ -781,9 +743,6 @@ fn blend(from: &HandOff, to: Pose, p: &Pet, u: f64) -> Pose {
 /// The free pose on screen: target, hand-off, inertia.
 pub(crate) fn pose(p: &Pet) -> Pose {
     let mut pose = target(p);
-    if !owns(p) {
-        return pose;
-    }
     let mut now = p.rig;
     // Only for a change since the last step: a pet that is scrubbed by hand
     // shows the target of any moment, and turned around its mirror image.
@@ -987,6 +946,9 @@ impl Pet {
         {
             self.rig.leaving = None;
         }
+        if let Some(before) = &before {
+            self.rig.roll = air::Roll::after(before, self);
+        }
         self.rig.roll = self.rig.roll.filter(|roll| !roll.over(self.time));
         if self
             .rig
@@ -1001,12 +963,7 @@ impl Pet {
                 from.lead = Some(leading_pair(&from.from, &to));
             }
         }
-        let mut shown = Shown::of(self);
-        if let Some(before) = before.filter(|_| shown.clock == 0.0 && !shown.drawn.owned) {
-            // A pair scene may replace this state before anybody sees it.
-            shown.pose = before.pose;
-        }
-        self.rig.last = Some(shown);
+        self.rig.last = Some(Shown::of(self));
         let mut play = self.rig.play;
         play.follow(self);
         self.rig.play = play;
@@ -1082,7 +1039,6 @@ impl Memory {
         self.rest = Some(rest::Rest::after(last, self.rest, next, held));
         self.phase = 0.0;
         self.lost = drop::lost(last, at, leaves).or(self.lost);
-        self.roll = air::Roll::new(last.turn, at).or(self.roll);
         // The springs go on underneath: leave their share out of the old pose.
         let from = last.pose.zip(inertia(next, held, self), |a, b| a - b);
         self.leaving = Some(HandOff {
@@ -1096,6 +1052,8 @@ impl Memory {
             brake: run::brakes(last.drawn.state, last.distance, next),
             settle: last.rim && !last.finish && next == State::Idle,
             hung: last.drawn.state == State::Sit,
+            adrift: airborne(next)
+                && (last.drawn.leaps || last.pose.x.hypot(last.pose.y.max(0.0)) > 12.0),
             alight: (next == State::Social && airborne(last.drawn.state))
                 .then(|| self.play.landing()),
         });

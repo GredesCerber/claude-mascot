@@ -228,27 +228,10 @@ impl Pet {
             }
             _ => self.reset_tumble(),
         }
-        // Physics rotates every step; the drawn pose only samples it when the
-        // shared 12 Hz pose clock advances, like every other sprite pose.
-        let tick = if self.time.is_finite() {
-            (self.time.max(0.0) * 12.0 + 1e-8).floor() as i64
-        } else {
-            0
-        };
-        if tick != self.visual_tilt_tick {
-            self.visual_tilt_tick = tick;
-            self.visual_tilt = self.tilt;
-        }
-    }
-
-    /// Rotation the renderer should draw: `tilt` held for one pose frame.
-    pub fn visual_tilt(&self) -> f64 {
-        self.visual_tilt
     }
 
     pub(super) fn reset_tumble(&mut self) {
         self.tilt = 0.0;
-        self.visual_tilt = 0.0;
         self.spin = 0.0;
         self.impact_bounces = 0;
         self.dizzy_next = false;
@@ -307,7 +290,6 @@ impl Pet {
         let play = self.play_tumble;
         self.play_tumble = false;
         self.tilt = 0.0;
-        self.visual_tilt = 0.0;
         if play {
             self.satisfaction = (self.satisfaction + 2.0).min(100.0);
             self.speak(SpeechEvent::PlayLaugh, 1.6);

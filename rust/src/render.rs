@@ -1,7 +1,6 @@
 //! CPU renderer. Pixels are premultiplied ARGB u32 (BGRA in little-endian memory).
 //! No native handles or behavior decisions live here.
-use crate::activities::ActivityGroup;
-use crate::engine::{corner_ease, BalancePace, Pet, State};
+use crate::engine::{Pet, State};
 use crate::social::{SocialKind, SocialRole};
 use fontdue::{Font, FontSettings};
 use std::{collections::BTreeMap, path::Path};
@@ -12,41 +11,7 @@ pub const FEET_X: f64 = 140.0;
 pub const FEET_Y: f64 = 216.0;
 /// Body rotation pivot height above the feet (center of the contact box).
 pub(crate) const BODY_PIVOT_Y: f64 = 27.5;
-/// Rotations snap to 15 degree steps so nearest-neighbor pixels stay crisp.
-const ROTATION_STEP: f64 = std::f64::consts::PI / 12.0;
-
-/// Quantized on-screen body rotation for a pet. Speech never rotates.
-pub(crate) fn body_angle(p: &Pet) -> f64 {
-    // `visual_tilt` is the physical tilt sampled on the 12 Hz pose clock, so
-    // the sprite holds each rotated pose like every other pixel pose.
-    if p.state == State::Activity && !p.dragging && p.activity.is_some() {
-        return 0.0;
-    }
-    let held = p.visual_tilt();
-    if p.dragging || p.state == State::Hold || !held.is_finite() {
-        return 0.0;
-    }
-    let mut angle = held;
-    if p.state == State::Dizzy {
-        // A small rocking wobble on the shared pose clock fades out as the
-        // dizzy spell ends.
-        let t = pose_time(p.state_time);
-        let duration = p.state_duration.max(0.1);
-        let fade = ((duration - t) / duration).clamp(0.0, 1.0);
-        angle += (t * 7.0).sin() * 0.3 * fade;
-    }
-    let steps = (angle / ROTATION_STEP).round();
-    if !steps.is_finite() || steps == 0.0 {
-        0.0
-    } else {
-        steps * ROTATION_STEP
-    }
-}
-
-pub(crate) const WALK_SETTLE_TIME: f64 = 0.16;
-
-/// Sprite gestures share one stepped clock; world-space physics stays at 240 Hz.
-/// Planted legs compensate root translation between held gesture poses.
+/// Small effects share one stepped clock; the pet itself moves continuously.
 pub(crate) fn pose_time(time: f64) -> f64 {
     if time.is_finite() {
         (time.max(0.0) * 12.0 + 1e-8).floor() / 12.0
@@ -55,37 +20,8 @@ pub(crate) fn pose_time(time: f64) -> f64 {
     }
 }
 
-/// One logical pixel in physical pixels at 100% scale. Every animated offset
-/// moves by whole logical pixels so poses, props and effects share one grid.
-pub(crate) const UNIT: f64 = 5.0;
-
-/// Alternating pose held for 1 / `hz` seconds; a full cycle spans two poses.
-/// Step rates divide the 12 Hz pose clock (12, 6, 4, 3, 2, 1).
-pub(crate) fn alt(t: f64, hz: f64) -> bool {
-    (t * hz + 1e-8).floor() as i64 % 2 == 0
-}
-
-/// Stepped triangle wave over 0, +1, 0, -1 logical pixels, `hz` steps per second.
-pub(crate) fn step_wave(t: f64, hz: f64) -> f64 {
-    [0.0, 1.0, 0.0, -1.0][((t * hz + 1e-8).floor() as i64).rem_euclid(4) as usize]
-}
-
-/// Effort beat shared by the lifting pose and the barbell prop: 2 beats per
-/// second, raised for two of the six pose frames in each beat.
-pub(crate) fn strength_raised(t: f64) -> bool {
-    matches!(((t * 12.0 + 1e-8).floor() as i64).rem_euclid(6), 2 | 3)
-}
-
-/// Whole-logical-pixel block drawn relative to the feet anchor (no mirroring).
-fn block(c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, color: u32) {
-    c.rect(
-        FEET_X + x * UNIT,
-        FEET_Y + y * UNIT,
-        w * UNIT,
-        h * UNIT,
-        color,
-    );
-}
+/// Size of the blocks that effects are made of, in pixels at 100% scale.
+const UNIT: f64 = 5.0;
 
 fn speech_visible(pet: &Pet) -> bool {
     pet.social.is_none_or(|activity| {
@@ -181,28 +117,6 @@ impl Canvas {
             }
         }
     }
-    pub fn line(&mut self, mut x: i32, mut y: i32, x1: i32, y1: i32, color: u32) {
-        let dx = (x1 - x).abs();
-        let sx = if x < x1 { 1 } else { -1 };
-        let dy = -(y1 - y).abs();
-        let sy = if y < y1 { 1 } else { -1 };
-        let mut e = dx + dy;
-        loop {
-            self.pixel(x, y, color);
-            if x == x1 && y == y1 {
-                break;
-            }
-            let e2 = 2 * e;
-            if e2 >= dy {
-                e += dy;
-                x += sx;
-            }
-            if e2 <= dx {
-                e += dx;
-                y += sy;
-            }
-        }
-    }
     pub fn scaled(&self, scale: f64) -> Self {
         let w = (self.width as f64 * scale).round() as usize;
         let h = (self.height as f64 * scale).round() as usize;
@@ -239,9 +153,6 @@ impl Canvas {
 
 pub struct Renderer {
     pub canvas: Canvas,
-    /// Draw every state the old way; for before/after comparisons only.
-    #[doc(hidden)]
-    pub old_drawing: bool,
     /// The caller shows frames in a window at `pos - feet * scale` rounded to
     /// whole pixels, as the application does. Planted feet then make up for
     /// the rounding. Off for plain pictures, which must mirror exactly.
@@ -266,7 +177,6 @@ impl Renderer {
         });
         Ok(Self {
             canvas: Canvas::new(WIDTH, HEIGHT),
-            old_drawing: false,
             in_window: false,
             scaled_canvas: Canvas::new(WIDTH, HEIGHT),
             body: Canvas::new(WIDTH, HEIGHT),
@@ -277,7 +187,6 @@ impl Renderer {
     pub fn frame(&mut self, pet: &Pet, show_bubbles: bool) -> &Canvas {
         self.canvas.clear();
         let animation_time = pose_time(pet.time);
-        let old = self.old_drawing || !crate::rig::owns(pet);
         let snap = if self.in_window && pet.pos.x.is_finite() && pet.pos.y.is_finite() {
             let scale = pet.display_scale.clamp(0.5, 3.0);
             let lost = |v: f64| (v - v.round()) / scale;
@@ -288,80 +197,25 @@ impl Renderer {
         } else {
             crate::Vec2::default()
         };
-        let draw_body = |c: &mut Canvas| {
-            if old {
-                draw_claude_old(c, pet);
-            } else {
-                crate::rig::draw(c, pet, snap);
-            }
-        };
         draw_motion_trails(&mut self.canvas, pet);
-        // The rig draws the props of its own scenes.
-        if old && pet.state == State::Activity && !pet.dragging {
-            if let Some(activity) = pet.activity {
-                crate::activities::draw_activity(
-                    &mut self.canvas,
-                    activity,
-                    pose_time(pet.state_time),
-                    pet.facing,
-                    pet.gaze,
-                );
-            }
+        // An interrupted scene does not lose its prop in one frame.
+        self.body.clear();
+        if let Some(size) = crate::rig::tucked(pet, &mut self.body) {
+            blit_shrunk(&self.body, &mut self.canvas, size);
         }
-        if !self.old_drawing {
-            // An interrupted scene does not lose its prop in one frame.
-            self.body.clear();
-            if let Some(size) = crate::rig::tucked(pet, &mut self.body) {
-                blit_shrunk(&self.body, &mut self.canvas, size);
-            }
-        }
-        if !old {
-            crate::rig::props(pet, &mut self.canvas, false);
-        }
-        // Activities contribute only their props. Claude's recognizable body,
-        // palette, eyes, and proportions always come from this renderer.
-        let turn = if old {
-            let turn = crate::rig::Turn {
-                angle: body_angle(pet),
-                ..crate::rig::Turn::NONE
-            };
-            if self.old_drawing {
-                turn
-            } else {
-                crate::rig::righted(pet, turn)
-            }
-        } else {
-            crate::rig::turn(pet)
-        };
+        crate::rig::props(pet, &mut self.canvas, false);
+        let turn = crate::rig::turn(pet);
         if turn == crate::rig::Turn::NONE {
-            draw_body(&mut self.canvas);
+            crate::rig::draw(&mut self.canvas, pet, snap);
         } else {
-            // The same canonical sprite is drawn once, then rotated with
+            // The same sprite is drawn once, then rotated with
             // nearest-neighbor sampling. Speech stays upright.
             self.body.clear();
-            draw_body(&mut self.body);
-            blit_rotated(&self.body, &mut self.canvas, turn, old);
+            crate::rig::draw(&mut self.body, pet, snap);
+            blit_rotated(&self.body, &mut self.canvas, turn);
         }
-        if old && pet.state == State::Activity && !pet.dragging {
-            if let Some(activity) = pet.activity {
-                crate::pack_actions::draw_foreground(
-                    &mut self.canvas,
-                    activity.index(),
-                    pose_time(pet.state_time),
-                    pet.facing,
-                    activity.duration(),
-                );
-            }
-        }
-        if !self.old_drawing {
-            crate::rig::fallen(&mut self.canvas, pet);
-        }
-        if !old {
-            crate::rig::props(pet, &mut self.canvas, true);
-        }
-        if old && pet.state == State::Dizzy && !pet.dragging {
-            dizzy_stars(&mut self.canvas, pose_time(pet.state_time));
-        }
+        crate::rig::fallen(&mut self.canvas, pet);
+        crate::rig::props(pet, &mut self.canvas, true);
         if pet.hearts > 0.0 {
             for n in 0..3 {
                 let t = (animation_time * 0.8 + n as f64 * 0.3).fract();
@@ -379,12 +233,7 @@ impl Renderer {
         if pet.state == State::Sleep && !pet.dragging {
             // Suppress the first exhale during the entry pose, without
             // retiming the established sleeping cycle afterwards.
-            let t = if old {
-                let t = pose_time(pet.state_time);
-                Some(t)
-            } else {
-                crate::rig::asleep(pet).map(pose_time)
-            };
+            let t = crate::rig::asleep(pet).map(pose_time);
             let phase = t.map_or(0.0, |t| (t / crate::rig::breath(pet)).fract());
             if t.is_some() && (0.06..0.94).contains(&phase) {
                 let label = if phase < 0.3 {
@@ -568,9 +417,8 @@ fn draw_bubble(
 /// rotated pixel stays on the feet line, so a rolled body never sinks into the
 /// floor or leaves the window bottom.
 /// `press` flattens the picture towards its lowest pixel. A pet that is `free`
-/// is in the air and nothing is lifted. `boxed` measures the box
-/// around the body instead of its outline, as the old drawing does.
-fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: bool) {
+/// is in the air and nothing is lifted.
+fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn) {
     let crate::rig::Turn {
         angle,
         press,
@@ -595,13 +443,6 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
     }
     if x0 > x1 || y0 > y1 {
         return;
-    }
-    if boxed {
-        let (right, bottom) = (x1 as f64 + 1.0, y1 as f64 + 1.0);
-        outline = [x0 as f64, right]
-            .iter()
-            .flat_map(|&x| [(x, y0 as f64), (x, bottom)])
-            .collect();
     }
     let (sin, cos) = angle.sin_cos();
     let pivot = middle.map_or((FEET_X, FEET_Y - BODY_PIVOT_Y), |at| {
@@ -631,14 +472,16 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
     let by0 = (target.1 + min_y).floor().max(0.0) as usize;
     let bx1 = ((target.0 + max_x).ceil().max(0.0) as usize).min(dst.width);
     let by1 = ((target.1 + max_y).ceil().max(0.0) as usize).min(dst.height);
+    let (columns, rows) = (x0 as f64..(x1 + 1) as f64, y0 as f64..(y1 + 1) as f64);
     for dy in by0..by1 {
+        let ry = (dy as f64 + 0.5 - target.1) / press;
+        let (across, down) = (ry * sin, ry * cos);
         for dx in bx0..bx1 {
             // Inverse-map the destination pixel center into the source sprite.
             let rx = (dx as f64 + 0.5 - target.0) / wide;
-            let ry = (dy as f64 + 0.5 - target.1) / press;
-            let sx = (rx * cos + ry * sin + pivot.0).floor();
-            let sy = (-rx * sin + ry * cos + pivot.1).floor();
-            if sx < x0 as f64 || sy < y0 as f64 || sx > x1 as f64 || sy > y1 as f64 {
+            let sx = rx * cos + across + pivot.0;
+            let sy = -rx * sin + down + pivot.1;
+            if !columns.contains(&sx) || !rows.contains(&sy) {
                 continue;
             }
             let pixel = src.pixels[sy as usize * w + sx as usize];
@@ -653,34 +496,27 @@ fn blit_rotated(src: &Canvas, dst: &mut Canvas, turn: crate::rig::Turn, boxed: b
 fn blit_shrunk(src: &Canvas, dst: &mut Canvas, size: f64) {
     let size = size.clamp(0.05, 1.0);
     let (cx, cy) = (FEET_X, FEET_Y - 30.0);
-    let from = |v: f64, c: f64| (c + (v + 0.5 - c) / size).floor();
+    let from = |v: usize, c: f64, end: usize| {
+        let at = (c + (v as f64 + 0.5 - c) / size).floor();
+        (0.0..end as f64).contains(&at).then_some(at as usize)
+    };
+    let columns = (0..dst.width).filter_map(|x| Some((x, from(x, cx, src.width)?)));
+    let columns: Vec<_> = columns.collect();
     for y in 0..dst.height {
-        let sy = from(y as f64, cy);
-        if sy < 0.0 || sy >= src.height as f64 {
+        let Some(sy) = from(y, cy, src.height) else {
+            continue;
+        };
+        // Most of the canvas is empty.
+        let row = &src.pixels[sy * src.width..][..src.width];
+        if row.iter().all(|pixel| pixel >> 24 == 0) {
             continue;
         }
-        let row = sy as usize * src.width;
-        for x in 0..dst.width {
-            let sx = from(x as f64, cx);
-            if sx < 0.0 || sx >= src.width as f64 {
-                continue;
-            }
-            let pixel = src.pixels[row + sx as usize];
+        for &(x, sx) in &columns {
+            let pixel = row[sx];
             if pixel >> 24 != 0 {
                 dst.over_premultiplied(x, y, pixel);
             }
         }
-    }
-}
-
-/// Three small stars circle above the head during a dizzy spell. Their
-/// positions step with the shared 12 Hz pose clock.
-fn dizzy_stars(c: &mut Canvas, t: f64) {
-    for n in 0..3 {
-        let a = (t * 4.0).floor() * 0.5 + n as f64 * std::f64::consts::TAU / 3.0;
-        let x = ((FEET_X + a.cos() * 25.0) / UNIT).round() * UNIT;
-        let y = ((FEET_Y - 66.0 + a.sin() * 5.0) / UNIT).round() * UNIT;
-        c.rect(x - 2.5, y - 2.5, UNIT, UNIT, 0xFFF2D46B);
     }
 }
 
@@ -734,1673 +570,10 @@ pub(crate) fn blinks(id: u64, tick: u64) -> bool {
     matches!((tick % 264 + offset) % 264, 59 | 94 | 98 | 161 | 203 | 247)
 }
 
-#[derive(Clone, Copy)]
-struct BalanceSilhouette {
-    direction: f64,
-    lean: f64,
-    lift: f64,
-    crouch: f64,
-    paw_reach: f64,
-    raised: f64,
-    low: f64,
-}
-
-impl BalanceSilhouette {
-    fn at(direction: f64, beat: u8, pace: BalancePace) -> Self {
-        let i = beat as usize;
-        // Body, free feet and paws each settle on a different beat. Small
-        // shifts need only a palm; bigger ones read as a step or a low brace.
-        let (lean, lift, crouch, paw_reach, raised, low) = match pace {
-            BalancePace::Slow => (
-                [1., 1., 0., 0.][i],
-                0.,
-                0.,
-                [0., 1., 1., 0.][i],
-                [2., 1., 2., 2.][i],
-                3.,
-            ),
-            BalancePace::Medium => (
-                [1., 1., 2., 2., 1., 0.][i],
-                [0., 1., 2., 2., 1., 0.][i],
-                0.,
-                [1., 1., 2., 2., 1., 0.][i],
-                [2., 1., 0., 0., 1., 2.][i],
-                [3., 3., 4., 4., 3., 3.][i],
-            ),
-            BalancePace::Fast => (
-                [2., 2., 3., 3., 2., 1., 0.][i],
-                [0., 1., 2., 2., 1., 0., 0.][i],
-                // One compression at impact. Don't dip again as the free
-                // feet come down; the paws and lean finish the recovery.
-                [1., 1., 0., 0., 0., 0., 0.][i],
-                [1., 2., 3., 3., 2., 1., 0.][i],
-                [1., 0., -1., -1., 0., 1., 2.][i],
-                [2., 1., 1., 2., 3., 3., 3.][i],
-            ),
-        };
-        Self {
-            direction,
-            lean,
-            lift,
-            crouch,
-            paw_reach,
-            raised,
-            low,
-        }
-    }
-}
-
-fn draw_gait_leg(
-    px: &mut impl FnMut(f64, f64, f64, f64, u32),
-    hip: f64,
-    foot: f64,
-    hip_y: f64,
-    sole: f64,
-    color: u32,
-) {
-    // Four shallow connected steps keep the figure reading as weight on a
-    // limb, rather than a detached foot or a long horizontal pixel rail.
-    let mut previous = hip;
-    for j in 0..4 {
-        let t = (j + 1) as f64 / 4.0;
-        let x = hip + (foot - hip) * t;
-        let y = hip_y + (sole - hip_y) * (t - 0.25);
-        let h = (sole - hip_y) * 0.25;
-        let (left, right) = match j {
-            3 => (x, x),
-            2 => (foot.min(previous), foot.max(previous)),
-            _ => (x.min(previous), x.max(previous)),
-        };
-        px(left, y, right - left + 1.0, h, color);
-        previous = x;
-    }
-}
-
-const GAIT_TOES: [f64; 4] = [-5., -3., 2., 4.];
-const RUN_QUARTERS: [f64; 4] = [13., 12.5, 16., 14.];
-
-fn run_phase(distance: f64, quarter: f64) -> (usize, f64) {
-    let length = 2.0 * quarter;
-    let cycle = (distance / length).floor() as usize;
-    (cycle % 2, distance.rem_euclid(length) / length)
-}
-
-fn run_foot(i: usize, cell: f64, quarter: f64, swing: usize, progress: f64) -> (f64, f64) {
-    let smooth = progress * progress * (3.0 - 2.0 * progress);
-    let (travel, lift) = if i / 2 == swing {
-        (
-            (2.0 * smooth - 1.0) * quarter,
-            (std::f64::consts::PI * progress).sin() * 3.1,
-        )
-    } else {
-        ((1.0 - 2.0 * progress) * quarter, 0.0)
-    };
-    let clearance = ((2.0 * quarter + 2.5 - 4.0 * cell) / (2.0 * cell)).max(0.0);
-    let spread = if i < 2 { -clearance } else { clearance };
-    (GAIT_TOES[i] + spread + travel / cell, -lift)
-}
-
-/// Visible toes of a running pet in sprite pixels from rest, height upwards.
-pub(crate) fn run_feet(p: &Pet) -> [(f64, f64); 4] {
-    let cell = UNIT * p.display_scale.clamp(0.5, 3.0);
-    let quarter = RUN_QUARTERS[p.motion_profile()];
-    let (swing, progress) = run_phase(p.walk_distance, quarter);
-    std::array::from_fn(|i| {
-        let (x, y) = run_foot(i, cell, quarter, swing, progress);
-        ((x - GAIT_TOES[i]) * UNIT, -y * UNIT)
-    })
-}
-
-/// Whether the pet is drawn by the new rig, not by the 0.17.1 code.
-#[doc(hidden)]
-pub fn drawn_by_rig(pet: &Pet) -> bool {
-    crate::rig::owns(pet)
-}
-
-fn ambient_breath(p: &Pet, tick: u64, state_time: f64, resting: bool) -> (u64, bool) {
-    // Fixed traits vary cadence and phase without changing the RNG or physics.
-    let profile = p.motion_profile();
-    let period = if p.state == State::Sleep {
-        [55, 45, 67, 51][profile]
-    } else {
-        [40, 29, 51, 34][profile]
-    };
-    let cycle = (tick % period + p.id.wrapping_sub(1) % 120 * 17) % period;
-    let inhale = if p.catching_breath() {
-        (2.0 / 12.0..6.0 / 12.0).contains(&state_time)
-    } else {
-        resting && cycle < period / 3
-    };
-    (cycle, inhale)
-}
-
-fn seat_tuck(state_time: f64) -> f64 {
-    (2.0 - (state_time * 12.0).floor()).max(0.0)
-}
-
-/// The body as `frame` picks it, without trails, props and speech.
+/// The body as `frame` draws it, without trails, props and speech.
 #[cfg(test)]
 fn draw_claude(c: &mut Canvas, p: &Pet) {
-    if crate::rig::owns(p) {
-        crate::rig::draw(c, p, crate::Vec2::default());
-    } else {
-        draw_claude_old(c, p);
-    }
-}
-
-/// The 0.17.1 drawing. States move from here to `rig` batch by batch.
-fn draw_claude_old(c: &mut Canvas, p: &Pet) {
-    let animation_time = pose_time(p.time);
-    let state_time = pose_time(p.state_time);
-    let tick = (animation_time * 12.0).round() as u64;
-    let offset = p.id.wrapping_sub(1) % 120 * 17;
-    let resting = matches!(p.state, State::Idle | State::Sit | State::Sleep)
-        && !p.dragging
-        && p.social.is_none()
-        && state_time >= 0.5;
-    let profile = p.motion_profile();
-    let (cycle, inhale) = ambient_breath(p, tick, state_time, resting);
-    let free_look = p.attention_target.is_none() && p.gaze.x.abs() < 0.08 && p.gaze.y.abs() < 0.08;
-    let balance = p
-        .balance_pose()
-        .map(|(direction, beat, pace)| BalanceSilhouette::at(direction, beat, pace));
-    let balance_lean = balance.map(|pose| pose.direction * pose.lean);
-    let glance = if let Some(lean) = balance_lean {
-        lean
-    } else if resting && p.state != State::Sleep && free_look {
-        let span = [111, 85, 144, 67][profile];
-        let beat = (tick % span + offset) % span;
-        if (10..10 + [7, 4, 12, 8][profile]).contains(&beat) {
-            1.0
-        } else if (span / 2..span / 2 + [4, 6, 7, 10][profile]).contains(&beat) {
-            -1.0
-        } else {
-            0.0
-        }
-    } else {
-        0.0
-    };
-    let palette = crate::palette::Palette::from_rgb(p.body_color);
-    let grip = p.corner_grip();
-    let sitting = (matches!(p.state, State::Sit | State::Sleep)
-        || (p.state == State::Ledge && grip.is_none()))
-        || (!p.dragging
-            && p.state == State::Social
-            && p.social
-                .is_some_and(|s| s.kind == SocialKind::Leapfrog && s.role == SocialRole::Partner));
-    let moving = matches!(
-        p.state,
-        State::Walk | State::Run | State::Chase | State::Approach
-    );
-    let crouching = p.state == State::Crouch && !p.dragging;
-    let air = matches!(p.state, State::Fall | State::Jump | State::Thrown);
-    let running = matches!(p.state, State::Run | State::Chase) && !p.dragging;
-    let walking = matches!(p.state, State::Walk | State::Approach) && !p.dragging;
-    // Sample ballistic velocity at the beginning of the pose. Keep the apex
-    // readable for at least one tick even on a 240 Hz physics loop.
-    let vy = p.vel.y - crate::engine::GRAVITY * (p.state_time - state_time);
-    let rising = p.state == State::Jump && vy < -95.0;
-    let descending = matches!(p.state, State::Jump | State::Fall) && vy > 95.0;
-    let landing_brace =
-        p.state == State::Land && !p.dragging && state_time < 0.25 && p.squash >= 0.375;
-
-    // A slow walk has longer contacts. Running covers more ground per
-    // step, so we never strobe between the same two poses at 150 px/s.
-    let quarter = if running {
-        RUN_QUARTERS[profile]
-    } else {
-        [8., 6., 10., 7.][profile]
-    };
-    // A moved perch takes over the entire balance silhouette; an idle
-    // walk settle must not add its old gait lean on top of the new reaction.
-    let settle = if p.state == State::Idle && !p.dragging && balance.is_none() {
-        p.walk_idle_distance
-            .filter(|_| p.state_time < WALK_SETTLE_TIME)
-    } else {
-        None
-    };
-    let walk = if walking {
-        Some((p.walk_distance, 1.0))
-    } else {
-        settle.map(|distance| (distance, 1.0 - p.state_time / WALK_SETTLE_TIME))
-    };
-    let walk_step = walk.map(|(distance, blend)| {
-        let cycle = (distance / (2.0 * quarter)).floor() as usize;
-        let within = distance.rem_euclid(2.0 * quarter);
-        (cycle % 2, within, blend)
-    });
-    let stride = ((p.sampled_walk_distance / quarter + 1e-8).floor() as u64) % 4;
-    let passing = stride % 2 == 1;
-    let phase = (stride / 2) as usize;
-    let walk_load = walk_step.map_or(0., |(swing, _, blend)| {
-        if swing == 0 {
-            0.5 * blend
-        } else {
-            -0.5 * blend
-        }
-    });
-    let push_off = running && passing;
-    let run_step = running.then(|| run_phase(p.walk_distance, quarter));
-    let climbing = p.state == State::Climb && !p.dragging;
-    // Six deliberate holds per second: reach, grip, pull on each side.
-    // Positions remain tied to the real window; the pose never moves it.
-    let climb_phase = (state_time * 6.0).floor() as usize % 6;
-    let pull = climb_phase % 3 == 2;
-    let brace = descending && vy >= 450.0;
-    let launch = rising && vy < -450.0;
-    let edge_climbing = climbing && !p.climb_front;
-    let (gap, rim_x, open) = grip.unwrap_or((0., 0., 0.));
-    let rim_x = rim_x / UNIT;
-    let reach = corner_ease((79. - gap) / 25.);
-    let load = corner_ease((73. - gap) / 15.) * corner_ease(gap / 31.);
-    let profile_shape = if grip.is_some() {
-        1. - open
-    } else {
-        f64::from(edge_climbing)
-    };
-    let social = if !p.dragging { p.social.as_ref() } else { None };
-    // The first pet raises a palm; the other answers two ticks later.
-    // Spacing may turn a walker around, so remember the original side.
-    let sign_off = p.sign_off.filter(|cue| {
-        !p.dragging
-            && social.is_none()
-            && matches!(p.state, State::Idle | State::Walk)
-            && (0.0..crate::social::SIGN_OFF_DURATION).contains(&(p.time - cue.started))
-    });
-    let nod = sign_off.is_some_and(|cue| {
-        cue.role == SocialRole::Partner && pose_time(p.time - cue.started) >= 2.0 / 12.0
-    });
-    let social_kind = social.map(|activity| activity.kind);
-    // Local state clocks may restart independently while a pair remains active.
-    let pair_time = social.map_or(state_time, |s| pose_time(s.elapsed));
-    let partner = social.is_some_and(|s| s.role == SocialRole::Partner);
-    let performing =
-        |kind| social_kind == Some(kind) && pair_time < crate::social::duration(kind) - 0.15;
-    let social_greeting = social_kind == Some(SocialKind::Greeting);
-    let greeting_time = social.map_or(state_time, |s| {
-        let delay = if s.role == SocialRole::Partner {
-            crate::social::REPLY_DELAY
-        } else {
-            0.0
-        };
-        pose_time(s.elapsed) - delay
-    });
-    let watching_jump = social.is_some_and(|s| {
-        s.kind == SocialKind::Leapfrog && s.role == SocialRole::Partner && p.state == State::Social
-    });
-    let social_high_five = social_kind == Some(SocialKind::HighFive);
-    let social_dance = performing(SocialKind::DanceTogether);
-    let social_comfort = performing(SocialKind::Comfort);
-    let social_rough = social_kind == Some(SocialKind::RoughPlay);
-    let dizzy = p.state == State::Dizzy && !p.dragging;
-    let social_watching_laptop = social_kind == Some(SocialKind::ShareLaptop)
-        && social.is_some_and(|activity| activity.role == SocialRole::Partner);
-    let shared_laptop_owner = social_kind == Some(SocialKind::ShareLaptop)
-        && social.is_some_and(|activity| activity.role == SocialRole::Initiator);
-    let scene_scale = if p.display_scale.is_finite() {
-        p.display_scale.clamp(0.75, 3.0)
-    } else {
-        1.0
-    };
-    let peer_dx = social.map_or(0.0, |activity| activity.partner_offset.x / scene_scale);
-    let activity = if p.state == State::Activity && !p.dragging {
-        p.activity.map(|id| id.spec())
-    } else {
-        None
-    };
-    let authored = activity
-        .and_then(|spec| crate::pack_actions::frame(spec.id.index(), state_time, spec.duration));
-    let replacement_props = authored.is_some_and(|frame| frame.replace_props);
-    let showcase_pose = activity
-        .and_then(|spec| crate::showcase::pose(spec.id.index(), state_time))
-        .or_else(|| authored.map(|frame| frame.body));
-    let activity_group = activity.map(|spec| spec.group);
-    let activity_slug = activity.map_or("", |spec| spec.slug);
-    let activity_food = activity_group == Some(ActivityGroup::Food);
-    let activity_strength = activity_group == Some(ActivityGroup::Strength);
-    let activity_nature = activity_group == Some(ActivityGroup::Nature);
-    let activity_reflection = activity_group == Some(ActivityGroup::Reflection);
-    let activity_celebration = activity_group == Some(ActivityGroup::Celebration);
-    let activity_coding = activity_group == Some(ActivityGroup::Coding);
-    let activity_laptop = matches!(
-        activity_slug,
-        "angry-at-laptop" | "writing-software-code" | "developer-pair-programming-scene"
-    ) && !replacement_props;
-    let expression = activity.and_then(|spec| {
-        crate::pack_actions::expression(spec.id.index(), state_time, spec.duration)
-    });
-    let activity_angry = matches!(expression, Some(crate::pack_actions::Expression::Angry));
-    let activity_sad = matches!(expression, Some(crate::pack_actions::Expression::Sad));
-    let activity_lightning = activity_slug == "angry-powerful-lightning" && !replacement_props;
-    let activity_wizard = activity_slug == "artboard-2cla3" && !replacement_props;
-    let activity_document = activity_slug == "reading-data-document" && !replacement_props;
-    let activity_malware = activity_slug == "malware-detection-window" && !replacement_props;
-    let activity_ninja = activity_slug == "stealth-ninja-security" && !replacement_props;
-    // Opposite hands answer across the same downbeat.
-    let (solo_clock, solo_duration) = (state_time, p.state_duration);
-    let dance_clock = if social_dance { pair_time } else { solo_clock };
-    let dance_beat =
-        ((dance_clock * 4.0).floor() as usize + 2 * usize::from(social_dance && partner)) % 4;
-    let solo_dance = p.state == State::Dance && !p.dragging;
-    let dancing = solo_dance || social_dance;
-    // The paired scene has its own shared beat and sign-off. A solo dance
-    // instead gathers and settles its weight around the existing dance clock.
-    let solo_remaining = if solo_duration > 0.0 {
-        (solo_duration - solo_clock).max(0.0)
-    } else {
-        f64::INFINITY
-    };
-    let solo_strength = if solo_dance {
-        corner_ease((solo_clock - 1.0 / 12.0) / (3.0 / 12.0))
-            * corner_ease((solo_remaining - 1.0 / 12.0) / (3.0 / 12.0))
-    } else {
-        1.0
-    };
-    let dance_load =
-        |t| corner_ease(t / (2.0 / 12.0)) * (1.0 - corner_ease((t - 2.0 / 12.0) / (2.0 / 12.0)));
-    let solo_load = if solo_dance {
-        0.6 * (dance_load(solo_clock) + dance_load(solo_remaining))
-    } else {
-        0.0
-    };
-    let wave_left = p.state_duration - state_time;
-    let manual_wave = p.state == State::Wave
-        && !p.dragging
-        && (p.state_duration <= 0.0 || wave_left > 1.0 / 12.0);
-    let waving = manual_wave || (social_greeting && (0.0..1.35).contains(&greeting_time));
-    let typing = p.state == State::Laptop && !p.dragging;
-    let typing_pose = typing || activity_coding;
-    let laptop_front = typing || activity_laptop;
-    let stretching = p.state == State::Stretch && !p.dragging;
-    let ease = |t: f64| {
-        let t = t.clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let stretch_prep = if stretching && p.wake_stretch {
-        1.0 - ease(state_time / 0.25)
-    } else {
-        0.0
-    };
-    let stretch_amount = if stretching {
-        let left = p.state_duration - state_time - 1.0 / 12.0;
-        let settle = if p.state_duration > 0.0 {
-            ease(left / 0.25)
-        } else {
-            1.0
-        };
-        let reach = ease(state_time / if p.wake_stretch { 0.42 } else { 0.25 });
-        reach.min(settle)
-    } else {
-        0.0
-    };
-    let looking = p.state == State::LookAround && !p.dragging;
-    let laptop_phase = if activity_laptop {
-        let duration = activity.map_or(3.8, |spec| spec.duration).max(0.1);
-        (state_time / duration * 10.0).clamp(0.0, 10.0)
-    } else {
-        pair_time.clamp(0.0, 10.0)
-    };
-    let sharing_laptop = shared_laptop_owner || social_watching_laptop;
-    // The solo command has a timed exit rather than a social handoff.
-    // Leave its last held pose upright, with no prop to pop off at Idle.
-    let solo_finish = (typing && social.is_none() && p.state_duration > 0.0)
-        .then(|| SoloLaptopFinish::at(p.state_duration - state_time));
-    let laptop_ease = |a, b| corner_ease((laptop_phase - a) / (b - a));
-    let (shared_seat, shared_reach) = if shared_laptop_owner {
-        (
-            laptop_ease(0.0, 0.6) * (1.0 - laptop_ease(9.1, 9.75)),
-            laptop_ease(0.45, 1.2) * (1.0 - laptop_ease(8.85, 9.60)),
-        )
-    } else if social_watching_laptop {
-        (
-            laptop_ease(0.23, 0.92) * (1.0 - laptop_ease(8.95, 9.64)),
-            laptop_ease(1.13, 1.83) * (1.0 - laptop_ease(8.6, 9.28)),
-        )
-    } else {
-        (0.0, 0.0)
-    };
-    let angry = p.satisfaction < 30.0 || activity_angry;
-    let bob = if let Some(pose) = showcase_pose {
-        pose.bob
-    } else if nod || p.returning_nod() {
-        1.0
-    } else if grip.is_some() {
-        // Loading the wrist raises the shoulder; the knees lift around it.
-        -(if pull && climbing { 1. - reach } else { 0. }) - 1.35 * load
-    } else if social_high_five {
-        let delay = if partner { 2.0 / 12.0 } else { 0.0 };
-        let weight = |a, b, c| {
-            corner_ease((pair_time - a) / (b - a)) * (1.0 - corner_ease((pair_time - b) / (c - b)))
-        };
-        // Briefly gather weight on the planted feet, then yield on impact.
-        0.75 * weight(delay, delay + 2.0 / 12.0, delay + 4.0 / 12.0)
-            + 0.90 * weight(9.0 / 12.0, 10.0 / 12.0, 14.0 / 12.0)
-    } else if let Some(pose) = balance {
-        pose.crouch
-    } else if climbing {
-        if pull {
-            -1.0
-        } else {
-            0.0
-        }
-    } else if dancing {
-        -f64::from(alt(dance_clock, 4.0)) * solo_strength + solo_load
-    } else if p.state == State::Hold {
-        if alt(animation_time, 3.0) {
-            0.0
-        } else {
-            -1.0
-        }
-    } else if let Some((_, within, blend)) = walk_step {
-        (if within < quarter { 0.5 } else { -1.0 }) * blend
-    } else if inhale || push_off {
-        -1.0
-    } else {
-        0.0
-    };
-    // Lower the torso over three poses. Use the full-height body as
-    // support until the last pixel settles; never move the feet anchor.
-    let tuck = if p.state == State::Sit && !p.dragging {
-        seat_tuck(state_time)
-    } else {
-        0.0
-    };
-    let laptop_tuck = if typing && social.is_none() {
-        seat_tuck(state_time)
-    } else {
-        0.0
-    };
-    let top = if sharing_laptop {
-        // Knees fold onto the planted feet, then both actors are upright
-        // again before the coordinator ends the scene.
-        -11.0 + 3.0 * shared_seat
-    } else if typing {
-        -8.0 - solo_finish.map_or(0.0, |finish| 3.0 * finish.rise)
-    } else if crouching || sitting {
-        -8.0
-    } else {
-        -11.0
-    } + bob
-        - tuck
-        - laptop_tuck
-        + 3.0 * stretch_prep;
-    let (drag_grip, drag_lag, drag_weight) = p.pointer_drag_appearance().unwrap_or((
-        crate::Vec2::new(0.0, -35.0),
-        crate::Vec2::default(),
-        f64::from(p.dragging),
-    ));
-    let drag_x = drag_lag.x * p.facing.signum() / UNIT;
-    let drag_y = drag_lag.y / UNIT;
-    let drape = |y: f64| drag_weight * drag_x * ((y - drag_grip.y / UNIT) / 7.0).clamp(-0.75, 1.0);
-    let displace = |a, b| a + (b - a) * drag_weight;
-    let slack = (p.time * 8.5).sin();
-    // While the body is being let go, open into the *next* falling pose
-    // rather than snapping open on the first 12 Hz descent frame.
-    let drag_descent = if drag_weight > 0.0 && p.state == State::Fall {
-        corner_ease((p.vel.y - 40.0) / 110.0)
-    } else {
-        0.0
-    };
-
-    let upper_shift = std::cell::Cell::new(0.0);
-    let squash = if activity.is_some() || grip.is_some() || p.state == State::Hold || p.dragging {
-        0.
-    } else {
-        p.squash.clamp(0.0, 1.0)
-    };
-    let squash = (squash * 4.).round() / 4.;
-    let sx = 1. + squash * 0.16;
-    let sy = 1. - squash * 0.32;
-    // A half-cell walk lean can land on a pixel tie. Reflect the same
-    // rounded bounds as the face, including for the moving feet.
-    let horizontal = |x: f64, w: f64, sx: f64| {
-        let start = FEET_X + (x + upper_shift.get()) * UNIT * sx;
-        let width = w * UNIT * sx;
-        if p.facing >= 0.0 {
-            (start, width)
-        } else if walking {
-            let right = (start + width).round();
-            (2. * FEET_X - right, right - start.round())
-        } else {
-            (FEET_X + (-x - w - upper_shift.get()) * UNIT * sx, width)
-        }
-    };
-    let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let (left, width) = horizontal(x, w, sx);
-        c.rect(left, FEET_Y + y * 5.0 * sy, width, h * 5.0 * sy, col);
-    };
-    for (i, lx) in GAIT_TOES.iter().enumerate() {
-        if let Some(pose) = showcase_pose {
-            let lifted = pose.lifted_pair == Some(i / 2);
-            let leg_top = (-3.0 + bob).min(-4.0);
-            px(
-                *lx,
-                leg_top,
-                1.0,
-                -leg_top - if lifted { 2.0 } else { 0.0 },
-                palette.shadow,
-            );
-        } else if grip.is_some() {
-            let traditional = if i / 2 == climb_phase / 3 {
-                if pull {
-                    1.
-                } else {
-                    2.
-                }
-            } else {
-                0.
-            };
-            let tuck = if i / 2 == 0 {
-                2.5 * corner_ease((65. - gap) / 55.)
-            } else {
-                2.2 * corner_ease((51. - gap) / 48.)
-            };
-            let lift = (traditional * (1. - reach) + tuck * reach) * (1. - open);
-            let hip_y = (-4.0_f64).min(top + 7.55);
-            let hip_x = (*lx - lift * 0.42).max(-6.1 + 2. * profile_shape);
-            px(hip_x, hip_y, 1., -lift - hip_y, palette.shadow);
-        } else if let Some(pose) = balance {
-            // The side under the lean takes the weight first. Fold the
-            // free side in as it lifts; the supporting feet stay anchored.
-            let local_direction = pose.direction * p.facing.signum();
-            let free_pair = usize::from(local_direction < 0.0);
-            let lift = if i / 2 == free_pair { pose.lift } else { 0.0 };
-            let leg_top = (-3.0 + bob).min(-3.0);
-            let bend = if lift == 2.0 {
-                (pose.lean - 1.0) * local_direction
-            } else {
-                0.0
-            };
-            let foot_x = *lx + bend;
-            px(foot_x, leg_top, 1.0, -leg_top - lift, palette.shadow);
-            if lift > 0.0 {
-                // The high/returning outer foot can sit beyond the shifted
-                // belly. Stitch its top into the hip without moving its tip.
-                let torso_left = -6.0 + pose.lean * local_direction;
-                let hip_x = foot_x.clamp(torso_left, torso_left + 11.0);
-                if hip_x != foot_x {
-                    px(
-                        foot_x.min(hip_x),
-                        leg_top - 0.6,
-                        (hip_x - foot_x).abs() + 1.0,
-                        1.2,
-                        palette.shadow,
-                    );
-                }
-            }
-        } else if let Some((swing, within, blend)) = walk_step {
-            // Local foot coordinates cancel translational root travel while
-            // planted. The continued stance of the outgoing pair is two
-            // quarters older. Only after release may that pair travel forward.
-            let outgoing = i / 2 == swing;
-            let lead = 1.5 * quarter;
-            let (offset, lift) = if !outgoing {
-                (lead - within, 0.0)
-            } else if within < quarter {
-                (lead - 2.0 * quarter - within, 0.0)
-            } else {
-                let t = (within - quarter) / quarter;
-                let eased = t * t * (3.0 - 2.0 * t);
-                (
-                    (2.0 * eased - 1.0) * lead,
-                    (std::f64::consts::PI * t).sin() * 2.4,
-                )
-            };
-            let unit = 5.0 * sx * p.display_scale.clamp(0.5, 3.0);
-            // The two inner toes must not collapse into one mark when a
-            // wide stride crosses the sprite at small display scales.
-            let clearance = ((2.0 * quarter + 2.5 - 4.0 * unit) / (2.0 * unit)).max(0.0);
-            let spread = if i < 2 { -clearance } else { clearance };
-            let hip = *lx + walk_load * 0.75;
-            let foot = *lx + (spread + offset / unit) * blend;
-            let sole = -lift * blend;
-            let hip_y = (-3.0 + bob).min(sole - 0.8);
-            draw_gait_leg(&mut px, hip, foot, hip_y, sole, palette.shadow);
-        } else if let Some((swing, progress)) = run_step {
-            // The same 2*quarter stride as before, with the heel now pinned
-            // against actual root travel instead of a held local offset.
-            // The other pair takes off and swings back to the next contact.
-            let cell = 5.0 * sx * p.display_scale.clamp(0.5, 3.0);
-            let (foot, sole) = run_foot(i, cell, quarter, swing, progress);
-            let hip_y = (-3.0 + bob).min(sole - 0.8);
-            draw_gait_leg(&mut px, *lx, foot, hip_y, sole, palette.shadow);
-        } else if climbing {
-            let pair_phase = climb_phase / 3;
-            let pair = i / 2;
-            let lifted = pair == pair_phase;
-            px(
-                *lx,
-                -4.0,
-                1.0,
-                if lifted {
-                    if pull {
-                        3.0
-                    } else {
-                        2.0
-                    }
-                } else {
-                    4.0
-                },
-                palette.shadow,
-            );
-        } else if crouching {
-            px(*lx, -2.0, 1.0, 2.0, palette.shadow);
-        } else if typing_pose {
-            px(*lx, -3.0, 1.0, 3.0, palette.shadow);
-        } else if stretching {
-            let splay = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let hip_y = (top + 8.0).min(0.0);
-            px(
-                *lx + splay * stretch_amount,
-                hip_y,
-                1.0,
-                -hip_y,
-                palette.shadow,
-            );
-        } else if dancing {
-            let pair_phase = dance_beat % 2;
-            let lifted = i / 2 == pair_phase;
-            if solo_dance {
-                let hip_y = -3.0 + bob;
-                let lift = if lifted { 2.0 * solo_strength } else { 0.0 };
-                px(*lx, hip_y, 1.0, -hip_y - lift, palette.shadow);
-            } else {
-                px(
-                    *lx,
-                    -4.0,
-                    1.0,
-                    if lifted { 2.0 } else { 4.0 },
-                    palette.shadow,
-                );
-            }
-        } else if drag_weight > 0.0 || p.dragging {
-            let side = if i / 2 == 0 { -1.0 } else { 1.0 };
-            let hip_y = displace(-3.0, top + 7.1);
-            let hip_x = *lx + drape(hip_y);
-            let foot_x = *lx + drape(-0.3) + drag_weight * (drag_x * 0.38 + slack * 0.24 * side);
-            let rest = if p.dragging { 0.0 } else { -1.0 + drag_descent };
-            let sole = displace(rest, 0.1 + drag_y * 0.40 + slack * 0.40 * side);
-            draw_gait_leg(&mut px, hip_x, foot_x, hip_y, sole, palette.shadow);
-        } else if p.state == State::Hold {
-            px(
-                lx + if alt(animation_time, 3.0) == (i < 2) {
-                    0.0
-                } else {
-                    1.0
-                },
-                -3.0 + bob,
-                1.0,
-                4.0,
-                palette.shadow,
-            );
-        } else if p.state == State::Ledge {
-            px(lx + 1.0, -1.0, 1.0, 3.5, palette.shadow);
-        } else if !sitting {
-            let (x, y, h) = if launch {
-                (*lx - 1.0, -3.0, 3.0)
-            } else if brace {
-                (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
-            } else if air && rising {
-                (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 2.0)
-            } else if air && descending {
-                (*lx, -3.0, 3.0)
-            } else if air {
-                (*lx, -3.0, 2.0)
-            } else if landing_brace {
-                (*lx + if i / 2 == 0 { -1.0 } else { 1.0 }, -3.0, 3.0)
-            } else {
-                // Keep planted feet touching the floor and joined to the
-                // torso even on the raised half of a stride.
-                (*lx, -3.0 + bob, 3.0 - bob)
-            };
-            px(x, y, 1.0, h, palette.shadow);
-        }
-    }
-    upper_shift
-        .set(showcase_pose.map_or(glance * p.facing.signum() + walk_load, |pose| pose.body_x));
-    if let Some(pose) = showcase_pose {
-        // A short pixel staircase joins each shoulder and palm behind the
-        // torso. Cross-body reaches are occluded instead of outlining a loop.
-        for (shoulder, hand) in [(-8.0, pose.hands[0]), (6.0, pose.hands[1])] {
-            let mut x = (shoulder + 1.0_f64).round() as i32;
-            let mut y = (top + 3.0).round() as i32;
-            let end_x = (hand.x + 1.0).round() as i32;
-            let end_y = (hand.y + pose.bob + 1.0).round() as i32;
-            let dx = (end_x - x).abs();
-            let dy = -(end_y - y).abs();
-            let sx = if x < end_x { 1 } else { -1 };
-            let sy = if y < end_y { 1 } else { -1 };
-            let mut error = dx + dy;
-            loop {
-                px(x as f64, y as f64, 1.0, 1.0, palette.body);
-                if x == end_x && y == end_y {
-                    break;
-                }
-                let twice = 2 * error;
-                let previous_y = y;
-                if twice >= dy {
-                    error += dy;
-                    x += sx;
-                }
-                if twice <= dx {
-                    error += dx;
-                    y += sy;
-                }
-                if previous_y != y {
-                    px(x as f64, previous_y as f64, 1.0, 1.0, palette.body);
-                }
-            }
-        }
-    }
-    let torso_shift = if showcase_pose.is_some() {
-        0.0
-    } else if activity_nature {
-        0.3
-    } else if climbing {
-        if climb_phase < 3 {
-            0.0
-        } else {
-            -0.2
-        }
-    } else {
-        0.0
-    };
-    let torso_height = if crouching {
-        7.0
-    } else if sitting {
-        8.0 + tuck + f64::from(inhale)
-    } else {
-        8.0
-    };
-    let torso_x = -6. + 2. * profile_shape;
-    let torso_w = 12. - 3. * profile_shape;
-    if (drag_weight * drag_x).abs() > 0.02 {
-        // Shear the torso around the actual hit row. The body root and the
-        // pixel row being pulled lead; the rest drapes in the opposite
-        // direction. No rotation around the feet or fake pointer attachment.
-        for row in 0..16 {
-            let y = top + row as f64 * 0.5;
-            px(torso_x + drape(y + 0.25), y, torso_w, 0.5, palette.body);
-        }
-    } else {
-        px(
-            torso_x + torso_shift,
-            top,
-            torso_w,
-            torso_height,
-            palette.body,
-        );
-    }
-    px(
-        torso_x + drape(top + torso_height - 0.5),
-        top + torso_height - 1.,
-        torso_w,
-        1.,
-        palette.shadow,
-    );
-    px(
-        torso_x + 1. + drape(top + 0.5),
-        top,
-        3.,
-        1.,
-        palette.highlight,
-    );
-    drop(px);
-    if laptop_front {
-        let phase = solo_finish.map_or(laptop_phase, |finish| {
-            laptop_phase + (10.0 - laptop_phase) * finish.close
-        });
-        draw_laptop(
-            c,
-            phase,
-            solo_finish
-                .map_or(0.0, |finish| finish.stow)
-                .max(laptop_tuck / 2.0),
-            FEET_X
-                + if shared_laptop_owner {
-                    (peer_dx * 0.5).clamp(-105.0, 105.0)
-                } else {
-                    0.0
-                },
-        );
-    }
-    let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let sx = 1.0
-            + (((if activity.is_some() || grip.is_some() {
-                0.0
-            } else {
-                p.squash.clamp(0.0, 1.0)
-            }) * 4.0)
-                .round()
-                / 4.0)
-                * 0.16;
-        let sy = 1.0
-            - (((if activity.is_some() || grip.is_some() {
-                0.0
-            } else {
-                p.squash.clamp(0.0, 1.0)
-            }) * 4.0)
-                .round()
-                / 4.0)
-                * 0.32;
-        let (left, width) = horizontal(x, w, sx);
-        c.rect(left, FEET_Y + y * 5.0 * sy, width, h * 5.0 * sy, col);
-    };
-    let up = climbing
-        || waving
-        || stretching
-        || p.dragging
-        || matches!(
-            p.state,
-            State::Happy | State::Jump | State::Thrown | State::Hold | State::Climb
-        );
-    let arm = top
-        + if up {
-            0.0
-        } else if crouching {
-            2.0
-        } else {
-            3.0
-        };
-    if let Some(pose) = showcase_pose {
-        for (shoulder_x, hand) in [(-8.0, pose.hands[0]), (6.0, pose.hands[1])] {
-            let shoulder_y = top + 2.0;
-            px(shoulder_x, shoulder_y, 2.0, 2.0, palette.body);
-
-            px(hand.x, hand.y + pose.bob, 2.0, 2.0, palette.body);
-            px(hand.x, hand.y + pose.bob, 1.0, 1.0, palette.highlight);
-        }
-    } else if landing_brace {
-        // The palms overshoot on touchdown, then settle on the next pose.
-        let drop = if state_time < 1.0 / 12.0 { 6.0 } else { 4.0 };
-        px(-8.0, top + drop, 2.0, 2.0, palette.body);
-        px(6.0, top + drop, 2.0, 2.0, palette.body);
-    } else if let Some(pose) = balance {
-        let reach = pose.paw_reach;
-        let brace_left = pose.direction * p.facing.signum() < 0.0;
-        let (left, right) = if brace_left {
-            (pose.low, pose.raised)
-        } else {
-            (pose.raised, pose.low)
-        };
-        px(-8.0 - reach, top + left, 2.0 + reach, 2.0, palette.body);
-        px(6.0, top + right, 2.0 + reach, 2.0, palette.body);
-    } else if let Some(cue) = sign_off.filter(|cue| cue.role == SocialRole::Initiator) {
-        let time = pose_time(p.time - cue.started);
-        let forward = cue.direction * p.facing >= 0.0;
-        let (hand, other): (f64, f64) = if forward { (6.0, -8.0) } else { (-8.0, 6.0) };
-        if (1.0 / 12.0..3.0 / 12.0).contains(&time) {
-            px(hand - hand.signum(), top - 1.0, 2.0, 2.0, palette.body);
-            px(hand, top - 2.0, 2.0, 2.0, palette.body);
-        } else {
-            px(hand, top + 1.0, 2.0, 2.0, palette.body);
-        }
-        px(other, top + 3.0, 2.0, 2.0, palette.body);
-    } else if moving && !p.dragging {
-        // Counterbalance the advancing feet; arms pass neutral on contact.
-        let reach = if running && profile == 1 {
-            2.0
-        } else if passing || running {
-            1.0
-        } else {
-            0.0
-        };
-        let swing = if phase == 0 { reach } else { -reach };
-        px(-8.0, top + 3.0 + swing, 2.0, 2.0, palette.body);
-        px(6.0, top + 3.0 - swing, 2.0, 2.0, palette.body);
-    } else if drag_weight > 0.0 || p.dragging {
-        // Aim for the genuine airborne rest pose only after the hands are
-        // free. No overhead grip or change to the body trajectory.
-        for side in [-1.0_f64, 1.0] {
-            let shoulder_y = top + 4.1;
-            let shoulder_x = side * 5.2 + drape(shoulder_y);
-            let rest_y = top
-                + if p.dragging {
-                    4.0
-                } else if p.state == State::Thrown {
-                    1.0
-                } else {
-                    2.0 + (1.5 + side * 0.5) * drag_descent
-                };
-            let wrist_y = displace(
-                rest_y,
-                (top + 6.65 + side * (drag_x * 0.45 + 0.65 * slack) + drag_y * 0.20)
-                    .max(shoulder_y + 1.4),
-            );
-            let wrist_x = displace(side * 7.0, side * 6.8 + drag_x * 0.55) + drape(wrist_y);
-            if drag_weight > 0.04 {
-                for j in 0..6 {
-                    let t = j as f64 / 5.0;
-                    px(
-                        shoulder_x + (wrist_x - shoulder_x) * t - 0.48,
-                        shoulder_y + (wrist_y - shoulder_y) * t - 0.50,
-                        1.1,
-                        1.15,
-                        palette.body,
-                    );
-                }
-            }
-            let paw_w = displace(2.0, 1.45);
-            let paw_h = displace(2.0, 1.15);
-            px(
-                wrist_x - paw_w / 2.0,
-                wrist_y - paw_h / 2.0,
-                paw_w,
-                paw_h,
-                palette.body,
-            );
-        }
-    } else if let Some((aim, reach, attached)) = p.cursor_arm_pose() {
-        let center_x = aim.x * p.facing.signum() / UNIT - upper_shift.get();
-        let center_y = aim.y / UNIT;
-        let mix = |a, b, t| a + (b - a) * t;
-        for side in [-1.0_f64, 1.0] {
-            let shoulder_x = side * 4.9;
-            let shoulder_y = top + 3.0;
-            let rest_x = side * 7.0;
-            let rest_y = top + 2.0 + if rising && side < 0.0 { 1.0 } else { 0.0 };
-            let target_x = center_x + side * if attached { 2.0 } else { 2.45 };
-            let target_y = center_y + if attached { 0.0 } else { 0.95 };
-            // Keep the approaching/opening hand below the cursor and
-            // shorten the approach ray to the same reachable limb length.
-            let dv_x = target_x - shoulder_x;
-            let dv_y = target_y - shoulder_y;
-            let limited = if attached {
-                1.0
-            } else {
-                (11.0 / dv_x.hypot(dv_y).max(1.0)).min(1.)
-            };
-            let palm_x = mix(rest_x, shoulder_x + dv_x * limited, reach);
-            let palm_y = mix(rest_y, shoulder_y + dv_y * limited, reach);
-
-            let elbow_x = side * (side * shoulder_x).max(side * palm_x + 0.8);
-            let elbow_y = shoulder_y * 0.50 + (palm_y + 1.6) * 0.50;
-            for (ax, ay, bx, by) in [
-                (
-                    shoulder_x,
-                    shoulder_y,
-                    mix(shoulder_x, elbow_x, reach),
-                    elbow_y,
-                ),
-                (
-                    mix(shoulder_x, elbow_x, reach),
-                    elbow_y,
-                    palm_x,
-                    palm_y + 1.0,
-                ),
-            ] {
-                let n = ((bx - ax).abs().max((by - ay).abs()) * 1.5)
-                    .ceil()
-                    .clamp(1.0, 24.0) as usize;
-                for i in 0..=n {
-                    let t = i as f64 / n as f64;
-                    px(
-                        ax + (bx - ax) * t - 0.65,
-                        ay + (by - ay) * t - 0.55,
-                        1.3,
-                        1.25,
-                        palette.body,
-                    );
-                }
-            }
-            px(palm_x - 0.8, palm_y - 0.6, 1.6, 1.9, palette.body);
-            if attached {
-                px(palm_x - 0.5, palm_y - 0.6, 1.0, 0.7, palette.highlight);
-            }
-        }
-    } else if p.state == State::Jump || p.state == State::Fall {
-        // A trailing arm opens during ascent; both hands brace near the
-        // floor. Never predict or alter the ballistic landing itself.
-        let (rear, front) = if launch {
-            (4.0, 0.0)
-        } else if rising {
-            (2.0, 0.0)
-        } else if brace {
-            (5.0, 5.0)
-        } else if descending {
-            (2.0, 3.0)
-        } else {
-            (1.0, 1.0)
-        };
-        px(-8.0, top + rear, 2.0, 2.0, palette.body);
-        px(6.0, top + front, 2.0, 2.0, palette.body);
-    } else if grip.is_some() {
-        let side_reach = [-2., -1., 0., 1., 0., -1.][climb_phase];
-        // Stay locked in world coordinates until the corner passes the
-        // shoulder. Then open the paw and draw it back toward neutral.
-        let release = if p.has_exploration_route() {
-            // Keep the palm planted until the root has crossed the rim.
-            corner_ease(rim_x * UNIT / 10.)
-        } else {
-            corner_ease((rim_x + 3.8) / 4.)
-        };
-        let engage = reach * (1. - release);
-        let lerp = |a, b, t| a + (b - a) * t;
-        let rest_x = lerp(-5., -6.4, open);
-        let rest_y = top + lerp(side_reach + 1., 4., open);
-        let hand_x = lerp(rest_x, rim_x - 1.1, engage);
-        let hand_y = lerp(rest_y, -gap / UNIT, engage);
-        let shoulder_x = -4. + open * -2.;
-        let shoulder_y = top + 4.;
-        // Overlapping pixel steps connect palm and shoulder throughout reach.
-        let joints = ((hand_x - shoulder_x).abs().max((hand_y - shoulder_y).abs()) * 1.4)
-            .ceil()
-            .clamp(1., 24.) as usize;
-        for step in 0..=joints {
-            let t = step as f64 / joints as f64;
-            px(
-                lerp(shoulder_x, hand_x, t) - 0.75,
-                lerp(shoulder_y, hand_y, t) - 0.55,
-                1.5,
-                1.3,
-                palette.shadow,
-            );
-        }
-        let width = 2. + 2. * engage;
-        px(hand_x - 1.6, hand_y - 1., width, 2., palette.body);
-        px(
-            hand_x - 1.6,
-            hand_y - 1.,
-            1. + engage,
-            1.,
-            palette.highlight,
-        );
-        let balance = corner_ease((43. - gap) / 42.) * (1. - open);
-        let back_x = lerp(-6., 6. + 0.9 * balance, reach.max(open));
-        let back_y = lerp(
-            top + 4. - side_reach,
-            top + 3. - 2.2 * balance,
-            reach.max(open),
-        );
-        if back_x > 4. {
-            px(4., back_y + 0.7, back_x - 3.5, 1.15, palette.shadow);
-        }
-        px(back_x, back_y, 2., 2. + 0.8 * balance, palette.body);
-    } else if edge_climbing {
-        // Facing points away from the window: both hands must stay on the
-        // inward edge (negative local x), mirrored together at the other side.
-        let reach = [-2.0, -1.0, 0.0, 1.0, 0.0, -1.0][climb_phase];
-        px(-6.0, top + reach, 2.0, 3.0, palette.body);
-        px(-6.0, top + 4.0 - reach, 2.0, 2.0, palette.body);
-        px(-6.0, top + reach, 1.0, 1.0, palette.highlight);
-        px(-5.0, -3.0, 3.0, 1.0, palette.shadow);
-        px(-5.0, -3.0, 1.0, 2.0, palette.shadow);
-    } else if climbing {
-        // Reach alternates sides; mirroring is handled by px(), so the leading
-        // hand stays in front of the direction Claude is climbing.
-        let reach = if climb_phase < 3 { 1.0 } else { -1.0 };
-        let lead_x = if reach > 0.0 { 6.0 } else { -8.0 };
-        let trail_x = if reach > 0.0 { -8.0 } else { 6.0 };
-        let lead_arm_x = if reach > 0.0 { 5.0 } else { -7.0 };
-        let trail_arm_x = if reach > 0.0 { -7.0 } else { 5.0 };
-        let grip = [3.0, 2.0, 1.0][climb_phase % 3];
-        px(lead_arm_x, top - grip, 2.0, grip + 1.0, palette.body);
-        px(trail_arm_x, top + 1.0, 2.0, 2.8, palette.body);
-        px(lead_x, top - grip, 2.0, 2.0, palette.body);
-        px(trail_x, top + 2.0, 2.0, 2.0, palette.body);
-    } else if social_high_five && (1.0 / 12.0..19.0 / 12.0).contains(&pair_time) {
-        // The initiator offers first. The second pet catches up for one
-        // impact beat; each withdraws at its own pace on the same pair clock.
-        let ease = |start, end| corner_ease((pair_time - start) / (end - start));
-        let delay = if partner { 2.0 / 12.0 } else { 0.0 };
-        let release = if partner { 0.08 } else { 0.0 };
-        let lift = ease(delay, 6.0 / 12.0) * (1.0 - ease(10.0 / 12.0 + release, 18.0 / 12.0));
-        let strike = ease(6.0 / 12.0, 8.0 / 12.0) * (1.0 - ease(9.0 / 12.0, 1.0));
-        let recoil = ease(9.0 / 12.0, 10.0 / 12.0) * (1.0 - ease(10.0 / 12.0, 14.0 / 12.0));
-
-        // Aim the *outside edge* of each palm at the same world midpoint.
-        // Previously both two-cell hands were drawn across the midpoint.
-        let gap = peer_dx.abs() / (2.0 * UNIT * sx);
-        let meeting_edge = if gap.is_finite() && gap >= 6.6 {
-            gap.min(12.0)
-        } else {
-            7.5
-        };
-        let ready_edge = (meeting_edge - 1.65).max(6.3);
-        let outer = ready_edge + (meeting_edge - ready_edge) * strike;
-        let contact_height = -13.2
-            + social.map_or(0.0, |scene| {
-                (scene.partner_offset.y / (2.0 * UNIT * scene_scale)).clamp(-1.0, 1.0)
-            });
-        let hand_y = (arm + (contact_height / sy - arm) * lift + recoil * 0.65).min(arm);
-        let hand_w = (0.9 + lift * 0.8).min(outer - 4.7);
-        let hand_x = outer - hand_w;
-        let shoulder = torso_x + torso_w - 1.0;
-        let elbow_y = top + 3.5 - lift;
-        // Two connected segments keep the shoulder attached throughout both
-        // roles even when the palm is at its farthest supported reach.
-        px(shoulder, elbow_y, outer - shoulder, 1.4, palette.body);
-        px(
-            hand_x,
-            hand_y + 0.6,
-            hand_w,
-            elbow_y - hand_y + 0.8,
-            palette.body,
-        );
-        px(hand_x, hand_y, hand_w, 1.0 + lift * 0.8, palette.highlight);
-        let trailing = -(torso_x + torso_w) - 2.0;
-        px(trailing, arm + recoil * 0.7, 2.0, 2.0, palette.body);
-    } else if social_comfort {
-        let open = if alt(pair_time + if partner { 0.25 } else { 0.0 }, 2.0) {
-            0.0
-        } else {
-            1.0
-        };
-        px(-9.0, top + 1.5 + open, 3.0, 2.0, palette.body);
-        px(-11.0, top + 0.5 + open, 2.0, 2.0, palette.highlight);
-        px(6.0, top + 1.5 - open, 3.0, 2.0, palette.body);
-        px(9.0, top + 0.5 - open, 2.0, 2.0, palette.highlight);
-    } else if sharing_laptop {
-        // Owner and watcher use the same midpoint and rounded deck as the
-        // prop. Only the owner taps, and only while the lid is open.
-        let shared_center = peer_dx.abs() * 0.5 / UNIT;
-        let near_edge = ((shared_center - 5.0) / sx).clamp(5.0, 17.0);
-        let tap = if shared_laptop_owner && (1.2..8.85).contains(&laptop_phase) {
-            f64::from(alt(laptop_phase, 5.0)) * 0.85
-        } else {
-            0.0
-        };
-        let hand = 6.0 + (near_edge - 6.0) * shared_reach;
-        let hand_y = arm + ((-2.45 + tap) / sy - arm) * shared_reach;
-        let shoulder_x = torso_x + torso_w - 1.0;
-        let shoulder_y = arm + 0.75 * shared_reach;
-        if shared_reach > 0.0 {
-            // Connected elbow and wrist through the whole reach/withdrawal.
-            let elbow = shoulder_y.max(hand_y + 0.5);
-            px(
-                shoulder_x,
-                shoulder_y,
-                (hand + 1.2 - shoulder_x).max(1.0),
-                elbow - shoulder_y + 1.1,
-                palette.body,
-            );
-            px(
-                hand,
-                elbow - 0.5,
-                1.8,
-                (hand_y + 1.6 - elbow + 0.5).max(1.1),
-                palette.body,
-            );
-        }
-        let hand_color = if shared_reach >= 0.62 {
-            palette.highlight
-        } else {
-            palette.body
-        };
-        px(hand, hand_y, 2.0, 2.0, hand_color);
-        px(-8.0, arm, 2.0, 2.0, palette.body);
-    } else if activity_strength {
-        // Lift on the effort beat, lower into a short breathing pause.
-        if strength_raised(state_time) {
-            px(-8.0, top - 1.0, 2.0, 3.0, palette.body);
-            px(6.0, top - 1.0, 2.0, 3.0, palette.body);
-            px(-9.0, top - 3.0, 2.0, 2.0, palette.highlight);
-            px(7.0, top - 3.0, 2.0, 2.0, palette.highlight);
-        } else {
-            px(-8.0, top + 3.0, 2.0, 2.0, palette.body);
-            px(6.0, top + 3.0, 2.0, 2.0, palette.body);
-        }
-    } else if activity_food {
-        // A small centered hold pose supports the food prop without changing
-        // Claude's torso size or replacing the canonical hands.
-        px(-7.0, top + 2.0, 2.0, 2.0, palette.body);
-        px(5.0, top + 2.0, 2.0, 2.0, palette.body);
-        px(-3.0, top + 4.0, 2.0, 2.0, palette.highlight);
-        px(1.0, top + 4.0, 2.0, 2.0, palette.highlight);
-    } else if activity_nature {
-        // Claude reaches down gently toward the growing prop beside him.
-        px(-7.0, top + 3.0, 2.0, 2.0, palette.body);
-        px(5.0, top + 3.0, 2.0, 2.0, palette.body);
-        px(7.0, top + 5.0, 2.0, 2.0, palette.highlight);
-    } else if activity_reflection {
-        // A tiny hand-to-chin gesture reads as thought while keeping the face
-        // and its eye grid in the same canonical position.
-        px(5.0, top + 2.0, 2.0, 2.0, palette.body);
-        px(4.0, top + 1.0, 2.0, 2.0, palette.highlight);
-        px(-8.0, top + 3.0, 2.0, 2.0, palette.body);
-    } else if activity_celebration {
-        let lift = if alt(state_time, 3.0) { -2.0 } else { -1.0 };
-        px(-9.0, top + lift, 2.0, 3.0, palette.body);
-        px(-11.0, top + lift - 1.0, 2.0, 2.0, palette.highlight);
-        px(7.0, top + lift, 2.0, 3.0, palette.body);
-        px(9.0, top + lift - 1.0, 2.0, 2.0, palette.highlight);
-    } else if social_rough {
-        // Playful guard: both hands forward, bouncing on the pose clock.
-        let bounce = if alt(pair_time, 4.0) { 0.0 } else { 1.0 };
-        px(6.0, top + 1.5 + bounce, 2.0, 2.0, palette.body);
-        px(8.0, top + 2.0 + bounce, 2.0, 2.0, palette.highlight);
-        px(-8.0, top + 2.0 - bounce, 2.0, 2.0, palette.body);
-    } else if crouching {
-        // Fixed compact pose for the brief pre-jump crouch.
-        px(-8.0, top + 2.0, 3.0, 2.0, palette.body);
-        px(-6.0, top + 3.0, 2.0, 2.0, palette.highlight);
-        px(5.0, top + 2.0, 3.0, 2.0, palette.body);
-        px(4.0, top + 3.0, 2.0, 2.0, palette.highlight);
-    } else if typing_pose {
-        // The same wrists come back from the closed lid as the knees unfold.
-        let tapping = (1.0..9.0).contains(&laptop_phase) && alt(laptop_phase, 3.0);
-        let free = solo_finish
-            .map_or(0.0, |finish| finish.withdraw)
-            .max(laptop_tuck / 2.0);
-        px(-7.0 - free, top + 2.0 + free, 2.0, 2.0, palette.body);
-        px(5.0 + free, top + 2.0 + free, 2.0, 2.0, palette.body);
-        px(-5.0 - 3.0 * free, top + 4.0 - free, 2.0, 2.0, palette.body);
-        px(3.0 + 3.0 * free, top + 4.0 - free, 2.0, 2.0, palette.body);
-        px(
-            -3.0 - 5.0 * free,
-            top + 5.0 + if tapping { 0.0 } else { 1.0 } - 3.0 * free,
-            2.0,
-            2.0,
-            palette.body,
-        );
-        px(
-            1.0 + 5.0 * free,
-            top + 5.0 + if tapping { 1.0 } else { 0.0 } - 2.0 * free,
-            2.0,
-            2.0,
-            palette.body,
-        );
-    } else if stretching {
-        // The torso rises on its support before the arms reach. For manual
-        // gestures too, leave the hands visibly at rest before returning Idle.
-        let a = stretch_amount;
-        let offset = if alt(state_time, 2.0) { 0.0 } else { 1.0 };
-        for (x, side, shift) in [(-8.0, -1.0, offset), (6.0, 1.0, -offset)] {
-            let rest = top + 3.0 + stretch_prep;
-            let shoulder = rest - (5.0 - shift) * a;
-            let arm_x = if side < 0.0 { x - a } else { x };
-            // Keep a shared shoulder row even when the far paw is at full reach.
-            px(
-                arm_x,
-                shoulder,
-                2.0 + a,
-                2.0 + (1.4 - shift.min(0.0)) * a,
-                palette.body,
-            );
-            if a > 0.001 {
-                px(
-                    x + side * 2.0 * a,
-                    shoulder - 2.0 * a,
-                    2.0,
-                    2.0,
-                    palette.body,
-                );
-            }
-        }
-    } else if dancing {
-        let beat = dance_beat;
-        let raised = if beat < 2 { -8.0 } else { 6.0 };
-        let lowered = if raised < 0.0 { 6.0 } else { -8.0 };
-        if solo_dance {
-            // Bring the leading hand through the shoulder instead of
-            // teleporting it into the high pose. The free hand comes down
-            // with the transfer back to four planted paws.
-            let lift = 5.0 * solo_strength;
-            let bend = if raised < 0.0 { 1.0 } else { -1.0 };
-            px(raised, arm - lift, 2.0, 2.0 + solo_strength, palette.body);
-            if solo_strength > 0.0 {
-                px(
-                    raised + bend,
-                    arm - lift * 0.8,
-                    2.0,
-                    2.0 + lift * 0.8,
-                    palette.body,
-                );
-            }
-            px(lowered, arm - solo_strength, 2.0, 2.0, palette.body);
-        } else {
-            px(raised, top - 2.0, 2.0, 3.0, palette.body);
-            px(lowered, top + 2.0, 2.0, 2.0, palette.body);
-        }
-    } else if waving {
-        // Raise from the shoulder, hold an expressive wave, then return
-        // to the neutral hand pose before the next action takes ownership.
-        let wave = if social_greeting {
-            step_wave(greeting_time, 6.0)
-        } else {
-            step_wave(state_time, [6., 9., 4., 7.][profile])
-        };
-        let lower = manual_wave
-            && (state_time < 2.0 / 12.0 || (p.state_duration > 0.0 && wave_left <= 0.25));
-        if lower {
-            px(6.0, top + 1.0, 2.0, 2.0, palette.body);
-        } else {
-            px(5.0, top - 1.0 + wave, 2.0, 2.0 - wave, palette.body);
-            px(6.0, top - 2.0 + wave, 2.0, 2.0, palette.body);
-        }
-        px(-8.0, top + 3.0, 2.0, 2.0, palette.body);
-    } else if p.state == State::Sleep && !p.dragging {
-        let hand_y = top + if inhale { 5.0 } else { 4.0 };
-        px(-7.0, hand_y, 2.0, 2.0, palette.body);
-        px(5.0, hand_y, 2.0, 2.0, palette.body);
-        px(-6.0, hand_y, 2.0, 1.0, palette.highlight);
-        px(4.0, hand_y, 2.0, 1.0, palette.highlight);
-    } else if resting && p.state != State::Sleep && free_look && profile == 2 && glance != 0.0 {
-        // Thoughtful: pause with one hand tucked under the face.
-        px(-8.0, arm, 2.0, 2.0, palette.body);
-        px(5.0, top + 5.0, 2.0, 2.0, palette.body);
-        px(4.0, top + 5.0, 2.0, 1.0, palette.highlight);
-    } else if resting && p.state == State::Idle && profile == 1 && cycle < 4 {
-        px(-8.0, arm - 2.0, 2.0, 2.0, palette.body);
-        px(6.0, arm - 2.0, 2.0, 2.0, palette.body);
-    } else if resting && p.state != State::Sleep && profile == 3 && glance != 0.0 {
-        let side = if glance * p.facing.signum() > 0.0 {
-            6.0
-        } else {
-            -8.0
-        };
-        px(side, top - 1.0, 2.0, 3.0, palette.body);
-        px(side - side.signum(), top - 1.0, 2.0, 1.0, palette.highlight);
-        px(-2.0 - side, arm, 2.0, 2.0, palette.body);
-    } else {
-        px(-8.0, arm, 2.0, 2.0, palette.body);
-        px(6.0, arm, 2.0, 2.0, palette.body);
-    }
-    let blink = blinks(p.id, tick);
-    let activity_closed_eyes = match activity_slug {
-        "sleeping-soundly" => {
-            activity.is_some_and(|spec| (0.25..spec.duration - 0.35).contains(&state_time))
-        }
-        "artboard-24cla2" => {
-            activity.is_some_and(|spec| (0.22..0.75).contains(&(state_time / spec.duration)))
-        }
-        _ => false,
-    };
-    let sleeping_eyes = p.state == State::Sleep || stretch_prep > 0.65;
-    let eyes_closed =
-        sleeping_eyes || p.state == State::Happy || nod || activity_closed_eyes || blink;
-    let facing_sign = if p.facing < 0.0 { -1.0 } else { 1.0 };
-    let cursor_gaze_x = if p.gaze.x.is_finite() {
-        p.gaze.x.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
-    let cursor_gaze_y = if p.gaze.y.is_finite() {
-        p.gaze.y.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
-    let look_around_x = if looking && free_look {
-        if ((state_time * 2.0).floor() as usize).is_multiple_of(2) {
-            facing_sign
-        } else {
-            -facing_sign
-        }
-    } else {
-        glance
-    };
-    let social_look = if watching_jump {
-        (peer_dx / 80.0).clamp(-1.0, 1.0)
-    } else if social_watching_laptop || shared_laptop_owner || social_greeting || social_high_five {
-        if peer_dx.abs() > 1.0 {
-            peer_dx.signum() * 0.8
-        } else {
-            facing_sign * 0.8
-        }
-    } else {
-        0.0
-    };
-    let gaze_x = if eyes_closed {
-        0.0
-    } else {
-        (cursor_gaze_x
-            + look_around_x
-            + social_look
-            + authored.map_or(0.0, |f| f.gaze.x) * facing_sign)
-            .clamp(-1.0, 1.0)
-    };
-    let gaze_y = if eyes_closed {
-        0.0
-    } else if watching_jump {
-        social.map_or(0.0, |s| {
-            (s.partner_offset.y / (80.0 * scene_scale)).clamp(-1.0, 0.0)
-        })
-    } else {
-        (cursor_gaze_y + authored.map_or(0.0, |f| f.gaze.y)).clamp(-1.0, 1.0)
-    };
-    // Keep a visible glance at 100% scale while staying within the face.
-    // The local pixel unit is 5 physical pixels.
-    let eye_offset_x = gaze_x * facing_sign * 0.5 + profile_shape + drape(top + 3.6);
-    let eye_offset_y = gaze_y * 0.3;
-    // Match the upper-body pixel scale, including a squashed held pose.
-    let face_squash = if activity.is_some() || grip.is_some() {
-        0.
-    } else {
-        (p.squash.clamp(0., 1.) * 4.).round() / 4.
-    };
-    let face_sx = 1. + face_squash * 0.16;
-    let sy = 1. - face_squash * 0.32;
-    // Reflect the rounded half-open interval. Rounding a mirrored half-pixel
-    // independently would shift it one physical pixel to the right.
-    let mut px = |x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let start = FEET_X + (x + upper_shift.get()) * UNIT * face_sx;
-        let left = start.round();
-        let right = (start + w * UNIT * face_sx).round();
-        let x = if p.facing < 0. {
-            2. * FEET_X - right
-        } else {
-            left
-        };
-        c.rect(x, FEET_Y + y * UNIT * sy, right - left, h * UNIT * sy, col);
-    };
-    for eye in [-4.0, 3.0] {
-        if climbing && p.climb_front {
-            continue;
-        } // Back view against the glass.
-        if eye > 0.0 && profile_shape > 0.0 {
-            if profile_shape < 0.99 {
-                let width = (1. - profile_shape) * 1.6;
-                px(
-                    eye - 0.3 + eye_offset_x,
-                    top + 3.1,
-                    width,
-                    1.6,
-                    palette.eyes,
-                );
-            }
-            continue;
-        }
-        if sleeping_eyes || activity_closed_eyes || blink {
-            px(eye - 0.3, top + 3.2, 1.6, 0.6, palette.eyes);
-        } else if p.state == State::Happy || nod {
-            px(eye - 0.3, top + 2.8, 0.6, 0.6, palette.eyes);
-            px(eye + 0.3, top + 2.2, 0.6, 0.6, palette.eyes);
-            px(eye + 0.9, top + 2.8, 0.6, 0.6, palette.eyes);
-        } else if dizzy {
-            // Same canonical eye blocks, wandering in opposite directions.
-            let swing = if alt(state_time, 4.0) { 1.0 } else { -1.0 };
-            let side = if eye < 0.0 { 1.0 } else { -1.0 };
-            px(eye + side * swing, top + 2.0, 1.0, 2.0, palette.eyes);
-        } else {
-            px(
-                eye + eye_offset_x,
-                top + 2.0 + eye_offset_y,
-                1.0,
-                2.0,
-                palette.eyes,
-            );
-        }
-    }
-    if angry && !(climbing && p.climb_front) && !matches!(p.state, State::Happy | State::Sleep) {
-        px(-4.5, top + 1.2, 2.0, 0.6, 0xFF6E3029);
-        px(2.5, top + 1.2, 2.0, 0.6, 0xFF6E3029);
-    }
-    if matches!(
-        p.state,
-        State::Happy | State::Sit | State::Ledge | State::Peek
-    ) && grip.is_none()
-    {
-        let alpha: u32 = 170;
-        let cheeks = (alpha << 24) | 0xFF8C96;
-        px(-5.5, top + 4.6, 1.5, 0.8, cheeks);
-        px(4.0, top + 4.6, 1.5, 0.8, cheeks);
-    }
-    if social_greeting && waving {
-        px(-0.4, top + 5.1, 1.8, 1.1, 0xFF6E3029);
-    }
-    if activity_sad {
-        // Keep the canonical eye locations and mark sadness with a small
-        // downturned mouth and restrained tear pixels.
-        px(-0.5, top + 5.1, 1.0, 0.6, 0xFF6E3029);
-        px(-2.5, top + 4.7, 0.6, 1.0, 0xFF8BC9D2);
-        px(2.0, top + 4.7, 0.6, 1.0, 0xFF8BC9D2);
-    }
-    if social_comfort {
-        let elapsed = social.map_or(0.0, |activity| pose_time(activity.elapsed));
-        let pulse = step_wave(elapsed, 2.0) * UNIT;
-        heart(c, FEET_X + 17.0, FEET_Y - 102.0 - pulse, 0xBFFF9AAE);
-    }
-    if social_high_five
-        && !partner
-        && (8.0 / 12.0..10.0 / 12.0).contains(&pair_time)
-        && (6.6..=12.0).contains(&(peer_dx.abs() / (2.0 * UNIT * sx)))
-    {
-        // One shared spark, on the actual contact beat. Do not duplicate it
-        // in each native window or flash during the anticipation/release.
-        let x = FEET_X + peer_dx * 0.5;
-        let y = FEET_Y - 73.0;
-        let spark = 0xFFD9C88C;
-        c.rect(x - 2.5, y - 2.5, UNIT, UNIT, spark);
-        if pair_time < 9.0 / 12.0 {
-            for (dx, dy) in [(0.0, -UNIT), (0.0, UNIT), (-UNIT, 0.0), (UNIT, 0.0)] {
-                c.rect(x - 2.5 + dx, y - 2.5 + dy, UNIT, UNIT, spark);
-            }
-        }
-    }
-    if activity_lightning {
-        // The source bolt was masked with its imported body; this small
-        // green bolt sits above Claude's head and stays clear of the eyes.
-        for (i, dx) in [4.0, 3.0, 2.0, 1.0].into_iter().enumerate() {
-            block(c, dx, top - 4.0 + i as f64, 2.0, 1.0, 0xFF78C56A);
-        }
-    }
-    if activity_wizard {
-        // A blue pointed hat preserves the activity cue without importing a
-        // differently proportioned face or body.
-        block(c, -1.0, top - 4.0, 2.0, 1.0, 0xFF527CC2);
-        block(c, -2.0, top - 3.0, 4.0, 1.0, 0xFF527CC2);
-        block(c, -3.0, top - 2.0, 6.0, 1.0, 0xFF527CC2);
-        block(c, -4.0, top - 1.0, 8.0, 1.0, 0xFF527CC2);
-        block(c, -3.0, top - 1.0, 1.0, 1.0, 0xFFE7C766);
-    }
-    if activity_ninja {
-        // Headband crosses the forehead above the canonical eye row.
-        block(c, -6.0, top + 1.0, 12.0, 1.0, 0xFF4A9B54);
-        block(c, 6.0, top + 1.0, 2.0, 1.0, 0xFF4A9B54);
-        block(c, 7.0, top + 2.0, 1.0, 1.0, 0xFF4A9B54);
-    }
-    if activity_document {
-        // A page held beside the torso remains visible without covering
-        // Claude's canonical face or changing its proportions.
-        let (x, hand_x) = if p.facing >= 0.0 {
-            (6.0, 5.0)
-        } else {
-            (-11.0, -7.0)
-        };
-        let y = -9.0;
-        block(c, x, y, 5.0, 6.0, 0xFFE6E1D4);
-        for (row, w) in [(1.0, 3.0), (3.0, 2.0), (5.0, 3.0)] {
-            block(c, x + 1.0, y + row, w, 1.0, 0xFF8A8790);
-        }
-        block(c, hand_x, y + 4.0, 2.0, 2.0, palette.body);
-    }
-    if activity_malware {
-        // Keep the security window small, green, and grounded beside Claude.
-        let (x, y) = (9.0, -6.0);
-        block(c, x, y, 6.0, 5.0, 0xFF56A95B);
-        block(c, x + 1.0, y + 1.0, 4.0, 3.0, 0xFF263C32);
-        block(c, x + 1.0, y + 1.0, 1.0, 1.0, 0xFF80D577);
-        block(c, x + 3.0, y + 1.0, 1.0, 1.0, 0xFF80D577);
-        block(c, x + 1.0, y + 3.0, 3.0, 1.0, 0xFF79B978);
-    }
-    if activity_document {
-        // Thin frames follow the fixed eye grid; the eyes remain visible in
-        // the open center of each lens.
-        let y = top + 1.0;
-        for x in [-6.0, 1.0] {
-            block(c, x, y, 5.0, 1.0, 0xFF77528E);
-            block(c, x, y + 1.0, 1.0, 2.0, 0xFF77528E);
-            block(c, x + 4.0, y + 1.0, 1.0, 2.0, 0xFF77528E);
-            block(c, x, y + 3.0, 5.0, 1.0, 0xFF77528E);
-        }
-        block(c, -1.0, y + 1.0, 2.0, 1.0, 0xFF77528E);
-    }
-}
-
-#[derive(Clone, Copy)]
-struct SoloLaptopFinish {
-    close: f64,
-    stow: f64,
-    rise: f64,
-    withdraw: f64,
-}
-impl SoloLaptopFinish {
-    fn at(left: f64) -> Self {
-        use crate::engine::corner_ease;
-        Self {
-            close: corner_ease((0.52 - left) / 0.14),
-            stow: corner_ease((0.35 - left) / 0.18),
-            rise: corner_ease((0.35 - left) / 0.25),
-            withdraw: corner_ease((0.24 - left) / 0.14),
-        }
-    }
-}
-
-/// Draw the rear of a compact laptop lid with its keyboard deck facing Claude.
-/// The open amount maps to the ten second sequence: open, type, then close.
-fn draw_laptop(c: &mut Canvas, phase: f64, stow: f64, center: f64) {
-    if stow >= 1.0 {
-        return;
-    }
-    let open = if phase < 1.0 {
-        phase
-    } else if phase < 9.0 {
-        1.0
-    } else {
-        10.0 - phase
-    }
-    .clamp(0.0, 1.0);
-    // Lid height steps through whole logical pixels: 1..4.
-    let lid = 1.0 + (open * 3.0).round();
-    let rect = |c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, col: u32| {
-        let (y, h) = if stow > 0.0 {
-            // Draw only the visible lower edge as the flat prop slips
-            // behind the body. It does not shrink or change its width.
-            let y0 = y - 2.2 * stow;
-            let cut = y0.max(-3.0 + stow);
-            (cut, (y0 + h - cut).max(0.0))
-        } else {
-            (y, h)
-        };
-        if h > 0.0 {
-            c.rect(
-                center + x * UNIT,
-                FEET_Y + y * UNIT,
-                w * UNIT,
-                h * UNIT,
-                col,
-            );
-        }
-    };
-
-    // The matte rear lid faces the viewer; no display content faces outward.
-    rect(c, -4.0, -2.0 - lid, 8.0, lid, 0xFF393638);
-    if lid >= 3.0 {
-        rect(c, -3.0, -1.0 - lid, 6.0, lid - 2.0, 0xFF5B5653);
-    }
-    if open > 0.2 {
-        rect(c, -1.0, -2.0 - lid, 2.0, 1.0, 0xFFB7A99A);
-    }
-
-    // Keyboard deck and wrists sit on the Claude-facing side; alternating key
-    // shades imply taps.
-    let key_flash = if (1.0..9.0).contains(&phase) && alt(phase, 3.0) {
-        0xFF736B66
-    } else {
-        0xFF625B57
-    };
-    rect(c, -4.0, -2.0, 8.0, 1.0, key_flash);
-    rect(c, -5.0, -1.0, 10.0, 1.0, 0xFFB9ADA0);
+    crate::rig::draw(c, p, crate::Vec2::default());
 }
 
 #[cfg(test)]
@@ -2444,7 +617,7 @@ mod tests {
         };
         let mut p = Pet::new(1, Skin::Claude, Vec2::default());
         p.state = State::Activity;
-        for spec in &crate::activities::CATALOG {
+        for spec in crate::activities::visible() {
             p.activity = Some(spec.id);
             for tick in 0..=(spec.duration * 12.).ceil() as usize {
                 check(&mut p, tick as f64 / 12.);
@@ -2477,24 +650,6 @@ mod tests {
                     check(&mut p, time);
                 }
             }
-        }
-    }
-
-    #[test]
-    fn counterbalance_fast_compresses_once_and_then_settles() {
-        for direction in [-1.0, 1.0] {
-            let poses: Vec<_> = (0..7)
-                .map(|i| BalanceSilhouette::at(direction, i, BalancePace::Fast))
-                .collect();
-            assert!(poses[0].crouch > 0.0);
-            assert!(poses
-                .windows(2)
-                .all(|pair| pair[0].crouch >= pair[1].crouch));
-            let end = poses[6];
-            assert_eq!(
-                (end.crouch, end.lift, end.lean, end.paw_reach),
-                (0.0, 0.0, 0.0, 0.0)
-            );
         }
     }
 
@@ -2560,10 +715,13 @@ mod tests {
                 for tick in 0..24 {
                     pet.time = f64::from(tick) / 12.;
                     pet.state_time = pet.time;
-                    pet.sampled_walk_distance = pet.time * 55.;
+                    pet.walk_distance = pet.time * 55.;
                     let frame = renderer.frame(&pet, false);
                     let bottom = frame.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
-                    assert_eq!(bottom, FEET_Y as usize - 1, "{id} {state:?} at {tick}");
+                    // A run leaves the ground, but not by much.
+                    let up = if state == State::Run { 7 } else { 1 };
+                    let ground = FEET_Y as usize - up..FEET_Y as usize;
+                    assert!(ground.contains(&bottom), "{id} {state:?} at {tick}");
                     poses.push(frame.pixels.iter().filter(|&&c| c != 0).count());
                 }
             }
@@ -2571,12 +729,11 @@ mod tests {
         }
     }
     #[test]
-    fn walk_uses_sampled_distance_instead_of_wall_time() {
+    fn walk_uses_distance_instead_of_wall_time() {
         let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
         p.state = State::Walk;
         p.state_time = 0.7;
         p.walk_distance = 20.0;
-        p.sampled_walk_distance = 18.0;
         let mut renderer = Renderer::new().unwrap();
         p.time = 0.25;
         let held = renderer.frame(&p, false).pixels.clone();
@@ -2585,8 +742,7 @@ mod tests {
             held == renderer.frame(&p, false).pixels,
             "feet must stay planted without travel"
         );
-        p.sampled_walk_distance = 26.0;
-        p.walk_distance = p.sampled_walk_distance;
+        p.walk_distance = 26.0;
         assert!(
             held != renderer.frame(&p, false).pixels,
             "a step advances after travel"
@@ -2619,9 +775,7 @@ mod tests {
             for t in 6..56 {
                 pet.time = f64::from(t) / 12.0;
                 pet.state_time = pet.time;
-                pet.sampled_walk_distance =
-                    pet.time * if state == State::Run { 150.0 } else { 55.0 };
-                pet.walk_distance = pet.sampled_walk_distance;
+                pet.walk_distance = pet.time * if state == State::Run { 150.0 } else { 55.0 };
                 let canvas = renderer.frame(&pet, false);
                 let top = canvas.pixels.iter().position(|&c| c != 0).unwrap() / WIDTH;
                 let bottom = canvas.pixels.iter().rposition(|&c| c != 0).unwrap() / WIDTH;
@@ -2666,7 +820,6 @@ mod tests {
                     let samples = [(step, 4), (2.0 * step, 2), (3.0 * step, 4), (4.0 * step, 2)];
                     let mut top_start = None;
                     for (distance, ground_paws) in samples {
-                        pet.sampled_walk_distance = distance;
                         pet.walk_distance = distance;
                         let frame = renderer.frame_scaled(&pet, false, scale);
                         let mut row = (FEET_Y * scale).round() as usize - 1;
@@ -2720,7 +873,6 @@ mod tests {
             p.state = State::Walk;
             p.facing = facing;
             p.walk_distance = 10.;
-            p.sampled_walk_distance = 10.;
             p.state_duration = 0.001;
             p.auto_reactions = false;
             p.auto_activities = false;
@@ -2733,10 +885,7 @@ mod tests {
             for _ in 0..40 {
                 p.update(1. / 240., &w);
             }
-            assert_eq!(
-                (p.pos, p.state, p.walk_idle_distance),
-                (pos, State::Idle, None)
-            );
+            assert_eq!((p.pos, p.state), (pos, State::Idle));
             assert!(renderer.frame(&p, false).pixels[lower..] != before);
         }
     }
@@ -2774,7 +923,6 @@ mod tests {
         pet.facing = direction;
         // One loaded pair, after a full cycle.
         pet.walk_distance = crate::rig::run_cycle(&pet) + 4.;
-        pet.sampled_walk_distance = pet.walk_distance;
         (pet, world)
     }
 
@@ -3094,8 +1242,7 @@ mod tests {
             pet.state = State::Run;
             for tick in 0..4 {
                 pet.time = f64::from(tick) / 12.;
-                pet.sampled_walk_distance = 13.0 * f64::from(tick);
-                pet.walk_distance = pet.sampled_walk_distance;
+                pet.walk_distance = 13.0 * f64::from(tick);
                 canvas.clear();
                 draw_claude(&mut canvas, &pet);
                 assert!(poses.insert(canvas.pixels.clone()));
@@ -3111,36 +1258,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pixel_poses_hold_between_common_animation_ticks() {
-        use super::*;
-        let mut pet = Pet::new(1, crate::engine::Skin::Claude, crate::Vec2::default());
-        let mut renderer = Renderer::new().unwrap();
-        // Only the scenes that still have their old drawing.
-        let mut old = 0;
-        for scene in &crate::activities::CATALOG {
-            pet.state = State::Activity;
-            pet.activity = Some(scene.id);
-            if crate::rig::owns(&pet) {
-                continue;
-            }
-            old += 1;
-            pet.time = 2.01;
-            pet.state_time = 2.01;
-            let first = renderer.frame(&pet, false).pixels.clone();
-            pet.time = 2.06;
-            pet.state_time = 2.06;
-            assert_eq!(
-                first,
-                renderer.frame(&pet, false).pixels,
-                "{} must hold its pose during a shared animation tick",
-                scene.slug
-            );
-        }
-        assert!(old > 0);
-        assert_eq!(pose_time(2.06), 2.0);
-        assert!(pose_time(2.09) > 2.0);
-    }
     #[test]
     fn document_keeps_its_page_and_glasses_when_facing_either_direction() {
         let mut renderer = Renderer::new().unwrap();
@@ -3670,73 +1787,11 @@ mod tests {
     }
 
     #[test]
-    fn activity_state_uses_pack_drawing_path() {
+    fn the_coffee_mug_meets_the_mouth() {
         let mut renderer = Renderer::new().unwrap();
-        let mut actor = Canvas::new(WIDTH, HEIGHT);
-        let mut foreground = Canvas::new(WIDTH, HEIGHT);
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
         pet.state = State::Activity;
         let palette = crate::palette::Palette::from_rgb(pet.body_color);
-        let canonical = [
-            palette.body,
-            palette.shadow,
-            palette.highlight,
-            palette.eyes,
-        ];
-        for (index, spec) in crate::activities::CATALOG.iter().enumerate() {
-            pet.activity = Some(spec.id);
-            if crate::rig::owns(&pet) {
-                continue; // Props lie over the body; see rig::scenes::tests.
-            }
-            let mut unobscured_face = false;
-            for phase in [0.0, 0.2, 0.45, 0.5, 0.65, 0.85] {
-                pet.state_time = spec.duration * phase;
-                pet.time = pet.state_time;
-                actor.clear();
-                foreground.clear();
-                draw_claude(&mut actor, &pet);
-                crate::pack_actions::draw_foreground(
-                    &mut foreground,
-                    index,
-                    pet.state_time,
-                    pet.facing,
-                    spec.duration,
-                );
-                let activity = &renderer.frame(&pet, false).pixels;
-                let mut body = 0;
-                let mut eyes = [false; 2];
-                for (i, &color) in actor.pixels.iter().enumerate() {
-                    if !canonical.contains(&color) || foreground.pixels[i] != 0 {
-                        continue;
-                    }
-                    assert_eq!(
-                        activity[i], color,
-                        "{} unoccluded canonical pixel {i} at phase {phase}",
-                        spec.slug
-                    );
-                    if color == palette.body {
-                        body += 1;
-                    }
-                    if color == palette.eyes && (150..205).contains(&(i / WIDTH)) {
-                        let x = i % WIDTH;
-                        eyes[0] |= (102..144).contains(&x);
-                        eyes[1] |= (145..182).contains(&x);
-                    }
-                }
-                assert!(
-                    body >= 500,
-                    "{} too little visible torso at phase {phase}",
-                    spec.slug
-                );
-                unobscured_face |= eyes[0] && eyes[1];
-                assert_eq!(activity[0], 0, "{} transparent margin", spec.slug);
-            }
-            assert!(
-                unobscured_face,
-                "{} never shows the two canonical eyes",
-                spec.slug
-            );
-        }
         let coffee = &crate::activities::CATALOG[1];
         assert_eq!(coffee.slug, "angry-pixel-coffee");
         pet.activity = Some(coffee.id);
@@ -3777,39 +1832,6 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn pair_programming_activity_keeps_only_the_current_claude_and_its_laptop() {
-        let mut renderer = Renderer::new().unwrap();
-        let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());
-        pet.state = State::Activity;
-        pet.activity = Some(crate::activities::ActivityId::new(26).unwrap());
-        pet.state_time = 2.0;
-        pet.time = 1.0;
-        let frame = renderer.frame(&pet, false);
-        assert_eq!(frame.pixels[184 * WIDTH + 140], 0xFFD97757);
-        let authored = crate::pack_actions::frame(26, 2.0, 4.1).unwrap();
-        assert!(
-            authored.replace_props,
-            "the original human-containing art must stay suppressed"
-        );
-        let mut props = Canvas::new(WIDTH, HEIGHT);
-        crate::activities::draw_activity(
-            &mut props,
-            pet.activity.unwrap(),
-            2.0,
-            1.0,
-            crate::Vec2::default(),
-        );
-        crate::pack_actions::draw_foreground(&mut props, 26, 2.0, 1.0, 4.1);
-        assert!(
-            !props.pixels.contains(&0xFFD97757),
-            "props cannot introduce another Claude body"
-        );
-        assert!(
-            props.pixels.iter().any(|&p| p != 0),
-            "the authored laptop is present"
-        );
-    }
     #[test]
     fn flight_progresses_from_push_off_to_bracing_with_its_velocity() {
         let mut p = Pet::new(1, Skin::Claude, crate::Vec2::default());
@@ -4077,7 +2099,6 @@ mod tests {
         pet.vel = crate::Vec2::default();
         pet.body_color = 0x609BD5;
         pet.tilt = tilt;
-        pet.visual_tilt = tilt;
         pet.bubble = Some("Кувырок!".into());
         pet.bubble_time = 2.0;
         pet
@@ -4140,7 +2161,7 @@ mod tests {
         for squash in [0.0, 0.5, 1.0] {
             for facing in [-1.0, 1.0] {
                 for step in 0..24 {
-                    let mut pet = tumbling_pet(step as f64 * ROTATION_STEP);
+                    let mut pet = tumbling_pet(f64::from(step) * std::f64::consts::PI / 12.0);
                     pet.squash = squash;
                     pet.facing = facing;
                     let frame = renderer.frame(&pet, false);
@@ -4229,42 +2250,7 @@ mod tests {
         // A dragged pet is never drawn rotated.
         let mut held = tumbling_pet(1.3);
         held.dragging = true;
-        assert_eq!(body_angle(&held), 0.0);
-    }
-
-    #[test]
-    fn simulated_tumble_rotation_holds_within_each_twelve_hertz_pose_frame() {
-        let world = crate::World {
-            work_areas: vec![crate::Rect::new(0.0, 0.0, 1600.0, 900.0)],
-            ..crate::World::default()
-        };
-        let mut pet = Pet::new(3, Skin::Claude, crate::Vec2::new(500.0, 900.0));
-        pet.state = State::Idle;
-        pet.auto_activities = false;
-        pet.auto_reactions = false;
-        assert!(pet.knock_back(crate::engine::Knock {
-            direction: 1.0,
-            strength: 1000.0,
-        }));
-        let mut last: Option<(i64, State, f64)> = None;
-        let mut changes = 0;
-        for _ in 0..240 {
-            pet.update(1.0 / 240.0, &world);
-            let tick = (pet.time * 12.0 + 1e-8).floor() as i64;
-            let angle = body_angle(&pet);
-            if let Some((last_tick, last_state, last_angle)) = last {
-                if last_tick == tick && last_state == pet.state && pet.state == State::Thrown {
-                    assert_eq!(last_angle, angle, "rotation must hold inside a pose frame");
-                } else if last_angle != angle {
-                    changes += 1;
-                }
-            }
-            last = Some((tick, pet.state, angle));
-        }
-        assert!(
-            changes >= 4,
-            "the held rotation still advances each pose frame"
-        );
+        assert!(crate::rig::turn(&held) == crate::rig::Turn::NONE);
     }
 
     #[test]

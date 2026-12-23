@@ -6,7 +6,7 @@
 //! sample in the new state. Seeds are starting pet IDs (see Pet::new).
 //! `gallery()` copies the phase split of `animation_gallery.rs`; keep them in step.
 use claude_mascot::{
-    activities::CATALOG,
+    activities::{visible, CATALOG},
     contacts::ContactCoordinator,
     engine::{Command, Pet, Skin, State::*},
     render::Renderer,
@@ -97,7 +97,7 @@ impl Audit {
     }
     fn gallery(&mut self) -> Result<()> {
         // Mirror animation_gallery.rs paint timing without HWND or Instant.
-        for spec in &CATALOG {
+        for spec in visible() {
             let mut p = Pet::new(1, Skin::Claude, Vec2::default());
             let end = (spec.duration * 12.).ceil() as usize;
             for i in 0..=end + 6 {
@@ -113,10 +113,10 @@ impl Audit {
                 if i + 6 >= end {
                     self.save(&format!("gallery/{}", spec.slug), i + 6 - end, &p)?;
                 }
-                if spec.id.0 == 4 {
-                    self.save("scene4/R", i, &p)?;
+                if spec.id.0 == 76 {
+                    self.save("confetti/R", i, &p)?;
                     p.facing = -1.;
-                    self.save("scene4/L", i, &p)?;
+                    self.save("confetti/L", i, &p)?;
                     p.facing = 1.;
                 }
             }
@@ -176,7 +176,7 @@ impl Audit {
                     12 => Some(Command::Sit),
                     36 | 84 | 204 | 260 => Some(Command::Wander),
                     48 => Some(Command::Sleep),
-                    96 => Some(Command::Activity(CATALOG[4].id)),
+                    96 => Some(Command::Activity(CATALOG[76].id)),
                     180 => Some(Command::Chase),
                     280 => Some(Command::Climb),
                     400 => Some(Command::Dance),

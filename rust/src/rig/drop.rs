@@ -1,7 +1,7 @@
-//! What an interrupted scene leaves behind: a prop of a rig scene falls to the
-//! ground, the props of an old scene are tucked away behind the pet.
+//! What an interrupted scene leaves behind: its loose prop falls to the ground,
+//! everything else is tucked away behind the pet.
 use super::draw::{px, Body, Brush, GROUND};
-use super::scenes::{calm, Stage, SCENES};
+use super::scenes::{self, calm, Stage};
 use super::{scale, Shown};
 use crate::activities::ActivityId;
 use crate::engine::{corner_ease as ease, Pet, State};
@@ -24,10 +24,9 @@ pub(super) struct Lost {
     /// The scene it belongs to, or the laptop of a pet that worked on its own.
     activity: Option<ActivityId>,
     desk: Option<calm::Left>,
-    /// Clock of the scene, side and gaze when it was interrupted.
+    /// Clock of the scene, and side when it was interrupted.
     clock: f64,
     facing: f64,
-    gaze: Vec2,
     at: f64,
     /// Canvas place of a prop that falls, and the pet's place in the world.
     from: Option<(i32, i32)>,
@@ -57,7 +56,6 @@ pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
         desk: last.desk,
         clock: last.clock,
         facing: last.facing,
-        gaze: last.gaze,
         at,
         from: last.desk.map(|desk| desk.at),
         pos: Vec2::new(last.x, last.y),
@@ -74,10 +72,8 @@ pub(super) fn lost(last: &Shown, at: f64, kept: bool) -> Option<Lost> {
     if last.clock > activity.duration() - 0.1 || last.clock < 0.05 {
         return None;
     }
-    // What cannot fall is tucked away, whoever draws it.
-    let from = SCENES
-        .iter()
-        .find(|scene| scene.id == activity.index())
+    // What cannot fall is tucked away.
+    let from = scenes::drawing(activity)
         .and_then(|scene| (scene.loose)(&Body::of(&last.pose), &last.pose, last.clock));
     Some(Lost {
         activity: Some(activity),
@@ -105,23 +101,18 @@ pub(crate) fn tucked(p: &Pet, canvas: &mut Canvas) -> Option<f64> {
         return None;
     }
     let activity = lost.activity?;
-    let (t, index) = (lost.clock, activity.index());
-    if let Some(scene) = SCENES.iter().find(|scene| scene.id == index) {
-        let pose = (scene.pose)(t);
-        let mut stage = Stage {
-            brush: &mut Brush::new(canvas, lost.facing < 0.0),
-            body: &Body::of(&pose),
-            pose: &pose,
-            t,
-            palette: &Palette::from_rgb(p.body_color),
-        };
-        for part in [scene.behind, scene.mid, scene.front] {
-            part(&mut stage);
-        }
-    } else {
-        crate::activities::draw_activity(canvas, activity, t, lost.facing, lost.gaze);
-        let length = activity.duration();
-        crate::pack_actions::draw_foreground(canvas, index, t, lost.facing, length);
+    let t = lost.clock;
+    let scene = scenes::drawing(activity)?;
+    let pose = (scene.pose)(t);
+    let mut stage = Stage {
+        brush: &mut Brush::new(canvas, lost.facing < 0.0),
+        body: &Body::of(&pose),
+        pose: &pose,
+        t,
+        palette: &Palette::from_rgb(p.body_color),
+    };
+    for part in [scene.behind, scene.mid, scene.front] {
+        part(&mut stage);
     }
     Some(1.0 - 0.9 * ease(u))
 }
@@ -151,8 +142,7 @@ pub(crate) fn fallen(canvas: &mut Canvas, p: &Pet) {
             desk.paint(brush, at, t, alpha);
             return;
         }
-        let id = lost.activity.map(ActivityId::index);
-        if let Some(scene) = SCENES.iter().find(|s| Some(s.id) == id) {
+        if let Some(scene) = lost.activity.and_then(scenes::drawing) {
             (scene.fallen)(brush, at, tipped, alpha);
         }
     };

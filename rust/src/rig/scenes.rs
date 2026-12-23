@@ -1,6 +1,7 @@
 //! The table of redrawn scenes. A scene is a pure function of its own time.
 use super::draw::{Body, Brush};
 use super::{coffee, Pins, Pose};
+use crate::activities::ActivityId;
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 
@@ -151,8 +152,13 @@ pub(super) const SCENES: &[Scene] = &[
     globe::SCENE,
 ];
 
-/// The scene the rig plays for this pet, if any.
+/// The drawing of a scene; a merged one looks like the one that took it in.
+pub(super) fn drawing(id: ActivityId) -> Option<&'static Scene> {
+    let id = id.shown().index();
+    SCENES.iter().find(|scene| scene.id == id)
+}
+
+/// The scene this pet plays, if any.
 pub(super) fn of(p: &Pet) -> Option<&'static Scene> {
-    let id = p.activity.filter(|_| p.state == State::Activity)?;
-    SCENES.iter().find(|scene| scene.id == id.index())
+    drawing(p.activity.filter(|_| p.state == State::Activity)?)
 }
