@@ -296,6 +296,7 @@ fn front(stage: &mut Stage<'_, '_>) {
         if let Some(u) = life(t, 2.92 + 0.012 * i as f64, 0.3) {
             let x = PLACE - R - 2.0 - 9.0 * u * (0.5 + chance(i, 0));
             let y = FLOOR - 58.0 + 70.0 * (chance(i, 1) - 0.5) * u + 26.0 * u * u;
+            let y = y.min(FLOOR - 4.0);
             b.bar(
                 x,
                 y,

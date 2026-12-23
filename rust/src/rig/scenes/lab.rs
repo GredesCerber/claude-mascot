@@ -450,7 +450,9 @@ fn front(stage: &mut Stage<'_, '_>) {
         if let Some(u) = life(t, from, if i < 7 { 0.4 } else { 0.32 }) {
             let x = FLASK + far * u * angle.cos();
             let y = 168.0 - high * u * angle.sin() + 64.0 * u * u;
-            b.bar(x, y, 4, 4, SLIME[i % 2]);
+            if y < FLOOR - 4.0 {
+                b.bar(x, y, 4, 4, SLIME[i % 2]);
+            }
         }
     }
     b.bang(DROP, 176.0, pop(t, 2.62, 2.98), 0x57B560);
