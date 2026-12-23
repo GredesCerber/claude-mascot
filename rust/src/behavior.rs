@@ -101,7 +101,21 @@ struct Entry {
     active: bool,
     /// Walks because it makes room, not on its own account.
     steered: bool,
+    /// Runs for the fun of it.
+    runs: bool,
+    /// Px a second at which it goes where it faces.
+    pace: f64,
+    /// Plays tag, which passes others by itself.
+    tag: bool,
     facing: f64,
+}
+impl Entry {
+    /// Stands on the same thing at the same height.
+    fn level_with(&self, other: &Self) -> bool {
+        self.key.0 == other.key.0
+            && self.key.1 == other.key.1
+            && (self.key.2 - other.key.2).abs() <= 6
+    }
 }
 #[derive(Clone, Copy, Default)]
 struct Stored {
@@ -131,6 +145,42 @@ fn between(a: Entry, d: f64, b: Entry, all: &[Option<Entry>; CAP]) -> bool {
             && (c.x - a.x) * (b.x - a.x) < 0.0
             && (c.x - a.x).abs() < d + BRAKES * if a.steered { 1.0 } else { 2.0 }
     })
+}
+
+/// How far ahead a runner looks: a leap takes it over a friend from here.
+const RUN_UP: f64 = 55.0;
+/// Any nearer, and it would hit the friend's side on the way up.
+const TAKE_OFF: f64 = 20.0;
+/// Time in the air over a friend, who may walk on meanwhile; at scale 1.
+const LEAP: f64 = 0.71;
+/// What it leaves free behind the one it has leapt over.
+const LANDING: f64 = 24.0;
+
+/// Whom a runner is about to run into.
+fn in_the_way(a: Entry, all: &[Option<Entry>; CAP]) -> Option<Entry> {
+    let ahead = |b: &Entry| (b.x - a.x) * a.facing;
+    all.iter()
+        .flatten()
+        .copied()
+        .filter(|b| b.id != a.id && !b.tag && b.level_with(&a) && ahead(b) > 0.0)
+        // Two that run the same way keep their distance.
+        .filter(|b| b.pace < 150.0 || b.facing != a.facing || ahead(b) < a.half + b.half)
+        .filter(|b| ahead(b) - a.half - b.half < RUN_UP * a.scale)
+        .min_by(|b, c| ahead(b).total_cmp(&ahead(c)))
+}
+
+/// Where the runner comes down behind `b`, if it can leap at all and nobody
+/// stands there.
+fn landing(a: Entry, b: Entry, all: &[Option<Entry>; CAP]) -> Option<f64> {
+    if (b.x - a.x).abs() - a.half - b.half < TAKE_OFF * a.scale {
+        return None;
+    }
+    let then = |e: &Entry| e.x + e.facing * e.pace * LEAP * a.scale.sqrt();
+    let x = then(&b) + a.facing * (a.half + b.half + LANDING * a.scale);
+    let free = all.iter().flatten().all(|c| {
+        c.id == a.id || c.id == b.id || !c.level_with(&a) || (then(c) - x).abs() > a.half + c.half
+    });
+    free.then_some(x)
 }
 
 /// Send the pets that cover the typing zone to clear spots, by stable id.
@@ -264,6 +314,15 @@ impl BehaviorCoordinator {
                 movable: !state_owned,
                 active,
                 steered: p.behavior_velocity.is_some(),
+                runs: p.runs_freely(),
+                pace: match p.state {
+                    State::Run => 150.0,
+                    State::Walk | State::Approach => 55.0,
+                    _ => 0.0,
+                },
+                tag: p
+                    .social
+                    .is_some_and(|s| s.kind == crate::social::SocialKind::Tag),
                 facing: p.facing,
             });
         }
@@ -280,6 +339,10 @@ impl BehaviorCoordinator {
                 continue;
             };
             if slots[i].as_deref().unwrap().yield_time > 0.0 {
+                continue;
+            }
+            if a.runs && self.settings.enabled {
+                self.clear_the_run(a, &mut slots[..count], i, world);
                 continue;
             }
             let mut vx = 0.0;
@@ -501,6 +564,53 @@ impl BehaviorCoordinator {
             if decision {
                 self.context_event(i, a, &mut slots, count, world);
             }
+        }
+    }
+
+    /// A runner leaps over whoever is in its way, or stops in front.
+    fn clear_the_run(&mut self, a: Entry, slots: &mut [Option<&mut Pet>], i: usize, world: &World) {
+        let Some(feet) = slots[i].as_deref().map(|p| p.pos.y) else {
+            return;
+        };
+        // Someone in the air stands nowhere yet, but is about to come down.
+        let falls_in_front = slots.iter().flatten().any(|q| {
+            let half = BODY_HALF * q.display_scale.clamp(0.5, 3.0);
+            let gap = (q.pos.x - a.x) * a.facing - a.half - half;
+            q.id != a.id
+                && matches!(q.state, State::Jump | State::Fall | State::Thrown)
+                && (0.0..160.0 * a.scale).contains(&(feet - q.pos.y))
+                && (-a.half..RUN_UP * a.scale).contains(&gap)
+        });
+        let ahead = in_the_way(a, &self.entries);
+        let Some(p) = slots[i].as_deref_mut() else {
+            return;
+        };
+        if falls_in_front {
+            p.pull_up();
+            return;
+        }
+        let Some(b) = ahead else {
+            return;
+        };
+        // Of two that run at each other only one leaps.
+        let leaps = !(b.runs && b.id < a.id)
+            && landing(a, b, &self.entries).is_some_and(|x| p.behavior_jump_over(x, world));
+        if leaps {
+            self.steering_count = self.steering_count.saturating_add(1);
+            self.record(
+                a.id,
+                BehaviorReason::JumpOverFriend,
+                BehaviorIntent::JumpOver,
+                3.0,
+            );
+        } else {
+            p.pull_up();
+            self.record(
+                a.id,
+                BehaviorReason::CrossingPath,
+                BehaviorIntent::Hold,
+                1.0,
+            );
         }
     }
 

@@ -32,6 +32,10 @@ head-on walkers on a window ledge, the lower stable ID takes the jump. After a
 safe launch the other pauses mid-step and looks up for about 0.36 s at normal
 scale. This does not suspend support checks, contact physics or commands.
 Without a safe launch it yields or waits. This is distinct from throwing a pet into another pet.
+A short run of a pet's own looks ahead as well: it leaps over whoever is in the
+way, and stops if there is no room to land, if another runner leaps, or if a
+friend is just coming down there. A game of tag runs past bystanders. Eight pets
+on one 1920 px floor so push each other about 16 px a minute instead of 368.
 Sleep, manual actions, different windows and monitor-separated supports are
 not treated as a reason to pull two pets together.
 
