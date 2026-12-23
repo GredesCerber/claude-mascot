@@ -6,6 +6,7 @@ use super::{Scene, Stage};
 use crate::rig::draw::Brush;
 use crate::rig::keys::{bump, part, sample, Ease, Key};
 use crate::rig::Pose;
+use crate::Vec2;
 use std::f64::consts::{PI, TAU};
 
 use Ease::{Both, In, Out, Over};
@@ -71,12 +72,15 @@ const ACT: Tracks = Tracks {
 };
 #[rustfmt::skip]
 const SWAY: &[Key] = &[(2.5, 0.0, Both), (2.62, 0.05, Out), (2.9, -0.05, Both),
-    (3.2, 0.035, Both), (3.42, -0.03, Both), (3.5, -0.03, Both), (3.66, 0.1, In)];
+    (3.2, 0.035, Both), (3.42, -0.03, Both), (3.5, -0.03, Both), (FALL, TIPS, In)];
 /// When each block lies in its place; the last one is the roof.
 const PUT: [f64; 6] = [0.52, 0.9, 1.22, 1.5, 1.76, 2.5];
+/// The tower tips in one piece, then it flies over the pet block by block.
 const FALL: f64 = 3.62;
-/// How high each block flies over the pet.
-const PEAK: [f64; 6] = [112.0, 92.0, 72.0, 52.0, 32.0, 24.0];
+const LOOSE: f64 = 3.78;
+const TIPS: f64 = 0.06;
+/// How high they fly: the lowest one just over the head.
+const OVER: f64 = 56.0;
 const GONE: f64 = 6.02;
 
 const FLOOR: f64 = 216.0;
@@ -201,6 +205,16 @@ fn half(i: usize) -> f64 {
     }
 }
 
+/// Place and turn of a block of the tipping tower. It turns about its lower
+/// corner on the side of the pet.
+fn tipping(i: usize, t: f64) -> (Vec2, f64) {
+    let angle = TIPS + 0.44 * In.at(part(t, FALL, LOOSE));
+    let (sin, cos) = angle.sin_cos();
+    let (aside, up) = (SIDE / 2.0, SIDE * i as f64 + half(i));
+    let x = HERE - aside + aside * cos - up * sin;
+    (Vec2::new(x, FLOOR - aside * sin - up * cos), angle)
+}
+
 fn tower(stage: &mut Stage<'_, '_>, behind: bool) {
     let t = stage.t;
     let hand = stage.palm(1);
@@ -208,28 +222,32 @@ fn tower(stage: &mut Stage<'_, '_>, behind: bool) {
     for (i, put) in PUT.into_iter().enumerate() {
         let k = i as f64;
         let y = FLOOR - SIDE * k - half(i);
-        let fall = FALL + 0.03 * k;
-        let lands = fall + 0.46 + 0.1 * k;
-        if t < put - 0.3 {
+        let lands = LOOSE + 0.42 + 0.06 * k;
+        if t < put - if i == 5 { 0.38 } else { 0.3 } {
             continue;
         }
         // Out from behind the back, tossed on top.
         let toss = (t - put + 0.3) / 0.3;
-        if behind != (i < 5 && toss < 0.24) {
+        // Clear of the body it comes to the front.
+        if behind != (toss < if i == 5 { 0.17 } else { 0.55 }) {
             continue;
         }
         if t < put {
             if i == 5 {
                 let u = part(t, 2.36, 2.5);
-                let (x0, y0) = (hand.x + 2.0, hand.y - 11.0);
-                let y = y0 + (y - y0) * u - 24.0 * u * (1.0 - u);
-                block(b, x0 + (HERE - x0) * u, y, i, 0.0);
+                let hidden = 28.0 * (1.0 - part(t, put - 0.38, put - 0.25));
+                let (x0, y0) = (hand.x + 2.0 - hidden, hand.y - 11.0);
+                // Up first, then over the edge.
+                let y = y0 + (y - y0) * Out.at(u) - 40.0 * u * (1.0 - u);
+                block(b, x0 + (HERE - x0) * u * u, y, i, 0.0);
             } else {
-                let y = 196.0 + (y - 196.0) * toss - (90.0 - 6.0 * k) * toss * (1.0 - toss);
-                let x = 156.0 + (HERE - 156.0) * toss;
+                // High enough to come down on the tower from above.
+                let high = (1.7 * (186.0 - y) + 8.0).max(90.0);
+                let y = 186.0 + (y - 186.0) * toss - high * toss * (1.0 - toss);
+                let x = 150.0 + (HERE - 150.0) * toss;
                 block(b, x, y, i, -0.5 * (PI * toss).sin());
             }
-        } else if t < fall {
+        } else if t < FALL {
             // Everything put on top shakes what is below.
             let shiver = |from: f64, size: f64, slow: f64| {
                 size * (-slow * (t - from)).exp() * ((t - from) * 38.0).sin()
@@ -243,11 +261,18 @@ fn tower(stage: &mut Stage<'_, '_>, behind: bool) {
             let turn = if turn.abs() > 0.11 { turn } else { 0.0 };
             block(b, x, FLOOR - up * angle.cos(), i, turn);
         } else if t < lands {
-            // Over the head, once around itself.
-            let u = part(t, fall, lands);
-            let from = HERE - (SIDE * k + 13.0) * 0.1 * (0.4 + 0.6 * k / 5.0);
-            let y = y - 4.0 * (y - PEAK[i]) * u * (1.0 - u);
-            block(b, from + (THERE - from) * u, y, i, TAU * Both.at(u));
+            // Over the head, the lowest one ahead.
+            let (from, turn) = tipping(i, t.min(LOOSE));
+            let u = part(t, LOOSE, lands);
+            let aside = if i % 2 == 0 { 5.0 } else { -5.0 };
+            let x = from.x + (THERE - from.x) * u + aside * (PI * u).sin();
+            let y = from.y + (y - from.y) * u - 4.0 * OVER * u * (1.0 - u);
+            let turn = if i == 5 {
+                turn + (TAU - turn) * u
+            } else {
+                turn * (1.0 - u) - 0.04 * aside * (PI * u).sin()
+            };
+            block(b, x, y, i, turn);
         } else {
             let since = t - lands;
             let bounce = 2.4 * (-8.0 * since).exp() * (since * 26.0).sin().abs();
@@ -277,7 +302,9 @@ fn front(stage: &mut Stage<'_, '_>) {
         seed: 1,
         ..Puff::SMOKE
     };
-    b.puff(head.x + 40.0, head.y + 24.0, (t - 3.02) / 0.5, &dust);
+    let u = (t - 3.02) / 0.5;
+    let x = head.x + 8.0 + 44.0 * Out.at(u.clamp(0.0, 1.0));
+    b.puff(x, head.y + 28.0, u, &dust);
     for k in 0..5 {
         let k = f64::from(k);
         if let Some(u) = life(t, 5.2 + 0.06 * k, 0.5) {
