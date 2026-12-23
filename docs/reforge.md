@@ -84,8 +84,8 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
 - **No pose clock in targets.** Sample at render time; round only when drawing. Feet use the
   engine's world plant positions. Sub-cell tilt and squash are the approved look, unlike the
   old whole-cell, 15-degree steps.
-- **Migration.** New and old drawing are dispatched per state and per scene; the old code goes
-  at the end. The catalog keeps all 78 entries with their IDs and slugs, nothing is renumbered.
+- **Migration.** The old drawing (`pack_actions`, `showcase.rs`, the 0.17.1 body in
+  `render.rs`) is gone; the rig draws every state. The catalog keeps all 78 entries with their IDs and slugs, nothing is renumbered.
   `activities::visible()` gives the 41 that the menu, the Gallery, the previews and automatic
   choice know; `ActivityId::retired_into` tells where another one went, and
   `Command::Activity` plays that scene. Gallery search also finds a scene by the names of
@@ -95,12 +95,10 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
 ## Code map (batches 1 and 2)
 
 - `rust/src/rig/mod.rs`: `Pose`, `Pins`, `Memory` in `Pet` (the last picture, the pose being
-  left, two springs), `owns()` (which states and scenes the rig draws), `pins()`. Move a
-  state over by adding it to `owns()` and `target()`, and by giving `outgoing()` a rough
-  shape as long as its old drawing can hand over to a new one.
-- Hand-offs are keyed by what is drawn: state, activity, owned by the rig. `set_state` starts
-  one through `rig_leave`; a direct write of the state, a restarted scene or a change of
-  `owns()` is found by comparing with the last picture, so pair scenes need no extra call.
+  left, two springs), `target()` (the pose of every state), `pins()`.
+- Hand-offs are keyed by what is drawn: state, activity, held by the pointer. `set_state` starts
+  one through `rig_leave`; a direct write of the state or a restarted scene is found by
+  comparing with the last picture, so pair scenes need no extra call.
 - Planted feet stay with their support. Engine code that moves a pet together with its
   support calls `rig_carry`; what is left is clamped to `STRIDE`. `rig_pause` (paused or
   hidden) makes the next step ignore how far the pet was moved meanwhile.
@@ -179,12 +177,11 @@ their slugs keep working as aliases for `--activity`. The code has the same tabl
   whatever the engine's speed. `Pins::far` is the second hand at a wall, behind the body.
 - `Memory::lost` is the prop of an interrupted scene. A rig scene gives `loose` (where its
   prop is) and `fallen` (the prop alone); it falls, bounces, lies and fades in the world.
-  Props of the old scenes shrink behind the pet within 0.16 s.
+  What cannot fall shrinks behind the pet within 0.16 s.
 - Units are sprite pixels at 100%, x forward, y up; only the drawer rounds and mirrors.
-- `Renderer::old_drawing` draws everything the old way (comparisons only).
-  `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
+- `Renderer::in_window` lets planted soles make up for the window's whole-pixel position.
 - GIFs: `cargo run --release --example reforge_compare -- OUTPUT [CLIP ...]`; the clip `cost`
-  prints the time per frame, old and new.
+  prints the time per frame.
 
 ## Pose channels for the scenes
 
@@ -243,8 +240,8 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
    Sitting down and falling asleep have one way each so far.
    Landing has three ways (`acts::land`: soft, heavy, rubber), and every third time an idle pet
    looks around it follows the habit of its temperament instead (`acts::fidget`).
-5. What the old drawing still draws: the pair scenes until the social branch is merged, and the
-   retired scenes. `acts::outgoing` goes with them.
+5. Done: the old drawing is removed. Frames of all 41 scenes and of the base states were
+   byte-identical before and after.
 6. After the merge of the social branch: `Laptop` belongs to `calm` only without a `social`; its
    pair version has its own drawing.
 
@@ -257,7 +254,8 @@ One file in `rust/src/rig/scenes/`, one line in `SCENES`. The pieces:
 4. Social play and the tower.
 5. Scenes 1-12 (without Coffee).
 6. The other scenes, eight to ten at a time.
-7. Removal of the old code, catalog renumbering, README images, app icon check, docs.
+7. Removal of the old code (done), README images, app icon check, docs. The catalog is not
+   renumbered.
 
 ## Checks for every batch
 

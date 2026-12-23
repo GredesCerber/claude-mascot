@@ -125,9 +125,8 @@ Speech randomness is separate from physics and is reseeded for each native sessi
 Nearby friends take speaking turns so their bubbles do not overlap.
 
 Each activity is a timed cosmetic scene with an entry, an action and an exit,
-written as code in `src/pack_actions/` and `src/showcase.rs`. Every scene uses
-the same canonical Claude renderer, dimensions, palette and eyes; gestures,
-expressions and props are drawn in that shared style. See [activities](docs/activity-pack.md).
+written as code in `src/rig/scenes/`. Every scene poses the same Claude: one body,
+palette and pair of eyes for all of them. See [activities](docs/activity-pack.md).
 The [visual style contract](docs/visual-style.md) defines the shared character.
 
 Frame presets are 30, 60, 120, 144 and 240 FPS (default 60).
