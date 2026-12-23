@@ -74,7 +74,7 @@ const ACT: Tracks = Tracks {
             (1.9, -5.0, Both), (2.02, 4.0, Both), (4.1, 5.0, Both), (6.0, 4.5, Both),
             (6.1, 3.0, Both), (6.7, 0.0, Both)],
         &[(0.6, 0.0, Both), (0.8, 2.0, Both), (1.1, -0.8, Both), (2.2, 0.0, Both),
-            (4.15, 0.0, Both), (4.35, -1.6, Both), (4.72, -6.0, In), (5.6, -6.0, Both),
+            (4.1, 0.0, Both), (4.28, -3.6, Both), (4.42, -6.0, Both), (5.6, -6.0, Both),
             (5.95, 0.0, Both)],
     ],
     open: &[(0.84, 1.0, Both), (0.92, 1.3, Out), (1.08, 1.25, Both), (1.18, 1.0, Both), (1.24, 1.0, Both), (1.33, 1.3, Both), (1.5, 1.0, Both), (2.7, 1.0, Both),
@@ -233,6 +233,7 @@ fn rocket(stage: &mut Stage<'_, '_>) {
 
 fn front(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
+    stage.brush.kick(PAD, FLOOR, (t - 0.82) / 0.4, 50.0, 9);
     if (0.5..4.95).contains(&t) {
         rocket(stage);
     }
@@ -240,7 +241,6 @@ fn front(stage: &mut Stage<'_, '_>) {
         stage.arm(1);
     }
     let b = &mut *stage.brush;
-    b.kick(PAD, FLOOR, (t - 0.82) / 0.4, 34.0, 8);
     // The exhaust hits the floor and rolls to both sides.
     for k in 0..18 {
         let from = 3.1 + 0.055 * k as f64;
@@ -259,7 +259,7 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     // Streaks of the gust.
     for k in 0..9 {
-        if let Some(u) = life(t, 3.32 + 0.085 * k as f64, 0.3) {
+        if let Some(u) = life(t, 3.32 + 0.053 * k as f64, 0.3) {
             let long = (14.0 + 14.0 * (PI * u).sin()) as i32;
             let y = 152.0 + 58.0 * chance(k, 9);
             b.bar(190.0 - 190.0 * u, y, long, 2, Puff::SMOKE.colors[k % 2]);
