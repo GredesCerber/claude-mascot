@@ -479,6 +479,9 @@ impl<'a> Writer<'a> {
             Part::Word(ink, text) => {
                 self.label(ink, &text, x, y, w);
             }
+            Part::Number(text, _) => {
+                self.label(Ink::Text, &text, x, y, w);
+            }
             Part::Segments { id, words, on } => {
                 self.page.plates.push((Plate::Well, place));
                 let pad = self.px(3);
@@ -528,6 +531,8 @@ pub(super) enum Part {
         size: (i32, i32),
     },
     Word(Ink, String),
+    /// A number in a place that stays as wide as this one needs.
+    Number(String, &'static str),
     Segments {
         id: i32,
         words: Vec<String>,
@@ -610,6 +615,10 @@ impl Part {
                 let font = fonts.ink(*ink);
                 let width = fonts.width(font, text) + fonts.px(2);
                 (width, text_height(font, &units(text), width))
+            }
+            Self::Number(_, widest) => {
+                let width = fonts.width(fonts.text, widest) + fonts.px(2);
+                (width, text_height(fonts.text, &units(widest), width))
             }
             Self::Segments { words, .. } => (
                 words

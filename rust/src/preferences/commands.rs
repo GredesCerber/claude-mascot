@@ -25,6 +25,10 @@ pub(super) unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam:
     let id = (wparam & 0xffff) as i32;
     let code = ((wparam >> 16) & 0xffff) as u32;
     let control = lparam as HWND;
+    // An edit that goes away with its page loses the focus once more.
+    if code == EN_KILLFOCUS && s.control_of(control).is_none() {
+        return;
+    }
     match (id, code) {
         (ID_GALLERY, GALLERY_CHANGED) => {
             follow_card(s);

@@ -180,6 +180,8 @@ pub enum UpdateStatus {
     },
     Available(String),
     Downloading(String),
+    /// Will be installed as soon as this window is closed.
+    Ready(String),
     Failed(String),
 }
 impl UpdateStatus {
@@ -197,9 +199,12 @@ impl UpdateStatus {
             Self::Available(version) => {
                 crate::localized_format!("Version {version} is out", "Вышла версия {version}")
             }
-            Self::Downloading(version) => crate::localized_format!(
-                "Downloading {version}. The pets will restart by themselves",
-                "Скачиваю {version}. Питомцы перезапустятся сами"
+            Self::Downloading(version) => {
+                crate::localized_format!("Downloading {version}…", "Скачиваю {version}…")
+            }
+            Self::Ready(version) => crate::localized_format!(
+                "{version} is here. Close this window, and the pets restart with it",
+                "{version} уже здесь. Закрой это окно, и питомцы перезапустятся с ней"
             ),
             Self::Failed(reason) => {
                 crate::localized_format!("It did not work: {reason}", "Не получилось: {reason}")
@@ -211,14 +216,14 @@ impl UpdateStatus {
         match self {
             Self::Unknown | Self::Checking => text("Check now", "Проверить").into(),
             Self::Latest { .. } => text("Check again", "Проверить ещё раз").into(),
-            Self::Available(version) | Self::Downloading(version) => {
+            Self::Available(version) | Self::Downloading(version) | Self::Ready(version) => {
                 crate::localized_format!("Update to {version}", "Обновить до {version}")
             }
             Self::Failed(_) => text("Try again", "Попробовать ещё раз").into(),
         }
     }
     pub(super) fn busy(&self) -> bool {
-        matches!(self, Self::Checking | Self::Downloading(_))
+        matches!(self, Self::Checking | Self::Downloading(_) | Self::Ready(_))
     }
 }
 

@@ -168,7 +168,8 @@ impl TypingTracker {
             }
             return;
         };
-        if previous.caret != seen.caret {
+        // Letters move the caret sideways. Scrolling only lifts or lowers it.
+        if previous.caret.x != seen.caret.x {
             let first = self
                 .run
                 .filter(|&(_, last)| now.saturating_sub(last) <= PAUSE)
@@ -520,6 +521,15 @@ mod tests {
             t.observe(at(i * 125), Some(sample(700.0, 500.0)));
         }
         assert_eq!(t.zone(at(3600)), None);
+    }
+
+    #[test]
+    fn scrolling_does_not_make_a_zone() {
+        let mut t = TypingTracker::default();
+        for i in 0..20 {
+            t.observe(at(i * 125), Some(sample(500.0, 900.0 - i as f64 * 40.0)));
+        }
+        assert_eq!(t.zone(at(2500)), None);
     }
 
     #[test]

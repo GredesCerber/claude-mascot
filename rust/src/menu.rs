@@ -137,6 +137,8 @@ pub enum Item {
         title: String,
         note: String,
     },
+    /// A quiet line that explains what follows.
+    Remark(String),
     Submenu {
         label: String,
         items: Vec<Item>,
@@ -254,6 +256,7 @@ fn do_not_disturb() -> Item {
 /// For how long.
 pub fn rest_items() -> Vec<Item> {
     vec![
+        Item::Remark(text("All pets will hide", "Все питомцы спрячутся").into()),
         item(command::REST_HALF_HOUR, text("30 minutes", "30 минут")),
         item(command::REST_HOUR, text("1 hour", "1 час")),
         item(command::REST_TOMORROW, text("Until tomorrow", "До завтра")),
@@ -313,7 +316,10 @@ pub fn game_names() -> [(u16, &'static str); 9] {
             command::PLAY_LAPTOP,
             text("Share a laptop", "Один ноутбук на двоих"),
         ),
-        (command::PLAY_COMFORT, text("Cheer up", "Утешить")),
+        (
+            command::PLAY_COMFORT,
+            text("Cheer up a friend", "Утешить друга"),
+        ),
         (command::PLAY_FIGHT, text("Play fight", "Повозиться")),
         (command::PLAY_GREETING, text("Say hello", "Поздороваться")),
     ]
@@ -384,6 +390,7 @@ mod tests {
                 }
                 Item::Command { .. } => {}
                 Item::Header { title, note } => out.push(format!("{indent}{title}: {note}")),
+                Item::Remark(text) => out.push(format!("{indent}({text})")),
                 Item::Submenu { label, items } => {
                     out.push(format!("{indent}{label} >"));
                     outline(items, depth + 1, out);
@@ -445,13 +452,14 @@ Play together >
   98 Leapfrog
   93 Dance together
   94 Share a laptop
-  95 Cheer up
+  95 Cheer up a friend
   99 Play fight
   91 Say hello
   ---
   90 Let them choose
 ---
 Do not disturb >
+  (All pets will hide)
   32 30 minutes
   33 1 hour
   34 Until tomorrow
@@ -473,6 +481,7 @@ Do not disturb >
         };
         let rests = "\
 Do not disturb >
+  (All pets will hide)
   32 30 minutes
   33 1 hour
   34 Until tomorrow

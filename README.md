@@ -92,34 +92,33 @@ has its own confirmation flow. See [how updates work](rust/docs/updates.md) (in 
 | Hold the left button and drag | Pick up and move the pet |
 | Release quickly while moving | Throw the pet |
 | Double-click | Jump |
-| Right-click a pet or the tray icon | Open commands and settings |
+| Right-click a pet | Its menu: scenes, games, name and color, do not disturb |
+| Click the tray icon | A menu for all of them, also while they are hidden |
 | Wiggle the cursor near a pet | The pet may wave back |
 
 ![The cursor picks up a Claude, throws it, and the pet bounces off the screen edge and lands](docs/images/claude-throw.gif)
 
 ## Make it yours
 
-Right-click a pet or the tray icon and choose **Open settings…**.
-
-| Gallery of 41 animations | Appearance |
+| A pet's menu | Settings |
 | :---: | :---: |
-| ![Settings window with animated previews in the Gallery](docs/images/settings-gallery.png) | ![Settings window with pet color and size](docs/images/settings-appearance.png) |
+| ![Menu of a pet with its picture, name and mood](docs/images/menu-pet.png) | ![Settings window: pets, their names and colors](docs/images/settings-pets.png) |
 
-- **Appearance:** colors per pet or for the whole crew, size from 75% to 300%,
-  speech bubbles.
-- **Actions:** give a pet a command or start a group activity.
-- **Behavior:** how often pets wander, play, explore, chase and talk, with three
-  presets from calm to chaotic. **Quiet mode** stops new automatic actions but still
-  lets you pet, drag and give commands; **Pause** freezes everything.
-- **Friends:** add, remove, or rename pets, save lineups, adjust spacing, and bring
-  every pet back on screen.
-- **Windows & icons:** let pets jump onto desktop shortcuts and try experimental
-  perches on input fields inside windows (off by default; it reads geometry only,
-  never the text).
-- **System & FPS:** launch at startup, hide in fullscreen apps, frame limit from
-  30 to 240 FPS, interface language (English by default, Russian available).
-- **Gallery:** browse all 41 animations with live previews in the selected pet's
-  color, search them, and play any of them.
+**Do not disturb** in every menu hides the pets for half an hour, an hour, until
+tomorrow or until you bring them back. They return by themselves, also after a restart.
+
+**Settings…** opens a window with five sections:
+
+- **Pets:** name and color of each one, size of all from 75% to 300%, saved companies.
+- **Activities:** give a pet a command, start a game for several, or play any of the
+  41 scenes from a gallery with live previews and search.
+- **Character:** how often pets wander, play, climb, chase the mouse, talk and perform.
+  Four cards set everything at once, from *Only when I ask* to *Chaos*.
+- **Desktop:** pets keep clear of the place where you type, hide while a game or a film
+  fills the screen, may jump onto icons and, as an experiment, sit on buttons and
+  fields inside windows. The program reads only where things are, never the text.
+- **Program:** language (English by default, Russian available), start with Windows,
+  30 to 240 frames per second, updates.
 
 Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
 
@@ -135,7 +134,7 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 9 kinds of social play |
-| Interface | Right-click menu | Settings window, animation gallery with search, English and Russian |
+| Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
 | Delivery | Install script that sets up Python | MSI and portable ZIP, 32 published releases, in-app updates with digest checks |
 | Quality | No tests or CI | 581 tests, CI on Windows plus a headless Linux simulation |
 

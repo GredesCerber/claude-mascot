@@ -104,7 +104,7 @@ fn a_pet_in_the_zone_walks_out_to_the_nearer_side_and_stays_out() {
     });
     assert_eq!(turns, 1, "one committed step");
     assert!(out_at.expect("got out") < 4 * 240);
-    assert!(x < ZONE.x || out_at.is_none());
+    assert!(x < ZONE.x, "the nearer side is the left one");
 }
 
 #[test]

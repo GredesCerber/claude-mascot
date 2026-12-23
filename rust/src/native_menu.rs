@@ -28,6 +28,7 @@ const ON_ACCENT: u32 = 0x211A16;
 const ROW: i32 = 36;
 const SEPARATOR: i32 = 13;
 const HEADER: i32 = 70;
+const REMARK: i32 = 30;
 const SIDE: i32 = 16;
 const ARROW: i32 = 24;
 const NARROWEST: i32 = 210;
@@ -58,6 +59,7 @@ enum Kind {
     Command { on: bool, enabled: bool },
     Submenu,
     Header { note: Vec<u16> },
+    Remark,
     Separator,
 }
 
@@ -81,6 +83,7 @@ impl Face {
                     note: note.encode_utf16().collect(),
                 },
             ),
+            Item::Remark(text) => (text.as_str(), Kind::Remark),
             Item::Separator => ("", Kind::Separator),
         };
         let spoken = wide(&spoken(item));
@@ -104,6 +107,7 @@ fn spoken(item: &Item) -> String {
     match item {
         Item::Command { label, .. } | Item::Submenu { label, .. } => label.clone(),
         Item::Header { title, note } => format!("{title} · {note}"),
+        Item::Remark(text) => text.clone(),
         Item::Separator => String::new(),
     }
 }
@@ -152,6 +156,7 @@ impl Skin {
         let width = |font, text: &[u16]| text_width(font, text);
         let (text, height) = match &face.kind {
             Kind::Separator => (0, SEPARATOR),
+            Kind::Remark => (width(self.small, &face.label), REMARK),
             Kind::Header { note } => (
                 width(self.bold, &face.label).max(width(self.small, note)),
                 HEADER,
@@ -203,6 +208,9 @@ impl Skin {
                 place.top = middle + self.px(3);
                 place.bottom = rect.bottom;
                 text(dc, self.small, QUIET_TEXT, note, place, DT_TOP);
+            }
+            Kind::Remark => {
+                text(dc, self.small, QUIET_TEXT, &face.label, place, DT_VCENTER);
             }
             Kind::Command { on, .. } => {
                 text(dc, self.font, color, &face.label, place, DT_VCENTER);
@@ -288,7 +296,7 @@ unsafe fn build(items: &[Item], mut skin: Option<&mut Skin>) -> Option<MenuGuard
                 let gray = if *enabled { 0 } else { MF_GRAYED };
                 (checked | gray, usize::from(*id), None)
             }
-            Item::Header { .. } => (MF_DISABLED, 0, None),
+            Item::Header { .. } | Item::Remark(_) => (MF_DISABLED, 0, None),
             Item::Submenu { items, .. } => {
                 let child = build(items, skin.as_deref_mut())?;
                 (MF_POPUP, child.0 as usize, Some(child))
@@ -483,7 +491,7 @@ fn lower(unit: u16) -> u16 {
 mod tests {
     use super::*;
     use crate::language::{self, Language};
-    use crate::menu::{command, pet_items, tray_items, MenuState};
+    use crate::menu::{pet_items, tray_items, MenuState};
 
     unsafe fn native(menu: HMENU, position: i32) -> (u32, u32, String) {
         let mut label = [0u16; 128];
@@ -514,7 +522,7 @@ mod tests {
                     assert_eq!(state & MFS_CHECKED != 0, *on, "{item:?}");
                     assert_eq!(state & MFS_DISABLED == 0, *enabled, "{item:?}");
                 }
-                Item::Header { .. } => assert_ne!(state & MFS_DISABLED, 0),
+                Item::Header { .. } | Item::Remark(_) => assert_ne!(state & MFS_DISABLED, 0),
                 Item::Submenu { items, .. } => {
                     assert_same(GetSubMenu(menu, position), items, owner_drawn);
                 }
@@ -616,6 +624,5 @@ mod tests {
                 assert_eq!(message(msg, 0, 0), None);
             }
         }
-        assert!(command::SCENES.contains(&100));
     }
 }

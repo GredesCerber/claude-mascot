@@ -12,7 +12,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | exploration*.rs | Pure geometry for varied jump targets, edge approaches and voluntary descent |
 | contacts.rs | Body contacts, swept crossings, scaled masses and impact impulses |
 | behavior.rs | Personal space, safe jump-over avoidance and context decisions |
-| preferences/ | Modeless native controls (`pages.rs`), bubble-style theme (`theme.rs`), layout and settings events (`model.rs`, `commands.rs`) |
+| preferences/ | The settings window. `pages.rs` and `spec.rs` describe a page as a list of controls, `controls.rs` changes the native ones where the list differs, `paint.rs` draws them, `commands.rs` turns input into the events of `model.rs` |
 | palette.rs | User-selected body colors with consistent shading and readable eyes |
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |
 | activities.rs | Catalog of scenes: stable IDs, slugs, titles, durations, and which entry was merged into which scene |
@@ -20,7 +20,11 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | dialogue.rs / activity_dialogue.rs | Contextual phrase banks, independent speech RNG, recent-line history and chatter cooldowns |
 | render.rs | Canvas, composition of a frame, body rotation, cached fonts and bubbles, transparent BGRA and PNG previews |
 | platform.rs | Win32 windows, DPI, alpha hit testing, bounded message pump, capture, menus |
-| menu.rs | What the context menu contains (`items`), as plain data, and the named command numbers shared with the settings window |
+| menu.rs | What the menus of a pet and of the tray contain, as plain data, and the named command numbers shared with the settings window |
+| native_menu.rs | Shows that data as a native popup menu with own painting; plain with high contrast |
+| gdi.rs, visual_styles.rs | Shared GDI drawing; version 6 of the common controls without a manifest |
+| presence.rs | Do not disturb: whether the pets are here and when they return |
+| typing.rs, engine_typing.rs | The zone around the text caret (geometry only, own worker) and how pets keep clear of it |
 | tray.rs | Notification-area icon on a hidden window of its own; a second start asks the running copy to show its pets |
 | desktop.rs | Dedicated UIA worker, bounded cached desktop-icon geometry, stale-cache expiry |
 | main.rs | Fixed-step simulation, frame deadlines, input routing, visibility and lifecycle |

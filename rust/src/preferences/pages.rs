@@ -186,21 +186,18 @@ fn pets(w: &mut Writer, data: &PreferencesState, view: &View) {
             )
             // As high as the thumb, which Windows puts at the top.
             .sized(280, 25),
-            Part::new(
-                ID_RESET_SCALE,
-                Kind::Button(Look::Outline),
-                &format!("{:.0}%", data.scale * 100.0),
-            )
-            .sized(74, 38),
+            Part::Number(format!("{:.0}%", data.scale * 100.0), "300%"),
+            Part::button(ID_RESET_SCALE, Look::Outline, text("Reset", "Сбросить"))
+                .enabled_if(data.scale != 1.0),
         ],
     );
     w.row(
-        text("A color for each", "Каждому свой цвет"),
+        text("Different colors for all", "Разные цвета для всех"),
         "",
         vec![Part::button(
             ID_DISTINCT_COLORS,
             Look::Plain,
-            text("Color them", "Раскрасить"),
+            text("Hand out colors", "Раздать цвета"),
         )],
     );
     companies(w, data, view);
@@ -244,14 +241,14 @@ fn companies(w: &mut Writer, data: &PreferencesState, view: &View) {
     let save = Part::button(
         ID_NEW_SET,
         Look::Outline,
-        text("+ Save this one", "+ Сохранить эту"),
+        text("+ Save these pets", "+ Сохранить этих"),
     );
     if data.company_names.is_empty() {
         return w.row(
             title,
             text(
-                "Who is here now, with names and colors",
-                "Кто сейчас на столе, с именами и цветами",
+                "Remember who is here now, to call them back with one click later",
+                "Запомнить, кто сейчас на столе, чтобы потом вернуть одним нажатием",
             ),
             vec![save],
         );
@@ -382,12 +379,17 @@ fn character(w: &mut Writer, data: &PreferencesState) {
             .collect(),
     );
     w.section(text("In detail", "Подробнее"));
-    if data.quiet_mode {
-        w.remark(text(
+    w.remark(if data.quiet_mode {
+        text(
             "Now they wait for your word. Choose a value here and they come alive again.",
             "Сейчас они ждут твоей просьбы. Выбери здесь что-нибудь, и они снова оживут.",
-        ));
-    }
+        )
+    } else {
+        text(
+            "A card above changes all of these at once.",
+            "Карточка выше меняет все эти строки сразу.",
+        )
+    });
     let words = [
         text("Never", "Никогда"),
         text("Rarely", "Редко"),
@@ -435,8 +437,8 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
     w.title(
         text("Desktop", "Рабочий стол"),
         text(
-            "Where pets may go and where not.",
-            "Куда питомцам можно, а куда нельзя.",
+            "Where pets may go and where not. For all of them.",
+            "Куда питомцам можно, а куда нельзя. Для всех сразу.",
         ),
     );
     w.toggle(
@@ -456,7 +458,7 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
         text("Jump onto icons", "Прыгать на ярлыки"),
         text(
             "They sit on the icons of the desktop",
-            "Садятся на значки рабочего стола",
+            "Запрыгивают на ярлыки рабочего стола и сидят там",
         ),
         data.desktop_perches,
     );
@@ -467,8 +469,8 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
             "Садиться на кнопки и поля в окнах",
         ),
         text(
-            "An experiment: they see where a thing is, but not the text in it",
-            "Проба: видят только, где элемент, но не текст в нём",
+            "Still an experiment. The program sees where a thing is, but not the text in it",
+            "Пока как проба. Программа видит, где что стоит, но не текст",
         ),
         data.ui_perches,
     );
@@ -486,7 +488,7 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
         .position(|&pair| pair == (data.min_gap, data.max_gap));
     let own = view.own_spacing || known.is_none();
     w.row(
-        text("Distance from each other", "Держаться друг от друга"),
+        text("Distance between pets", "Расстояние между питомцами"),
         text(
             "How much room to leave between pets",
             "Сколько места оставлять между питомцами",
@@ -497,7 +499,7 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
                 text("Closer", "Ближе"),
                 text("Normal", "Обычно"),
                 text("Farther", "Дальше"),
-                text("Other…", "Другое…"),
+                text("Own…", "Своё…"),
             ],
             if own { Some(3) } else { known },
         )],
@@ -571,7 +573,7 @@ fn program(w: &mut Writer, data: &PreferencesState, view: &View) {
             &[
                 text("Normal", "Обычная"),
                 text("High", "Высокая"),
-                text("Other…", "Другая…"),
+                text("Own…", "Своя…"),
             ],
             Some(if own { 2 } else { usize::from(data.fps == 120) }),
         )],

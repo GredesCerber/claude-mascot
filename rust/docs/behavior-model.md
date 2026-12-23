@@ -35,8 +35,8 @@ Without a safe launch it yields or waits. This is distinct from throwing a pet i
 Sleep, manual actions, different windows and monitor-separated supports are
 not treated as a reason to pull two pets together.
 
-The settings window exposes the range, and the context menu offers compact,
-normal and spacious presets. `--spacing MIN:MAX` saves a custom range, for
+The Desktop section of the settings window offers closer, normal and farther,
+and the numbers behind them. `--spacing MIN:MAX` saves a custom range, for
 example `--spacing 32:112`. Values are checked before use.
 
 ## Physical contact
@@ -51,8 +51,7 @@ impacts can interrupt their scene. Contact and spacing contain no native UI call
 ## Preferences and color
 
 The modeless native settings window shares the app's bounded message pump.
-It provides frame rate, scale, activity intensity, personal space, display and
-behavior switches, and activity commands. Intensity changes optional activity
+Its Character section sets how often pets act on their own. Intensity changes optional activity
 frequency, not the physics step or the presentation frame rate.
 
 Each live Claude can use its own body color. Native palette presets and the
@@ -100,3 +99,12 @@ jumps and side climbs remain random alternatives, even when a direct jump would
 be shorter. Hidden/offscreen tops and covered climbing edges are rejected.
 Settled zero-speed spacing holds allow occasional exploration attempts, while
 active steering, manual controls and social ownership retain priority.
+
+## Keeping clear of typing
+
+`World::typing` is the area around the text caret, or none. It is a soft constraint.
+A pet that covers it takes one committed walk to the nearer clear spot on its support,
+climbs down if there is none, or stays. Walks, routes, scenes and games that pets start
+themselves do not lead into the area. Dragged, airborne and commanded pets are left
+alone, and running games end first. Without an area nothing changes, not even the
+sequence of random numbers.

@@ -347,9 +347,16 @@ fn size_goes_up_to_three_hundred_percent_and_back() {
         SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
         refresh(&mut panel.state);
         assert_eq!(panel.poll(), [SetScale(3.0)]);
-        assert_eq!(shown(&panel, ID_RESET_SCALE), "300%");
+        let says = |panel: &PreferencesWindow, number: &str| {
+            panel.state.items.iter().any(|c| c.spec.text == number)
+        };
+        assert!(says(&panel, "300%"));
         assert_eq!(click(&mut panel, ID_RESET_SCALE), [SetScale(1.0)]);
-        assert_eq!(shown(&panel, ID_RESET_SCALE), "100%");
+        assert!(says(&panel, "100%"));
+        assert!(
+            click(&mut panel, ID_RESET_SCALE).is_empty(),
+            "nothing left to reset"
+        );
         assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 5);
     }
     for step in 0..=SCALE_STEPS {
@@ -615,7 +622,10 @@ fn distances_have_words_and_the_numbers_behind_them() {
         assert_eq!(shown(&panel, ID_MAX_GAP), nonsense);
     }
     assert_eq!(panel.state.data.max_gap, 144.0);
+    // Neither does the field that disappears complain about itself.
+    unsafe { SetFocus(panel.state.hwnd_of(ID_MAX_GAP)) };
     assert_eq!(click(&mut panel, ID_SPACING), [SetSpacing(12.0, 48.0)]);
+    assert!(panel.state.view.message.is_empty());
 }
 
 #[test]
@@ -656,6 +666,11 @@ fn the_update_button_says_what_comes_next() {
         ),
         (
             UpdateStatus::Downloading("1.2.3".into()),
+            "Update to 1.2.3",
+            false,
+        ),
+        (
+            UpdateStatus::Ready("1.2.3".into()),
             "Update to 1.2.3",
             false,
         ),

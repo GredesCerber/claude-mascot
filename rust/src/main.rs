@@ -1003,7 +1003,9 @@ mod native {
             "Local\\ClaudeMascotRust-v1".to_owned()
         };
         // A second start is a request to see the pets of the running copy.
-        let Some(_instance) = tray::acquire_or_show(&instance_name, Duration::from_secs(2))? else {
+        let by_hand = !o.autostart && !o.skip_update_check;
+        let patience = Duration::from_secs(2);
+        let Some(_instance) = tray::acquire_or_show(&instance_name, patience, by_hand)? else {
             return Ok(());
         };
         let mut settings = Settings::load(&o.config)?;
@@ -1022,9 +1024,8 @@ mod native {
         }
         // Somebody who starts the program wants to see the pets. Windows and the
         // updater start it without being asked for them.
-        let by_hand = !o.autostart && !o.skip_update_check;
         let was_paused = settings.was_paused && o.seconds.is_none() && o.activity.is_none();
-        if by_hand && !was_paused {
+        if by_hand && !was_paused || !settings.do_not_disturb(settings::unix_now()) {
             settings.dnd = None;
         }
         let mut renderer = Renderer::new()?;
@@ -1139,7 +1140,11 @@ mod native {
         let mut preferences_at = start;
         let mut previous = start;
         let mut world_at = start - Duration::from_secs(1);
-        let mut presence = presence_of(&settings, &world);
+        // As if they were here: the first pass then stops the workers of pets
+        // that go on resting.
+        let mut presence = Presence::Here;
+        // Pets that come back may find another desktop than they left.
+        let mut look_for_lost = false;
         let mut pacer = claude_mascot::timing::FramePacer::new(start, settings.target_fps);
         let mut autostart = settings::autostart_enabled();
         let mut accumulator = 0.0;
@@ -1168,17 +1173,22 @@ mod native {
                 (accumulator + elapsed).min(claude_mascot::timing::MAX_CATCH_UP.as_secs_f64());
             let previous_presence = presence;
             presence = presence_of(&settings, &world);
-            let mut returned = false;
+            let mut rest_is_over = false;
             if presence != previous_presence {
                 // Nobody looks at icons and buttons while the pets rest.
                 let looking = presence != Presence::Resting;
                 desktop.set_enabled(settings.desktop_perches && looking);
                 ui_perches.set_enabled(settings.ui_perches && looking);
-                returned = previous_presence == Presence::Resting && presence.here();
+                look_for_lost |= previous_presence == Presence::Resting;
+                // Or a clock that is set back would hide them again.
+                if previous_presence == Presence::Resting {
+                    rest_is_over = settings.dnd.take().is_some();
+                }
                 for e in entries.iter_mut().filter(|_| !presence.here()) {
                     finish_pointer_drag(&mut e.drag, &mut e.pet, None);
                 }
             }
+            let returned = presence.here() && std::mem::take(&mut look_for_lost);
             let interval = match presence {
                 Presence::Here => Duration::from_millis(33),
                 Presence::Fullscreen => Duration::from_millis(250),
@@ -1200,7 +1210,7 @@ mod native {
                 cursor_samples += 1;
             }
             let mut update_events = updates.poll();
-            if presence != Presence::Resting {
+            if presence.here() {
                 update_events.extend(waiting_offer.take());
             }
             for event in update_events {
@@ -1268,6 +1278,9 @@ mod native {
                     }
                     UpdateEvent::Downloaded(staged) => {
                         if update_in_progress {
+                            if let UpdateStatus::Downloading(version) = &update_status {
+                                update_status = UpdateStatus::Ready(version.clone());
+                            }
                             pending_update = Some(staged);
                         }
                     }
@@ -1355,7 +1368,7 @@ mod native {
             let mut remove = Vec::new();
             let mut spawn_skins = Vec::new();
             let mut rebuild = false;
-            let mut save = false;
+            let mut save = rest_is_over;
             let mut language_changed = false;
             let mut distinct_colors = false;
             let mut load_company = None;
@@ -1960,6 +1973,11 @@ mod native {
             if update_was_automatic && (!settings.auto_updates || !settings.auto_install_updates) {
                 pending_update = None;
                 update_in_progress = false;
+                if let UpdateStatus::Downloading(version) | UpdateStatus::Ready(version) =
+                    &update_status
+                {
+                    update_status = UpdateStatus::Available(version.clone());
+                }
             }
             if let Some(staged) = pending_update.as_ref().filter(|_| {
                 !entries.iter().any(|e| e.drag.is_some())
@@ -1985,6 +2003,7 @@ mod native {
                     Err(e) => {
                         update_in_progress = false;
                         pending_update = None;
+                        update_status = UpdateStatus::Failed(e.clone());
                         update_dialog(
                             &claude_mascot::localized_format!(
                                 "Could not start the update: {e}",

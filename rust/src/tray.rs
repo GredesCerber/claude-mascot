@@ -33,6 +33,8 @@ struct TrayState {
     tooltip: Mutex<String>,
     /// When to offer the icon again, while the taskbar has not taken it.
     retry_at: Mutex<Option<Instant>>,
+    /// Title and text that wait for the icon.
+    notice: Mutex<Option<(String, String)>>,
     hwnd: HWND,
     icon: HICON,
 }
@@ -54,6 +56,7 @@ impl TrayHost {
             menu_state: Mutex::new(MenuState::default()),
             tooltip: Mutex::new(tooltip.to_owned()),
             retry_at: Mutex::new(None),
+            notice: Mutex::new(None),
             hwnd: null_mut(),
             icon: null_mut(),
         });
@@ -122,16 +125,12 @@ impl TrayHost {
         notify(&self.state, NIM_MODIFY);
     }
 
-    /// Say something once, in a notification of Windows.
+    /// Say something once, in a notification of Windows. It waits for the icon
+    /// if the taskbar has not taken that yet.
     pub fn announce(&self, title: &str, message: &str) {
-        let mut data = icon_data(&self.state);
-        data.uFlags |= NIF_INFO;
-        data.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
-        fill_text(&mut data.szInfoTitle, title);
-        fill_text(&mut data.szInfo, message);
-        // SAFETY: the window and the icon belong to this host and are alive.
-        unsafe {
-            Shell_NotifyIconW(NIM_MODIFY, &data);
+        *lock(&self.state.notice) = Some((title.into(), message.into()));
+        if lock(&self.state.retry_at).is_none() {
+            show_notice(&self.state);
         }
     }
 }
@@ -149,19 +148,20 @@ impl Drop for TrayHost {
     }
 }
 
-/// Become the only running copy. If there is one already, ask it to show its
-/// pets and return `None`. The other copy may be starting up or just closing,
+/// Become the only running copy. If there is one already, return `None` and, if
+/// `ask` is set, let it show its pets. The other copy may be starting up or just closing,
 /// so both are tried until `patience` runs out.
 pub fn acquire_or_show(
     instance: &str,
     patience: Duration,
+    ask: bool,
 ) -> Result<Option<InstanceGuard>, String> {
     let start = Instant::now();
     loop {
         if let Some(guard) = InstanceGuard::acquire(instance)? {
             return Ok(Some(guard));
         }
-        if show_running(instance) || start.elapsed() >= patience {
+        if ask && show_running(instance) || start.elapsed() >= patience {
             return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -196,6 +196,25 @@ fn add_icon(state: &TrayState) {
     // An icon that is there already cannot be added again, only changed.
     let added = notify(state, NIM_ADD) || notify(state, NIM_MODIFY);
     *lock(&state.retry_at) = (!added).then(|| Instant::now() + Duration::from_secs(5));
+    if added {
+        show_notice(state);
+    }
+}
+
+fn show_notice(state: &TrayState) {
+    let Some((title, message)) = lock(&state.notice).take() else {
+        return;
+    };
+    let mut data = icon_data(state);
+    data.uFlags |= NIF_INFO;
+    data.dwInfoFlags = NIIF_NONE;
+    fill_text(&mut data.szInfoTitle, &title);
+    fill_text(&mut data.szInfo, &message);
+    // SAFETY: the window and the icon belong to `state` and are alive.
+    let shown = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 };
+    if !shown {
+        *lock(&state.notice) = Some((title, message));
+    }
 }
 
 fn notify(state: &TrayState, action: NOTIFY_ICON_MESSAGE) -> bool {
@@ -308,11 +327,11 @@ mod tests {
     #[test]
     fn second_start_asks_the_running_copy_to_show_its_pets() {
         let instance = name("second");
-        let first = acquire_or_show(&instance, Duration::ZERO)
+        let first = acquire_or_show(&instance, Duration::ZERO, true)
             .unwrap()
             .expect("nothing runs yet");
         // The first copy is still starting: the second one gives up quietly.
-        assert!(acquire_or_show(&instance, Duration::ZERO)
+        assert!(acquire_or_show(&instance, Duration::ZERO, true)
             .unwrap()
             .is_none());
 
@@ -320,15 +339,21 @@ mod tests {
         let other = TrayHost::new(&name("other"), "test").unwrap();
         NativeHost::pump();
         assert!(tray.take_events().is_empty());
-        assert!(acquire_or_show(&instance, Duration::from_secs(5))
+        assert!(acquire_or_show(&instance, Duration::from_secs(5), true)
             .unwrap()
             .is_none());
         NativeHost::pump();
         assert_eq!(tray.take_events(), [TrayEvent::ShowPets]);
+        // A start by Windows asks for nothing.
+        assert!(acquire_or_show(&instance, Duration::ZERO, false)
+            .unwrap()
+            .is_none());
+        NativeHost::pump();
+        assert!(tray.take_events().is_empty());
         assert!(other.take_events().is_empty(), "another copy was addressed");
 
         drop((tray, first));
-        assert!(acquire_or_show(&instance, Duration::ZERO)
+        assert!(acquire_or_show(&instance, Duration::ZERO, true)
             .unwrap()
             .is_some());
     }
@@ -340,7 +365,7 @@ mod tests {
         let waiting = {
             let instance = instance.clone();
             std::thread::spawn(move || {
-                acquire_or_show(&instance, Duration::from_secs(20))
+                acquire_or_show(&instance, Duration::from_secs(20), true)
                     .unwrap()
                     .is_some()
             })
@@ -353,7 +378,7 @@ mod tests {
         let waiting = {
             let instance = instance.clone();
             std::thread::spawn(move || {
-                acquire_or_show(&instance, Duration::from_secs(20))
+                acquire_or_show(&instance, Duration::from_secs(20), true)
                     .unwrap()
                     .is_none()
             })
