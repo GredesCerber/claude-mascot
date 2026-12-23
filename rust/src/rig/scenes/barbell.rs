@@ -29,8 +29,8 @@ const ACT: Tracks = Tracks {
         (3.3, 0.98, Both), (3.55, 1.16, Both), (3.7, 1.12, Both), (3.88, 0.72, Both),
         (3.96, 0.7, Both), (4.14, 1.08, Out), (4.35, 0.92, Over), (4.5, 0.94, Both),
         (4.7, 0.74, Both), (4.86, 1.14, Out), (5.05, 1.0, Over), (5.86, 0.93, Both),
-        (6.02, 1.08, Both), (6.3, 1.05, Both), (6.36, 0.82, Out), (6.5, 0.92, Both),
-        (6.68, 0.98, Both), (6.76, 1.1, Out), (6.95, 1.0, Both)],
+        (6.02, 1.08, Both), (6.3, 1.05, Both), (6.36, 0.82, Out), (6.42, 0.86, Both),
+        (6.5, 0.7, Both), (6.56, 0.7, Both), (6.68, 1.0, Both), (THROW, 1.1, Out), (6.95, 1.0, Both)],
     lean: &[(0.9, 0.0, Both), (1.0, -0.06, Both), (1.15, 0.06, Both), (1.3, 0.0, Both),
         (1.55, 0.0, Both), (1.75, 0.05, Both), (2.0, -0.06, Both), (2.3, 0.06, Both),
         (2.4, 0.0, Both), (4.9, 0.0, Both), (5.15, 0.05, Both), (5.4, -0.06, Both),
@@ -51,7 +51,8 @@ const ACT: Tracks = Tracks {
             (6.35, -3.75, Both), (6.6, 0.0, Both)],
         &[(0.42, 0.0, Both), (0.5, 15.75, Out), (0.7, 0.0, Both), (3.35, 0.0, Both),
             (3.55, 5.25, Both), (3.72, -2.25, Both), (5.9, 26.25, Both), (6.1, 17.25, Both),
-            (6.35, -3.75, Both), (6.5, -17.25, Both), (6.6, -17.25, Both), (6.72, 21.75, Out),
+            (6.35, -3.75, Both), (6.5, -17.25, Both), (6.56, -17.25, Both), (6.66, 21.0, Both),
+            (6.72, 21.0, Both), (THROW, 26.0, Out),
             (6.95, 15.75, Both), (7.15, 0.0, Over)],
     ],
     look: [
@@ -97,6 +98,9 @@ const SAG: &[Key] = &[(3.94, -4.0, Both), (4.14, 7.0, Out), (4.3, 0.0, Over), (4
 const UP: f64 = 4.86;
 /// Everything comes down at once here.
 const CRASH: f64 = 6.02;
+/// The hand has the bare bar, and throws it away.
+const TAKEN: f64 = 6.53;
+const THROW: f64 = 6.78;
 
 const CENTER: f64 = 140.0;
 const FLOOR: f64 = 216.0;
@@ -218,7 +222,7 @@ fn front(stage: &mut Stage<'_, '_>) {
             ..Puff::SMOKE
         };
         for side in [-1.0, 1.0] {
-            b.puff(head.x + side * (40.0 + 8.0 * u), head.y + 24.0, u, &breath);
+            b.puff(head.x + side * (6.0 + 14.0 * u), head.y + 31.0, u, &breath);
         }
     }
 }
@@ -255,6 +259,14 @@ fn scattered(stage: &mut Stage<'_, '_>) {
             if u < wait + 0.04 {
                 let hop = 10.0 * bump(t, CRASH, CRASH + wait + 0.1);
                 plate(stage.brush, x, FLOOR - r - hop, 2 * r as i32);
+            } else if u < wait + 0.1 {
+                // It turns its face to us.
+                let wide = 0.45 + 0.4 * part(u, wait + 0.04, wait + 0.1);
+                stage.brush.shape(x, FLOOR - r, r, 0.0, |x, up| {
+                    let far = (x / wide).hypot(up);
+                    let rim = (r - 6.0..r - 3.0).contains(&far);
+                    (far < r).then_some(if rim { IRON_LIGHT } else { IRON })
+                });
             } else {
                 wheel(stage.brush, x, FLOOR - r, r, side * (x - CENTER) / r);
             }
@@ -267,14 +279,14 @@ fn scattered(stage: &mut Stage<'_, '_>) {
             - 7.0 * bump(t, 6.3, 6.44);
         let tilt = 6.0 * (u * 16.0).sin() * (1.0 - u / 0.42);
         Bar { tilt, ..Bar::BARE }.draw(stage.brush, CENTER, y);
-    } else if t < 6.72 {
+    } else if t < THROW {
         // One hand is enough for the bare bar.
-        let x = CENTER + 8.0 * sample(t, &[(6.44, 0.0, Both), (6.6, 1.0, Both)]);
-        let up = sample(t, &[(6.5, 0.0, Both), (6.7, 1.0, Both)]);
+        let x = CENTER + 8.0 * sample(t, &[(6.44, 0.0, Both), (TAKEN, 1.0, Both)]);
+        let up = part(t, TAKEN - 0.05, TAKEN);
         Bar::BARE.draw(stage.brush, x, 212.0 + (palm.y - 212.0) * up);
-    } else if let Some(v) = life(t, 6.72 - 1e-9, 0.33) {
-        let angle = -9.0 * v;
-        let at = Vec2::new(palm.x - 8.0 - 60.0 * v, palm.y - 190.0 * v);
+    } else if let Some(v) = life(t, THROW - 1e-9, 0.33) {
+        let angle = -3.2 * v;
+        let at = Vec2::new(CENTER + 8.0 - 40.0 * v, palm.y - 200.0 * v);
         let end = Vec2::new(42.0 * angle.cos(), 42.0 * angle.sin());
         stage.brush.line(
             Vec2::new(at.x - end.x, at.y - end.y),
@@ -283,7 +295,7 @@ fn scattered(stage: &mut Stage<'_, '_>) {
             STEEL,
         );
     }
-    if t < 6.72 {
+    if t < THROW {
         stage.arm(1);
     }
 }
