@@ -3501,8 +3501,15 @@ mod tests {
         use super::*;
         let mut pet = Pet::new(1, crate::engine::Skin::Claude, crate::Vec2::default());
         let mut renderer = Renderer::new().unwrap();
-        for state in [State::Laptop, State::Stretch, State::LookAround] {
-            pet.state = state;
+        // Only the scenes that still have their old drawing.
+        let mut old = 0;
+        for scene in &crate::activities::CATALOG {
+            pet.state = State::Activity;
+            pet.activity = Some(scene.id);
+            if crate::rig::owns(&pet) {
+                continue;
+            }
+            old += 1;
             pet.time = 2.01;
             pet.state_time = 2.01;
             let first = renderer.frame(&pet, false).pixels.clone();
@@ -3511,9 +3518,11 @@ mod tests {
             assert_eq!(
                 first,
                 renderer.frame(&pet, false).pixels,
-                "{state:?} must hold its pose during a shared animation tick"
+                "{} must hold its pose during a shared animation tick",
+                scene.slug
             );
         }
+        assert!(old > 0);
         assert_eq!(pose_time(2.06), 2.0);
         assert!(pose_time(2.09) > 2.0);
     }
@@ -3710,7 +3719,10 @@ mod tests {
             first.pixels.iter().rposition(|&px| px != 0).unwrap() / WIDTH,
             FEET_Y as usize - 1
         );
-        for _ in 0..85 {
+        // One eye after the other first, then the long stretch.
+        p.auto_activities = false;
+        p.show_variant(Some(0));
+        for _ in 0..340 {
             p.update(1.0 / 240.0, &w);
         }
         assert_eq!(p.pos, absolute);

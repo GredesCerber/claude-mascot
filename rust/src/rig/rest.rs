@@ -25,9 +25,9 @@ const RISE: f64 = 0.55;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rest {
     /// Depth of the hip in the last picture.
-    depth: f64,
+    pub(super) depth: f64,
     /// The eyes have to open first.
-    drowsy: bool,
+    pub(super) drowsy: bool,
     /// The state's clock when it began, if not with the state: a pet that has
     /// come over a rim is idle for a while before it gets up.
     pub(super) late: f64,
@@ -42,7 +42,7 @@ impl Rest {
     pub fn after(last: &Shown, old: Option<Self>, next: State, held: bool) -> Self {
         let state = last.drawn.state;
         let clock = last.clock - old.map_or(0.0, |rest| rest.late);
-        let rising = old.is_some_and(|rest| rest.depth > 0.0 && clock < 2.0 * RISE);
+        let rising = last.waking || old.is_some_and(|rest| rest.depth > 0.0 && clock < 2.0 * RISE);
         let ground = !last.drawn.held && !super::airborne(state) && state != State::Climb;
         // Some climbs end on the backside.
         let low = !held

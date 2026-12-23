@@ -189,6 +189,10 @@ fn check_base(r: &mut Renderer, p: &mut Pet) {
         if v == other || (effects && v != EYES && other != EYES) {
             continue;
         }
+        // The sign on the lid of the laptop reads the same both ways.
+        if p.state == State::Laptop && i / w > 180 && (i % w).abs_diff(w / 2) < 14 {
+            continue;
+        }
         panic!(
             "{:?} at {}: mirror differs at {},{}",
             p.state,

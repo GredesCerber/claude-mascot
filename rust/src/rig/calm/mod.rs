@@ -13,12 +13,15 @@ use super::Stage;
 
 mod dance;
 mod desk;
+mod stretch;
 #[cfg(test)]
 mod tests;
+mod wake;
 mod wave;
 
 use super::super::variant;
 pub(in crate::rig) use desk::Left;
+pub(in crate::rig) use wake::{waking, Waking};
 use Ease::{Both, Out, Over};
 
 /// What a state does, if it is told here.
@@ -49,6 +52,7 @@ fn told(state: State) -> Option<&'static Calm> {
         State::Dance => &dance::DANCE,
         State::Wave => &wave::WAVE,
         State::Laptop => &desk::DESK,
+        State::Stretch => &stretch::STRETCH,
         _ => return None,
     })
 }
@@ -58,8 +62,14 @@ pub(in crate::rig) fn tells(state: State) -> bool {
     told(state).is_some()
 }
 
-/// Choose the way when the state begins.
+/// Choose the way when the state begins. Called with the old one in place.
 pub(in crate::rig) fn begin(p: &mut Pet, next: State) {
+    let woken = p.state == State::Sleep && matches!(next, State::Idle | State::Stretch);
+    p.rig.wake = p
+        .rig
+        .rest
+        .filter(|rest| woken && rest.drowsy)
+        .map(|rest| Waking::begin(p, rest.depth));
     if let Some(calm) = told(next) {
         let odds = calm.odds[p.motion_profile()];
         p.cast.pick(p.id, calm.action, odds);
@@ -82,12 +92,25 @@ fn clock(p: &Pet, length: f64) -> f64 {
 }
 
 pub(in crate::rig) fn pose(p: &Pet) -> Option<Pose> {
+    if let Some(pose) = wake::pose(p) {
+        return Some(pose);
+    }
     let calm = told(p.state)?;
     let t = clock(p, calm.length);
     let mut pose = (calm.pose)(p, variant(p, calm.action), t);
-    attend(p, &mut pose);
-    bumped(p, &mut pose);
+    finish(p, &mut pose);
     Some(pose)
+}
+
+/// What any pose gets on top: the gaze, blinks, a pat on the head.
+fn finish(p: &Pet, pose: &mut Pose) {
+    let wide = pose.open;
+    attend(p, pose);
+    if wide > 1.1 {
+        // Nobody blinks in the middle of a surprise.
+        pose.open = wide;
+    }
+    bumped(p, pose);
 }
 
 /// The laptop, if the pet has one in this picture.
@@ -101,7 +124,10 @@ pub(in crate::rig) fn left(p: &Pet, pose: &Pose) -> Option<Left> {
 
 /// The props: what lies behind the body, or in front of it.
 pub(in crate::rig) fn props(p: &Pet, stage: &mut Stage<'_, '_>, front: bool) {
-    let Some(calm) = told(p.state).filter(|_| !p.dragging) else {
+    if front {
+        wake::paint(p, stage);
+    }
+    let Some(calm) = told(p.state).filter(|_| !p.dragging && waking(p).is_none()) else {
         return;
     };
     stage.t = clock(p, calm.length);

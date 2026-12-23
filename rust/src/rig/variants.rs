@@ -12,8 +12,11 @@ pub(crate) enum Action {
     Dance,
     Wave,
     Laptop,
+    Stretch,
+    /// Out of sleep, whatever comes next.
+    Wake,
 }
-const ACTIONS: usize = Action::Laptop as usize + 1;
+const ACTIONS: usize = Action::Wake as usize + 1;
 
 /// What this pet does now, and how often it has done it.
 #[derive(Clone, Copy, Debug, Default)]

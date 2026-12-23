@@ -315,6 +315,7 @@ impl Drawn {
                 // One movement, whatever the engine calls its halves.
                 _ if finish::current(p).is_some() => State::Climb,
                 _ if creeping(p) => State::Walk,
+                _ if calm::waking(p).is_some() => State::Stretch,
                 state => drawn_as(state),
             },
             activity: p.activity.filter(|_| p.state == State::Activity),
@@ -375,6 +376,8 @@ struct Shown {
     finish: bool,
     /// Turn of the whole picture meanwhile, clockwise.
     turn: f64,
+    /// Not quite awake yet.
+    waking: bool,
     /// The laptop it was working on.
     desk: Option<calm::Left>,
 }
@@ -432,6 +435,7 @@ impl Shown {
         Self {
             pose,
             desk: calm::left(p, &pose),
+            waking: calm::waking(p).is_some(),
             drawn: Drawn::of(p),
             facing: facing(p),
             turned: false,
@@ -456,7 +460,8 @@ impl Shown {
     fn outdated(&self, p: &Pet) -> bool {
         // A gait runs on distance and has no clock to restart.
         let now = Drawn::of(p);
-        let one = self.finish && finish::current(p).is_some();
+        let one =
+            self.finish && finish::current(p).is_some() || self.waking && calm::waking(p).is_some();
         let restarted = p.state_time < self.clock && !gait(now.state) && !one;
         self.drawn != now || restarted
     }
@@ -489,6 +494,8 @@ pub(crate) struct Memory {
     /// How the present state began, for a rest and for getting up from one.
     /// None: the pet has no past, it is only shown.
     rest: Option<rest::Rest>,
+    /// Since when it has been waking up.
+    wake: Option<calm::Waking>,
     /// The engine's way over a rim, kept until the flourish after it ends.
     finish: Option<ClimbFinish>,
     /// Interrupted while the whole picture was turned.
@@ -585,6 +592,9 @@ fn target(p: &Pet) -> Pose {
     }
     if let Some(pose) = finish::pose(p) {
         return pose;
+    }
+    if calm::waking(p).is_some() {
+        return calm::pose(p).unwrap_or(Pose::NEUTRAL);
     }
     let mut pose = match p.state {
         State::Idle => acts::idle(p),
@@ -803,6 +813,10 @@ impl Pet {
         if finish::goes_on(self, next) {
             return;
         }
+        if next == State::Idle && self.state == State::Stretch && calm::waking(self).is_some() {
+            // Still at it; `Stretch` was only its first second.
+            return;
+        }
         if drawn_as(next) == drawn_as(self.state) && !self.dragging && gait(next) {
             return;
         }
@@ -872,6 +886,9 @@ impl Pet {
         let own = (moved.x - carried.x).hypot(moved.y - carried.y);
         // First of all: the end of a flourish is a hand-off like any other.
         self.rig.finish = finish::follow(self, own > 1e-6);
+        if calm::waking(self).is_none() {
+            self.rig.wake = None;
+        }
         let mut rig = self.rig;
         let stopped =
             |last: Shown| last.drawn.state == State::Run && self.state == State::Idle && self.chase;

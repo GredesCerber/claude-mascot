@@ -2104,13 +2104,16 @@ fn rests_hand_over_without_a_pop_and_never_stand_up_in_between() {
         rehearse(&mut p, &w, 5400, &script, |p, tick| {
             let now = shown(p);
             let far = pop(last, now);
-            assert!(far < 2.0, "{id} {tick} {:?}: {far}", p.state);
+            // Some wake up with a start.
+            let limit = if calm::waking(p).is_some() { 4.0 } else { 2.0 };
+            assert!(far < limit, "{id} {tick} {:?}: {far}", p.state);
             last = now;
             let hip = now.0.y;
             if (1100..2300).contains(&tick) {
                 assert!(hip < -SEATED, "{id} {tick}: stood up to {hip}");
             }
-            if p.state == State::Idle && p.state_time > 1.2 {
+            let up = calm::waking(p).is_none();
+            if p.state == State::Idle && p.state_time > 1.2 && up {
                 assert!(hip.abs() < 3.0, "{id} {tick}: still low, {hip}");
             }
         });

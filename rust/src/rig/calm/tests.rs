@@ -7,10 +7,11 @@ use crate::World;
 
 const FLOOR: f64 = 1040.0;
 const STEP: f64 = 1.0 / 240.0;
-const TOLD: [(State, Command); 3] = [
+const TOLD: [(State, Command); 4] = [
     (State::Dance, Command::Dance),
     (State::Wave, Command::Wave),
     (State::Laptop, Command::Laptop),
+    (State::Stretch, Command::Stretch),
 ];
 
 fn world() -> World {
@@ -161,6 +162,8 @@ fn every_picture_mirrors_and_stays_on_the_canvas() {
                 let edge = y == 0 || y == HEIGHT - 1;
                 let empty = a[0] == 0 && a[WIDTH - 1] == 0 && (!edge || a.iter().all(|v| *v == 0));
                 assert!(empty, "{state:?} {way} {tick} touches the border");
+                let below = y >= crate::render::FEET_Y as usize && a.iter().any(|v| *v != 0);
+                assert!(!below, "{state:?} {way} {tick} is in the floor at {y}");
             }
         }
     });
@@ -234,5 +237,86 @@ fn no_way_twice_in_a_row() {
             }
         }
         assert_eq!(seen.len(), ways(state), "{state:?}");
+    }
+}
+
+/// A sleeper of this depth of sleep, and the world it is in.
+fn sleeper(id: u64, way: usize) -> (Pet, World) {
+    let mut w = world();
+    w.idle_seconds = 900.0;
+    let mut p = pet(id);
+    p.show_variant(Some(way));
+    for _ in 0..1000 {
+        p.update(STEP, &w);
+    }
+    assert_eq!(p.state, State::Sleep);
+    (p, w)
+}
+
+#[test]
+fn waking_up_is_one_movement_through_both_states() {
+    for way in 0..3 {
+        for (id, natural) in [(1, true), (2, false), (3, true), (4, false)] {
+            let (mut p, mut w) = sleeper(id, way);
+            w.idle_seconds = 0.0;
+            (p.auto_activities, p.activity_intensity) = (natural, 1);
+            let mut last = (pose(&p), facing(&p));
+            let mut states = Vec::new();
+            for tick in 0..(3.6 / STEP) as usize {
+                p.update(STEP, &w);
+                if tick == 20 {
+                    p.auto_activities = false;
+                }
+                if states.last() != Some(&p.state) {
+                    states.push(p.state);
+                }
+                let now = (pose(&p), facing(&p));
+                let far = change(&last, &now);
+                assert!(far < 4.0, "{way} {id} {tick}: {far}\n{last:?}\n{now:?}");
+                assert!(now.0.feet.iter().all(|foot| foot.y > -1e-6));
+                last = now;
+            }
+            let both = [State::Stretch, State::Idle];
+            assert_eq!(states, both[usize::from(!natural)..], "{way} {id}");
+            assert!(last.0.open > 0.0 && last.0.y.abs() < 3.0);
+        }
+    }
+}
+
+/// Called away in the middle of it: up from wherever it is, at once.
+#[test]
+fn a_sleeper_may_be_called_away_at_any_moment() {
+    for way in 0..3 {
+        let (mut p, mut w) = sleeper(1, way);
+        w.idle_seconds = 0.0;
+        for tick in 0..(3.2 / STEP) as usize {
+            p.update(STEP, &w);
+            if tick % 23 != 0 {
+                continue;
+            }
+            for next in 0..6 {
+                let mut p = p.clone();
+                let mut last = (pose(&p), facing(&p));
+                match next {
+                    0 => p.command(Command::Sit, &w),
+                    1 => p.command(Command::Dance, &w),
+                    2 => p.set_state_for_test(State::Walk),
+                    3 => p.command(Command::Laptop, &w),
+                    4 => p.jump(),
+                    _ => p.drag_to(p.pos),
+                }
+                for after in 0..150 {
+                    p.update(STEP, &w);
+                    let now = (pose(&p), facing(&p));
+                    let far = change(&last, &now);
+                    let limit = if next == 4 { 8.0 } else { 4.0 };
+                    assert!(
+                        far < limit,
+                        "{way} at {tick} by {next}, {after}: {far}\n{last:?}\n{now:?}"
+                    );
+                    last = now;
+                }
+            }
+        }
     }
 }

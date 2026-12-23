@@ -199,8 +199,8 @@ struct Clip {
 fn batch(clip: &str) -> &'static str {
     match clip.split('-').next().unwrap_or(clip) {
         "idle" | "walk" | "jump" | "fall" | "hold" | "coffee" => "b1",
-        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "look"
-        | "peek" | "happy" => "b3",
+        "sit" | "bench" | "sleep" | "nap" | "dance" | "wave" | "laptop" | "stretch" | "wake"
+        | "look" | "peek" | "happy" => "b3",
         "salto" | "vault" | "pull" | "clumsy" | "low" | "route" => "b2-climb",
         _ => "b2",
     }
@@ -245,6 +245,21 @@ fn order(tick: usize, p: &mut Pet, w: &World, command: Command) {
     }
 }
 
+/// Fast asleep at the start, woken by the returning user half a second in.
+fn doze(tick: usize, p: &mut Pet, w: &mut World) {
+    if tick == 0 {
+        w.idle_seconds = 900.0;
+        for _ in 0..1000 {
+            p.update(STEP, w);
+        }
+        (p.auto_activities, p.activity_intensity) = (true, 1);
+    } else if at(tick, 0.5) {
+        w.idle_seconds = 0.0;
+    } else if at(tick, 0.6) {
+        p.auto_activities = false;
+    }
+}
+
 fn climb_script(tick: usize, p: &mut Pet, w: &mut World) {
     if at(tick, 0.3) {
         p.command(Command::Climb, w);
@@ -266,7 +281,7 @@ fn clips() -> Vec<Clip> {
     let solo = Clip {
         name: "solo",
         seconds: 3.0,
-        size: (150, 110),
+        size: (150, 130),
         area: wide,
         start: Vec2::new(960.0, FLOOR),
         follow: false,
@@ -277,7 +292,7 @@ fn clips() -> Vec<Clip> {
         name,
         seconds,
         script,
-        size: (if seconds > 6.0 { 190 } else { 150 }, 110),
+        size: (if seconds > 6.0 { 190 } else { 150 }, 130),
         ..solo.clone()
     };
     vec![
@@ -316,6 +331,30 @@ fn clips() -> Vec<Clip> {
         act("laptop-triumph", 11.2, |tick, p, w| {
             p.show_variant(Some(2));
             order(tick, p, w, Command::Laptop);
+        }),
+        act("stretch-ceiling", 3.6, |tick, p, w| {
+            p.show_variant(Some(0));
+            order(tick, p, w, Command::Stretch);
+        }),
+        act("stretch-cat", 3.6, |tick, p, w| {
+            p.show_variant(Some(1));
+            order(tick, p, w, Command::Stretch);
+        }),
+        act("stretch-neck", 3.6, |tick, p, w| {
+            p.show_variant(Some(2));
+            order(tick, p, w, Command::Stretch);
+        }),
+        act("wake-sleepy", 4.4, |tick, p, w| {
+            p.show_variant(Some(0));
+            doze(tick, p, w);
+        }),
+        act("wake-startled", 4.4, |tick, p, w| {
+            p.show_variant(Some(1));
+            doze(tick, p, w);
+        }),
+        act("wake-lazy", 4.4, |tick, p, w| {
+            p.show_variant(Some(2));
+            doze(tick, p, w);
         }),
         Clip {
             name: "idle",
