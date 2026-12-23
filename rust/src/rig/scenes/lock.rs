@@ -23,8 +23,8 @@ pub(super) const SCENE: Scene = Scene {
 #[rustfmt::skip]
 const ACT: Tracks = Tracks {
     end: 7.0,
-    x: &[(2.26, 0.0, Both), (2.56, -30.0, Out), (3.22, -30.0, Both), (3.52, -6.0, Lin),
-        (4.16, -6.0, Both), (4.3, -14.0, Out), (5.36, -14.0, Both), (5.5, -24.0, Out),
+    x: &[(2.26, 0.0, Both), (2.56, -30.0, Out), (3.22, -30.0, Both), (3.52, 4.0, Lin),
+        (4.16, 4.0, Both), (4.3, -14.0, Out), (5.36, -14.0, Both), (5.5, -24.0, Out),
         (5.68, -24.0, Both), (6.34, 0.0, Lin)],
     sq: &[(0.36, 1.0, Both), (0.42, 1.05, Both), (0.58, 0.88, Out), (0.75, 1.0, Both),
         (1.0, 1.0, Both), (1.25, 0.88, Both), (2.2, 0.86, Both), (2.27, 1.18, Out),
@@ -165,6 +165,10 @@ fn lock(b: &mut Brush<'_>, t: f64) {
             b.bar(x + w - thick, y, thick as i32, 2, steel);
         }
     }
+    if open > 8.0 {
+        // The other end stays in the lock.
+        b.bar(x - 20.0, top + 8.0 - open, 6, px(open - 8.0), 0x7C889B);
+    }
     b.bar(x - 32.0, top, 64, 48, GOLD[0]);
     b.bar(x - 32.0, top, 64, 4, GOLD[1]);
     b.bar(x - 32.0, top, 4, 48, GOLD[1]);
@@ -228,38 +232,45 @@ fn bow(b: &mut Brush<'_>, x: f64, y: f64, turn: f64) {
     b.line(on(-11.0), on(11.0), 4, STEEL[1]);
 }
 
-fn key(stage: &mut Stage<'_, '_>, turn: f64) {
+/// `hidden` px of it are still behind the back, `inside` of it, 0 to 1, is in
+/// the lock.
+fn key(stage: &mut Stage<'_, '_>, turn: f64, hidden: f64, inside: f64) {
     let hand = stage.palm(1);
-    let art = Art::new(&KEY, KEY_COLORS).col(3.0).row(3.0).size(1.3, 1.3);
-    stage.brush.art(hand.x, hand.y, &art.turn(turn));
+    let rows = KEY.map(|row| &row[..18 - (12.0 * inside) as usize]);
+    let art = Art::new(&rows, KEY_COLORS).col(3.0).row(3.0).size(1.3, 1.3);
+    let x = hand.x + (PLACE - hand.x) * inside - hidden;
+    let y = hand.y + (FLOOR - 25.0 - hand.y) * inside;
+    stage.brush.art(x, y, &art.turn(turn));
 }
 
 fn behind(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    if !(0.6..6.0).contains(&t) {
+    if t >= 6.0 {
         lock(stage.brush, t);
     }
-    if (3.0..3.12).contains(&t) {
+    if (2.98..3.16).contains(&t) {
         // Pulled out from behind the back, the bow last.
-        key(stage, 1.5);
+        let hidden = sample(t, &[(2.98, 48.0, Both), (3.16, 0.0, Both)]);
+        key(stage, 0.0, hidden, 0.0);
     }
 }
 
 fn front(stage: &mut Stage<'_, '_>) {
     let (t, head) = (stage.t, stage.head());
-    if (0.6..6.0).contains(&t) {
+    if t < 6.0 {
         lock(stage.brush, t);
     }
-    if (3.12..3.6).contains(&t) {
-        let turn = [(3.12, 1.5, Both), (3.3, 0.0, Over)];
-        key(stage, sample(t, &turn));
+    if (3.16..3.6).contains(&t) {
+        let turn = [(3.16, 0.0, Both), (3.24, 0.5, Both), (3.36, 0.0, Over)];
+        key(stage, sample(t, &turn), 0.0, part(t, 3.46, 3.6));
         stage.arm(1);
     } else if (3.6..4.36).contains(&t) {
         bow(stage.brush, PLACE, FLOOR - 25.0, -sample(t, TURN));
         if t < 4.18 {
             stage.arm(1);
         }
-    } else if let Some(u) = life(t, 4.36, 0.6) {
+    } else if (4.36..4.96).contains(&t) {
+        let u = (t - 4.36) / 0.6;
         // Thrown out by the door, over the head and away.
         let y = FLOOR - 25.0 - 460.0 * u * (1.0 - u) - 40.0 * u;
         bow(stage.brush, PLACE - 230.0 * u, y, -3.3 + 9.0 * u);
@@ -271,12 +282,16 @@ fn front(stage: &mut Stage<'_, '_>) {
     }
     b.bang(head.x, head.y - 6.0, pop(t, 2.28, 2.7), ALARM);
     if (4.74..5.2).contains(&t) {
-        let x = PLACE + 30.0 + f64::from(px((t * 50.0).sin()));
-        b.art(x, 146.0, &Art::new(&FURY, &[(b'X', 0xD8434E)]));
+        let x = PLACE + 34.0 + f64::from(px((t * 50.0).sin()));
+        b.art(
+            x,
+            146.0,
+            &Art::new(&FURY, &[(b'X', 0xD8434E)]).size(2.0, 2.0),
+        );
     }
     for from in [5.52, 5.7] {
         if let Some(u) = life(t, from, 0.5) {
-            b.drop(head.x - 26.0, head.y + 2.0 + 30.0 * u * u);
+            b.drop(head.x - 38.0, head.y + 2.0 + 30.0 * u * u);
         }
     }
 }
