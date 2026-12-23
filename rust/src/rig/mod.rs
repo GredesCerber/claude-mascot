@@ -24,6 +24,8 @@ mod rest;
 mod run;
 mod scenes;
 #[cfg(test)]
+mod soak;
+#[cfg(test)]
 mod tests;
 mod variants;
 
