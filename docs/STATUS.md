@@ -51,9 +51,9 @@ The owner saw one pet burn while another lifted a barbell in its fire (2026-12-2
 for a safe zone, or for reactions and joint variants. Both are done, see
 `rust/docs/behavior-model.md`, "Room for scenes". Not merged, no PR yet.
 
-Review worked off. Left: read the full CI of the last commit on this branch; compare the trace
-of a pet alone on its support with `feat/menu` (claimed identical, checked only by reading).
-Then ask the owner about one PR for both branches.
+Checked: review worked off; full CI on af37452, 1192 tests, none failed; twelve five-minute
+runs of a pet alone are identical to `feat/menu`. Next step: the owner's yes to one PR for
+both branches (`feat/scene-room` contains `feat/menu`).
 
 Next: pets that play with parts of other windows (sit on them, bring props of their own, grab
 an edge when they are carried to it and decide what to do there). They never click or move
