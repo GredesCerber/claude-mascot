@@ -411,16 +411,6 @@ impl Pet {
         }
     }
 
-    /// Jumped off a finished tower that is still coming down.
-    pub(crate) fn has_left_tower(&self) -> bool {
-        self.social.is_some_and(|s| s.kind == SocialKind::Tower)
-            && self
-                .rig
-                .play
-                .stack
-                .is_some_and(|s| s.left[s.level].is_finite())
-    }
-
     /// The game is over for this pet.
     pub(crate) fn rig_after(&mut self, after: After) {
         self.rig.play.after = Some((after, self.time));

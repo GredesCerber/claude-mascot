@@ -235,6 +235,8 @@ pub struct Pet {
     previous_floor_area: Option<Rect>,
     floor_bounce_cooldown: f64,
     leapfrog_arc: Option<crate::leapfrog::Arc>,
+    /// Told by the tower it belongs to: it has jumped off already.
+    pub(crate) left_tower: bool,
     /// Short lived point of interest for the renderer (for example, a newly opened file manager).
     pub attention_target: Option<Vec2>,
     /// Enables gentle reactions to visible desktop activity.
@@ -420,6 +422,7 @@ impl Pet {
             previous_floor_area: None,
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
+            left_tower: false,
             attention_target: None,
             auto_reactions: true,
             activity: None,
@@ -2789,6 +2792,14 @@ impl Pet {
             });
         }
         (self.pos.y - self.floor_y(world)).abs() <= 3.0
+    }
+
+    /// Jumped off a finished tower that is still coming down.
+    pub(crate) fn has_left_tower(&self) -> bool {
+        self.left_tower
+            && self
+                .social
+                .is_some_and(|s| s.kind == crate::social::SocialKind::Tower)
     }
 
     pub(crate) fn socially_supported(&self, world: &World) -> bool {

@@ -868,3 +868,49 @@ fn a_pet_that_was_pushed_laughs_about_it_once() {
     }
     assert_eq!(laughs, [1], "laughs in these seconds");
 }
+
+/// What the picture remembers decides nothing: a tower goes up and comes down
+/// on the same ways if all of that is lost after every step.
+#[test]
+fn towers_do_not_depend_on_the_memory_of_the_picture() {
+    let run = |sizes: &[f64], break_at: Option<usize>, forget: bool| {
+        // Hardly wider than all of them: they meet on their way down.
+        let wide = 78.0 * sizes.iter().sum::<f64>() + 60.0;
+        let mut right = 1000.0 + 26.0;
+        let places = sizes.iter().map(|size| {
+            right += 80.0 * size;
+            (right - 40.0 * size, *size)
+        });
+        let mut day = Company::new(&places.collect::<Vec<_>>());
+        day.world.work_areas = vec![Rect::new(1000.0, 0.0, wide, 3000.0)];
+        day.ask(SocialKind::Tower);
+        let mut way = Vec::new();
+        for n in 0..240 * 16 {
+            day.step(STEP);
+            if break_at == Some(n) {
+                day.pets[1].command(Command::Wander, &day.world);
+            }
+            for p in &mut day.pets {
+                if forget {
+                    p.rig = crate::rig::Memory::default();
+                }
+                way.push((p.pos.x, p.pos.y, p.state));
+            }
+        }
+        (way, day.social.stats.completed)
+    };
+    for sizes in [
+        &[1.0; 2][..],
+        &[1.0; 4],
+        &[1.0, 1.5, 0.75, 1.0, 1.0],
+        &[1.0; 8],
+    ] {
+        for break_at in [None, Some(700)] {
+            let (one, two) = (run(sizes, break_at, false), run(sizes, break_at, true));
+            assert_eq!(one.1, two.1);
+            let differs = one.0.iter().zip(&two.0).position(|(a, b)| a != b);
+            let at = differs.map(|n| (n / sizes.len()) as f64 * STEP);
+            assert_eq!(at, None, "{sizes:?} {break_at:?}: other ways from there on");
+        }
+    }
+}

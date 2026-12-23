@@ -213,6 +213,7 @@ impl TowerGroup {
             let Some(p) = find(refs, n, self.ids[k]).and_then(|i| refs[i].as_deref_mut()) else {
                 return;
             };
+            p.left_tower = self.left[k].is_finite();
             p.rig_stack(crate::rig::Stack { level: k, ..stack });
             if let Some(social) = &mut p.social {
                 social.elapsed = self.formation_time;
