@@ -102,6 +102,45 @@ fn different(a: &[u32], b: &[u32]) -> usize {
     a.iter().zip(b).filter(|(a, b)| a != b).count()
 }
 
+/// Where the gallery is on the pictures of the camera, if the page has one.
+unsafe fn gallery(camera: &Camera) -> Option<RECT> {
+    let class = |name: &str| name.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let page = class("ClaudeMascotPrefsPage");
+    let page = FindWindowExW(camera.hwnd, null_mut(), page.as_ptr(), null());
+    let name = class("ClaudeAnimationGallery");
+    let gallery = FindWindowExW(page, null_mut(), name.as_ptr(), null());
+    if gallery.is_null() {
+        return None;
+    }
+    let mut place: RECT = std::mem::zeroed();
+    GetWindowRect(gallery, &mut place);
+    MapWindowPoints(null_mut(), camera.hwnd, (&raw mut place).cast(), 2);
+    place.left -= camera.left as i32;
+    place.right -= camera.left as i32;
+    Some(place)
+}
+
+/// How far a picture is from `page`, when `other` is the page before or after.
+/// The pets in the gallery move from picture to picture, so there only pieces
+/// of the other page count.
+fn apart(
+    picture: &[u32],
+    page: &[u32],
+    other: &[u32],
+    width: usize,
+    gallery: Option<RECT>,
+) -> usize {
+    (0..picture.len())
+        .filter(|&i| picture[i] != page[i])
+        .filter(|&i| {
+            let (x, y) = ((i % width) as i32, (i / width) as i32);
+            let moves = gallery
+                .is_some_and(|g| (g.left..g.right).contains(&x) && (g.top..g.bottom).contains(&y));
+            !moves || picture[i] == other[i]
+        })
+        .count()
+}
+
 #[test]
 fn a_section_appears_whole() {
     capture::use_private_desktop().unwrap();
@@ -131,6 +170,7 @@ fn a_section_appears_whole() {
     for page in [4, 0, 1, 2, 3, 4] {
         let camera = unsafe { Camera::new(hwnd) };
         let before = unsafe { camera.take() };
+        let gallery_before = unsafe { gallery(&camera) };
         let (ready, done) = (AtomicBool::new(false), AtomicBool::new(false));
         let window = hwnd as isize;
         let (frames, took) = std::thread::scope(|scope| {
@@ -164,10 +204,13 @@ fn a_section_appears_whole() {
         });
         let after = unsafe { camera.take() };
         let whole = different(&before, &after);
+        let moving = unsafe { gallery(&camera) }.or(gallery_before);
+        let width = camera.size.0 as usize - camera.left;
         let mixed: Vec<_> = frames
             .iter()
             .filter(|f| {
-                let (old, new) = (different(&f.pixels, &before), different(&f.pixels, &after));
+                let old = apart(&f.pixels, &before, &after, width, moving);
+                let new = apart(&f.pixels, &after, &before, width, moving);
                 old.min(new) > whole / 20
             })
             .collect();
@@ -178,6 +221,7 @@ fn a_section_appears_whole() {
             mixed.iter().map(|f| f.after.as_millis()).collect::<Vec<_>>()
         );
         assert!(whole > 1000, "nothing to be seen on this desktop");
+        assert!(page != 1 || moving.is_some(), "no gallery found");
         if let Some(folder) = &folder {
             std::fs::create_dir_all(folder).unwrap();
             for (i, frame) in mixed.iter().enumerate().take(3) {
