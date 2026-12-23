@@ -79,8 +79,8 @@ const ACT: Tracks = Tracks {
 #[rustfmt::skip]
 const TURN: &[Key] = &[(DROP, 0.0, Both), (CATCH, TAU, Lin), (3.5, TAU, Both),
     (3.56, TAU + 0.5, Both), (3.64, TAU - 0.5, Both), (3.72, TAU + 0.5, Both),
-    (3.8, TAU - 0.5, Both), (3.9, TAU, Both), (4.1, TAU - 0.5, Both), (4.22, TAU + 0.35, In),
-    (4.4, TAU, Over)];
+    (3.8, TAU - 0.5, Both), (3.9, TAU, Both), (4.1, TAU - 0.5, Both), (KNOCK, TAU + 1.25, In),
+    (4.28, TAU + 1.1, Both), (4.46, TAU, Over)];
 
 const DROP: f64 = 2.82;
 const CATCH: f64 = 3.16;
@@ -137,7 +137,7 @@ fn pose(t: f64) -> Pose {
 /// A few false starts before it burns for good.
 fn lit(t: f64) -> bool {
     t > KNOCK
-        || [(1.95, 2.0), (2.12, 2.26), (2.36, 2.4), (2.46, 2.5)]
+        || [(1.95, 2.0), (2.12, 2.26), (2.36, 2.45), (2.47, 2.5)]
             .iter()
             .any(|&(from, to)| from < t && t < to)
 }
