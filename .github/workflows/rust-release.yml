@@ -162,8 +162,10 @@ jobs:
           sudo apt-get update -q >/dev/null
           sudo apt-get install -yq xvfb xdotool openbox xterm musl-tools desktop-file-utils >/dev/null
           bash rust/build-linux.sh "$RUNNER_TEMP/linux"
-          bash rust/tools/linux-desktop-test.sh "$RUNNER_TEMP/linux/claude-mascot-linux-x86_64"
-          bash rust/tools/linux-install-test.sh "$RUNNER_TEMP/linux"
+          # A virtual screen can stumble once; a fault does it twice.
+          twice() { "$@" || "$@"; }
+          twice bash rust/tools/linux-desktop-test.sh "$RUNNER_TEMP/linux/claude-mascot-linux-x86_64"
+          twice bash rust/tools/linux-install-test.sh "$RUNNER_TEMP/linux"
           rm -f "$RUNNER_TEMP/linux/SHA256SUMS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

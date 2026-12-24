@@ -49,13 +49,13 @@ pub struct ApplyPlan {
     pub restart_args: Vec<String>,
 }
 
-/// Start a copied helper, then let the caller close its windows and exit.
 /// Every copy on Windows can be replaced; whether by an EXE or an MSI is another
 /// question.
 pub fn possible() -> Result<(), String> {
     Ok(())
 }
 
+/// Start a copied helper, then let the caller close its windows and exit.
 pub fn schedule(
     staged: &StagedUpdate,
     target: &Path,

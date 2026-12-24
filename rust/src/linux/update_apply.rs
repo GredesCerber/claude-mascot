@@ -12,10 +12,60 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 pub(super) const NEW: &str = ".claude-mascot.new";
 pub(super) const PREVIOUS: &str = "claude-mascot.previous";
+/// There while a new version has not yet run for a while: "0" before its first
+/// start, "1" after it.
+pub(super) const TRIAL: &str = ".claude-mascot.trial";
+/// The version that did not work here. It is offered, but not taken unasked.
+pub(super) const FAILED: &str = ".claude-mascot.failed";
+
+/// Where the program lies. Once its file has been replaced, the system only
+/// knows a path that does not exist.
+pub fn program() -> Result<PathBuf, String> {
+    static PROGRAM: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    PROGRAM
+        .get_or_init(|| std::env::current_exe().map_err(|e| e.to_string()))
+        .clone()
+}
+
+/// At the very start of the pets. If the new version has been started before
+/// and did not get far, the old one comes back and starts instead.
+pub fn begin() {
+    let Ok(program) = program() else { return };
+    let trial = program.with_file_name(TRIAL);
+    match fs::read_to_string(&trial).as_deref() {
+        Ok("0") => {
+            let _ = fs::write(&trial, "1");
+        }
+        Ok(_) => {
+            let _ = fs::remove_file(&trial);
+            note_failure(&program, env!("CARGO_PKG_VERSION"));
+            if put_back(&program).is_ok() {
+                // Does not return if it works.
+                let _ = Command::new(&program)
+                    .args(std::env::args_os().skip(1))
+                    .exec();
+            }
+        }
+        Err(_) => {}
+    }
+}
+
+/// The pets have lived for a while: a new version has passed its trial.
+pub fn settled() {
+    let Ok(program) = program() else { return };
+    if fs::remove_file(program.with_file_name(TRIAL)).is_ok() {
+        let _ = fs::remove_file(program.with_file_name(FAILED));
+    }
+}
+
+fn note_failure(program: &Path, version: &str) {
+    let _ = fs::write(program.with_file_name(FAILED), version);
+}
 
 /// Only a copy that belongs to the user, in a folder that belongs to the user,
 /// replaces itself. One that a package or an administrator has installed is not
@@ -24,7 +74,15 @@ pub fn possible() -> Result<(), String> {
     if !cfg!(target_arch = "x86_64") {
         return Err("There are no ready versions for this processor".into());
     }
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = program()?;
+    let same = |a: &fs::Metadata, b: &fs::Metadata| (a.dev(), a.ino()) == (b.dev(), b.ino());
+    let replaced = !matches!(
+        (fs::metadata("/proc/self/exe"), fs::metadata(&program)),
+        (Ok(running), Ok(there)) if same(&running, &there)
+    );
+    if replaced {
+        return Err("There is another version on the disk already. Start the pets again".into());
+    }
     // SAFETY: no arguments, always succeeds.
     owned_by(&program, unsafe { libc::geteuid() })
 }
@@ -48,7 +106,7 @@ fn owned_by(program: &Path, user: u32) -> Result<(), String> {
 
 /// Write the new version beside the running one and check it there.
 pub(crate) fn stage(bytes: &[u8], sha256: &str, version: &str) -> Result<PathBuf, String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = program()?;
     let folder = program.parent().ok_or("The program has no folder")?;
     stage_in(folder, bytes, sha256, version)
 }
@@ -62,7 +120,7 @@ fn stage_in(folder: &Path, bytes: &[u8], sha256: &str, version: &str) -> Result<
     let _ = fs::remove_file(&staged);
     let checked = write(&staged, bytes)
         .and_then(|()| verify(&staged, sha256))
-        .and_then(|()| introduce(&staged, version));
+        .and_then(|()| introduce(&staged, version).inspect_err(|_| note_failure(&staged, version)));
     match checked {
         Ok(()) => Ok(staged),
         Err(error) => {
@@ -148,12 +206,16 @@ pub fn schedule(staged: &StagedUpdate, target: &Path, args: &[String]) -> Result
     if staged.kind != AssetKind::Linux {
         return Err("Update package type does not match this installation".into());
     }
-    let running = std::env::current_exe().map_err(|e| e.to_string())?;
-    if running != target {
+    if program()? != target {
         return Err("Only the running program is replaced".into());
     }
     verify(&staged.executable, &staged.sha256)?;
-    replace(&staged.executable, target)?;
+    let trial = target.with_file_name(TRIAL);
+    fs::write(&trial, "0").map_err(|e| format!("Could not write beside the program: {e}"))?;
+    if let Err(error) = replace(&staged.executable, target) {
+        let _ = fs::remove_file(&trial);
+        return Err(error);
+    }
     let started = Command::new(target)
         .args(args)
         .stdin(Stdio::null())
@@ -177,6 +239,8 @@ pub fn schedule(staged: &StagedUpdate, target: &Path, args: &[String]) -> Result
         });
     started.map_err(|error| {
         let back = put_back(target);
+        let _ = fs::remove_file(&trial);
+        note_failure(target, &staged.version);
         format!(
             "The new version did not start: {error}. {}",
             back.map_or_else(|e| e, |()| "The old one is back in its place".into())
@@ -194,10 +258,10 @@ fn replace(new: &Path, target: &Path) -> Result<(), String> {
         .or_else(|_| fs::copy(target, &previous).map(drop))
         .map_err(failed)?;
     fs::rename(new, target).map_err(failed)?;
-    // The names are on the disk as well, or a power cut could undo them.
-    File::open(folder)
-        .and_then(|folder| folder.sync_all())
-        .map_err(failed)
+    // The names go to the disk as well, or a power cut could undo them. Not
+    // every file system can do that, and the new version is in place anyway.
+    let _ = File::open(folder).and_then(|folder| folder.sync_all());
+    Ok(())
 }
 
 fn put_back(target: &Path) -> Result<(), String> {
@@ -205,13 +269,16 @@ fn put_back(target: &Path) -> Result<(), String> {
     fs::rename(previous, target).map_err(|e| format!("Could not bring the old one back: {e}"))
 }
 
-/// Only an installation by an MSI leaves a result behind.
+/// An update that did not work, in the form in which an MSI on Windows leaves
+/// its result.
 pub fn last_msi_result() -> Option<serde_json::Value> {
-    None
+    let version = fs::read_to_string(program().ok()?.with_file_name(FAILED)).ok()?;
+    let version = semver::Version::parse(version.trim()).ok()?;
+    Some(serde_json::json!({ "ok": false, "version": version.to_string() }))
 }
 
-pub fn failed_version(_result: Option<&serde_json::Value>) -> Option<&str> {
-    None
+pub fn failed_version(result: Option<&serde_json::Value>) -> Option<&str> {
+    result?["version"].as_str()
 }
 
 #[cfg(test)]
@@ -250,13 +317,17 @@ mod tests {
         let hash = format!("{:x}", Sha256::digest(&program));
         let refused = |bytes: &[u8], hash: &str| {
             let error = stage_in(&folder.0, bytes, hash, "9.9.9").unwrap_err();
-            assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0, "{error}");
+            assert!(!folder.0.join(NEW).exists(), "{error}");
             error
         };
         assert!(refused(b"MZ, a program for Windows", &hash).contains("no program"));
         assert!(refused(&program, &"0".repeat(64)).contains("SHA-256"));
         // It starts, but it is no mascot of this version.
+        assert!(!folder.0.join(FAILED).exists());
         assert!(refused(&program, &hash).contains("does not work"));
+        // This one is not tried again unasked.
+        let failed = fs::read_to_string(folder.0.join(FAILED)).unwrap();
+        assert_eq!(failed, "9.9.9");
     }
 
     #[test]

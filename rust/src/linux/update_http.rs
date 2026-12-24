@@ -7,7 +7,7 @@ use super::{
     StagedUpdate, MAX_EXECUTABLE_SIZE, MAX_JSON_SIZE,
 };
 use crate::update_apply;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use ureq::http::Uri;
 
 const DEADLINE: Duration = Duration::from_secs(180);
@@ -98,12 +98,13 @@ fn is_github(address: &Uri) -> bool {
 
 fn get(address: &str, accept: &str, most: u64) -> Result<(u32, Vec<u8>), String> {
     let failed = |e: ureq::Error| format!("Could not reach GitHub: {e}");
+    // For all of it, however often GitHub sends us on.
+    let begun = Instant::now();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
         // Followed below, one by one.
         .max_redirects(0)
         .http_status_as_error(false)
-        .timeout_global(Some(DEADLINE))
         .timeout_connect(Some(Duration::from_secs(10)))
         .user_agent(concat!("ClaudeMascotRust/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -115,6 +116,9 @@ fn get(address: &str, accept: &str, most: u64) -> Result<(u32, Vec<u8>), String>
         }
         let mut answer = agent
             .get(&address)
+            .config()
+            .timeout_global(Some(DEADLINE.saturating_sub(begun.elapsed())))
+            .build()
             .header("Accept", accept)
             .call()
             .map_err(failed)?;

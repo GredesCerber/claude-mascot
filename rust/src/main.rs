@@ -284,6 +284,8 @@ fn run() -> Result<(), String> {
             _ => {}
         }
     }
+    #[cfg(target_os = "linux")]
+    let _ = claude_mascot::update_apply::program();
     let o = options()?;
     #[cfg(windows)]
     if o.desktop_probe {
@@ -1000,6 +1002,13 @@ mod native {
             drag: None,
         })
     }
+    /// What an update replaces.
+    fn program_file() -> Result<std::path::PathBuf, String> {
+        #[cfg(target_os = "linux")]
+        return claude_mascot::update_apply::program();
+        #[cfg(windows)]
+        std::env::current_exe().map_err(|e| e.to_string())
+    }
     pub fn run(o: Options, msi_mode: bool) -> Result<(), String> {
         platform::initialize()?;
         let instance_name = if o.seconds.is_some() {
@@ -1013,6 +1022,10 @@ mod native {
         let Some(_instance) = tray::acquire_or_show(&instance_name, patience, by_hand)? else {
             return Ok(());
         };
+        #[cfg(target_os = "linux")]
+        claude_mascot::update_apply::begin();
+        #[cfg(target_os = "linux")]
+        let mut on_trial = true;
         let mut settings = Settings::load(&o.config)?;
         claude_mascot::language::set(settings.language);
         if let Some(fps) = o.fps {
@@ -1059,7 +1072,8 @@ mod native {
         let mut update_was_automatic = false;
         let mut pending_update = None;
         let mut declined_update: Option<String> = None;
-        let last_result = claude_mascot::update_apply::last_msi_result().filter(|_| msi_mode);
+        let last_result = claude_mascot::update_apply::last_msi_result()
+            .filter(|_| msi_mode || cfg!(target_os = "linux"));
         let failed_update =
             claude_mascot::update_apply::failed_version(last_result.as_ref()).map(str::to_owned);
         let mut update_status = match last_result {
@@ -1303,6 +1317,13 @@ mod native {
                     }
                     UpdateEvent::Error { message, manual } => {
                         update_in_progress = false;
+                        #[cfg(target_os = "linux")]
+                        if let Some(result) = claude_mascot::update_apply::last_msi_result() {
+                            // It does not work here: not again every few hours.
+                            declined_update =
+                                claude_mascot::update_apply::failed_version(Some(&result))
+                                    .map(str::to_owned);
+                        }
                         update_status = UpdateStatus::Failed(message.clone());
                         if manual && preferences.as_ref().is_some_and(|panel| panel.is_visible()) {
                             // The settings window shows it.
@@ -2029,11 +2050,7 @@ mod native {
                     "--pets".into(),
                     entries.len().to_string(),
                 ];
-                match claude_mascot::update_apply::schedule(
-                    staged,
-                    &std::env::current_exe().map_err(|e| e.to_string())?,
-                    &args,
-                ) {
+                match claude_mascot::update_apply::schedule(staged, &program_file()?, &args) {
                     Ok(()) => return Ok(()),
                     Err(e) => {
                         update_in_progress = false;
@@ -2147,6 +2164,11 @@ mod native {
                         last_drag_frame = Some(presented_at);
                     }
                 }
+            }
+            #[cfg(target_os = "linux")]
+            if on_trial && frames > 0 && start.elapsed() >= Duration::from_secs(5) {
+                on_trial = false;
+                claude_mascot::update_apply::settled();
             }
             if render_due {
                 frames += 1;

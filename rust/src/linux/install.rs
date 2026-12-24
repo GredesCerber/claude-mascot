@@ -1,7 +1,7 @@
 //! `--install` and `--uninstall`: the program puts itself into the home folder
 //! of the user, with an entry in the menu of the desktop. No root, no script
 //! that has to know where things go.
-use super::update_apply::{NEW, PREVIOUS};
+use super::update_apply::{FAILED, NEW, PREVIOUS, TRIAL};
 use crate::settings;
 use std::fs;
 use std::io::Write;
@@ -69,9 +69,15 @@ impl Places {
             }
             _ => {}
         }
+        // Not through a link to somewhere else.
+        let facts = fs::symlink_metadata(&self.folder).map_err(failed(&self.folder))?;
+        if !facts.is_dir() {
+            return Err(format!("{} is no folder", self.folder.display()));
+        }
         // Many systems let the group write by default. Then the program would
         // not replace itself, see `update_apply::possible`.
-        fs::set_permissions(&self.folder, fs::Permissions::from_mode(0o755))
+        let mode = facts.permissions().mode() & 0o7755;
+        fs::set_permissions(&self.folder, fs::Permissions::from_mode(mode))
             .map_err(failed(&self.folder))?;
         if fs::canonicalize(source).ok() != fs::canonicalize(&program).ok() {
             let bytes = fs::read(source).map_err(|e| e.to_string())?;
@@ -79,7 +85,8 @@ impl Places {
         }
         write_whole(&self.icon(), ICON, 0o644).map_err(failed(&self.icon()))?;
         write_whole(&self.entry, entry.as_bytes(), 0o644).map_err(failed(&self.entry))?;
-        if !self.link.exists() || self.link_is_ours() {
+        // A link that leads nowhere is still somebody's.
+        if fs::symlink_metadata(&self.link).is_err() || self.link_is_ours() {
             let _ = fs::remove_file(&self.link);
             symlink(&program, &self.link).map_err(failed(&self.link))?;
         }
@@ -96,6 +103,8 @@ impl Places {
         let mut files = vec![
             self.folder.join(NEW),
             self.folder.join(PREVIOUS),
+            self.folder.join(TRIAL),
+            self.folder.join(FAILED),
             self.icon(),
             self.entry.clone(),
             self.program(),
@@ -189,7 +198,9 @@ pub fn ask_and_uninstall() -> Result<(), String> {
 pub fn uninstall(with_settings: bool) -> Result<(), String> {
     let places = Places::of_user()?;
     super::tray::quit_running();
-    settings::set_autostart_of(&places.program(), false)?;
+    if settings::autostart_is_of(&places.program()) {
+        settings::set_autostart_of(&places.program(), false)?;
+    }
     places.clear()?;
     if with_settings {
         let _ = fs::remove_file(settings::config_path());
@@ -240,6 +251,19 @@ mod tests {
         places.put(&source).unwrap();
         places.clear().unwrap();
         assert_eq!(fs::read(&places.link).unwrap(), b"another");
+        fs::remove_file(&places.link).unwrap();
+        symlink("/nowhere/claude-mascot", &places.link).unwrap();
+        places.put(&source).unwrap();
+        places.clear().unwrap();
+        assert!(fs::read_link(&places.link).is_ok());
+
+        // A link instead of the folder: what it leads to stays as it is.
+        let private = home.join("private");
+        fs::create_dir(&private).unwrap();
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(&private, &places.folder).unwrap();
+        assert!(places.put(&source).is_err());
+        assert_eq!(mode(&private), 0o700);
         fs::remove_dir_all(&home).unwrap();
     }
 }

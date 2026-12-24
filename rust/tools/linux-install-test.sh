@@ -128,6 +128,19 @@ done
 sleep 3
 wait_for 1 "the new version"
 pgrep -f "$program --skip-update-check" >/dev/null || fail "the new version runs"
+for _ in $(seq 100); do [ -e "$folder/.claude-mascot.trial" ] || break; sleep 0.1; done
+[ ! -e "$folder/.claude-mascot.trial" ] || fail "the new version is still on trial"
+
+echo "== a new version that never gets far gives way to the old one"
+pkill -f "$program --skip-update-check"
+wait_for 0 "the end"
+printf 1 >"$folder/.claude-mascot.trial"
+unset CLAUDE_MASCOT_REHEARSAL
+"$program" --skip-update-check >/dev/null 2>&1 &
+wait_for 1 "the old version"
+[ "$("$program" --version)" = "claude-mascot $version" ] || fail "the old version did not come back"
+sleep 6
+[ "$(cat "$folder/.claude-mascot.failed")" = 99.0.0 ] || fail "the failed version is forgotten"
 "$program" --uninstall --remove-settings
 wait_for 0 "after the removal"
 [ ! -e "$folder" ] || fail "files are left after an update"

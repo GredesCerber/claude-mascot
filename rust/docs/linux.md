@@ -35,8 +35,9 @@ Updates ask first, as the portable EXE does on Windows, unless "auto_install_upd
 the settings. The new file is loaded over TLS from GitHub's hosts only (each redirect is
 checked), has to have the size and the SHA-256 that GitHub announces, is written beside the
 running one, read back and compared again, started once with `--version`, and then renamed
-over the old name. The old one stays as `claude-mascot.previous` and comes back by itself if
-the new one does not start. A copy that belongs to root or that others can write to never
+over the old name. The old one stays as `claude-mascot.previous`. It comes back at once if
+the new one ends right away, and at the next start if the new one did not live for five
+seconds. A version that failed here is offered again, but never installed without a question. A copy that belongs to root or that others can write to never
 replaces itself. The hash comes from the same GitHub answer as the file: it protects against
 damage and a wrong file, not against somebody who controls the releases (signing: issue 18).
 

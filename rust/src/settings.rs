@@ -435,8 +435,19 @@ fn starts_by_itself(entry: &str) -> bool {
 
 #[cfg(target_os = "linux")]
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    set_autostart_of(&program, enabled)
+    set_autostart_of(&crate::update_apply::program()?, enabled)
+}
+
+/// Whether it is this copy that starts after signing in.
+#[cfg(target_os = "linux")]
+pub(crate) fn autostart_is_of(program: &Path) -> bool {
+    let entry = autostart_file().and_then(|file| std::fs::read_to_string(file).ok());
+    let path = program.to_str().and_then(|path| desktop_path(path).ok());
+    entry.zip(path).is_some_and(|(entry, path)| {
+        entry
+            .lines()
+            .any(|line| line.starts_with(&format!("Exec={path}")))
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -462,7 +473,7 @@ pub fn refresh_autostart() -> Result<(), String> {
         return Ok(());
     };
     let old = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = crate::update_apply::program()?;
     let new = autostart_entry(program.to_str().ok_or("The path is not readable")?)?;
     let exec = |entry: &str| {
         let line = entry.lines().find(|line| line.starts_with("Exec="));

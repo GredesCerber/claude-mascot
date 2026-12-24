@@ -15,13 +15,8 @@ say() { printf '%s\n' "$*"; }
 stop() { say "Not installed: $*" >&2; exit 1; }
 
 load() { # load NAME: from the release into the working folder
-    if command -v curl >/dev/null 2>&1; then
-        curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 300 -o "$work/$1" "$from/$1"
-    elif command -v wget >/dev/null 2>&1; then
-        wget --https-only -q -T 60 -O "$work/$1" "$from/$1"
-    else
-        stop "curl or wget is needed"
-    fi || stop "could not download $1"
+    curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 300 \
+        -o "$work/$1" "$from/$1" || stop "could not download $1"
 }
 
 main() {
@@ -31,6 +26,8 @@ main() {
         x86_64 | amd64) ;;
         *) stop "there is no ready version for $(uname -m); build it from the source" ;;
     esac
+    # wget cannot promise to stay with https on every redirect.
+    command -v curl >/dev/null 2>&1 || stop "curl is needed"
     command -v sha256sum >/dev/null 2>&1 || stop "sha256sum is needed"
     options=
     case ${1:-} in
@@ -50,7 +47,7 @@ main() {
     [ "$(wc -l <"$work/expected")" -eq 1 ] || stop "the list of checksums is ambiguous"
     (cd "$work" && sha256sum -c expected >/dev/null 2>&1) || stop "the download is damaged (SHA-256)"
     chmod 755 "$work/$file"
-    "$work/$file" --version >/dev/null || stop "the program does not run on this system"
+    "$work/$file" --version >/dev/null || stop "the program does not run from $work. If programs may not run there, set TMPDIR to another folder"
     # shellcheck disable=SC2086 # empty or one word
     "$work/$file" --install $options
     case ":$PATH:" in
