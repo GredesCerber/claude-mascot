@@ -18,6 +18,8 @@ const TUMBLE_VERTICAL_SPEED: f64 = 950.0;
 /// The receiving body's own velocity change must also be meaningful, so a
 /// heavy (scaled-up) pet barely moved by a light one stays on its feet.
 const TUMBLE_MIN_DV: f64 = 240.0;
+/// A pet in the user's hand that is swung faster than this hits the others.
+const BLOW: f64 = 1200.0;
 /// Overlap of a body that comes down on a head, not against a side.
 const GRAZE: f64 = 10.0;
 /// The contact box is wider than the body by the arms. Nothing stands on arms:
@@ -54,6 +56,8 @@ struct Body {
     awaits: Option<u64>,
     /// In the user's hand, or thrown from it.
     in_hand: bool,
+    /// Stands in a tower that the user has built.
+    stacked: bool,
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
@@ -133,6 +137,7 @@ impl ContactCoordinator {
                 aside: p.aside.is_some(),
                 awaits: p.awaits,
                 in_hand: p.dragging || p.tossed,
+                stacked: p.stacked,
                 supported: p.socially_supported(world),
                 loose: loose(p),
             });
@@ -150,6 +155,11 @@ impl ContactCoordinator {
                 // Whoever waits for the one in the user's hand, or in the air, is
                 // not shoved away by it.
                 if a.in_hand && b.awaits == Some(a.id) || b.in_hand && a.awaits == Some(b.id) {
+                    continue;
+                }
+                // The user carries one over the others, or takes it out of a
+                // tower, and does not want to clear the desktop with it.
+                if carried_past(a, b) || carried_past(b, a) {
                     continue;
                 }
                 // Pets that make way walk past each other: nobody is shoved
@@ -362,6 +372,17 @@ impl Default for ContactCoordinator {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether the user takes `hand` past `other` without touching it: its feet are
+/// higher than the middle of the other one, or that one stands in a tower. A
+/// real blow still hits.
+fn carried_past(hand: Body, other: Body) -> bool {
+    hand.dragged
+        && !other.dragged
+        && hand.vel.x.hypot(hand.vel.y) < BLOW
+        && (other.stacked
+            || other.supported && hand.pos.y <= other.pos.y - HALF_HEIGHT * other.scale)
 }
 
 #[derive(Clone, Copy)]

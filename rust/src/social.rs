@@ -320,6 +320,8 @@ pub struct SocialCoordinator {
     tower: Option<TowerGroup>,
     catch: Option<toys::Catch>,
     prank: Option<toys::Prank>,
+    /// Who has just been put down on the floor, and when.
+    guest: Option<(u64, f64)>,
     /// How often a pet was put down next to a scene.
     visits: u64,
     approach: Option<Approach>,
@@ -348,6 +350,7 @@ impl SocialCoordinator {
             tower: None,
             catch: None,
             prank: None,
+            guest: None,
             visits: 0,
             approach: None,
             tower_invitation_at: 20.0,

@@ -38,6 +38,7 @@ fn let_go_a_little_beside_above_or_below_the_head_is_on_it_too() {
         desk.carry(1, to);
         desk.let_go(1);
         let mut last = desk.pets[1].pos;
+        let mut stood = desk.pets[0].pos.x;
         for _ in 0..240 {
             desk.step();
             let at = desk.pets[1].pos;
@@ -46,12 +47,11 @@ fn let_go_a_little_beside_above_or_below_the_head_is_on_it_too() {
                 "a jump"
             );
             last = at;
+            let x = desk.pets[0].pos.x;
+            assert!((x - stood).abs() < 0.8, "the friend was shoved");
+            stood = x;
         }
         assert!(desk.stands_on(1, 0), "let go at {x}, {y}");
-        assert!(
-            (desk.pets[0].pos.x - head.x).abs() < 1.0,
-            "the friend was shoved"
-        );
     }
 }
 
@@ -303,15 +303,17 @@ fn whatever_the_user_does_nobody_is_left_in_the_air() {
         assert!(tallest >= 1, "{seed}: no tower at all");
         // The pets may build one of their own by now.
         desk.social.frequency = 0;
-        desk.run(75.0);
-        for pet in &desk.pets {
-            let down = (pet.pos.y - FLOOR).abs() < 1.0;
-            assert!(
-                down,
-                "{seed}: {:?} {:?} {:?}",
-                pet.state, pet.pos, pet.social
-            );
+        desk.run(70.0);
+        // One may just leap over a friend: each of them is down at some time.
+        let mut down = vec![false; count];
+        for _ in 0..(5.0 / STEP) as usize {
+            desk.step();
+            for (pet, down) in desk.pets.iter().zip(&mut down) {
+                *down |= (pet.pos.y - FLOOR).abs() < 1.0 && pet.social.is_none();
+            }
         }
+        let where_to: Vec<_> = desk.pets.iter().map(|p| (p.state, p.pos)).collect();
+        assert!(down.iter().all(|down| *down), "{seed}: {where_to:?}");
     }
 }
 

@@ -32,6 +32,8 @@ const CROOKED: f64 = 15.0;
 const BALANCE: f64 = 20.0;
 /// A tower that leans too far takes so long to fall: time to save it.
 const TEETERS: f64 = 1.3;
+/// A newcomer is greeted within this time or not at all.
+const WELCOME: f64 = 2.0;
 /// Friends that a pet is put down next to greet it.
 const BESIDE: f64 = 130.0;
 
@@ -165,13 +167,33 @@ impl SocialCoordinator {
                 if pet.social.is_some() || pet.socially_supported(world) {
                     refs[i].as_deref_mut().unwrap().set_down = false;
                     if !self.visit_scene(refs, n, i, world) {
-                        self.welcome(refs, n, i, world);
+                        self.guest = Some((id, self.age));
                     }
                 } else if let Some((j, more)) = self.head_below(refs, n, i, ABOVE, world) {
                     refs[i].as_deref_mut().unwrap().set_down = false;
                     self.put_on(refs, n, i, j, more, world);
                 }
             }
+        }
+        self.receive_guest(refs, n, world);
+    }
+
+    /// A friend may need a moment before it can greet the newcomer.
+    fn receive_guest(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, world: &World) {
+        let Some((id, since)) = self.guest else {
+            return;
+        };
+        let waits = self.age - since < WELCOME;
+        let here = find(refs, n, id).filter(|&i| {
+            let p = pet_at(refs, i);
+            !p.dragging && p.social.is_none()
+        });
+        let Some(i) = here.filter(|_| waits) else {
+            self.guest = None;
+            return;
+        };
+        if self.welcome(refs, n, i, world) {
+            self.guest = None;
         }
     }
 
@@ -390,10 +412,18 @@ impl SocialCoordinator {
     }
 
     /// Put down on the floor next to a friend who has nothing to do.
-    fn welcome(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, i: usize, world: &World) {
+    fn welcome(
+        &mut self,
+        refs: &mut [Option<&mut Pet>; CAP],
+        n: usize,
+        i: usize,
+        world: &World,
+    ) -> bool {
         let pet = pet_at(refs, i);
-        if self.frequency == 0 || !pet.auto_reactions || !available_on_support(pet, world) {
-            return;
+        let calm = matches!(pet.state, State::Idle | State::Land | State::Walk);
+        if self.frequency == 0 || !pet.auto_reactions || !calm || !available_on_support(pet, world)
+        {
+            return false;
         }
         let near = (0..n)
             .filter(|&j| j != i && free_eligible(refs, j, world, self, false))
@@ -401,7 +431,9 @@ impl SocialCoordinator {
             .map(|j| (pair_distance(pet, pet_at(refs, j)), j))
             .filter(|&(far, j)| far <= BESIDE * pair_scale(pet, pet_at(refs, j)))
             .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let Some((_, j)) = near else { return };
+        let Some((_, j)) = near else {
+            return false;
+        };
         // It has only just touched the floor: over with the landing.
         let before = pet.state;
         refs[i].as_deref_mut().unwrap().state = State::Idle;
@@ -411,6 +443,7 @@ impl SocialCoordinator {
         if !started {
             refs[i].as_deref_mut().unwrap().state = before;
         }
+        started
     }
 }
 
