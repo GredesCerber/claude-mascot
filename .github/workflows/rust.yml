@@ -59,14 +59,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
-      - run: cargo test --locked --no-fail-fast
+      - run: cargo test --locked
       - run: cargo run --locked -- --headless
-      # Only while this branch is worked on: pictures for a review.
-      - if: always()
-        run: cargo run --locked --example play_gif -- ../play sheet && cargo run --locked --example play_gif -- ../play gif
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: play
-          path: play
-          retention-days: 3

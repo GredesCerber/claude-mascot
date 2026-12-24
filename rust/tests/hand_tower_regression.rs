@@ -56,6 +56,10 @@ fn let_go_a_little_beside_above_or_below_the_head_is_on_it_too() {
             assert!(far < 0.8, "{state:?} shoved by {far} from {x}, {to:?}");
             stood = x;
         }
+        // Put on askew it stands a little askew.
+        let beside = (desk.pets[1].pos.x - desk.pets[0].pos.x) / 1.5;
+        assert!(beside * x >= 0.0 && beside.abs() <= 15.0, "{x}: {beside}");
+        desk.pets[1].pos.x = desk.pets[0].pos.x;
         assert!(desk.stands_on(1, 0), "let go at {x}, {y}");
     }
 }

@@ -16,6 +16,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | preferences/ | The settings window. `pages.rs` and `spec.rs` describe a page as a list of controls, `controls.rs` changes the native ones where the list differs, `paint.rs` draws them, `commands.rs` turns input into the events of `model.rs` |
 | palette.rs | User-selected body colors with consistent shading and readable eyes |
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |
+| social_hands.rs, social_toys.rs | Parts of the coordinator that answer the user's hand: towers by hand; catches, ninepins, visits, sleepers |
 | activities.rs | Catalog of scenes: stable IDs, slugs, titles, durations, and which entry was merged into which scene |
 | rig/ | The animated body: a pose per state, hand-offs, springs, scenes, games, and the drawer |
 | dialogue.rs / activity_dialogue.rs | Contextual phrase banks, the moment of every line of a scene (`MOMENTS`), independent speech RNG, recent-line history and chatter cooldowns |
