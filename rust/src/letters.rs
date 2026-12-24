@@ -36,8 +36,17 @@ pub(crate) struct Letters {
     /// By the bits of the size, which is never negative.
     sizes: BTreeMap<u32, Alphabet>,
     source: Source,
+    strong: bool,
 }
 impl Letters {
+    /// The same letters, but bold.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn strong() -> Self {
+        Self {
+            strong: true,
+            ..Self::default()
+        }
+    }
     /// Call it before every picture: the letters for all these sizes are there
     /// before the first word, and a font that is not needed any more goes away.
     pub fn prepare(&mut self, sizes: &[f32]) {
@@ -68,7 +77,7 @@ impl Letters {
     fn draw(&mut self, text: &str, sizes: &[f32]) {
         let now = Instant::now();
         if matches!(self.source, Source::Unread) {
-            self.source = match font() {
+            self.source = match font(self.strong) {
                 Some(font) => Source::Read(Box::new(font), now),
                 None => Source::Missing(now),
             };
@@ -97,20 +106,20 @@ fn usual() -> impl Iterator<Item = char> {
 
 /// The one that the desktop itself uses for letters without serifs.
 #[cfg(target_os = "linux")]
-fn usual_font() -> Option<String> {
+fn system_font(like: &str) -> Option<String> {
     let answer = std::process::Command::new("fc-match")
-        .args(["-f", "%{file}", "sans:lang=ru"])
+        .args(["-f", "%{file}", like])
         .output()
         .ok()?;
     String::from_utf8(answer.stdout).ok()
 }
 
 #[cfg(not(target_os = "linux"))]
-fn usual_font() -> Option<String> {
+fn system_font(_like: &str) -> Option<String> {
     None
 }
 
-fn font() -> Option<Font> {
+fn font(strong: bool) -> Option<Font> {
     let read = |path: &str| {
         let settings = FontSettings {
             // Ligatures: single letters do not use them.
@@ -119,7 +128,15 @@ fn font() -> Option<Font> {
         };
         Font::from_bytes(std::fs::read(path).ok()?, settings).ok()
     };
-    [
+    let bold = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ];
+    let usual = [
         "C:/Windows/Fonts/segoeui.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
@@ -128,10 +145,14 @@ fn font() -> Option<Font> {
         "/usr/share/fonts/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
         "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
-    ]
-    .iter()
-    .find_map(|path| read(path))
-    .or_else(|| read(&usual_font()?))
+    ];
+    // Without bold ones the usual ones have to do.
+    let mut paths = bold.iter().filter(|_| strong);
+    paths
+        .find_map(|path| read(path))
+        .or_else(|| read(&system_font("sans:bold:lang=ru").filter(|_| strong)?))
+        .or_else(|| usual.iter().find_map(|path| read(path)))
+        .or_else(|| read(&system_font("sans:lang=ru")?))
 }
 
 pub(crate) fn width(letters: &Alphabet, text: &str) -> f64 {
@@ -147,7 +168,7 @@ mod tests {
     /// The same pictures and widths as from the font itself.
     #[test]
     fn letters_are_those_of_the_font() {
-        let Some(font) = font() else {
+        let Some(font) = font(false) else {
             return;
         };
         let mut letters = Letters::default();
@@ -187,7 +208,7 @@ mod tests {
             assert!(letters.sizes.len() <= SIZES);
             // Never one of those that are needed now.
             let known = |size: &f32| letters.sizes.contains_key(&size.to_bits());
-            assert!(sizes.iter().all(known) || font().is_none());
+            assert!(sizes.iter().all(known) || font(false).is_none());
         }
     }
 

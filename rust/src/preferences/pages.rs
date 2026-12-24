@@ -2,6 +2,16 @@
 use super::*;
 use crate::language::text;
 
+/// What the program can do on this system. A page does not offer the rest.
+pub(super) struct Abilities {
+    pub icons: bool,
+    pub buttons: bool,
+    pub typing: bool,
+    pub own_color: bool,
+    /// How to say that it starts by itself, in English and Russian.
+    pub start_with: (&'static str, &'static str),
+}
+
 /// What the window remembers besides the settings themselves.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct View {
@@ -78,8 +88,8 @@ pub(super) fn bar(
         ),
     };
     let inner = width - 2 * side - fonts.px(28);
-    let tall = text_height(fonts.strong, &units(name), inner)
-        + text_height(fonts.small, &units(&note), inner)
+    let tall = fonts.height(fonts.strong, name, inner)
+        + fonts.height(fonts.small, &note, inner)
         + fonts.px(24);
     // In a very low window it follows the sections instead of covering them.
     let y = (height - tall - side).max(specs.last().map_or(0, Spec::bottom) + side);
@@ -146,11 +156,13 @@ fn pets(w: &mut Writer, data: &PreferencesState, view: &View) {
             .chosen_if(rgb == color, i == 0)
         })
         .collect();
-    colors.push(Part::button(
-        ID_OWN_COLOR,
-        Look::Outline,
-        text("Own color…", "Свой…"),
-    ));
+    if HERE.own_color {
+        colors.push(Part::button(
+            ID_OWN_COLOR,
+            Look::Outline,
+            text("Own color…", "Свой…"),
+        ));
+    }
     w.sheet(vec![
         (
             text("Name", "Имя"),
@@ -450,39 +462,45 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
             "Куда питомцам можно, а куда нельзя. Для всех сразу.",
         ),
     );
-    w.toggle(
-        ID_AVOID_TYPING,
-        text(
-            "Keep clear of the place where I type",
-            "Не заслонять место, где я печатаю",
-        ),
-        text(
-            "They step aside from the text cursor. The program does not read the text",
-            "Отойдут от места, где стоит текстовый курсор. Текст программа не читает",
-        ),
-        data.avoid_typing,
-    );
-    w.toggle(
-        ID_DESKTOP,
-        text("Jump onto icons", "Прыгать на ярлыки"),
-        text(
-            "They sit on the icons of the desktop",
-            "Запрыгивают на ярлыки рабочего стола и сидят там",
-        ),
-        data.desktop_perches,
-    );
-    w.toggle(
-        ID_UI_PERCHES,
-        text(
-            "Sit on buttons and fields in windows",
-            "Садиться на кнопки и поля в окнах",
-        ),
-        text(
-            "Still an experiment. The program sees where a thing is, but not the text in it",
-            "Пока как проба. Программа видит, где что стоит, но не текст",
-        ),
-        data.ui_perches,
-    );
+    if HERE.typing {
+        w.toggle(
+            ID_AVOID_TYPING,
+            text(
+                "Keep clear of the place where I type",
+                "Не заслонять место, где я печатаю",
+            ),
+            text(
+                "They step aside from the text cursor. The program does not read the text",
+                "Отойдут от места, где стоит текстовый курсор. Текст программа не читает",
+            ),
+            data.avoid_typing,
+        );
+    }
+    if HERE.icons {
+        w.toggle(
+            ID_DESKTOP,
+            text("Jump onto icons", "Прыгать на ярлыки"),
+            text(
+                "They sit on the icons of the desktop",
+                "Запрыгивают на ярлыки рабочего стола и сидят там",
+            ),
+            data.desktop_perches,
+        );
+    }
+    if HERE.buttons {
+        w.toggle(
+            ID_UI_PERCHES,
+            text(
+                "Sit on buttons and fields in windows",
+                "Садиться на кнопки и поля в окнах",
+            ),
+            text(
+                "Still an experiment. The program sees where a thing is, but not the text in it",
+                "Пока как проба. Программа видит, где что стоит, но не текст",
+            ),
+            data.ui_perches,
+        );
+    }
     w.toggle(
         ID_HIDE_FULLSCREEN,
         text(
@@ -566,7 +584,7 @@ fn program(w: &mut Writer, data: &PreferencesState, view: &View) {
     );
     w.toggle(
         ID_AUTOSTART,
-        text("Start with Windows", "Запускать вместе с Windows"),
+        text(HERE.start_with.0, HERE.start_with.1),
         "",
         data.autostart,
     );

@@ -42,28 +42,6 @@ pub(super) enum Kind {
     Gallery,
 }
 impl Kind {
-    pub fn class(self) -> &'static str {
-        match self {
-            Self::Label(_) => "STATIC",
-            Self::Slider => "msctls_trackbar32",
-            Self::Edit => "EDIT",
-            Self::Gallery => "",
-            _ => "BUTTON",
-        }
-    }
-    pub fn style(self) -> u32 {
-        const SS_NOPREFIX: u32 = 0x80;
-        match self {
-            Self::Label(_) => SS_NOPREFIX,
-            Self::Slider => TBS_HORZ | TBS_BOTH | TBS_NOTICKS | WS_TABSTOP,
-            Self::Edit => WS_TABSTOP | ES_AUTOHSCROLL as u32,
-            Self::Gallery => WS_TABSTOP,
-            Self::Toggle => (BS_AUTOCHECKBOX | BS_MULTILINE) as u32 | WS_TABSTOP,
-            // The tab stop of a group is set where the choice is.
-            _ if self.is_choice() => BS_AUTORADIOBUTTON as u32,
-            _ => (BS_PUSHBUTTON | BS_MULTILINE) as u32 | WS_TABSTOP,
-        }
-    }
     /// One of several, of which one is on. Windows moves between them with the
     /// arrow keys and stops at the group only once with Tab.
     pub fn is_choice(self) -> bool {
@@ -71,9 +49,6 @@ impl Kind {
             self,
             Self::Nav(_) | Self::Segment | Self::Card(_) | Self::Preset(_) | Self::Swatch(_)
         )
-    }
-    pub fn is_button(self) -> bool {
-        self.class() == "BUTTON"
     }
 }
 
@@ -114,55 +89,6 @@ pub(super) struct Page {
     pub specs: Vec<Spec>,
     pub plates: Vec<(Plate, [i32; 4])>,
     pub height: i32,
-}
-
-/// Fonts of one monitor scale.
-pub(super) struct Fonts {
-    pub scale: f64,
-    pub text: HFONT,
-    pub strong: HFONT,
-    pub small: HFONT,
-    pub section: HFONT,
-    pub title: HFONT,
-}
-impl Fonts {
-    pub fn new(scale: f64) -> Self {
-        Self {
-            scale,
-            text: font(15.0 * scale, FW_NORMAL),
-            strong: font(15.0 * scale, FW_SEMIBOLD),
-            small: font(13.0 * scale, FW_NORMAL),
-            section: font(14.0 * scale, FW_SEMIBOLD),
-            title: font(22.0 * scale, FW_SEMIBOLD),
-        }
-    }
-    pub fn px(&self, value: i32) -> i32 {
-        (f64::from(value) * self.scale).round() as i32
-    }
-    pub fn ink(&self, ink: Ink) -> HFONT {
-        match ink {
-            Ink::Title => self.title,
-            Ink::Section => self.section,
-            Ink::Text => self.text,
-            Ink::Quiet => self.small,
-        }
-    }
-    pub fn width(&self, font: HFONT, text: &str) -> i32 {
-        text_width(font, &units(text))
-    }
-}
-impl Drop for Fonts {
-    fn drop(&mut self) {
-        for font in [self.text, self.strong, self.small, self.section, self.title] {
-            // SAFETY: created by `new`; the controls have got other fonts or are gone.
-            unsafe {
-                DeleteObject(font);
-            }
-        }
-    }
-}
-pub(super) fn units(text: &str) -> Vec<u16> {
-    text.encode_utf16().collect()
 }
 
 pub(super) const MARGIN: i32 = 28;
@@ -215,7 +141,7 @@ impl<'a> Writer<'a> {
     }
     /// Text that breaks into lines; returns the height.
     fn label(&mut self, ink: Ink, text: &str, x: i32, y: i32, width: i32) -> i32 {
-        let height = text_height(self.fonts.ink(ink), &units(text), width);
+        let height = self.fonts.height(self.fonts.ink(ink), text, width);
         let id = self.next_label;
         self.next_label += 1;
         self.put(id, Kind::Label(ink), text, [x, y, width, height]);
@@ -258,8 +184,8 @@ impl<'a> Writer<'a> {
         self.y += height + self.px(6);
     }
     fn row_height(&self, text: &str, note: &str, width: i32) -> i32 {
-        text_height(self.fonts.text, &units(text), width)
-            + text_height(self.fonts.small, &units(note), width)
+        self.fonts.height(self.fonts.text, text, width)
+            + self.fonts.height(self.fonts.small, note, width)
             + self.px(2 * 12)
     }
 
@@ -333,7 +259,7 @@ impl<'a> Writer<'a> {
         let pad = self.px(3);
         let line = self.px(BUTTON_H) - 2 * pad;
         let widest = self.right - start - 2 * pad;
-        let text_h = text_height(self.fonts.text, &units(word), label);
+        let text_h = self.fonts.height(self.fonts.text, word, label);
         let top = self.y;
         self.label(
             Ink::Text,
@@ -400,7 +326,7 @@ impl<'a> Writer<'a> {
         let plate = self.page.plates.len();
         self.page.plates.push((Plate::Row, [0; 4]));
         for (word, parts, at_end) in lines {
-            let text_h = text_height(self.fonts.text, &units(word), words);
+            let text_h = self.fonts.height(self.fonts.text, word, words);
             let y = self.y + (self.px(BUTTON_H) - text_h) / 2;
             self.label(Ink::Text, word, self.left + pad, y, words);
             let start = self.left + pad + words;
@@ -434,7 +360,7 @@ impl<'a> Writer<'a> {
     pub fn search(&mut self, title: &str, parts: Vec<Part>) {
         self.y += self.px(12);
         let width = self.fonts.width(self.fonts.section, title) + self.px(2);
-        let text_h = text_height(self.fonts.section, &units(title), width);
+        let text_h = self.fonts.height(self.fonts.section, title, width);
         let y = self.y + (self.px(BUTTON_H) - text_h) / 2;
         self.label(Ink::Section, title, self.left, y, width);
         let mut x = self.left + width + self.px(18);
@@ -452,7 +378,7 @@ impl<'a> Writer<'a> {
 
     pub fn gallery(&mut self, id: i32, name: &str, count: usize) {
         let width = self.right - self.left;
-        let height = AnimationGallery::height_for(width, self.fonts.scale, count);
+        let height = gallery_height(width, self.fonts.scale, count);
         self.put(id, Kind::Gallery, name, [self.left, self.y, width, height]);
         self.y += height;
     }
@@ -503,7 +429,7 @@ impl<'a> Writer<'a> {
                 ..
             } => {
                 self.page.plates.push((Plate::Field { accent }, place));
-                let line = text_height(self.fonts.text, &units("Щg"), 1000) + self.px(2);
+                let line = self.fonts.height(self.fonts.text, "Щg", 1000) + self.px(2);
                 let pad = self.px(11);
                 let place = [x + pad, y + (h - line) / 2, w - 2 * pad, line];
                 self.put(id, Kind::Edit, &text, place).note = hint;
@@ -614,11 +540,11 @@ impl Part {
             Self::Word(ink, text) => {
                 let font = fonts.ink(*ink);
                 let width = fonts.width(font, text) + fonts.px(2);
-                (width, text_height(font, &units(text), width))
+                (width, fonts.height(font, text, width))
             }
             Self::Number(_, widest) => {
                 let width = fonts.width(fonts.text, widest) + fonts.px(2);
-                (width, text_height(fonts.text, &units(widest), width))
+                (width, fonts.height(fonts.text, widest, width))
             }
             Self::Segments { words, .. } => (
                 words

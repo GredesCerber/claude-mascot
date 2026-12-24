@@ -165,7 +165,7 @@ impl Canvas {
         *d = ((a + (*d >> 24) * inv / 255) << 24) | (blend(16) << 16) | (blend(8) << 8) | blend(0);
     }
     /// Composite an already premultiplied pixel.
-    fn over_premultiplied(&mut self, x: usize, y: usize, source: u32) {
+    pub(crate) fn over_premultiplied(&mut self, x: usize, y: usize, source: u32) {
         if x >= self.width || y >= self.height {
             return;
         }

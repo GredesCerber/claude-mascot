@@ -424,8 +424,8 @@ fn a_company_is_deleted_only_after_a_question_and_only_once() {
     assert_eq!(shown(&panel, ID_LOAD_SET), "Weekend");
     // Escape takes the question back before it closes the window.
     click(&mut panel, ID_ASK_DELETE);
-    assert!(cancel(&mut panel.state));
-    assert!(!cancel(&mut panel.state));
+    assert!(panel.state.acts().cancel());
+    assert!(!panel.state.acts().cancel());
 }
 
 #[test]
@@ -799,7 +799,7 @@ fn controls_are_painted_by_us_and_keep_their_state() {
     }
     let mut panel = window(company(1));
     go(&mut panel, DESKTOP);
-    let colors = Colors::own();
+    let colors = Colors::OWN;
     for (id, on) in [(ID_DESKTOP, true), (ID_UI_PERCHES, false)] {
         unsafe {
             let hwnd = panel.state.hwnd_of(id);
@@ -848,7 +848,7 @@ fn colors_of_text_have_enough_contrast() {
         let (a, b) = (light(a), light(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     };
-    let c = Colors::own();
+    let c = Colors::OWN;
     for (ink, paper) in [
         (c.text, c.page),
         (c.text, c.raised),

@@ -40,7 +40,7 @@ pub(super) unsafe extern "system" fn frame_proc(
             if let Some(gallery) = s.gallery.as_mut() {
                 gallery.set_active(false);
             }
-            cancel(s);
+            s.acts().cancel();
             ShowWindow(hwnd, SW_HIDE);
             0
         }
@@ -110,7 +110,7 @@ pub(super) unsafe extern "system" fn frame_proc(
             0
         }
         WM_COMMAND if wparam == IDCANCEL as usize && lparam == 0 => {
-            if cancel(s) {
+            if s.acts().cancel() {
                 PostMessageW(hwnd, REFRESH, 0, 0);
             } else {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
