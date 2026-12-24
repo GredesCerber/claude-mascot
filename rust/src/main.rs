@@ -872,7 +872,19 @@ mod native {
         pet: Pet,
         host: NativeHost,
         picture: claude_mascot::render::Shown,
+        attention: claude_mascot::timing::Attention,
+        /// Where the pet was last painted, and what it did.
+        painted: Option<(Vec2, claude_mascot::engine::State)>,
         drag: Option<Drag>,
+    }
+    impl Entry {
+        /// Its picture hardly changes: not every frame has to show it.
+        fn at_rest(&self, now: Instant) -> bool {
+            self.drag.is_none()
+                && self.pet.at_rest()
+                && self.painted == Some((self.pet.pos, self.pet.state))
+                && !self.attention.moves(now)
+        }
     }
     fn panel_state(
         settings: &Settings,
@@ -997,6 +1009,8 @@ mod native {
             pet,
             host: host(settings)?,
             picture: Default::default(),
+            attention: Default::default(),
+            painted: None,
             drag: None,
         })
     }
@@ -1155,6 +1169,7 @@ mod native {
         // Pets that come back may find another desktop than they left.
         let mut look_for_lost = false;
         let mut pacer = claude_mascot::timing::FramePacer::new(start, settings.target_fps);
+        let mut paced = settings.target_fps;
         let mut autostart = settings::autostart_enabled();
         let mut accumulator = 0.0;
         let mut frames = 0u64;
@@ -1200,7 +1215,12 @@ mod native {
             }
             let returned = presence.here() && std::mem::take(&mut look_for_lost);
             let interval = match presence {
-                Presence::Here => Duration::from_millis(33),
+                // Nobody stands on a window or looks around.
+                Presence::Here if entries.iter().all(|e| e.pet.asleep_on_the_floor()) => {
+                    Duration::from_millis(100)
+                }
+                // Just under a frame of the slowest rate, or a late one skips it.
+                Presence::Here => Duration::from_millis(30),
                 Presence::Fullscreen => Duration::from_millis(250),
                 Presence::Resting => Duration::from_secs(1),
             };
@@ -1408,7 +1428,6 @@ mod native {
                         }
                         SetFps(fps) => {
                             settings.target_fps = fps;
-                            pacer = claude_mascot::timing::FramePacer::new(Instant::now(), fps);
                             save = true;
                         }
                         SetScale(scale) => {
@@ -1817,7 +1836,6 @@ mod native {
                             cmd::FPS_144 => 144,
                             _ => 240,
                         };
-                        pacer.set_fps(now, settings.target_fps);
                         save = true;
                     }
                     cmd::CHECK_UPDATES => {
@@ -1891,6 +1909,7 @@ mod native {
             }
             if rebuild {
                 for e in &mut entries {
+                    e.painted = None;
                     e.host.set_size(
                         (WIDTH as f64 * settings.scale).round() as i32,
                         (HEIGHT as f64 * settings.scale).round() as i32,
@@ -2077,6 +2096,16 @@ mod native {
             // Input dispatch can consume time, especially with a high-rate mouse.
             // Test the deadline after handling input rather than using a stale time.
             let render_at = Instant::now();
+            let all_rest = entries.iter().all(|e| e.at_rest(render_at));
+            let fps = if all_rest {
+                settings.target_fps.min(claude_mascot::timing::REST_FPS)
+            } else {
+                settings.target_fps
+            };
+            if paced != fps {
+                paced = fps;
+                pacer.set_fps(render_at, fps);
+            }
             let render_due = pacer.due(render_at);
             let dragging = entries
                 .iter()
@@ -2094,13 +2123,20 @@ mod native {
                 e.host.set_visible(here);
                 if !here {
                     e.pet.note_desktop_hidden();
-                } else if render_due {
+                } else if render_due
+                    && (all_rest || !e.at_rest(render_at) || e.attention.due(render_at))
+                {
                     let changed = renderer.repaint(
                         &mut e.picture,
                         &e.pet,
                         settings.show_bubbles,
                         settings.scale,
                     );
+                    let now = Some((e.pet.pos, e.pet.state));
+                    if std::mem::replace(&mut e.painted, now) != now {
+                        e.attention.carried(render_at);
+                    }
+                    e.attention.looked(render_at, changed.is_some());
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
                     if e.host.present_changed(e.picture.pixels(), changed, x, y)? {

@@ -2,11 +2,13 @@
 use claude_mascot::{
     behavior::{BehaviorCoordinator, BehaviorSettings},
     contacts::ContactCoordinator,
-    engine::{Pet, Skin, State},
+    engine::{Command, Pet, Skin, State},
     render::{Canvas, Renderer, Shown},
     social::SocialCoordinator,
+    timing::Attention,
     Rect, Vec2, World,
 };
+use std::time::{Duration, Instant};
 
 const HZ: usize = 240;
 
@@ -111,6 +113,61 @@ fn a_pet_at_rest_is_not_painted_at_every_frame() {
     println!("{frames} frames at rest, {:.1}% painted", share * 100.0);
     assert!(frames > 2000);
     assert!(share < 0.2, "{:.1}% painted", share * 100.0);
+}
+
+/// The program looks at pets at rest less often than at others. What it shows
+/// is never behind for longer than a glance takes, and movements are whole.
+#[test]
+fn a_pet_at_rest_is_looked_at_less_often_and_nothing_is_missed() {
+    const FPS: usize = 120;
+    let world = World {
+        work_areas: vec![Rect::new(0.0, 0.0, 1440.0, 770.0)],
+        cursor: Vec2::new(-5000.0, -5000.0),
+        ..World::default()
+    };
+    let start = Instant::now();
+    for command in [None, Some(Command::Sit), Some(Command::Sleep)] {
+        let mut renderer = Renderer::new().unwrap();
+        renderer.in_window = true;
+        let (mut rested, mut looks, mut most) = (0, 0, 0);
+        for id in 1..=3 {
+            let mut pet = Pet::new(id, Skin::Claude, Vec2::new(300.0, 770.0));
+            pet.display_scale = 1.5;
+            pet.auto_activities = false;
+            pet.update(1.0 / HZ as f64, &world);
+            if let Some(command) = command {
+                pet.command(command, &world);
+            }
+            let mut attention = Attention::default();
+            let (mut truth, mut last) = (Shown::default(), None);
+            // Frames for which the window has shown an old picture.
+            let mut behind = 0;
+            for n in 0..20 * HZ {
+                pet.update(1.0 / HZ as f64, &world);
+                if n % (HZ / FPS) != 0 {
+                    continue;
+                }
+                let now = start + Duration::from_secs_f64(n as f64 / HZ as f64);
+                let new = renderer.repaint(&mut truth, &pet, true, 1.5).is_some();
+                let same = last == Some((pet.pos, pet.state));
+                let rest = pet.at_rest() && same;
+                behind += usize::from(new || behind > 0);
+                rested += usize::from(rest);
+                if !rest || attention.due(now) {
+                    looks += usize::from(rest);
+                    attention.looked(now, behind > 0);
+                    behind = 0;
+                    last = Some((pet.pos, pet.state));
+                }
+                most = most.max(behind);
+            }
+        }
+        let share = looks as f64 / rested as f64;
+        println!("{command:?}: {rested} at rest, {share:.2} looked at, {most} behind");
+        assert!(rested > 5 * FPS, "{command:?}: {rested}");
+        assert!(share < 0.6, "{command:?}: {share:.2}");
+        assert!(most * 30 <= FPS, "{command:?}: {most} frames behind");
+    }
 }
 
 #[test]

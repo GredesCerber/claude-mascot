@@ -901,6 +901,29 @@ impl Pet {
         }
     }
 
+    /// It stands, sits or sleeps and does nothing else: a candidate for
+    /// `timing::Attention`. Its place may still change with the window that it
+    /// rests on.
+    pub fn at_rest(&self) -> bool {
+        matches!(self.state, State::Idle | State::Sit | State::Sleep)
+            && self.vel == Vec2::default()
+            && !self.dragging
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && self.sign_off.is_none()
+            && self.return_nod_started.is_none()
+            && self.bubble_time <= 0.0
+            && self.hearts <= 0.0
+    }
+
+    /// Asleep on the floor: no window that moves can carry it.
+    pub fn asleep_on_the_floor(&self) -> bool {
+        self.state == State::Sleep
+            && self.surface.is_none()
+            && self.ui_surface.is_none()
+            && self.at_rest()
+    }
+
     fn can_nod(&self) -> bool {
         self.auto_reactions
             && !self.quiet_mode

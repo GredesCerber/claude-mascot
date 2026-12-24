@@ -7,6 +7,8 @@ pub const MIN_FPS: u32 = 30;
 pub const MAX_FPS: u32 = 240;
 pub const DEFAULT_FPS: u32 = 60;
 pub const SIMULATION_HZ: u32 = 240;
+/// Pets that stand, sit or sleep are looked at this often, see [`Attention`].
+pub const REST_FPS: u32 = 30;
 pub const MAX_CATCH_UP: Duration = Duration::from_millis(100);
 pub const DRAG_SAMPLE_WINDOW: Duration = Duration::from_millis(120);
 
@@ -53,6 +55,48 @@ impl FramePacer {
         if self.deadline <= now {
             self.deadline = now + self.interval;
         }
+    }
+}
+
+/// When to look at a pet at rest. A breath or a blink changes its picture a few
+/// times a second, so a look now and then is enough. Two changes in a row are a
+/// movement: it gets every frame until it is over.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Attention {
+    looked: Option<Instant>,
+    changed: bool,
+    moves_until: Option<Instant>,
+}
+
+impl Attention {
+    /// A little less than a frame at [`REST_FPS`]: frames are not quite even.
+    const PAUSE: Duration = Duration::from_millis(30);
+    const CALM: Duration = Duration::from_millis(100);
+
+    pub fn moves(&self, now: Instant) -> bool {
+        self.moves_until.is_some_and(|until| now < until)
+    }
+
+    pub fn due(&self, now: Instant) -> bool {
+        self.moves(now)
+            || self
+                .looked
+                .is_none_or(|at| now.saturating_duration_since(at) >= Self::PAUSE)
+    }
+
+    /// It is carried somewhere, by a window that is dragged for instance: every
+    /// frame counts until it has stood still for a while.
+    pub fn carried(&mut self, now: Instant) {
+        self.moves_until = Some(now + Self::CALM);
+    }
+
+    /// Whether this look has shown another picture.
+    pub fn looked(&mut self, now: Instant, changed: bool) {
+        if changed && (self.changed || self.moves(now)) {
+            self.moves_until = Some(now + Self::CALM);
+        }
+        self.changed = changed;
+        self.looked = Some(now);
     }
 }
 
@@ -115,6 +159,40 @@ mod tests {
         assert!(pacer.due(late));
         pacer.advance(late);
         assert_eq!(pacer.time_until_due(late), frame_interval(60));
+    }
+
+    #[test]
+    fn attention_follows_a_pet_that_is_carried_in_steps() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut attention = Attention::default();
+        // A window reports a new place thirty times a second.
+        for step in 0..20 {
+            attention.carried(at(step * 33));
+            attention.looked(at(step * 33), false);
+            assert!(
+                attention.due(at(step * 33 + 8)),
+                "every frame while it goes on"
+            );
+        }
+        let last = 19 * 33;
+        assert!(attention.moves(at(last + 99)));
+        attention.looked(at(last + 99), false);
+        assert!(!attention.due(at(last + 107)));
+        assert!(attention.due(at(last + 130)));
+    }
+
+    #[test]
+    fn a_blink_is_no_movement_but_two_changes_in_a_row_are() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut attention = Attention::default();
+        attention.looked(at(0), true);
+        assert!(!attention.moves(at(1)) && !attention.due(at(8)) && attention.due(at(33)));
+        attention.looked(at(33), false);
+        attention.looked(at(66), true);
+        attention.looked(at(99), true);
+        assert!(attention.moves(at(100)) && attention.due(at(107)));
     }
 
     #[test]
