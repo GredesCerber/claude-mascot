@@ -28,6 +28,9 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 
 ## After 0.20.1, not released
 
+- **Fault of 0.20.1** (owner, 2026-12-24): a thrown or walking pet was seen elsewhere for one
+  frame, whenever its window went back to the middle around it. Now the window goes only as
+  far as the pet (`follow` in `platform.rs`). Needs a release soon.
 - PR #50, memory: the letters of speech are kept, not the whole font. 4 pets: 32 -> 14 MB.
 - Speech at its moment (owner, 2026-12-24: "lines do not match the action"): every line of a
   scene has its time in `MOMENTS` (`activity_dialogue.rs`), chosen from pictures of all 41

@@ -59,8 +59,11 @@ its logical size and enlarges only the part that differs, and
 `NativeHost::present_changed` hands only that part to Windows, or nothing. Moving
 a layered window costs about ten times as much as painting in it, whatever its
 size. So a pet window has an empty border of 64 px on each side: the pet moves
-inside it, and the window follows when the border is used up. Nothing may take the
-rectangle of the window for that of the pet. `cargo run --release --example
+inside it, and when the border is used up the window goes along, just as far as the
+pet does. It must not go back to the middle: Windows does not show a new place and
+a new picture of a window at the same moment, so for one frame the pet would be
+seen a border away (0.20.1 did that). Nothing may take the rectangle of the window
+for that of the pet. `cargo run --release --example
 paint_cost` measures the load.
 
 Laptop is one timed state: open 0..1 s, type 1..9 s, close 9..10 s.

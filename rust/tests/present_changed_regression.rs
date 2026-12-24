@@ -184,5 +184,5 @@ fn a_pet_walks_inside_its_window() {
         assert_eq!(there, pixel & 0xFF_FFFF, "after another size");
     }
     println!("the window moved {moves} times in 400 steps");
-    assert!(moves < 40, "the window moved {moves} times");
+    assert!(moves < 250, "the window moved {moves} times");
 }
