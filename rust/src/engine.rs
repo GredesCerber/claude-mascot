@@ -205,6 +205,10 @@ pub struct Pet {
     pub bubble: Option<String>,
     pub bubble_time: f64,
     pub(crate) dialogue: Dialogue,
+    /// The line of the present scene that is still to be said.
+    scene_line: Option<(ActivityId, usize)>,
+    /// Its own last words, unlike a message of the program in the same bubble.
+    said: &'static str,
     pub hearts: f64,
     // Per-instance presentation history; never stored in a saved group.
     was_presented: bool,
@@ -412,6 +416,8 @@ impl Pet {
             bubble: None,
             bubble_time: 0.0,
             dialogue: Dialogue::new(id),
+            scene_line: None,
+            said: "",
             hearts: 0.0,
             was_presented: false,
             awaiting_return: false,
@@ -641,6 +647,7 @@ impl Pet {
         if self.bubble_time == 0.0 {
             self.bubble = None;
         }
+        self.say_scene_line();
         self.hearts = (self.hearts - dt).max(0.0);
         self.squash = (self.squash - dt * 2.0).max(0.0);
         self.advance_tumble(dt);
@@ -2784,7 +2791,13 @@ impl Pet {
         self.activity = Some(id);
         let duration = id.spec().duration;
         self.set_state(State::Activity, duration);
-        self.say_activity(id, duration.min(3.0));
+        // Words about what it did before do not belong to this scene.
+        self.hush();
+        self.scene_line = None;
+        if self.dialogue.allow_frequency(self.frequencies.speech) {
+            let line = self.dialogue.scene_line(id, self.time);
+            self.scene_line = line.map(|line| (id, line));
+        }
     }
 
     /// A scene for a user who wants to see one: none of the last few.
@@ -3859,6 +3872,7 @@ impl Pet {
     pub fn speak(&mut self, event: SpeechEvent, duration: f64) {
         if event.explicit_feedback() || self.dialogue.allow_frequency(self.frequencies.speech) {
             if let Some(text) = self.dialogue.event(event, self.time) {
+                self.said = text;
                 self.bubble = Some(text.to_owned());
                 self.bubble_time = if duration.is_finite() {
                     duration.clamp(0.6, 4.0)
@@ -3868,12 +3882,37 @@ impl Pet {
             }
         }
     }
-    fn say_activity(&mut self, id: crate::activities::ActivityId, duration: f64) {
-        if self.dialogue.allow_frequency(self.frequencies.speech) {
-            if let Some(text) = self.dialogue.activity(id, self.time) {
-                self.bubble = Some(text.to_owned());
-                self.bubble_time = duration.clamp(0.6, 4.0);
-            }
+    /// Stop talking. A message of the program stays.
+    pub(crate) fn hush(&mut self) {
+        if self.bubble.as_deref() == Some(self.said) {
+            self.bubble = None;
+            self.bubble_time = 0.0;
+        }
+    }
+    /// The line of a scene comes when the picture shows what it is about.
+    fn say_scene_line(&mut self) {
+        let Some((id, line)) = self.scene_line else {
+            return;
+        };
+        let moment = crate::activity_dialogue::moment(id, line);
+        let playing = self.state == State::Activity && self.activity == Some(id);
+        let (Some((from, to)), true) = (moment, playing) else {
+            self.scene_line = None;
+            return;
+        };
+        if self.state_time < from {
+            return;
+        }
+        self.hush();
+        let left = to - self.state_time;
+        if left < 0.6 {
+            // A message of the program took all its time.
+            self.scene_line = None;
+        } else if self.bubble.is_none() {
+            self.scene_line = None;
+            self.said = crate::activity_dialogue::lines()[id.index()][line];
+            self.bubble = Some(self.said.to_owned());
+            self.bubble_time = left.min(4.0);
         }
     }
     fn speed(&self) -> f64 {

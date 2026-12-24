@@ -18,7 +18,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |
 | activities.rs | Catalog of scenes: stable IDs, slugs, titles, durations, and which entry was merged into which scene |
 | rig/ | The animated body: a pose per state, hand-offs, springs, scenes, games, and the drawer |
-| dialogue.rs / activity_dialogue.rs | Contextual phrase banks, independent speech RNG, recent-line history and chatter cooldowns |
+| dialogue.rs / activity_dialogue.rs | Contextual phrase banks, the moment of every line of a scene (`MOMENTS`), independent speech RNG, recent-line history and chatter cooldowns |
 | render.rs | Canvas, composition of a frame, body rotation, bubbles, transparent BGRA and PNG previews |
 | letters.rs | The usual letters of speech, drawn once per size; the parsed font (over 10 MB) is not kept |
 | platform.rs | Win32 windows, DPI, alpha hit testing, bounded message pump, capture, menus |
