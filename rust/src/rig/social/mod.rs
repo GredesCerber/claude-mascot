@@ -32,6 +32,7 @@ mod tag;
 #[cfg(test)]
 mod tests;
 mod tower;
+mod train;
 
 pub(crate) use leap::Jump;
 pub(crate) use nod::After;
@@ -97,6 +98,7 @@ const DUETS: &[Duet] = &[
     leap::DUET,
     rough::DUET,
     snow::DUET,
+    train::DUET,
 ];
 
 fn duet(kind: SocialKind) -> Option<&'static Duet> {
@@ -200,6 +202,7 @@ fn action(kind: SocialKind) -> Action {
         SocialKind::Leapfrog => Action::Leapfrog,
         SocialKind::RoughPlay => Action::Shove,
         SocialKind::Snowballs => Action::Snow,
+        SocialKind::Train => Action::Train,
     }
 }
 
@@ -305,6 +308,7 @@ pub(in crate::rig) fn overlay(p: &Pet, pose: &mut Pose) {
         SocialKind::Greeting if cue.coming && p.state == State::Run => greet::run_up(cue.t, pose),
         SocialKind::Tag if p.state == State::Run => tag::overlay(p, &cue, pose),
         SocialKind::RoughPlay if p.state == State::Run => rough::charge(&cue, pose),
+        SocialKind::Train if p.state == State::Run => train::overlay(&cue, pose),
         SocialKind::Leapfrog if flies => leap::overlay(&cue, pose),
         SocialKind::Tower if flies => tower::overlay(p, &cue, pose),
         _ => {}
@@ -348,18 +352,20 @@ pub(crate) fn props(p: &Pet, canvas: &mut Canvas, front: bool) {
     if let Some(cue) = cue(p) {
         let pose = crate::rig::pose(p);
         paint(&cue, &pose, facing(p), p.body_color, canvas, front);
-    } else if front && p.rig.play.after.is_some() {
+    } else if front && (p.rig.play.after.is_some() || train::steams(p)) {
         let pose = crate::rig::pose(p);
-        nod::front(
-            p,
-            &mut Stage {
-                brush: &mut Brush::melting(canvas, facing(p) < 0.0),
-                body: &Body::of(&pose),
-                pose: &pose,
-                t: p.time,
-                palette: &Palette::from_rgb(p.body_color),
-            },
-        );
+        let stage = &mut Stage {
+            brush: &mut Brush::melting(canvas, facing(p) < 0.0),
+            body: &Body::of(&pose),
+            pose: &pose,
+            t: p.time,
+            palette: &Palette::from_rgb(p.body_color),
+        };
+        if train::steams(p) {
+            train::steam(stage, p.time, p.state_time);
+        } else {
+            nod::front(p, stage);
+        }
     }
 }
 

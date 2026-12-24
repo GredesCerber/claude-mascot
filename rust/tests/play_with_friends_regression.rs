@@ -80,7 +80,7 @@ fn friends_give_marks_for_a_throw() {
     };
     let throw = |speed: Vec2| {
         let mut desk = friends(4, 1.0);
-        desk.carry(3, Vec2::new(900.0, 760.0));
+        desk.carry(3, Vec2::new(700.0, 760.0));
         desk.settle(0);
         desk.pets[3].release_from_pointer(speed);
         desk

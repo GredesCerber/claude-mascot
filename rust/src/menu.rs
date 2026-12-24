@@ -34,6 +34,7 @@ pub mod command {
     pub const STRETCH: u16 = 75;
     pub const LOOK_AROUND: u16 = 76;
     pub const ANY_SCENE: u16 = 77;
+    pub const PLAY_TRAIN: u16 = 88;
     pub const PLAY_SNOWBALLS: u16 = 89;
     pub const PLAY_ANY: u16 = 90;
     pub const PLAY_GREETING: u16 = 91;
@@ -82,7 +83,7 @@ pub mod command {
                 | ADD_PET
                 | RETURN_ALL
                 | JUMP..=ANY_SCENE
-                | PLAY_SNOWBALLS..=PLAY_FIGHT
+                | PLAY_TRAIN..=PLAY_FIGHT
         ) || scene_of(command).is_some()
     }
 
@@ -303,12 +304,13 @@ pub fn action_names() -> [(u16, &'static str); 11] {
 }
 
 /// What pets can be asked to do together.
-pub fn game_names() -> [(u16, &'static str); 10] {
+pub fn game_names() -> [(u16, &'static str); 11] {
     [
         (
             command::PLAY_TOWER,
             text("Build a tower", "Построить башню"),
         ),
+        (command::PLAY_TRAIN, text("Train", "Паровозик")),
         (command::PLAY_HIGH_FIVE, text("High five", "Дать пять")),
         (command::PLAY_TAG, text("Tag", "Догонялки")),
         (command::PLAY_LEAPFROG, text("Leapfrog", "Чехарда")),
@@ -449,6 +451,7 @@ What to do >
     Celebrations >
 Play together >
   97 Build a tower
+  88 Train
   92 High five
   96 Tag
   98 Leapfrog

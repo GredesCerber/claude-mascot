@@ -150,7 +150,7 @@ pub(super) fn charge(cue: &Cue, pose: &mut Pose) {
     });
 }
 
-fn push(gap: f64, peer: f64, k: f64, pose: &mut Pose) {
+pub(super) fn push(gap: f64, peer: f64, k: f64, pose: &mut Pose) {
     let long = (gap - 30.0 * peer - 30.0 - pose.x).clamp(14.0, 24.0);
     pose.hands[1].y += (6.0 - pose.hands[1].y) * k;
     pose.hands[1].x += (4.0 - pose.hands[1].x) * k;

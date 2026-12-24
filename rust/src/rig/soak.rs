@@ -234,6 +234,7 @@ impl Desktop {
                 SocialKind::Leapfrog,
                 SocialKind::RoughPlay,
                 SocialKind::Snowballs,
+                SocialKind::Train,
                 SocialKind::Tower,
                 SocialKind::Tower,
             ];

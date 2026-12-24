@@ -48,6 +48,8 @@ struct Body {
     /// Has jumped off a finished one, which still counts it in.
     left_tower: bool,
     tag: bool,
+    /// One of a train: they hold on to each other.
+    train: bool,
     /// The other one of a game of leapfrog.
     mate: Option<u64>,
     /// Walking out of the typing zone.
@@ -135,6 +137,7 @@ impl ContactCoordinator {
                 tower: p.social.is_some_and(|s| s.kind == SocialKind::Tower),
                 left_tower: p.has_left_tower(),
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
+                train: p.social.is_some_and(|s| s.kind == SocialKind::Train),
                 mate: mate(p),
                 aside: p.aside.is_some(),
                 awaits: p.awaits,
@@ -153,6 +156,9 @@ impl ContactCoordinator {
                 // The tower itself is no pile of contacts. Whoever has jumped
                 // off it is a body like any other.
                 if a.mate == Some(b.id) && b.mate == Some(a.id) {
+                    continue;
+                }
+                if a.train && b.train {
                     continue;
                 }
                 // Whoever waits for the one in the user's hand, or in the air, is
@@ -340,6 +346,7 @@ impl ContactCoordinator {
                         body.tower = pa.social.is_some_and(|s| s.kind == SocialKind::Tower);
                         body.left_tower = pa.has_left_tower();
                         body.tag = pa.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.train = pa.social.is_some_and(|s| s.kind == SocialKind::Train);
                         body.mate = mate(pa);
                         body.supported = pa.socially_supported(world);
                         body.loose = loose(pa);
@@ -355,6 +362,7 @@ impl ContactCoordinator {
                         body.tower = pb.social.is_some_and(|s| s.kind == SocialKind::Tower);
                         body.left_tower = pb.has_left_tower();
                         body.tag = pb.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.train = pb.social.is_some_and(|s| s.kind == SocialKind::Train);
                         body.mate = mate(pb);
                         body.supported = pb.socially_supported(world);
                         body.loose = loose(pb);

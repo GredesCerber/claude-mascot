@@ -82,7 +82,7 @@ impl Fact {
         let game = p.social.map(|s| {
             let other = p.pos.x + s.partner_offset.x;
             let room = match s.kind {
-                SocialKind::Tag => f64::INFINITY,
+                SocialKind::Tag | SocialKind::Train => f64::INFINITY,
                 SocialKind::Leapfrog | SocialKind::RoughPlay => WILD_ROOM,
                 _ => GAME_ROOM,
             };

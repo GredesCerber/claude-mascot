@@ -38,7 +38,10 @@ fn mark(far: f64, high: f64, time: f64) -> f64 {
 
 fn free(p: &Pet, world: &World) -> bool {
     available_on_support(p, world)
-        && matches!(p.state, State::Idle | State::Walk)
+        && matches!(
+            p.state,
+            State::Idle | State::Walk | State::LookAround | State::Happy
+        )
         && p.auto_reactions
         && !p.quiet_mode
         && p.aside.is_none()

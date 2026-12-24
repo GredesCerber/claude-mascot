@@ -10,6 +10,8 @@ mod hands;
 mod jury;
 #[path = "social_toys.rs"]
 mod toys;
+#[path = "social_train.rs"]
+mod train;
 
 const CAP: usize = 8;
 const TICK: f64 = 0.1;
@@ -42,6 +44,8 @@ pub enum SocialKind {
     RoughPlay,
     /// A snowball fight. Of their own accord only in winter.
     Snowballs,
+    /// Two or more in a row that ride along the floor.
+    Train,
 }
 
 /// Distance at which the rough-play charge stops just short of body contact.
@@ -330,6 +334,8 @@ pub struct SocialCoordinator {
     visits: u64,
     /// The throw that friends watch, and how many had marks so far.
     show: Option<jury::Show>,
+    train: Option<train::Train>,
+    train_at: f64,
     jury: u64,
     approach: Option<Approach>,
     tower_invitation_at: f64,
@@ -360,6 +366,8 @@ impl SocialCoordinator {
             guest: None,
             visits: 0,
             show: None,
+            train: None,
+            train_at: 60.0,
             jury: 0,
             approach: None,
             tower_invitation_at: 20.0,
@@ -438,8 +446,9 @@ impl SocialCoordinator {
                 id.is_some_and(|target| {
                     find(&refs, count, target).is_none_or(|i| {
                         refs[i].as_deref().is_some_and(|p| {
-                            let tower_resting = kind == Some(SocialKind::Tower)
-                                && matches!(p.state, State::Sit | State::Dance | State::Wave);
+                            let tower_resting =
+                                matches!(kind, Some(SocialKind::Tower | SocialKind::Train))
+                                    && matches!(p.state, State::Sit | State::Dance | State::Wave);
                             !tower_resting
                                 && matches!(
                                     p.state,
@@ -495,6 +504,7 @@ impl SocialCoordinator {
         self.advance_hands(&mut refs, count, world);
         self.advance_toys(&mut refs, count, world, step);
         self.advance_tower(&mut refs, count, world, step);
+        self.advance_train(&mut refs, count, world);
         if step == 0.0 && self.request.is_some() {
             self.tick(&mut refs, count, world);
         }
@@ -1545,6 +1555,12 @@ impl SocialCoordinator {
             }
             return;
         }
+        if let Some((target, Some(SocialKind::Train))) = self.request {
+            if self.start_train(target, refs, n, world, true) {
+                self.request = None;
+            }
+            return;
+        }
         if self.request.is_none() && (self.frequency == 0 || self.age < INITIAL_DELAY) {
             return;
         }
@@ -1558,6 +1574,14 @@ impl SocialCoordinator {
                 .filter(|&i| tower_eligible(refs, i, world, self, false))
                 .count();
             if available >= 3 && self.start_tower(None, refs, n, world, false) {
+                return;
+            }
+        }
+        if self.request.is_none() && self.age >= self.train_at {
+            self.train_at = self.age
+                + (80.0 + (self.stats.started.wrapping_mul(29) % 61) as f64)
+                    * self.frequency_factor();
+            if self.start_train(None, refs, n, world, false) {
                 return;
             }
         }
@@ -2419,6 +2443,9 @@ impl SocialCoordinator {
         self.free_catcher(refs, n, world);
         (self.prank, self.guest) = (None, None);
         self.show = None;
+        if let Some(train) = self.train.take() {
+            self.finish_train(train, refs, n, world, false);
+        }
         if let Some(a) = self.approach.take() {
             self.clear_approach(a, refs, n, world);
         }
@@ -2684,7 +2711,7 @@ fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
         SocialKind::HighFive => (74.0 * scale, 110.0 * scale),
         SocialKind::ShareLaptop => (100.0 * scale, 160.0 * scale),
         SocialKind::Tag => (64.0 * scale, 240.0 * scale),
-        SocialKind::Tower => (60.0 * scale, f64::INFINITY),
+        SocialKind::Tower | SocialKind::Train => (60.0 * scale, f64::INFINITY),
         SocialKind::Leapfrog => (60.0 * scale, 260.0 * scale),
         SocialKind::RoughPlay => (100.0 * scale, 240.0 * scale),
         SocialKind::Snowballs => (120.0 * scale, 220.0 * scale),
@@ -2710,6 +2737,7 @@ pub(crate) fn duration(k: SocialKind) -> f64 {
         SocialKind::Leapfrog => 10.0,
         SocialKind::RoughPlay => 3.5,
         SocialKind::Snowballs => 6.0,
+        SocialKind::Train => 14.0,
     }
 }
 fn same_support(a: &Pet, b: &Pet, w: &World) -> bool {
@@ -3014,6 +3042,7 @@ impl Pet {
                 }
             }
             SocialKind::Tower => E::TowerTop,
+            SocialKind::Train => E::Train,
             SocialKind::Leapfrog => {
                 if initiator {
                     E::LeapfrogJump

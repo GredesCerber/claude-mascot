@@ -1769,7 +1769,7 @@ mod native {
                     cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
                     cmd::STRETCH => e.pet.command(Command::Stretch, &world),
                     cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
-                    cmd::PLAY_SNOWBALLS..=cmd::PLAY_FIGHT => {
+                    cmd::PLAY_TRAIN..=cmd::PLAY_FIGHT => {
                         use claude_mascot::social::SocialKind;
                         let kind = match c {
                             cmd::PLAY_GREETING => Some(SocialKind::Greeting),
@@ -1781,6 +1781,7 @@ mod native {
                             cmd::PLAY_TOWER => Some(SocialKind::Tower),
                             cmd::PLAY_LEAPFROG => Some(SocialKind::Leapfrog),
                             cmd::PLAY_FIGHT => Some(SocialKind::RoughPlay),
+                            cmd::PLAY_TRAIN => Some(SocialKind::Train),
                             cmd::PLAY_SNOWBALLS => Some(SocialKind::Snowballs),
                             _ => None,
                         };
