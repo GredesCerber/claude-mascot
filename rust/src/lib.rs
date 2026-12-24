@@ -17,6 +17,7 @@ pub(crate) mod exploration_descent;
 mod gdi;
 pub mod language;
 pub(crate) mod leapfrog;
+mod letters;
 #[cfg(windows)]
 pub mod media;
 pub mod menu;
