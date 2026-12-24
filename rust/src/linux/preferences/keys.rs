@@ -40,7 +40,7 @@ pub struct Keyboard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
     pub name: u32,
-    /// Of the first layout, whichever is in use: for Ctrl+F.
+    /// The Latin letter on it, whichever layout is in use: for Ctrl+F.
     pub latin: u32,
     pub letter: Option<char>,
     pub shift: bool,
@@ -85,7 +85,10 @@ impl Keyboard {
             .map(|c| cased(c, shift && shifted == 0, state & CAPS != 0));
         Key {
             name,
-            latin: at(0),
+            latin: [at(0), at(2)]
+                .into_iter()
+                .find(|name| (0x61..=0x7a).contains(name))
+                .unwrap_or(0),
             letter,
             shift,
             control,
@@ -188,6 +191,10 @@ mod tests {
         }
         assert_eq!(typed(8, CONTROL), None);
         assert_eq!(keyboard().key(8, RUSSIAN | CONTROL).latin, 0x61);
+        // Russian may also be the first of the two.
+        let mut turned = keyboard();
+        turned.names[..4].rotate_left(2);
+        assert_eq!(turned.key(8, CONTROL).latin, 0x61);
         assert_eq!(typed(9, NUM), Some('7'));
         assert_eq!(keyboard().key(9, 0).name, named::HOME);
         assert_eq!(keyboard().key(10, RUSSIAN).name, named::ENTER);

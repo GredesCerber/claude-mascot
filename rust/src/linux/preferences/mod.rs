@@ -84,6 +84,7 @@ pub(super) fn handle(event: &Event) -> bool {
         Event::ClientMessage(e) => e.window,
         Event::ButtonPress(e) | Event::ButtonRelease(e) => e.event,
         Event::KeyPress(e) => e.event,
+        Event::FocusIn(e) | Event::FocusOut(e) => e.event,
         Event::MotionNotify(e) => e.event,
         Event::LeaveNotify(e) => e.event,
         Event::SelectionNotify(e) => e.requestor,
@@ -260,8 +261,7 @@ impl PreferencesWindow {
         for event in events {
             let Some(frame) = &mut self.frame else { break };
             if !self.state.take(frame, &event) {
-                self.state.leave_field();
-                self.state.set_focus(None);
+                self.state.close();
                 self.frame = None;
             }
         }
@@ -437,6 +437,18 @@ impl State {
         Some([width - wide, top, wide, long])
     }
 
+    /// Nothing of this visit is left for the next one.
+    fn close(&mut self) {
+        self.leave_field();
+        self.set_focus(None);
+        (self.drag, self.pressed, self.hover) = (None, None, None);
+        self.mouse = (-1, -1);
+        self.shelf.choose(None);
+        self.view.naming = None;
+        self.view.deleting = None;
+        self.refresh();
+    }
+
     // ---- what the user does
 
     /// False if the window is to be closed.
@@ -454,6 +466,17 @@ impl State {
             Event::MappingNotify(_) => {
                 if let Some(keyboard) = Keyboard::read(&frame.x.conn) {
                     frame.keyboard = keyboard;
+                }
+            }
+            // The menu "Do not disturb" takes the keyboard and gives it back.
+            Event::FocusIn(e) | Event::FocusOut(e)
+                if matches!(e.mode, NotifyMode::GRAB | NotifyMode::UNGRAB) => {}
+            // What was typed counts, even if the user goes on elsewhere.
+            Event::FocusOut(_) => self.leave_field(),
+            Event::FocusIn(_) => {
+                if let Some(id) = self.focus.filter(|_| self.typing.is_none()) {
+                    self.begin_typing(id);
+                    self.dirty = true;
                 }
             }
             Event::MotionNotify(e) => self.moved((e.event_x.into(), e.event_y.into())),
@@ -537,11 +560,14 @@ impl State {
         self.pressed = self.hover;
         let focus = self.hover.unwrap_or(ID_NAV_BASE + self.view.page as i32);
         let edit = self.spec(focus).is_some_and(|s| s.kind == Kind::Edit);
-        if edit && self.focus == Some(focus) {
+        if edit && self.focus == Some(focus) && self.typing.is_some() {
             self.put_caret(self.mouse.0);
         } else {
             // A click beside a field ends the typing.
             self.set_focus(Some(focus));
+            if edit && self.typing.is_none() {
+                self.begin_typing(focus);
+            }
         }
         if self.pressed == Some(ID_SCALE) {
             self.drag = Some(Drag::Slider);
@@ -805,8 +831,14 @@ impl State {
         if gap(self.focus) && gap(id) {
             // Moving between the two is still one edit of the range.
             self.keep_gap();
+            self.typing = None;
+            self.refresh();
         } else {
             self.leave_field();
+        }
+        if id != Some(ID_GALLERY) && self.hover != Some(ID_GALLERY) {
+            // Nobody looks at that card any more.
+            self.shelf.choose(None);
         }
         self.focus = id;
         self.typing = None;

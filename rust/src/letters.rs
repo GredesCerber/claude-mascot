@@ -150,7 +150,7 @@ fn font(strong: bool) -> Option<Font> {
     let mut paths = bold.iter().filter(|_| strong);
     paths
         .find_map(|path| read(path))
-        .or_else(|| read(&system_font("sans:bold:lang=ru").filter(|_| strong)?))
+        .or_else(|| read(&strong.then(|| system_font("sans:bold:lang=ru"))??))
         .or_else(|| usual.iter().find_map(|path| read(path)))
         .or_else(|| read(&system_font("sans:lang=ru")?))
 }

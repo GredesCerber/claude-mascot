@@ -161,6 +161,7 @@ impl X {
         use x11rb::wrapper::ConnectionExt as _;
         let events = EventMask::EXPOSURE
             | EventMask::STRUCTURE_NOTIFY
+            | EventMask::FOCUS_CHANGE
             | EventMask::KEY_PRESS
             | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE

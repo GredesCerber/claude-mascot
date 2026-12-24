@@ -137,6 +137,10 @@ fn both_distances_are_one_edit() {
     state.key(key(named::TAB));
     assert_eq!(state.focus, Some(ID_MAX_GAP));
     assert!(state.events.is_empty() && state.view.message.is_empty());
+    assert_eq!(state.spec(ID_MIN_GAP).unwrap().text, "150", "still shown");
+    // Back and forth changes nothing.
+    state.set_focus(Some(ID_MIN_GAP));
+    state.set_focus(Some(ID_MAX_GAP));
     write(&mut state, "300");
     state.key(key(named::TAB));
     assert_eq!(state.events, [PreferencesEvent::SetSpacing(150.0, 300.0)]);
@@ -195,21 +199,53 @@ fn the_keyboard_reaches_every_control() {
                 assert!(y < state.size.1 && y + h > 0, "out of sight: {spec:?}");
             }
         }
-        for spec in state.page.specs.iter().filter(|s| s.kind.is_choice()) {
-            // From the stop of its group with the arrows.
-            let mut id = spec.id;
-            while !stops.contains(&id) {
-                let back = state.neighbour(id, -1);
-                let on = state.spec(id).is_some_and(|spec| spec.on);
-                assert!(
-                    back.is_some() || on || stops.iter().any(|s| *s > id),
-                    "{spec:?}"
-                );
-                let Some(back) = back else { break };
-                id = back;
+        // And from there with the arrows to every choice.
+        let mut reached = stops.clone();
+        for &stop in &stops {
+            for step in [-1, 1] {
+                let mut id = stop;
+                while let Some(next) = state.neighbour(id, step) {
+                    reached.push(next);
+                    id = next;
+                }
             }
         }
+        for spec in state.bar.iter().chain(&state.page.specs) {
+            let silent = matches!(spec.kind, Kind::Label(_)) || !spec.enabled;
+            assert!(silent || reached.contains(&spec.id), "{spec:?}");
+        }
     }
+}
+
+#[test]
+fn a_card_stops_when_nobody_looks_and_nothing_is_left_after_closing() {
+    let mut state = window(company(1));
+    state.open_page(ACTIVITIES);
+    state.set_focus(Some(ID_GALLERY));
+    state.shelf.choose(Some(0));
+    assert!(state.shelf.moves());
+    state.key(key(named::TAB));
+    assert!(!state.shelf.moves(), "it would be painted for ever");
+    state.open_page(PETS);
+    let [x, y, w, h] = state.area(state.spec(ID_SCALE).unwrap());
+    state.moved((x + w / 2, y + h / 2));
+    state.press();
+    state.close();
+    state.events.clear();
+    state.moved((x, y));
+    assert!(state.events.is_empty(), "nobody holds the slider");
+}
+
+#[test]
+fn a_name_is_kept_when_the_user_goes_on_elsewhere() {
+    let mut state = window(company(1));
+    click(&mut state, ID_NAME_EDIT);
+    write(&mut state, "Bob");
+    state.leave_field();
+    assert_eq!(state.events, [PreferencesEvent::RenamePet(1, "Bob".into())]);
+    // A click into the same field starts anew.
+    click(&mut state, ID_NAME_EDIT);
+    assert!(state.typing.is_some());
 }
 
 #[test]
