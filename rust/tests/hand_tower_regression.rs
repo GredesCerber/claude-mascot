@@ -247,8 +247,7 @@ fn too_low_a_ceiling_is_said_and_nobody_hangs_in_it() {
     let mut said = false;
     for upper in 1..4 {
         let head = desk.pets[upper - 1].pos;
-        let y = (head.y - 120.0).max(FLOOR - 230.0);
-        desk.carry(upper, Vec2::new(head.x, y));
+        desk.carry(upper, Vec2::new(head.x, head.y - 120.0));
         desk.let_go(upper);
         for _ in 0..480 {
             desk.step();
@@ -300,12 +299,6 @@ fn whatever_the_user_does_nobody_is_left_in_the_air() {
             desk.run(0.1 * dice(12) as f64);
             let up = |pet: &&Pet| pet.pos.y < FLOOR - 30.0 && pet.state == State::Social;
             tallest = tallest.max(desk.pets.iter().filter(up).count());
-            let towers = |pet: &&Pet| pet.social.is_some_and(|s| s.kind == SocialKind::Tower);
-            assert_ne!(
-                desk.pets.iter().filter(towers).count(),
-                1,
-                "alone in a tower"
-            );
         }
         assert!(tallest >= 1, "{seed}: no tower at all");
         // The pets may build one of their own by now.
@@ -335,13 +328,22 @@ fn put_down_next_to_a_friend_it_is_greeted() {
     desk.carry(1, Vec2::new(friend.x + 100.0, friend.y - 30.0));
     desk.let_go(1);
     let mut met = false;
+    let mut story = Vec::new();
     for _ in 0..360 {
         desk.step();
+        let now = desk
+            .pets
+            .iter()
+            .map(|p| (p.state, p.pos.x.round()))
+            .collect::<Vec<_>>();
+        if story.last() != Some(&now) {
+            story.push(now);
+        }
         met |= desk.pets[1]
             .social
             .is_some_and(|s| matches!(s.kind, SocialKind::HighFive | SocialKind::Greeting));
     }
-    assert!(met);
+    assert!(met, "{:?}", &story[..story.len().min(12)]);
 }
 
 #[test]

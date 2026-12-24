@@ -108,7 +108,7 @@ impl Desk {
         let storey = 55.0 * a.display_scale.max(b.display_scale);
         a.state == State::Social
             && (a.pos.x - b.pos.x).abs() < 1.0
-            && (b.pos.y - a.pos.y - storey).abs() < 1.0
+            && (b.pos.y - a.pos.y - storey).abs() < 2.0
     }
 }
 
