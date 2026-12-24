@@ -7,6 +7,7 @@
 use super::super::cast::{chance, palm};
 use super::super::paint::{life, ALARM};
 use super::*;
+use crate::rig::draw::px;
 use std::f64::consts::PI;
 
 use Ease::In;

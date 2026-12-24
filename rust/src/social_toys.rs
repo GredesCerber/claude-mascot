@@ -92,6 +92,7 @@ impl SocialCoordinator {
         }
         self.advance_catch(refs, n, world);
         self.advance_prank(refs, n, world);
+        self.advance_jury(refs, n, world);
         self.drift_together(refs, n, world, dt);
     }
 

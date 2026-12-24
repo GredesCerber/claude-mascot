@@ -6,6 +6,8 @@ use crate::{
 
 #[path = "social_hands.rs"]
 mod hands;
+#[path = "social_jury.rs"]
+mod jury;
 #[path = "social_toys.rs"]
 mod toys;
 
@@ -326,6 +328,9 @@ pub struct SocialCoordinator {
     guest: Option<(u64, f64)>,
     /// How often a pet was put down next to a scene.
     visits: u64,
+    /// The throw that friends watch, and how many had marks so far.
+    show: Option<jury::Show>,
+    jury: u64,
     approach: Option<Approach>,
     tower_invitation_at: f64,
     cooldowns: [Cooldown; CAP],
@@ -354,6 +359,8 @@ impl SocialCoordinator {
             prank: None,
             guest: None,
             visits: 0,
+            show: None,
+            jury: 0,
             approach: None,
             tower_invitation_at: 20.0,
             cooldowns: [Cooldown::default(); CAP],
@@ -2411,6 +2418,7 @@ impl SocialCoordinator {
     fn cancel_all(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, world: &World) {
         self.free_catcher(refs, n, world);
         (self.prank, self.guest) = (None, None);
+        self.show = None;
         if let Some(a) = self.approach.take() {
             self.clear_approach(a, refs, n, world);
         }

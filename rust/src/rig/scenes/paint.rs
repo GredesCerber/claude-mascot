@@ -10,7 +10,7 @@ use crate::Vec2;
 use std::f64::consts::PI;
 
 /// Letters of a bitmap and their colors; other letters are holes.
-pub(in crate::rig) type Colors<'a> = &'a [(u8, u32)];
+pub(super) type Colors<'a> = &'a [(u8, u32)];
 
 /// A bitmap of 2 px cells that can turn, stretch and stay readable.
 #[derive(Clone, Copy)]
@@ -452,7 +452,7 @@ impl Stage<'_, '_> {
     pub(in crate::rig) fn worn(
         &mut self,
         rows: &[&str],
-        colors: Colors<'_>,
+        colors: &[(u8, u32)],
         by: Vec2,
         lag: f64,
         slant: f64,

@@ -39,6 +39,7 @@ mod laptop;
 mod leaf;
 mod lock;
 mod map;
+mod marks;
 mod mushroom;
 mod ninja;
 #[allow(dead_code)]

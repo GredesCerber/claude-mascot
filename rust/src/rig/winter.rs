@@ -2,12 +2,14 @@
 //! when (`Pet::winter`); here is which one, how it sits, and when it is off.
 use super::draw::{px, Body, Brush};
 use super::keys::{part, Ease};
-use super::scenes::{Colors, Stage};
+use super::scenes::Stage;
 use super::Pose;
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 use crate::social::SocialKind;
 use crate::Vec2;
+
+type Colors<'a> = &'a [(u8, u32)];
 
 /// The hats, from the crown down to the brim. A pet that looks to the right.
 const SANTA: [&str; 8] = [

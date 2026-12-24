@@ -72,6 +72,15 @@ fn clip(name: &str) -> Option<(Vec<f64>, Vec<Act>)> {
                 Wait(8.5),
             ],
         ),
+        "marks" => (
+            vec![-330.0, -240.0, -150.0, 40.0],
+            vec![
+                Wait(0.4),
+                Carry(3, 20.0, 260.0),
+                Throw(3, 240.0, -900.0),
+                Wait(5.6),
+            ],
+        ),
         "strike" => (
             vec![-60.0, 60.0, 150.0, 270.0],
             vec![
