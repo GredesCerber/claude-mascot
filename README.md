@@ -128,17 +128,17 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.20.1 (2026-12-24).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.20.2 (2026-12-24).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
-| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32, ~69k lines plus ~9k lines of tests |
+| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32, ~69k lines plus ~10k lines of tests |
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 9 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI and portable ZIP, 36 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 675 tests, CI on Windows plus a headless Linux simulation |
+| Delivery | Install script that sets up Python | MSI and portable ZIP, 37 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 690 tests, CI on Windows plus a headless Linux simulation |
 
 **Main pieces of work**
 
