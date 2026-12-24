@@ -95,20 +95,43 @@ fn usual() -> impl Iterator<Item = char> {
     (' '..='~').chain('А'..='я').chain("Ёё«»—–…’№".chars())
 }
 
+/// The one that the desktop itself uses for letters without serifs.
+#[cfg(target_os = "linux")]
+fn usual_font() -> Option<String> {
+    let answer = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", "sans:lang=ru"])
+        .output()
+        .ok()?;
+    String::from_utf8(answer.stdout).ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn usual_font() -> Option<String> {
+    None
+}
+
 fn font() -> Option<Font> {
-    [
-        "C:/Windows/Fonts/segoeui.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    .iter()
-    .find_map(|path| {
+    let read = |path: &str| {
         let settings = FontSettings {
             // Ligatures: single letters do not use them.
             load_substitutions: false,
             ..FontSettings::default()
         };
         Font::from_bytes(std::fs::read(path).ok()?, settings).ok()
-    })
+    };
+    [
+        "C:/Windows/Fonts/segoeui.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+    ]
+    .iter()
+    .find_map(|path| read(path))
+    .or_else(|| read(&usual_font()?))
 }
 
 pub(crate) fn width(letters: &Alphabet, text: &str) -> f64 {

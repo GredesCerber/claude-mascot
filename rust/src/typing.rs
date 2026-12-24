@@ -206,6 +206,24 @@ impl TypingTracker {
 #[cfg(windows)]
 pub use worker::TypingMonitor;
 
+/// Where the user types is not known on Linux yet.
+#[cfg(target_os = "linux")]
+pub struct TypingMonitor;
+
+#[cfg(target_os = "linux")]
+impl TypingMonitor {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn set_enabled(&self, _enabled: bool) {}
+
+    pub fn zone(&self) -> Option<crate::Rect> {
+        None
+    }
+}
+
 #[cfg(windows)]
 mod worker {
     use super::{Sample, TypingTracker, FRESH_INPUT};

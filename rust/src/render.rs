@@ -465,7 +465,7 @@ fn speech_size(scale: f64) -> f32 {
     (16.0 * scale as f32).clamp(13.0, 40.0)
 }
 
-fn draw_text(
+pub(crate) fn draw_text(
     canvas: &mut Canvas,
     letters: &mut Letters,
     text: &str,

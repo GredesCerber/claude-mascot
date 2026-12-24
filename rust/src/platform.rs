@@ -1156,6 +1156,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     }
 }
 
+/// Tell the user something, or ask. True for "yes".
+pub fn message(title: &str, text: &str, question: bool) -> bool {
+    let style = if question {
+        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2
+    } else {
+        MB_OK | MB_ICONINFORMATION
+    };
+    message_box(title, text, style) == IDYES
+}
+
+/// The program cannot go on.
+pub fn error(title: &str, text: &str) {
+    message_box(title, text, MB_OK | MB_ICONERROR);
+}
+
+fn message_box(title: &str, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let (title, text) = (wide(title), wide(text));
+    // SAFETY: both nul-terminated buffers live for this synchronous call.
+    unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), style) }
+}
+
 /// Seconds since the local midnight at a moment given in seconds since the Unix
 /// epoch, with the clock changes of the user's time zone.
 pub fn local_seconds(unix: u64) -> u64 {

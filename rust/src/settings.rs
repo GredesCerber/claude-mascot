@@ -407,6 +407,68 @@ pub fn config_path() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("claude-mascot-rust/settings.json")
 }
+/// The file that makes a Linux desktop start the program after signing in.
+#[cfg(target_os = "linux")]
+fn autostart_file() -> Option<PathBuf> {
+    let folder = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(folder.join("autostart/claude-mascot.desktop"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn autostart_enabled() -> bool {
+    autostart_file().is_some_and(|file| file.is_file())
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    let file = autostart_file().ok_or("There is no home folder")?;
+    if !enabled {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let entry = autostart_entry(program.to_str().ok_or("The path is not readable")?)?;
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&file, entry).map_err(|e| e.to_string())
+}
+
+/// The program may have moved since autostart was switched on.
+#[cfg(target_os = "linux")]
+pub fn refresh_autostart() -> Result<(), String> {
+    if autostart_enabled() {
+        set_autostart(true)?;
+    }
+    Ok(())
+}
+
+/// `Exec` takes a quoted path; these signs mean something in it.
+#[cfg(any(target_os = "linux", test))]
+fn autostart_entry(program: &str) -> Result<String, String> {
+    if program.contains(['\n', '\r']) {
+        return Err("The path has a line break in it".into());
+    }
+    let mut path = String::new();
+    for c in program.chars() {
+        match c {
+            // Once for the command and once for the file.
+            '"' | '`' | '$' => path.extend(['\\', '\\', c]),
+            '\\' => path.push_str("\\\\\\\\"),
+            '%' => path.push_str("%%"),
+            _ => path.push(c),
+        }
+    }
+    Ok(format!(
+        "[Desktop Entry]\nType=Application\nName=Claude Mascot\nExec=\"{path}\" --autostart\nTerminal=false\n"
+    ))
+}
+
 #[cfg(windows)]
 fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;

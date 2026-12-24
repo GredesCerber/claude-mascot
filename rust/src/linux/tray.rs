@@ -1,0 +1,161 @@
+//! One copy of the program, and a second start that shows the pets of the
+//! first. There is no tray icon on Linux yet: the menu of a pet has it all.
+use crate::menu::MenuState;
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayEvent {
+    Command(u16),
+    ShowPets,
+    Quit,
+}
+
+/// Held for the lifetime of the program.
+pub struct InstanceGuard {
+    _lock: File,
+}
+
+const SHOW: &[u8; 4] = b"show";
+
+/// A folder that only this user can write to.
+fn folder() -> Result<PathBuf, String> {
+    let failed = |e: std::io::Error| format!("Could not use the folder for running programs: {e}");
+    // SAFETY: no arguments, always succeeds.
+    let user = unsafe { libc::getuid() };
+    let given = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let folder = match given.filter(|path| path.is_absolute() && path.is_dir()) {
+        Some(path) => path,
+        None => {
+            let own = std::env::temp_dir().join(format!("claude-mascot-{user}"));
+            match std::fs::DirBuilder::new().mode(0o700).create(&own) {
+                Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(failed(e)),
+                _ => own,
+            }
+        }
+    };
+    // Somebody else may have made a folder of that name in /tmp.
+    let facts = std::fs::symlink_metadata(&folder).map_err(failed)?;
+    if !facts.is_dir() || facts.uid() != user || facts.mode() & 0o022 != 0 {
+        return Err("The folder for running programs belongs to somebody else".into());
+    }
+    Ok(folder)
+}
+
+/// Only letters, digits and dashes make it into the name of a file.
+fn files(folder: &Path, instance: &str) -> [PathBuf; 2] {
+    let name: String = instance
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    ["lock", "sock"].map(|end| folder.join(format!("{name}.{end}")))
+}
+
+fn lock(path: &Path) -> Result<Option<InstanceGuard>, String> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|e| format!("Could not find out whether the program already runs: {e}"))?;
+    // SAFETY: the descriptor belongs to `file`, which outlives the call.
+    let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    Ok(free.then_some(InstanceGuard { _lock: file }))
+}
+
+/// Become the only running copy. If there is one already, return `None` and, if
+/// `ask` is set, let it show its pets. The other copy may be starting up or just
+/// closing, so both are tried until `patience` runs out.
+pub fn acquire_or_show(
+    instance: &str,
+    patience: Duration,
+    ask: bool,
+) -> Result<Option<InstanceGuard>, String> {
+    let [lock_file, socket] = files(&folder()?, instance);
+    let start = Instant::now();
+    loop {
+        if let Some(guard) = lock(&lock_file)? {
+            return Ok(Some(guard));
+        }
+        let told = || UnixStream::connect(&socket).and_then(|mut s| s.write_all(SHOW));
+        if ask && told().is_ok() || start.elapsed() >= patience {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+pub struct TrayHost {
+    door: Option<UnixListener>,
+}
+
+impl TrayHost {
+    pub fn new(instance: &str, _tooltip: &str) -> Result<Self, String> {
+        let [_, socket] = files(&folder()?, instance);
+        // What a copy left behind that did not end well. This one has the lock.
+        let _ = std::fs::remove_file(&socket);
+        let door = UnixListener::bind(&socket)
+            .and_then(|door| door.set_nonblocking(true).map(|()| door))
+            .ok();
+        Ok(Self { door })
+    }
+
+    pub fn take_events(&self) -> Vec<TrayEvent> {
+        let mut events = Vec::new();
+        while let Some(Ok((mut guest, _))) = self.door.as_ref().map(UnixListener::accept) {
+            let mut word = [0; SHOW.len()];
+            let _ = guest.set_read_timeout(Some(Duration::from_millis(20)));
+            if guest.read_exact(&mut word).is_ok() && &word == SHOW {
+                events.push(TrayEvent::ShowPets);
+            }
+            if events.len() >= 8 {
+                break;
+            }
+        }
+        events
+    }
+
+    pub fn set_menu_state(&self, _menu: MenuState) {}
+
+    pub fn set_tooltip(&self, _text: &str) {}
+
+    pub fn announce(&self, title: &str, message: &str) {
+        eprintln!("{title}. {message}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_start_shows_the_pets_of_the_first() {
+        let name = format!("Local\\test-{}", std::process::id());
+        let short = Duration::from_millis(10);
+        let first = acquire_or_show(&name, short, true).unwrap().unwrap();
+        let host = TrayHost::new(&name, "").unwrap();
+        assert!(host.take_events().is_empty());
+        assert!(acquire_or_show(&name, short, false).unwrap().is_none());
+        assert!(host.take_events().is_empty(), "nobody has asked");
+        assert!(acquire_or_show(&name, short, true).unwrap().is_none());
+        assert_eq!(host.take_events(), [TrayEvent::ShowPets]);
+        drop(first);
+        assert!(acquire_or_show(&name, short, true).unwrap().is_some());
+        for file in files(&folder().unwrap(), &name) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn names_stay_in_their_folder() {
+        let [lock, _] = files(Path::new("/run/user/1"), "Local\\../../etc/x-1");
+        assert_eq!(lock, Path::new("/run/user/1/Localetcx-1.lock"));
+    }
+}
