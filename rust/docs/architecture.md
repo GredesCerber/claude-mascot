@@ -53,6 +53,15 @@ coalesce without crossing button/command boundaries. Visibility calls occur only
 on changes. Render deadlines are checked after input. These safeguards preserve
 the 0.3.1 drag performance fix.
 
+Most frames look like the one before. `Renderer::repaint` compares the picture at
+its logical size and enlarges only the part that differs, and
+`NativeHost::present_changed` hands only that part to Windows, or nothing. Moving
+a layered window costs about ten times as much as painting in it, whatever its
+size. So a pet window has an empty border of 64 px on each side: the pet moves
+inside it, and the window follows when the border is used up. Nothing may take the
+rectangle of the window for that of the pet. `cargo run --release --example
+paint_cost` measures the load.
+
 Laptop is one timed state: open 0..1 s, type 1..9 s, close 9..10 s.
 Stretch and LookAround last 2.5 and 2 seconds. The renderer derives poses and
 props from state/time; props have no separate window or image decoder.

@@ -1,6 +1,7 @@
 //! Native Windows host. Coordinates are physical virtual-desktop pixels and the
 //! pixel surface passed to `present` is premultiplied BGRA (ARGB `u32` values).
 use crate::menu::{self, MenuState};
+use crate::render::Area;
 use crate::{Rect, Vec2, WindowInfo, World};
 use std::ffi::c_void;
 use std::mem::{size_of, size_of_val, zeroed};
@@ -108,7 +109,14 @@ pub struct NativeHost {
     old_bitmap: HGDIOBJ,
     dib: *mut c_void,
     dib_size: (i32, i32),
+    /// The empty border on each side, see `with_room`.
+    room: i32,
+    /// Where the canvas is in the window now, and its part that is not empty.
+    inset: (i32, i32),
+    drawn: Option<Area>,
 }
+/// Of the border, in pixels: a pet walks a second or so without its window.
+const ROOM: i32 = 64;
 
 impl NativeHost {
     pub fn choose_body_color(&self, initial: u32) -> Option<u32> {
@@ -174,6 +182,9 @@ impl NativeHost {
             old_bitmap: null_mut(),
             dib: null_mut(),
             dib_size: (0, 0),
+            room: 0,
+            inset: (0, 0),
+            drawn: None,
         })
     }
 
@@ -257,18 +268,21 @@ impl NativeHost {
             );
         }
     }
-    pub fn set_size(&self, width: i32, height: i32) -> Result<(), String> {
+    /// For a canvas of this size.
+    pub fn set_size(&mut self, width: i32, height: i32) -> Result<(), String> {
         if width <= 0 || height <= 0 {
             return Err("window dimensions must be positive".into());
         }
+        // Whatever Windows makes of the picture it has: the next one is whole.
+        self.dib_size = (0, 0);
         if unsafe {
             SetWindowPos(
                 self.state.hwnd,
                 null_mut(),
                 0,
                 0,
-                width,
-                height,
+                width + 2 * self.room,
+                height + 2 * self.room,
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             )
         } == 0
@@ -286,34 +300,138 @@ impl NativeHost {
             .unwrap_or_else(|e| e.into_inner()) = menu_state;
     }
 
+    /// Give the window an empty border. To move a window costs Windows ten times
+    /// as much as to paint a pet, so with a border the pet walks inside the
+    /// window, and the window follows every now and then. Nobody can see or
+    /// click the border.
+    pub fn with_room(mut self) -> Result<Self, String> {
+        let [_, size] = self.place()?;
+        self.room = ROOM;
+        self.set_size(size.0, size.1)?;
+        Ok(self)
+    }
+
+    /// Where the window is, and how large.
+    fn place(&self) -> Result<[(i32, i32); 2], String> {
+        // SAFETY: the window is ours and the rectangle outlives the call.
+        unsafe {
+            let mut rect: RECT = zeroed();
+            if GetWindowRect(self.state.hwnd, &mut rect) == 0 {
+                return Err(last_error("GetWindowRect"));
+            }
+            let size = (rect.right - rect.left, rect.bottom - rect.top);
+            Ok([(rect.left, rect.top), size])
+        }
+    }
+
     /// Present one premultiplied BGRA canvas at physical desktop coordinate `(x,y)`.
     pub fn present(&mut self, pixels: &[u32], x: i32, y: i32) -> Result<(), String> {
-        let mut size = unsafe { zeroed::<RECT>() };
-        if unsafe { GetWindowRect(self.state.hwnd, &mut size) } == 0 {
-            return Err(last_error("GetWindowRect"));
-        }
-        let width = size.right - size.left;
-        let height = size.bottom - size.top;
+        let everything = Area {
+            left: 0,
+            top: 0,
+            right: usize::MAX,
+            bottom: usize::MAX,
+        };
+        self.present_changed(pixels, Some(everything), x, y)
+            .map(drop)
+    }
+
+    /// The same for a canvas that differs from the one before in `changed` only,
+    /// or not at all. Tells whether there was anything to do.
+    pub fn present_changed(
+        &mut self,
+        pixels: &[u32],
+        changed: Option<Area>,
+        x: i32,
+        y: i32,
+    ) -> Result<bool, String> {
+        let [window, size] = self.place()?;
+        let (width, height) = (size.0 - 2 * self.room, size.1 - 2 * self.room);
         if width <= 0 || height <= 0 || pixels.len() < width as usize * height as usize {
             return Err("pixel buffer is smaller than the host window".into());
         }
-        if self.dib_size != (width, height) {
-            self.resize_dib(width, height)?;
+        let width = width as usize;
+        let pixels = &pixels[..width * height as usize];
+        let fresh = self.dib_size != size;
+        if fresh {
+            self.resize_dib(size.0, size.1)?;
+            self.drawn = None;
         }
-        // SAFETY: resize_dib created a writable 32-bit top-down DIB of exactly this
-        // size, and the length check above guarantees the source contains all pixels.
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                pixels.as_ptr(),
-                self.dib.cast::<u32>(),
-                (width as usize) * (height as usize),
-            );
+        // The canvas may be anywhere in the window; if it does not fit where
+        // the window is, the window comes after it.
+        let fits = |at: i32| (0..=2 * self.room).contains(&at);
+        let (target, inset) = if fits(x - window.0) && fits(y - window.1) {
+            (window, (x - window.0, y - window.1))
+        } else {
+            ((x - self.room, y - self.room), (self.room, self.room))
+        };
+        let shifted = fresh || inset != self.inset;
+        let changed = changed
+            .map(|area| Area {
+                right: area.right.min(width),
+                bottom: area.bottom.min(height as usize),
+                ..area
+            })
+            .filter(|area| area.left < area.right && area.top < area.bottom);
+        let dirty = if shifted {
+            let old = self.drawn.map(|area| area.shifted(self.inset));
+            if let Some(area) = old {
+                self.write(area, None);
+            }
+            self.inset = inset;
+            self.drawn = Area::used(pixels, width);
+            let new = self.drawn.map(|area| area.shifted(inset));
+            if let (Some(area), Some(at)) = (self.drawn, new) {
+                self.write(at, Some((pixels, width, area)));
+            }
+            match (old, new) {
+                (Some(old), Some(new)) => Some(old.and(new)),
+                (old, new) => old.or(new),
+            }
+        } else if let Some(area) = changed {
+            let at = area.shifted(inset);
+            self.write(at, Some((pixels, width, area)));
+            self.drawn = Some(self.drawn.map_or(area, |drawn| drawn.and(area)));
+            Some(at)
+        } else {
+            None
+        };
+        let moves = target != window;
+        if dirty.is_none() && !moves && !fresh {
+            return Ok(false);
         }
-        let dst = POINT { x, y };
+        let dst = POINT {
+            x: target.0,
+            y: target.1,
+        };
+        let dst: *const POINT = if moves || fresh { &dst } else { null() };
+        if dirty.is_none() && !fresh {
+            // Without a picture Windows moves the one it has.
+            // SAFETY: only the position is given.
+            let moved = unsafe {
+                let (window, no_size, no_blend) = (self.state.hwnd, null(), null());
+                UpdateLayeredWindow(
+                    window,
+                    null_mut(),
+                    dst,
+                    no_size,
+                    null_mut(),
+                    null(),
+                    0,
+                    no_blend,
+                    0,
+                )
+            };
+            return if moved == 0 {
+                Err(last_error("UpdateLayeredWindow"))
+            } else {
+                Ok(true)
+            };
+        }
         let src = POINT { x: 0, y: 0 };
         let sz = SIZE {
-            cx: width,
-            cy: height,
+            cx: size.0,
+            cy: size.1,
         };
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
@@ -321,23 +439,52 @@ impl NativeHost {
             SourceConstantAlpha: 255,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
-        if unsafe {
-            UpdateLayeredWindow(
-                self.state.hwnd,
-                null_mut(),
-                &dst,
-                &sz,
-                self.dc,
-                &src,
-                0,
-                &blend,
-                ULW_ALPHA,
-            )
-        } == 0
-        {
-            return Err(last_error("UpdateLayeredWindow"));
+        let part = dirty.map_or(unsafe { zeroed::<RECT>() }, |area| RECT {
+            left: area.left as i32,
+            top: area.top as i32,
+            right: area.right as i32,
+            bottom: area.bottom as i32,
+        });
+        let update = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: null_mut(),
+            pptDst: dst,
+            // Without the size a change that comes with a move is lost.
+            psize: &sz,
+            hdcSrc: self.dc,
+            pptSrc: &src,
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: if fresh { null() } else { &part },
+        };
+        // SAFETY: everything it points to lives until the call returns.
+        if unsafe { UpdateLayeredWindowIndirect(self.state.hwnd, &update) } == 0 {
+            return Err(last_error("UpdateLayeredWindowIndirect"));
         }
-        Ok(())
+        Ok(true)
+    }
+
+    /// Fill `to` of the bitmap with a part of a canvas of the given width, or
+    /// with nothing.
+    fn write(&mut self, to: Area, from: Option<(&[u32], usize, Area)>) {
+        let (width, height) = (self.dib_size.0 as usize, self.dib_size.1 as usize);
+        assert!(to.right <= width && to.bottom <= height && !self.dib.is_null());
+        for row in 0..to.bottom - to.top {
+            // SAFETY: resize_dib made a writable top-down bitmap of this size, 32
+            // bits a pixel; `to` is within it, and GDI is not drawing on it.
+            let line = unsafe {
+                let start = self.dib.cast::<u32>().add((to.top + row) * width + to.left);
+                std::slice::from_raw_parts_mut(start, to.right - to.left)
+            };
+            match from {
+                Some((pixels, width, area)) => {
+                    let start = (area.top + row) * width + area.left;
+                    line.copy_from_slice(&pixels[start..start + line.len()]);
+                }
+                None => line.fill(0),
+            }
+        }
     }
 
     fn resize_dib(&mut self, width: i32, height: i32) -> Result<(), String> {
