@@ -253,6 +253,7 @@ fn a_window_rests_before_it_goes_again() {
     // For both windows: where it is, whether it shows the pet, since when.
     let mut last = [None; 2];
     let mut moves = 0;
+    let mut stood = 300;
     while start.elapsed().as_secs_f64() < 8.0 {
         let time = start.elapsed().as_secs_f64();
         let way = (time * 180.0) % 260.0;
@@ -273,7 +274,8 @@ fn a_window_rests_before_it_goes_again() {
             if let Some((from, shown, emptied)) = *last {
                 let (from, shown): ((i32, i32, i32, i32), bool) = (from, shown);
                 let emptied: std::time::Instant = emptied;
-                if (place.0 - from.0).abs() > 8 {
+                // With the pet in it a window goes only as far as the pet has.
+                if (place.0 - from.0).abs() > (x - stood).abs() {
                     moves += 1;
                     assert!(!shown && !shows, "a window moves with the pet in it");
                     assert!(emptied.elapsed().as_millis() >= 25, "just emptied");
@@ -281,6 +283,7 @@ fn a_window_rests_before_it_goes_again() {
             }
             *last = Some((place, shows, since));
         }
+        stood = x;
     }
     println!("{moves} far moves");
     assert!(moves > 4);
