@@ -50,7 +50,7 @@ several lineups and switch between them.
   Now and then they chase the cursor for one to three short runs, then rest.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
   window edges, and hop back down.
-- **Play together.** Nine kinds of social play: greetings, high-fives, dancing,
+- **Play together.** Eleven kinds of social play: greetings, high-fives, dancing,
   sharing a laptop, tag, leapfrog for 2–10 jumps, towers of 2–8 pets and more.
 - **Bounce around.** Bump into each other, pass on momentum, and bounce off walls
   or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
@@ -135,7 +135,7 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32, ~69k lines plus ~10k lines of tests |
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
-| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 9 kinds of social play |
+| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 11 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
 | Delivery | Install script that sets up Python | MSI and portable ZIP, 37 published releases, in-app updates with digest checks |
 | Quality | No tests or CI | 690 tests, CI on Windows plus a headless Linux simulation |

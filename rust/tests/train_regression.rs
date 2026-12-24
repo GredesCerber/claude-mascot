@@ -1,7 +1,7 @@
 //! A train of pets: it lines up, rides without gaps, turns round at the end of
 //! the floor, and closes up when the user takes somebody out.
 use claude_mascot::{
-    engine::{Pet, State},
+    engine::{Command, Pet, State},
     social::{SocialKind, SocialRole},
     Rect, Vec2, WindowInfo,
 };
@@ -115,8 +115,9 @@ fn it_stops_before_a_stranger_and_needs_room() {
     let mut desk = departed(4, 1.0);
     desk.run(16.0);
     desk.pets[3].pos = Vec2::new(1300.0, FLOOR);
-    desk.pets[3].state = State::Sleep;
-    desk.pets[3].forced_sleep = true;
+    desk.pets[3].state = State::Idle;
+    let world = desk.world.clone();
+    desk.pets[3].command(Command::Sleep, &world);
     for (p, x) in desk.pets.iter_mut().zip([500.0, 590.0, 680.0]) {
         p.pos = Vec2::new(x, FLOOR);
         p.state = State::Idle;

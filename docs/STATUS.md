@@ -26,6 +26,14 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## Winter hats, snowballs, marks, a train (2026-12-24)
+
+The owner asked to go on with ideas, animations and play; load comes second. Hats and
+snowballs from 15 December to 14 January, cards with marks for a throw, a train of pets. See
+`rust/docs/social-play.md`. Looked at in pictures of the real renderer, not on a real desktop.
+Where the load goes on a real desktop was measured (branch `perf/measure-load`): nearly all
+of it is showing windows of pets that fly, jump or are held; nothing cheap is left there.
+
 ## Two windows for a walking pet (2026-12-24)
 
 Gives back what the fix of the flashes cost: 4 pets, one of them walking, 120 FPS: 24 ->

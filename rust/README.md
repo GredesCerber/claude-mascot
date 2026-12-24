@@ -70,7 +70,7 @@ Every change applies immediately. Closing the window leaves the pets running.
 | Pet, Show a scene | A stroke; a random scene, none of the last few |
 | What to do | Dance, wave, jump, walk, sit, sleep, climb a window, chase the mouse, laptop, stretch, look around |
 | What to do → All scenes | All 41 scenes by group |
-| Play together | Group tower, high five, tag, leapfrog, dance, shared laptop, comfort, rough play, greeting, or their own choice |
+| Play together | Group tower, high five, tag, leapfrog, dance, shared laptop, comfort, rough play, snowballs, a train, greeting, or their own choice |
 | Do not disturb | Hide all pets for 30 minutes, an hour, until 8:00 of the next morning, or until you bring them back |
 | Name and color…, Call another pet, Remove this pet | Up to eight pets; the last one stays |
 

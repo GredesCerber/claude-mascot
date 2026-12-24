@@ -70,6 +70,30 @@ scene it watches at once; every third time it says boo instead, and gets chased 
 
 Pictures: `cargo run --release --example play_gif -- OUTPUT gif [CLIP ...]`.
 
+**Marks for a throw.** Up to three friends who have nothing to do and are within 900 px hold
+up a card, 3 to 10, one after the other: farther, higher and longer is better, and they never
+quite agree. A flight under 0.55 s, a pet that is caught or taken in hand again get none.
+`social_jury.rs`; the cards are drawn by `rig/scenes/marks.rs` as an answer (`Answer::Mark`).
+
+## Train
+
+Two or more on one floor line up behind the outermost one, on the side with more room, hold
+on to each other and ride for 13 seconds. The one in front steams. At the end of the floor,
+before a scene or before somebody who does not ride along they all turn round and the last
+one leads. Whoever the user takes out leaves no gap; one alone is no train. Of their own
+accord only three or more, and not through the place where the user types. `social_train.rs`.
+
+## Winter
+
+From 15 December to 14 January, by the clock of the computer, pets wear hats: a red cap, a
+knitted one or antlers, by the number of the pet. A scene takes the hat off, and so does a
+friend on the head. "Winter hats" on the page Character turns it off. The host sets
+`Pet::winter`; the simulation itself knows no date.
+
+Snowballs can be asked for at any time; with their hats on pets also start them by
+themselves. Three ways, see the table below. Both windows paint a ball that flies, each as
+far as it reaches; hand and face are the same points seen from either side.
+
 ## Leapfrog
 
 Two friends alternate between crouching and jumping across one another, changing
@@ -109,6 +133,7 @@ tower the whole stack.
 | Shared laptop | a funny film that turns scary; a mistake found together; a tug of war |
 | Tag | giggling; as an airplane; teasing |
 | Leapfrog | legs apart; a roll; on the belly |
+| Snowballs | one each, then two that meet; ducks, shows off and gets the next one; a ball too large for its maker |
 | Tower | a wave of arms; a wobble; a sneeze |
 | Rough play | boxing; bull and matador; out of the blue |
 
