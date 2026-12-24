@@ -6,6 +6,8 @@ use crate::{
 
 #[path = "social_hands.rs"]
 mod hands;
+#[path = "social_toys.rs"]
+mod toys;
 
 const CAP: usize = 8;
 const TICK: f64 = 0.1;
@@ -136,6 +138,12 @@ struct TowerGroup {
     tallest: usize,
     quiet: bool,
     way: usize,
+    /// How far each one stands beside the one below, since it was put there so.
+    askew: [f64; CAP],
+    /// It leans too far: when it falls.
+    falls: Option<f64>,
+    /// How long it stands.
+    patience: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,6 +318,10 @@ pub struct SocialCoordinator {
     age: f64,
     pairs: [Option<Pair>; 4],
     tower: Option<TowerGroup>,
+    catch: Option<toys::Catch>,
+    prank: Option<toys::Prank>,
+    /// How often a pet was put down next to a scene.
+    visits: u64,
     approach: Option<Approach>,
     tower_invitation_at: f64,
     cooldowns: [Cooldown; CAP],
@@ -334,6 +346,9 @@ impl SocialCoordinator {
             age: 0.0,
             pairs: [None; 4],
             tower: None,
+            catch: None,
+            prank: None,
+            visits: 0,
             approach: None,
             tower_invitation_at: 20.0,
             cooldowns: [Cooldown::default(); CAP],
@@ -401,6 +416,7 @@ impl SocialCoordinator {
             self.cancel_all(&mut refs, count, world);
             for pet in refs.iter_mut().flatten() {
                 (pet.set_down, pet.stacked, pet.awaits) = (false, false, None);
+                pet.tossed = false;
             }
             self.request = None;
             return;
@@ -465,6 +481,7 @@ impl SocialCoordinator {
         self.advance_approach(&mut refs, count, world, step);
         self.advance_pairs(&mut refs, count, world, step);
         self.advance_hands(&mut refs, count, world);
+        self.advance_toys(&mut refs, count, world, step);
         self.advance_tower(&mut refs, count, world, step);
         if step == 0.0 && self.request.is_some() {
             self.tick(&mut refs, count, world);
@@ -1097,6 +1114,9 @@ impl SocialCoordinator {
             tallest: len,
             quiet: false,
             way: 0,
+            askew: [0.0; CAP],
+            falls: None,
+            patience: hands::PATIENCE,
         };
         if !tower_path_fits(refs, n, &group) {
             if manual {

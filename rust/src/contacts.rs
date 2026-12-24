@@ -52,6 +52,8 @@ struct Body {
     aside: bool,
     /// The user holds this friend over its head.
     awaits: Option<u64>,
+    /// In the user's hand, or thrown from it.
+    in_hand: bool,
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
@@ -130,6 +132,7 @@ impl ContactCoordinator {
                 mate: mate(p),
                 aside: p.aside.is_some(),
                 awaits: p.awaits,
+                in_hand: p.dragging || p.tossed,
                 supported: p.socially_supported(world),
                 loose: loose(p),
             });
@@ -144,9 +147,9 @@ impl ContactCoordinator {
                 if a.mate == Some(b.id) && b.mate == Some(a.id) {
                     continue;
                 }
-                // Whoever waits for the one in the user's hand is not shoved away
-                // by it.
-                if a.dragged && b.awaits == Some(a.id) || b.dragged && a.awaits == Some(b.id) {
+                // Whoever waits for the one in the user's hand, or in the air, is
+                // not shoved away by it.
+                if a.in_hand && b.awaits == Some(a.id) || b.in_hand && a.awaits == Some(b.id) {
                     continue;
                 }
                 // Pets that make way walk past each other: nobody is shoved

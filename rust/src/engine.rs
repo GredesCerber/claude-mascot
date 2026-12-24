@@ -253,6 +253,8 @@ pub struct Pet {
     pub(crate) left_tower: bool,
     /// Put down by the user, not thrown, and still in the air.
     pub(crate) set_down: bool,
+    /// Thrown by the user, and still in the air.
+    pub(crate) tossed: bool,
     /// Stands in a tower that the user has built.
     pub(crate) stacked: bool,
     /// The friend that the user holds over its head.
@@ -454,6 +456,7 @@ impl Pet {
             leapfrog_arc: None,
             left_tower: false,
             set_down: false,
+            tossed: false,
             stacked: false,
             awaits: None,
             attention_target: None,
@@ -1226,6 +1229,7 @@ impl Pet {
         }
         self.dragging = true;
         self.set_down = false;
+        self.tossed = false;
         self.aside = None;
         self.ordered = None;
         self.pointer_drag_pose = None;
@@ -1256,6 +1260,7 @@ impl Pet {
         let placed = self.dragging && valid_vec(velocity);
         self.release(velocity);
         self.set_down = placed && Self::puts_down(self.vel);
+        self.tossed = placed && !self.set_down;
         self.placement_look = placed && self.state == State::Fall && self.auto_reactions;
     }
 
@@ -2961,7 +2966,8 @@ impl Pet {
             self.surface_prev = None;
             self.ui_surface = None;
         }
-        self.set_state(State::Social, 0.0);
+        // The coordinator ends it.
+        self.set_state(State::Social, 3600.0);
     }
 
     /// Out of a tower that the user has built: over the edge, if nobody has

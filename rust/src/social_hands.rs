@@ -17,13 +17,21 @@ const ABOVE: f64 = 110.0;
 const MIDDLE: f64 = 27.5;
 const STOREY: f64 = 55.0;
 /// Nobody has touched the tower for so long: the pets get tired.
-const PATIENCE: f64 = 45.0;
+pub(super) const PATIENCE: f64 = 45.0;
 /// From the last words to the first jump down.
 const FAREWELL: f64 = 1.6;
 /// How soon a pet that was put on askew stands straight, and how soon one that
 /// was let go too low is up.
 const STRAIGHTEN: f64 = 0.06;
 const CLIMB: f64 = 0.05;
+/// Put on so far beside the middle it still finds its balance; beyond that it
+/// stays a bit to the side, but not farther than this. All at 100%.
+const STRAIGHT: f64 = 14.0;
+const CROOKED: f64 = 15.0;
+/// The weight on a head may be so far beside its middle.
+const BALANCE: f64 = 20.0;
+/// A tower that leans too far takes so long to fall: time to save it.
+const TEETERS: f64 = 1.3;
 /// Friends that a pet is put down next to greet it.
 const BESIDE: f64 = 130.0;
 
@@ -34,7 +42,7 @@ impl Pet {
     }
 
     /// Everything it did is over: it has somebody on its head, or is there.
-    fn join_tower(&mut self, role: SocialRole, partner_id: u64) {
+    pub(super) fn join_tower(&mut self, role: SocialRole, partner_id: u64) {
         self.cancel_manual_climb();
         self.hush();
         self.forced_sleep = false;
@@ -56,7 +64,7 @@ impl Pet {
     }
 
     /// Can it be the base of a tower now? The user's hand wins over a scene.
-    fn can_carry(&self, world: &World) -> bool {
+    pub(super) fn can_carry(&self, world: &World) -> bool {
         self.skin == Skin::Claude
             && !self.dragging
             && !self.chase
@@ -98,7 +106,7 @@ fn over_head(pet: &Pet, at: Vec2, scale: f64, above: f64) -> bool {
 impl SocialCoordinator {
     /// The one on whose head this pet would come to stand, and whether it is
     /// at the top of the tower already.
-    fn head_below(
+    pub(super) fn head_below(
         &self,
         refs: &[Option<&mut Pet>; CAP],
         n: usize,
@@ -156,7 +164,9 @@ impl SocialCoordinator {
             } else if pet.set_down {
                 if pet.social.is_some() || pet.socially_supported(world) {
                     refs[i].as_deref_mut().unwrap().set_down = false;
-                    self.welcome(refs, n, i, world);
+                    if !self.visit_scene(refs, n, i, world) {
+                        self.welcome(refs, n, i, world);
+                    }
                 } else if let Some((j, more)) = self.head_below(refs, n, i, ABOVE, world) {
                     refs[i].as_deref_mut().unwrap().set_down = false;
                     self.put_on(refs, n, i, j, more, world);
@@ -166,7 +176,7 @@ impl SocialCoordinator {
     }
 
     /// Pet `i` onto the head of `j`.
-    fn put_on(
+    pub(super) fn put_on(
         &mut self,
         refs: &mut [Option<&mut Pet>; CAP],
         n: usize,
@@ -177,6 +187,7 @@ impl SocialCoordinator {
     ) {
         let (new, below) = (pet_at(refs, i), pet_at(refs, j));
         let (id, scale, pos) = (new.id, size(new), new.pos);
+        let beside = (pos.x - below.pos.x) / scale;
         let mut g = match self.tower {
             Some(g) if more => g,
             _ => TowerGroup::on(below, world),
@@ -193,12 +204,15 @@ impl SocialCoordinator {
                 .speak(SpeechEvent::TowerLowCeiling, 2.5);
             return;
         }
-        let place = Vec2::new(g.stack_x, g.height(k));
+        let crooked = (0.6 * (beside.abs() - STRAIGHT)).clamp(0.0, CROOKED);
+        g.askew[k] = crooked * scale * beside.signum();
+        let place = g.place(k);
         g.away[k] = Vec2::new(pos.x - place.x, pos.y - place.y);
         g.speed[k] = 0.0;
         g.by_hand = true;
         g.phase = TowerPhase::Holding;
         g.next_upper = g.len;
+        g.patience = PATIENCE;
         g.active_id = 0;
         g.tallest = g.tallest.max(k);
         g.wait(k);
@@ -287,12 +301,13 @@ impl SocialCoordinator {
         let mut landed = false;
         for k in 1..g.len {
             landed |= g.settle(k, dt);
-            let place = Vec2::new(g.stack_x, g.height(k));
+            let place = g.place(k);
+            let sway = g.sway(k);
             let Some(i) = find(refs, n, g.ids[k]) else {
                 continue;
             };
             let p = refs[i].as_deref_mut().unwrap();
-            let target = Vec2::new(place.x + g.away[k].x, place.y + g.away[k].y);
+            let target = Vec2::new(place.x + g.away[k].x + sway, place.y + g.away[k].y);
             p.pos = target;
             p.social_motion = Some(SocialMotion::Perch {
                 target,
@@ -304,7 +319,26 @@ impl SocialCoordinator {
         if landed && g.settled() {
             self.comment(&mut g, refs, n);
         }
-        if g.settled() && g.elapsed >= PATIENCE && g.ends.is_none() {
+        if g.settled() {
+            let lean = g.lean();
+            if lean.abs() <= BALANCE {
+                g.falls = None;
+            } else if g.falls.is_none() {
+                g.falls = Some(g.formation_time + TEETERS);
+                g.direction = lean.signum();
+                if let Some(i) = find(refs, n, g.ids[g.len - 1]) {
+                    let top = refs[i].as_deref_mut().unwrap();
+                    top.hush();
+                    top.speak(SpeechEvent::TowerFalls, 2.0);
+                }
+            }
+        }
+        if g.falls.is_some_and(|at| g.formation_time >= at) {
+            self.tower = None;
+            self.finish_tower(g, refs, n, world, false);
+            return;
+        }
+        if g.settled() && g.elapsed >= g.patience && g.ends.is_none() && g.falls.is_none() {
             g.ends = Some(g.formation_time + FAREWELL);
             if let Some(i) = find(refs, n, g.ids[0]) {
                 refs[i]
@@ -416,6 +450,9 @@ impl TowerGroup {
             tallest: 1,
             quiet: false,
             way: 0,
+            askew: [0.0; CAP],
+            falls: None,
+            patience: PATIENCE,
         };
         g.ids[0] = base.id;
         g.scales[0] = size(base);
@@ -426,6 +463,38 @@ impl TowerGroup {
     /// built themselves, as long as it stands.
     fn open(&self) -> bool {
         self.phase == TowerPhase::Holding && self.ends.is_none()
+    }
+
+    /// Where the feet of level `k` belong.
+    fn place(&self, k: usize) -> Vec2 {
+        let beside: f64 = self.askew[1..=k].iter().sum();
+        Vec2::new(self.stack_x + beside, self.height(k))
+    }
+
+    /// How far the weight on the worst head is beside its middle, at 100%.
+    fn lean(&self) -> f64 {
+        let mut worst = 0.0_f64;
+        for k in 0..self.len - 1 {
+            let (mut weight, mut turn) = (0.0, 0.0);
+            for above in k + 1..self.len {
+                let mass = self.scales[above] * self.scales[above];
+                weight += mass;
+                turn += mass * (self.place(above).x - self.place(k).x);
+            }
+            let lean = turn / weight / self.scales[k];
+            if lean.abs() > worst.abs() {
+                worst = lean;
+            }
+        }
+        worst
+    }
+
+    /// It rocks before it falls, the higher the more.
+    fn sway(&self, k: usize) -> f64 {
+        let Some(at) = self.falls else { return 0.0 };
+        let since = TEETERS - (at - self.formation_time);
+        let far = 2.5 * k as f64 * self.scales[k] * (since / TEETERS).clamp(0.0, 1.0);
+        far * (since * 11.0).sin()
     }
 
     /// Level `k` is on its way to its place.
@@ -439,15 +508,20 @@ impl TowerGroup {
 
     /// Everybody above `k` comes down to where the one below was.
     fn take_out(&mut self, k: usize) {
-        let old: [f64; CAP] =
-            std::array::from_fn(|i| if i < self.len { self.height(i) } else { 0.0 });
-        let at = |g: &Self, i: usize| Vec2::new(g.away[i].x, old[i] + g.away[i].y);
-        let was: [Vec2; CAP] = std::array::from_fn(|i| at(self, i));
+        let was: [Vec2; CAP] = std::array::from_fn(|i| {
+            if i < self.len {
+                let (place, away) = (self.place(i), self.away[i]);
+                Vec2::new(place.x + away.x, place.y + away.y)
+            } else {
+                Vec2::default()
+            }
+        });
         for list in [
             &mut self.landed,
             &mut self.left,
             &mut self.due,
             &mut self.scales,
+            &mut self.askew,
         ] {
             list[k..].rotate_left(1);
         }
@@ -457,10 +531,13 @@ impl TowerGroup {
         self.next_upper = self.len;
         for i in k..self.len {
             let from = was[i + 1];
-            self.away[i] = Vec2::new(from.x, from.y - self.height(i));
+            let place = self.place(i);
+            self.away[i] = Vec2::new(from.x - place.x, from.y - place.y);
             self.wait(i);
         }
         self.elapsed = 0.0;
+        self.falls = None;
+        self.patience = PATIENCE;
         self.tallest = self.len.max(1);
     }
 
