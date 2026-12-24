@@ -31,6 +31,7 @@ pub enum SpeechEvent {
     ComfortReply,
     TagChaser,
     TagRunner,
+    TagCaught,
     TowerTop,
     LeapfrogJump,
     LeapfrogWait,
@@ -82,6 +83,7 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::ComfortReply,
     SpeechEvent::TagChaser,
     SpeechEvent::TagRunner,
+    SpeechEvent::TagCaught,
     SpeechEvent::TowerTop,
     SpeechEvent::LeapfrogJump,
     SpeechEvent::LeapfrogWait,
@@ -140,17 +142,17 @@ impl SpeechEvent {
                 "I won't go far",
             ],
             Self::Laptop => &[
-                "Almost done typing",
+                "Time to get some work done",
                 "Where's my keyboard?",
                 "Claws on the keys!",
                 "I've got a little idea",
-                "This line goes here...",
+                "Now, where was I?",
                 "Crab in focus mode",
             ],
             Self::Stretch => &[
                 "Time for a stretch",
                 "My legs fell asleep",
-                "Thaaat's better!",
+                "Like thiiis!",
                 "Biiig stretch",
                 "Crab calisthenics",
             ],
@@ -296,8 +298,8 @@ impl SpeechEvent {
             ],
             Self::TagChaser => &[
                 "I'll catch you!",
-                "Are you it?",
-                "Gotcha!",
+                "I'm it!",
+                "You won't get far!",
                 "Catch the crab!",
                 "I'm gonna get you!",
             ],
@@ -308,6 +310,7 @@ impl SpeechEvent {
                 "Don't fail me now, legs!",
                 "Catch me first!",
             ],
+            Self::TagCaught => &["Gotcha!", "Caught you!", "You're it!", "Tag!"],
             Self::TowerTop => &[
                 "I'm on top!",
                 "Higher than everyone!",
@@ -457,11 +460,11 @@ impl SpeechEvent {
                 "Далеко не уйду",
             ],
             Self::Laptop => &[
-                "Сейчас допечатаю",
+                "Сейчас поработаю",
                 "Где моя клавиатура?",
                 "Лапки на клавиши!",
                 "Есть одна идейка",
-                "Так, строчку сюда...",
+                "Так, на чём я остановился?",
                 "Сосредоточенный краб",
             ],
             Self::Stretch => &[
@@ -613,8 +616,8 @@ impl SpeechEvent {
             ],
             Self::TagChaser => &[
                 "Догоню!",
-                "Ты водишь?",
-                "Попался!",
+                "Теперь я вожу!",
+                "Далеко не убежишь!",
                 "Лови крабика!",
                 "Сейчас поймаю!",
             ],
@@ -625,6 +628,7 @@ impl SpeechEvent {
                 "Лапки, не подведите!",
                 "Догони сначала!",
             ],
+            Self::TagCaught => &["Попался!", "Поймал!", "Теперь ты водишь!", "Есть!"],
             Self::TowerTop => &[
                 "Я сверху!",
                 "Выше всех!",
@@ -797,6 +801,14 @@ impl Dialogue {
     pub fn event(&mut self, event: SpeechEvent, now: f64) -> Option<&'static str> {
         let refusal = event.explicit_feedback();
         self.select(event as usize, event.lines(), now, event.ambient(), refusal)
+    }
+    /// The number of a line of the scene; `activity_dialogue::moment` says when
+    /// it is due.
+    pub fn scene_line(&mut self, id: ActivityId, now: f64) -> Option<usize> {
+        let bank = crate::activity_dialogue::lines()[id.index()];
+        // Also when the user starts the same scene over at once.
+        let text = self.select(EVENT_COUNT + id.index(), bank, now, false, true)?;
+        bank.iter().position(|line| *line == text)
     }
     pub fn activity(&mut self, id: ActivityId, now: f64) -> Option<&'static str> {
         let bank = crate::activity_dialogue::lines().get(id.index())?;

@@ -1,9 +1,9 @@
 //! CPU renderer. Pixels are premultiplied ARGB u32 (BGRA in little-endian memory).
 //! No native handles or behavior decisions live here.
 use crate::engine::{Pet, State};
+use crate::letters::{self, Letters};
 use crate::social::{SocialKind, SocialRole};
-use fontdue::{Font, FontSettings};
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 pub const WIDTH: usize = 280;
 pub const HEIGHT: usize = 240;
@@ -26,6 +26,7 @@ const UNIT: f64 = 5.0;
 fn speech_visible(pet: &Pet) -> bool {
     pet.social.is_none_or(|activity| {
         activity.kind == SocialKind::Tower
+            || crate::social::in_turn(activity.kind)
             || activity.partner_offset.x.abs() > 200.0 * pet.display_scale
             || match activity.role {
                 SocialRole::Initiator => pet.bubble_time > 1.0,
@@ -282,28 +283,16 @@ pub struct Renderer {
     scaled_canvas: Canvas,
     /// Reused scratch layer for the body while it is rotated by a tumble.
     body: Canvas,
-    font: Option<Font>,
-    glyphs: BTreeMap<(char, u16), (fontdue::Metrics, Vec<u8>)>,
+    letters: Letters,
 }
 impl Renderer {
     pub fn new() -> Result<Self, String> {
-        let font = [
-            "C:/Windows/Fonts/segoeui.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        ]
-        .iter()
-        .find_map(|p| {
-            std::fs::read(p)
-                .ok()
-                .and_then(|b| Font::from_bytes(b, FontSettings::default()).ok())
-        });
         Ok(Self {
             canvas: Canvas::new(WIDTH, HEIGHT),
             in_window: false,
             scaled_canvas: Canvas::new(WIDTH, HEIGHT),
             body: Canvas::new(WIDTH, HEIGHT),
-            font,
-            glyphs: BTreeMap::new(),
+            letters: Letters::default(),
         })
     }
     pub fn frame(&mut self, pet: &Pet, show_bubbles: bool) -> &Canvas {
@@ -370,7 +359,7 @@ impl Renderer {
                     label,
                     FEET_X + 20.0 + drift,
                     FEET_Y - 64.0 - drift * 2.0,
-                    15.0,
+                    SNORE_SIZE,
                     0xFFDDD7CA,
                 );
             }
@@ -398,8 +387,7 @@ impl Renderer {
                 let tall = false;
                 draw_bubble(
                     &mut self.scaled_canvas,
-                    self.font.as_ref(),
-                    &mut self.glyphs,
+                    &mut self.letters,
                     text,
                     tall,
                     scale,
@@ -418,6 +406,7 @@ impl Renderer {
         scale: f64,
     ) -> Option<Area> {
         let scale = valid_scale(scale);
+        self.letters.prepare(&[SNORE_SIZE, speech_size(scale)]);
         // At its own size a picture has the speech in it, see `frame_scaled`.
         let enlarged = scale != 1.0;
         self.frame(pet, show_bubbles && !enlarged);
@@ -442,22 +431,14 @@ impl Renderer {
         }
         let changed = self.canvas.scale_into(&mut picture.canvas, scale, changed);
         if let Some(text) = speech {
-            draw_bubble(
-                &mut picture.canvas,
-                self.font.as_ref(),
-                &mut self.glyphs,
-                text,
-                false,
-                scale,
-            );
+            draw_bubble(&mut picture.canvas, &mut self.letters, text, false, scale);
         }
         Some(changed)
     }
     fn text(&mut self, text: &str, x: f64, y: f64, size: f32, color: u32) {
         draw_text(
             &mut self.canvas,
-            self.font.as_ref(),
-            &mut self.glyphs,
+            &mut self.letters,
             text,
             (x, y),
             size,
@@ -465,14 +446,7 @@ impl Renderer {
         );
     }
     fn bubble(&mut self, text: &str, tall: bool) {
-        draw_bubble(
-            &mut self.canvas,
-            self.font.as_ref(),
-            &mut self.glyphs,
-            text,
-            tall,
-            1.0,
-        );
+        draw_bubble(&mut self.canvas, &mut self.letters, text, tall, 1.0);
     }
 }
 
@@ -484,32 +458,29 @@ fn valid_scale(scale: f64) -> f64 {
     }
 }
 
-fn font_text_width(font: Option<&Font>, text: &str, size: f32) -> f64 {
-    font.map(|font| {
-        text.chars()
-            .map(|ch| font.metrics(ch, size).advance_width as f64)
-            .sum()
-    })
-    .unwrap_or(0.0)
+const SNORE_SIZE: f32 = 15.0;
+
+/// At small UI scales preserve a readable minimum physical font size.
+fn speech_size(scale: f64) -> f32 {
+    (16.0 * scale as f32).clamp(13.0, 40.0)
 }
 
 fn draw_text(
     canvas: &mut Canvas,
-    font: Option<&Font>,
-    glyphs: &mut BTreeMap<(char, u16), (fontdue::Metrics, Vec<u8>)>,
+    letters: &mut Letters,
     text: &str,
     origin: (f64, f64),
     size: f32,
     color: u32,
 ) {
-    let Some(font) = font else {
+    let Some(letters) = letters.of(text, size) else {
         return;
     };
     let (mut x, y) = origin;
     for ch in text.chars() {
-        let (metrics, coverage) = glyphs
-            .entry((ch, (size * 10.0).round() as u16))
-            .or_insert_with(|| font.rasterize(ch, size));
+        let Some((metrics, coverage)) = letters.get(&ch) else {
+            continue;
+        };
         for yy in 0..metrics.height {
             for xx in 0..metrics.width {
                 // fontdue supplies grayscale coverage. Keep every coverage
@@ -526,27 +497,19 @@ fn draw_text(
     }
 }
 
-fn draw_bubble(
-    canvas: &mut Canvas,
-    font: Option<&Font>,
-    glyphs: &mut BTreeMap<(char, u16), (fontdue::Metrics, Vec<u8>)>,
-    text: &str,
-    tall: bool,
-    scale: f64,
-) {
-    if font.is_none() {
-        return;
-    }
+fn draw_bubble(canvas: &mut Canvas, letters: &mut Letters, text: &str, tall: bool, scale: f64) {
     let scale = scale.clamp(0.5, 3.0);
-    // At small UI scales preserve a readable minimum physical font size.
-    let font_size = (16.0 * scale as f32).clamp(13.0, 40.0);
+    let font_size = speech_size(scale);
     let margin_x = (12.0 * scale).max(6.0);
     let max_text_width = (canvas.width as f64 - margin_x * 2.0).max(0.0);
     let mut text = text.chars().take(40).collect::<String>();
-    while font_text_width(font, &text, font_size) > max_text_width && !text.is_empty() {
+    let Some(known) = letters.of(&text, font_size) else {
+        return;
+    };
+    while letters::width(known, &text) > max_text_width && !text.is_empty() {
         text.pop();
     }
-    let w = (font_text_width(font, &text, font_size) + margin_x * 2.0).min(canvas.width as f64);
+    let w = (letters::width(known, &text) + margin_x * 2.0).min(canvas.width as f64);
     let x = (canvas.width as f64 - w) / 2.0;
     let y = if tall { 28.0 } else { 95.0 } * scale;
     let height = font_size as f64 + 18.0 * scale;
@@ -564,8 +527,7 @@ fn draw_bubble(
     );
     draw_text(
         canvas,
-        font,
-        glyphs,
+        letters,
         &text,
         (x + margin_x, baseline),
         font_size,
@@ -2214,7 +2176,7 @@ mod tests {
     #[test]
     fn bubble_is_drawn_at_output_scale_with_coverage() {
         let mut renderer = Renderer::new().unwrap();
-        if renderer.font.is_none() {
+        if renderer.letters.of("a", 16.0).is_none() {
             return;
         }
         let mut pet = Pet::new(1, Skin::Claude, crate::Vec2::default());

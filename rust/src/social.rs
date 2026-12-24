@@ -14,6 +14,10 @@ const MAX_DISTANCE: f64 = 600.0;
 const GRAVITY: f64 = crate::engine::GRAVITY;
 const PAIR_CAP: usize = CAP * (CAP - 1) / 2;
 pub(crate) const REPLY_DELAY: f64 = 0.55;
+/// The palms meet: `rig::social::five`.
+const PALMS_MEET: f64 = 8.0 / 12.0;
+/// The cloud is gone, the heart has arrived, the clown has fallen.
+const COMFORTED: f64 = 2.2;
 const GREETING_DISTANCE: f64 = 300.0;
 const NEARBY_APPROACH_DISTANCE: f64 = 440.0;
 
@@ -86,6 +90,8 @@ struct Pair {
     duration: f64,
     phase: f64,
     chaser: u64,
+    /// The one of two that is comforted.
+    low: u64,
     support: Rect,
     upper: u64,
     tower_anchor_dx: f64,
@@ -231,6 +237,7 @@ impl Default for Pair {
             duration: 0.0,
             phase: 0.0,
             chaser: 0,
+            low: 0,
             support: Rect::default(),
             upper: 0,
             tower_anchor_dx: 0.0,
@@ -713,14 +720,17 @@ impl SocialCoordinator {
                         pair.phase = 0.7;
                         for id in [pair.a, pair.b] {
                             if let Some(i) = find(refs, n, id) {
-                                refs[i].as_deref_mut().unwrap().speak(
-                                    if id == pair.chaser {
-                                        crate::dialogue::SpeechEvent::TagChaser
-                                    } else {
-                                        crate::dialogue::SpeechEvent::TagRunner
-                                    },
-                                    2.0,
-                                );
+                                let pet = refs[i].as_deref_mut().unwrap();
+                                pet.hush();
+                                if id != pair.chaser {
+                                    // Seen at once, see `render::speech_visible`.
+                                    let partner =
+                                        pet.social.is_some_and(|s| s.role == SocialRole::Partner);
+                                    pet.speak(
+                                        crate::dialogue::SpeechEvent::TagCaught,
+                                        if partner { 1.0 } else { 2.2 },
+                                    );
+                                }
                             }
                         }
                     }
@@ -778,7 +788,12 @@ impl SocialCoordinator {
                 self.finish_pair(pair, refs, n, world, false);
                 continue;
             }
-            let reply_now = pair.elapsed < REPLY_DELAY && pair.elapsed + dt >= REPLY_DELAY;
+            let reply_at = match pair.kind {
+                SocialKind::HighFive => PALMS_MEET,
+                SocialKind::Comfort => COMFORTED,
+                _ => REPLY_DELAY,
+            };
+            let reply_now = pair.elapsed < reply_at && pair.elapsed + dt >= reply_at;
             pair.elapsed += dt;
             for (idx, id) in [(ai.unwrap(), pair.a), (bi.unwrap(), pair.b)] {
                 if let Some(pet) = refs[idx].as_deref_mut() {
@@ -787,9 +802,17 @@ impl SocialCoordinator {
                             s.elapsed = pair.elapsed;
                         }
                     }
-                    if reply_now && id == pair.b && has_delayed_reply(pair.kind) {
-                        pet.say_social(pair.kind, SocialRole::Partner);
-                    }
+                }
+            }
+            if reply_now && has_delayed_reply(pair.kind) {
+                let (mut answers, mut first) = (bi.unwrap(), ai.unwrap());
+                if pair.kind == SocialKind::Comfort && pair.low == pair.a {
+                    (answers, first) = (first, answers);
+                }
+                let pet = refs[answers].as_deref_mut().unwrap();
+                pet.say_social(pair.kind, SocialRole::Partner);
+                if pet.bubble.is_some() && in_turn(pair.kind) {
+                    refs[first].as_deref_mut().unwrap().hush();
                 }
             }
             if pair.elapsed >= pair.duration {
@@ -1072,12 +1095,8 @@ impl SocialCoordinator {
             p.state_time = 0.0;
             p.state_duration = 8.0;
             p.vel = Vec2::default();
-            if pos == 0 {
-                p.bubble = None;
-                p.bubble_time = 0.0;
-            } else {
-                p.speak(crate::dialogue::SpeechEvent::TowerTop, 2.0);
-            }
+            // The one at the top speaks when it is there.
+            p.hush();
         }
         if let Some(i) = find(refs, n, chosen[1]) {
             let target_y = tower_target_y(refs, n, &group, 1);
@@ -1239,6 +1258,10 @@ impl SocialCoordinator {
                 {
                     g.phase = TowerPhase::Holding;
                     g.elapsed = 0.0;
+                    if let Some(i) = find(refs, n, g.ids[g.len - 1]) {
+                        let top = refs[i].as_deref_mut().unwrap();
+                        top.speak(crate::dialogue::SpeechEvent::TowerTop, 2.0);
+                    }
                 }
             }
             TowerPhase::Holding => {
@@ -2073,9 +2096,18 @@ impl SocialCoordinator {
             p.facing = if p.pos.x < other_x { 1.0 } else { -1.0 };
             p.rig_play(kind, way, idx == low);
             p.set_social_state(kind, role, duration, world);
+            if in_turn(kind) {
+                // What they said on the way to each other.
+                p.hush();
+            }
             if kind == SocialKind::Tower && role == SocialRole::Initiator {
                 p.bubble = None;
                 p.bubble_time = 0.0;
+            } else if kind == SocialKind::Comfort {
+                // Whoever comforts begins, whichever of the two has come over.
+                if idx != low {
+                    p.say_social(kind, SocialRole::Initiator);
+                }
             } else if role == SocialRole::Initiator || !has_delayed_reply(kind) {
                 p.say_social(kind, role);
             }
@@ -2096,6 +2128,7 @@ impl SocialCoordinator {
             } else {
                 a_id
             },
+            low: if low == i { a_id } else { b_id },
             support: support_rect(refs[i].as_deref().unwrap(), world),
             upper: if kind == SocialKind::Tower {
                 b_id
@@ -2410,6 +2443,12 @@ fn cooldown(c: &mut [Cooldown; CAP], id: u64, seconds: f64) {
 fn cooling(c: &[Cooldown; CAP], id: u64) -> bool {
     c.iter().any(|x| x.id == id && x.remaining > 0.0)
 }
+/// The two speak one after the other and are never cut off by
+/// `render::speech_visible`.
+pub(crate) fn in_turn(kind: SocialKind) -> bool {
+    matches!(kind, SocialKind::HighFive | SocialKind::Comfort)
+}
+
 fn has_delayed_reply(kind: SocialKind) -> bool {
     matches!(
         kind,
@@ -2878,10 +2917,10 @@ impl Pet {
                 }
             }
             SocialKind::Comfort => {
-                if self.satisfaction < 35.0 {
-                    E::ComfortReply
-                } else {
+                if initiator {
                     E::Comfort
+                } else {
+                    E::ComfortReply
                 }
             }
             SocialKind::Tag => {

@@ -1,4 +1,63 @@
-//! Short scene-specific Russian dialogue. Indices match the stable activity catalog.
+//! Short scene-specific dialogue in both languages. Indices match the stable
+//! activity catalog.
+use crate::activities::ActivityId;
+
+/// When each line of a scene is said, from and to, in seconds of the scene: a
+/// line belongs to what the picture shows. Merged scenes have none, they are
+/// never played. A new scene needs its moments here, a test asks for them.
+#[rustfmt::skip]
+const MOMENTS: &[(u8, [(f64, f64); 4])] = &[
+    (0, [(3.35, 5.0), (4.1, 5.2), (5.3, 6.7), (5.8, 7.3)]),
+    (1, [(0.5, 2.2), (1.2, 2.5), (0.5, 2.2), (2.25, 4.0)]),
+    (2, [(0.7, 2.0), (1.05, 2.6), (4.4, 5.5), (5.0, 6.5)]),
+    (6, [(0.6, 2.4), (2.3, 3.6), (3.3, 5.2), (5.95, 7.3)]),
+    (7, [(0.5, 1.6), (3.0, 4.6), (4.0, 5.4), (4.4, 6.0)]),
+    (8, [(2.4, 4.4), (3.7, 5.6), (4.4, 6.1), (5.0, 6.4)]),
+    (12, [(1.7, 3.4), (5.3, 6.8), (4.2, 5.6), (5.1, 6.6)]),
+    (13, [(1.0, 3.0), (3.4, 5.0), (4.3, 5.8), (5.8, 7.2)]),
+    (18, [(2.6, 4.6), (4.9, 6.4), (4.5, 6.2), (5.5, 7.0)]),
+    (19, [(1.9, 3.9), (0.9, 2.7), (4.3, 5.7), (5.6, 7.0)]),
+    (20, [(5.0, 6.6), (1.6, 3.5), (3.8, 5.4), (5.5, 7.0)]),
+    (21, [(2.0, 3.6), (4.7, 6.0), (5.2, 6.5), (5.3, 6.5)]),
+    (22, [(0.8, 2.8), (2.2, 4.0), (4.4, 6.0), (5.75, 7.2)]),
+    (25, [(1.1, 2.9), (2.75, 4.2), (3.7, 5.0), (5.0, 6.3)]),
+    (26, [(0.7, 2.6), (3.0, 4.8), (4.2, 6.0), (5.4, 6.9)]),
+    (27, [(2.0, 3.8), (2.8, 4.4), (4.25, 5.6), (5.2, 6.6)]),
+    (28, [(2.5, 4.3), (4.4, 6.0), (4.8, 6.3), (6.1, 7.5)]),
+    (30, [(1.3, 3.0), (3.5, 5.2), (4.6, 6.4), (5.4, 6.8)]),
+    (33, [(2.2, 4.2), (4.0, 5.9), (5.7, 7.2), (5.8, 7.3)]),
+    (34, [(3.9, 5.4), (4.4, 5.6), (5.2, 6.9), (5.4, 6.9)]),
+    (37, [(1.2, 3.0), (5.1, 6.6), (5.7, 7.2), (6.1, 7.5)]),
+    (38, [(4.3, 5.8), (2.6, 4.0), (3.2, 4.4), (4.5, 6.0)]),
+    (39, [(2.4, 4.3), (1.6, 3.6), (4.0, 5.6), (6.35, 7.6)]),
+    (42, [(2.2, 4.0), (5.5, 7.0), (4.7, 6.0), (3.2, 5.0)]),
+    (43, [(3.2, 5.0), (3.75, 5.2), (4.4, 5.8), (5.0, 6.4)]),
+    (44, [(3.5, 4.9), (2.6, 4.2), (4.6, 6.4), (4.9, 6.6)]),
+    (50, [(1.3, 3.0), (5.0, 6.4), (5.2, 6.7), (5.4, 6.9)]),
+    (54, [(2.8, 4.6), (4.4, 5.8), (4.75, 6.2), (2.5, 4.3)]),
+    (56, [(3.25, 4.5), (3.6, 4.9), (4.3, 5.6), (5.5, 7.0)]),
+    (58, [(1.4, 3.0), (2.4, 4.0), (2.95, 4.4), (4.6, 6.2)]),
+    (59, [(2.4, 4.0), (3.0, 4.6), (5.6, 7.0), (4.9, 6.3)]),
+    (60, [(1.9, 3.8), (4.0, 5.6), (4.4, 6.0), (5.0, 6.6)]),
+    (61, [(0.9, 2.8), (5.3, 6.6), (6.0, 7.3), (3.1, 4.9)]),
+    (62, [(3.3, 4.6), (2.4, 4.0), (1.4, 3.2), (4.9, 6.4)]),
+    (64, [(3.9, 5.2), (2.0, 3.8), (4.4, 5.6), (5.3, 6.7)]),
+    (68, [(0.9, 2.8), (2.6, 4.2), (3.6, 5.4), (5.1, 6.7)]),
+    (72, [(2.0, 3.9), (3.5, 5.2), (4.4, 5.7), (5.0, 6.3)]),
+    (73, [(2.0, 3.8), (1.7, 3.0), (3.7, 5.3), (5.0, 6.5)]),
+    (74, [(2.5, 4.3), (4.2, 5.4), (5.4, 6.7), (5.6, 7.0)]),
+    (75, [(1.2, 2.9), (4.2, 5.5), (5.7, 7.0), (6.0, 7.4)]),
+    (76, [(4.7, 6.2), (1.2, 2.4), (5.4, 6.7), (4.55, 5.55)]),
+];
+
+/// From when to when the line is said, in seconds of the scene.
+pub fn moment(scene: ActivityId, line: usize) -> Option<(f64, f64)> {
+    let (_, lines) = MOMENTS
+        .iter()
+        .find(|(id, _)| usize::from(*id) == scene.index())?;
+    lines.get(line).copied()
+}
+
 pub const ACTIVITY_LINES: [&[&str]; 78] = [
     // angry-at-laptop
     &[
@@ -51,7 +110,7 @@ pub const ACTIVITY_LINES: [&[&str]; 78] = [
     ],
     // artboard-25cla
     &[
-        "На старт... стойте, а глаза?",
+        "На старт... внимание...",
         "Глаза отстали.",
         "Один поймал!",
         "Всё снова на месте.",
@@ -596,7 +655,7 @@ const ENGLISH: [&[&str]; 78] = [
     ],
     // artboard-25cla
     &[
-        "On your marks... wait, my eyes!",
+        "On your marks... get set...",
         "The eyes could not keep up.",
         "Caught one!",
         "Everything back in place.",
@@ -1179,6 +1238,9 @@ pub const ACTIVITY_SLUGS: [&str; 78] = [
 ];
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::activities::visible;
+
     #[test]
     fn banks_match_the_stable_catalog() {
         for (i, spec) in crate::activities::CATALOG.iter().enumerate() {
@@ -1187,6 +1249,23 @@ mod tests {
             assert_eq!(bank.len(), 4);
             let unique: std::collections::HashSet<_> = bank.iter().collect();
             assert_eq!(unique.len(), 4);
+        }
+    }
+
+    #[test]
+    fn every_line_has_its_moment_in_the_scene() {
+        assert_eq!(MOMENTS.len(), visible().count());
+        for spec in visible() {
+            let n = spec.id.index();
+            assert_eq!(ACTIVITY_LINES[n].len(), ENGLISH[n].len(), "{}", spec.slug);
+            for line in 0..ACTIVITY_LINES[n].len() {
+                let (from, to) = moment(spec.id, line).unwrap();
+                // Time to read it, and it does not begin after the end.
+                assert!((1.0..=4.0).contains(&(to - from)), "{} {line}", spec.slug);
+                assert!(from >= 0.4, "{} {line}", spec.slug);
+                assert!(from <= spec.duration - 0.6, "{} {line}", spec.slug);
+                assert!(to <= spec.duration + 0.65, "{} {line}", spec.slug);
+            }
         }
     }
 }
