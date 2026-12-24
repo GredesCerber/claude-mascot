@@ -30,11 +30,7 @@ fn update_choice(
     repository: &str,
     release: &claude_mascot::update::ReleaseInfo,
 ) -> Result<UpdateChoice, String> {
-    let kind = if msi_mode {
-        claude_mascot::update::AssetKind::Msi
-    } else {
-        claude_mascot::update::AssetKind::Executable
-    };
+    let kind = claude_mascot::update::AssetKind::of_this_program(msi_mode);
     if release.kind != kind {
         return Err("Update package does not match installation mode".into());
     }
@@ -124,6 +120,10 @@ fn options() -> Result<Options, String> {
         match a.as_str() {
             "--help" | "-h" => {
                 println!("Claude Mascot Rust\n  --skin claude\n  --pets 1..8           Start with several Claudes\n  --activity SLUG       Start a catalog scene after landing\n  --fps 30..240         Set and persist target frame rate\n  --spacing MIN:MAX    Set and persist free edge distance (e.g. 24:96)\n  --config FILE\n  --preview DIRECTORY   Export Claude animation states as PNGs\n  --headless            Run deterministic simulation checks without a window\n  --smoke-test SECONDS  Open native pet, then exit automatically\n  --desktop-probe       Report desktop icons, displays and placement checks (JSON)\n  --trace FILE          Write smoke-test metrics as JSON");
+                std::process::exit(0)
+            }
+            "--version" => {
+                println!("claude-mascot {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0)
             }
             "--preview" => {
@@ -266,6 +266,24 @@ fn run() -> Result<(), String> {
             return claude_mascot::update_apply::apply(std::path::Path::new(&args[1]));
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        let args = std::env::args().skip(1).collect::<Vec<_>>();
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        use claude_mascot::install;
+        match args[..] {
+            ["--install"] => return install::install(false),
+            ["--install", "--autostart"] => return install::install(true),
+            ["--uninstall"] => return install::uninstall(false),
+            ["--uninstall", "--ask"] => {
+                let settings = Settings::load(&config_path()).unwrap_or_default();
+                claude_mascot::language::set(settings.language);
+                return install::ask_and_uninstall();
+            }
+            ["--uninstall", "--remove-settings"] => return install::uninstall(true),
+            _ => {}
+        }
+    }
     let o = options()?;
     #[cfg(windows)]
     if o.desktop_probe {
@@ -281,6 +299,10 @@ fn run() -> Result<(), String> {
     #[cfg(windows)]
     if o.check_updates {
         return check_updates(&o, msi_mode);
+    }
+    #[cfg(target_os = "linux")]
+    if o.check_updates {
+        return check_updates(&o, false);
     }
     #[cfg(windows)]
     {
@@ -318,18 +340,14 @@ mod msi_marker_tests {
         std::fs::remove_dir(directory).unwrap();
     }
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn check_updates(o: &Options, msi_mode: bool) -> Result<(), String> {
     use claude_mascot::update::{UpdateEvent, UpdateService};
     let s = Settings::load(&o.config)?;
     let service = UpdateService::new_for_kind(
         s.update_repo.clone(),
         false,
-        if msi_mode {
-            claude_mascot::update::AssetKind::Msi
-        } else {
-            claude_mascot::update::AssetKind::Executable
-        },
+        claude_mascot::update::AssetKind::of_this_program(msi_mode),
     );
     service.request_check();
     let start = std::time::Instant::now();
@@ -1027,14 +1045,14 @@ mod native {
         world.ui_surfaces = ui_perches.snapshot(&world);
         let area = world.area_at(world.cursor);
         let media = claude_mascot::media::MediaMonitor::new();
+        // A copy that an administrator has installed is none of ours to replace.
+        let may_update = claude_mascot::update_apply::possible().is_ok();
+        // An MSI and the one file on Linux need no hands; an EXE asks first.
+        let unattended = msi_mode || cfg!(target_os = "linux");
         let updates = UpdateService::new_deferred(
             settings.update_repo.clone(),
-            cfg!(windows) && settings.auto_updates && o.seconds.is_none(),
-            if msi_mode {
-                claude_mascot::update::AssetKind::Msi
-            } else {
-                claude_mascot::update::AssetKind::Executable
-            },
+            may_update && settings.auto_updates && o.seconds.is_none(),
+            claude_mascot::update::AssetKind::of_this_program(msi_mode),
             o.skip_update_check,
         );
         let mut update_in_progress = false;
@@ -1211,7 +1229,7 @@ mod native {
                         release: Some(release),
                         manual: false,
                     } if presence == Presence::Resting
-                        && !(settings.installs_updates_silently(msi_mode)
+                        && !(settings.installs_updates_silently(unattended)
                             && failed_update.as_ref() != Some(&release.version)) =>
                     {
                         update_status = UpdateStatus::Available(release.version.clone());
@@ -1232,7 +1250,7 @@ mod native {
                         {
                             match update_choice(msi_mode, &settings.update_repo, &release) {
                                 Ok(UpdateChoice::DownloadMsi | UpdateChoice::DownloadExe) => {
-                                    let automatic = settings.installs_updates_silently(msi_mode)
+                                    let automatic = settings.installs_updates_silently(unattended)
                                         && failed_update.as_ref() != Some(&release.version);
                                     let source = settings
                                         .foreign_update_channel()
@@ -1827,7 +1845,7 @@ mod native {
                     cmd::TOGGLE_AUTO_UPDATES => {
                         settings.auto_updates = !settings.auto_updates;
                         updates.set_enabled(
-                            cfg!(windows) && settings.auto_updates && o.seconds.is_none(),
+                            may_update && settings.auto_updates && o.seconds.is_none(),
                         );
                         save = true;
                     }

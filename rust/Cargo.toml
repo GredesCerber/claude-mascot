@@ -16,6 +16,7 @@ semver = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 x11rb = { version = "0.13", features = ["randr", "screensaver", "shape"] }
 
 [target.'cfg(windows)'.dependencies]

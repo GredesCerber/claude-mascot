@@ -22,6 +22,9 @@ pub struct InstanceGuard {
 }
 
 const SHOW: &[u8; 4] = b"show";
+const QUIT: &[u8; 4] = b"quit";
+/// The copy that the user has started, not one of a test.
+const USUAL: &str = "Local\\ClaudeMascotRust-v1";
 
 /// A folder that only this user can write to.
 fn folder() -> Result<PathBuf, String> {
@@ -92,6 +95,23 @@ pub fn acquire_or_show(
     }
 }
 
+/// Before the program is removed: let the pets go home, and wait for it.
+pub(super) fn quit_running() {
+    let Ok([lock_file, socket]) = folder().map(|folder| files(&folder, USUAL)) else {
+        return;
+    };
+    if UnixStream::connect(&socket)
+        .and_then(|mut s| s.write_all(QUIT))
+        .is_err()
+    {
+        return;
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) && !matches!(lock(&lock_file), Ok(Some(_))) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 pub struct TrayHost {
     door: Option<UnixListener>,
 }
@@ -112,8 +132,12 @@ impl TrayHost {
         while let Some(Ok((mut guest, _))) = self.door.as_ref().map(UnixListener::accept) {
             let mut word = [0; SHOW.len()];
             let _ = guest.set_read_timeout(Some(Duration::from_millis(20)));
-            if guest.read_exact(&mut word).is_ok() && &word == SHOW {
-                events.push(TrayEvent::ShowPets);
+            if guest.read_exact(&mut word).is_ok() {
+                match &word {
+                    SHOW => events.push(TrayEvent::ShowPets),
+                    QUIT => events.push(TrayEvent::Quit),
+                    _ => {}
+                }
             }
             if events.len() >= 8 {
                 break;

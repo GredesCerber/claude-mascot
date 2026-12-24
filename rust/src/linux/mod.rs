@@ -2,6 +2,7 @@
 //! functions of the Windows modules they stand in for: see `lib.rs`. The loop
 //! in `main.rs` is the same for both.
 pub mod desktop;
+pub mod install;
 pub mod media;
 pub mod platform;
 mod popup;

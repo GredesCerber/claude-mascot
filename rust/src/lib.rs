@@ -22,7 +22,7 @@ mod letters;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    desktop, media, platform, preferences, tray, ui_perches, update_apply, update_cleanup,
+    desktop, install, media, platform, preferences, tray, ui_perches, update_apply, update_cleanup,
 };
 #[cfg(windows)]
 pub mod media;
