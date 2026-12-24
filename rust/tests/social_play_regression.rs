@@ -189,11 +189,15 @@ fn tower_uses_a_real_jump_perch_hold_and_gravity_release() {
         Some(SocialMotion::Leap { owner_id: 1, .. })
     ));
     assert!(pets[0].bubble.is_none());
-    assert!(pets[1].bubble.as_deref().is_some_and(|line| {
-        claude_mascot::dialogue::SpeechEvent::TowerTop
-            .lines()
-            .contains(&line)
-    }));
+    let on_top = |pet: &Pet| {
+        pet.bubble.as_deref().is_some_and(|line| {
+            claude_mascot::dialogue::SpeechEvent::TowerTop
+                .lines()
+                .contains(&line)
+        })
+    };
+    assert!(!on_top(&pets[1]), "it is not up there yet");
+    let mut spoke = false;
 
     let mut saw_perch = false;
     let mut saw_dismount_apex = false;
@@ -217,6 +221,10 @@ fn tower_uses_a_real_jump_perch_hold_and_gravity_release() {
             saw_perch = true;
             assert!((pets[0].pos.y - pets[1].pos.y - 82.5).abs() < 2.0);
         }
+        if on_top(&pets[1]) {
+            assert!(saw_perch, "it says so before it is there");
+            spoke = true;
+        }
         if c.stats.completed > 0 && pets[1].pos.y < pets[0].pos.y - 65.0 {
             saw_dismount_apex = true;
         }
@@ -229,6 +237,7 @@ fn tower_uses_a_real_jump_perch_hold_and_gravity_release() {
             .all(|p| p.pos.x.is_finite() && p.pos.y.is_finite()));
     }
     assert!(saw_perch, "upper pet must physically land on the lower pet");
+    assert!(spoke, "nothing said at the top");
     assert!(
         saw_clear_dismount,
         "upper pet must hop sideways before descending past the lower pet"

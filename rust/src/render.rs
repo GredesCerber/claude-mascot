@@ -26,6 +26,7 @@ const UNIT: f64 = 5.0;
 fn speech_visible(pet: &Pet) -> bool {
     pet.social.is_none_or(|activity| {
         activity.kind == SocialKind::Tower
+            || crate::social::in_turn(activity.kind)
             || activity.partner_offset.x.abs() > 200.0 * pet.display_scale
             || match activity.role {
                 SocialRole::Initiator => pet.bubble_time > 1.0,

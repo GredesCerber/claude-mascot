@@ -26,6 +26,14 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## After 0.20.1, not released
+
+- PR #50, memory: the letters of speech are kept, not the whole font. 4 pets: 32 -> 14 MB.
+- Speech at its moment (owner, 2026-12-24: "lines do not match the action"): every line of a
+  scene has its time in `MOMENTS` (`activity_dialogue.rs`), chosen from pictures of all 41
+  scenes; games answer when the clap, the catch or the landing happens. A new scene needs its
+  moments, a test asks for them.
+
 ## Processor load: released as 0.20.1
 
 The owner asked to think about optimization; 0.20.0 took most of a core with his 4 pets,
