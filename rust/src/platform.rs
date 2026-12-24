@@ -119,6 +119,8 @@ pub struct NativeHost {
     relay: Relay,
     /// Windows has refused a second one: the first one does without.
     single: bool,
+    /// How often its windows were moved, and the ones it had before.
+    moves: u64,
 }
 
 /// How two windows of a pet take turns.
@@ -315,11 +317,17 @@ impl NativeHost {
             spare: None,
             relay: Relay::default(),
             single: false,
+            moves: 0,
         })
     }
 
     pub fn hwnd(&self) -> HWND {
         self.state.hwnd
+    }
+
+    /// How often Windows had to move a window of this pet, for the trace.
+    pub fn moves(&self) -> u64 {
+        self.moves + self.spare.as_ref().map_or(0, |spare| spare.moves)
     }
 
     /// The second window, while there is one, see `Relay`. For tests.
@@ -541,7 +549,7 @@ impl NativeHost {
                 self.spare()?.go(to, Some(first))?;
             } else {
                 if self.spare.is_some() && since.is_none_or(|since| since >= SPARE) {
-                    self.spare = None;
+                    self.drop_spare();
                 }
                 return Ok(());
             }
@@ -598,9 +606,13 @@ impl NativeHost {
         })
     }
 
+    fn drop_spare(&mut self) {
+        self.moves += self.spare.take().map_or(0, |spare| spare.moves);
+    }
+
     /// The first window is the only one again; its next picture is whole.
     fn stop_relay(&mut self) {
-        self.spare = None;
+        self.drop_spare();
         self.relay = Relay::default();
         self.dib_size = (0, 0);
     }
@@ -652,10 +664,10 @@ impl NativeHost {
             )
         };
         if moved == 0 {
-            Err(last_error("SetWindowPos"))
-        } else {
-            Ok(())
+            return Err(last_error("SetWindowPos"));
         }
+        self.moves += 1;
+        Ok(())
     }
 
     /// Paint into this window, which goes along if it has to.
@@ -719,6 +731,7 @@ impl NativeHost {
             None
         };
         let moves = target != window;
+        self.moves += u64::from(moves);
         if dirty.is_none() && !moves && !fresh {
             return Ok(false);
         }

@@ -1169,6 +1169,9 @@ mod native {
         let mut physics_steps = 0u64;
         let mut snapshots = 0u64;
         let mut cursor_samples = 0u64;
+        // For the trace: seconds spent on the snapshot of the desktop, the
+        // simulation, the pictures and handing them to Windows.
+        let mut spent = [0.0f64; 4];
         let mut running = true;
         while running && NativeHost::pump() {
             let now = Instant::now();
@@ -1205,11 +1208,13 @@ mod native {
                 Presence::Resting => Duration::from_secs(1),
             };
             if returned || now.duration_since(world_at) >= interval {
+                let begun = Instant::now();
                 world = platform::snapshot();
                 desktop.apply(&mut world);
                 world.ui_surfaces = ui_perches.snapshot(&world);
                 media.apply(&mut world);
                 world_at = now;
+                spent[0] += begun.elapsed().as_secs_f64();
                 snapshots += 1;
             }
             // Windows are enumerated at 30 Hz, but the pointer is read on every
@@ -2050,6 +2055,7 @@ mod native {
             if !here {
                 accumulator = 0.0;
             } else {
+                let begun = Instant::now();
                 while accumulator >= 1.0 / claude_mascot::timing::SIMULATION_HZ as f64 {
                     physics_steps += 1;
                     for e in &mut entries {
@@ -2073,6 +2079,7 @@ mod native {
                     );
                     accumulator -= 1.0 / claude_mascot::timing::SIMULATION_HZ as f64;
                 }
+                spent[1] += begun.elapsed().as_secs_f64();
             }
             // Input dispatch can consume time, especially with a high-rate mouse.
             // Test the deadline after handling input rather than using a stale time.
@@ -2095,6 +2102,7 @@ mod native {
                 if !here {
                     e.pet.note_desktop_hidden();
                 } else if render_due {
+                    let begun = Instant::now();
                     let changed = renderer.repaint(
                         &mut e.picture,
                         &e.pet,
@@ -2103,9 +2111,12 @@ mod native {
                     );
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;
+                    let painted = Instant::now();
                     if e.host.present_changed(e.picture.pixels(), changed, x, y)? {
                         window_updates += 1;
                     }
+                    spent[2] += painted.duration_since(begun).as_secs_f64();
+                    spent[3] += painted.elapsed().as_secs_f64();
                     e.pet.note_desktop_presented(false);
                     presented_frames += 1;
                     if e.pet.state == claude_mascot::engine::State::Activity {
@@ -2141,6 +2152,11 @@ mod native {
                 "native_frames": frames,
                 "presented_frames": presented_frames,
                 "window_updates": window_updates,
+                "window_moves": entries.iter().map(|e| e.host.moves()).sum::<u64>(),
+                "seconds_snapshot": spent[0],
+                "seconds_simulation": spent[1],
+                "seconds_painting": spent[2],
+                "seconds_presenting": spent[3],
                 "activity_presented_frames": activity_presented_frames,
                 "social_presented_frames": social_presented_frames,
                 "drag_presented_frames": drag_presented_frames,
