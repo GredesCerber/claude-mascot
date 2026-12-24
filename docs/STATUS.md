@@ -26,13 +26,24 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## After 0.20.1, not released
+## Play with the user's hand (2026-12-24)
+
+The owner asked what should happen when one Claude is put on another, and for all of the
+ideas: towers by hand, a catch, ninepins, leaning towers, visits to a scene, sleepers that
+move together. See `rust/docs/social-play.md`, "The user's hand". Not tried on a real desktop.
+Left out: a helper for each scene of its own (blowing out a fire and the like).
+
+## Flashes, speech, memory: released as 0.20.2
+
+The owner approved each merge and the release (2026-12-24).
 
 - **Fault of 0.20.1** (owner, 2026-12-24): a thrown or walking pet was seen elsewhere for one
   frame, whenever its window went back to the middle around it. Now the window goes only as
-  far as the pet (`follow` in `platform.rs`). Needs a release soon.
+  far as the pet (`follow` in `platform.rs`, PR #52). Walking pets cost more again: 4 pets
+  awake 15 -> 20-28 % of a core, 0.20.0 took over 70 %. Idea to get it back: two windows
+  that take turns. Not looked at with a real pet that is thrown.
 - PR #50, memory: the letters of speech are kept, not the whole font. 4 pets: 32 -> 14 MB.
-- Speech at its moment (owner, 2026-12-24: "lines do not match the action"): every line of a
+- PR #51, speech at its moment (owner, 2026-12-24: "lines do not match the action"): every line of a
   scene has its time in `MOMENTS` (`activity_dialogue.rs`), chosen from pictures of all 41
   scenes; games answer when the clap, the catch or the landing happens. A new scene needs its
   moments, a test asks for them.
@@ -152,6 +163,8 @@ has no API for it).
 
 ## Releases
 
+- 0.20.2 (2026-12-24, owner's yes): PRs #50 to #52, no more flashes, speech at its moment, half
+  the memory. MSI gate on `main` before the tag.
 - 0.20.1 (2026-12-24, owner's yes): PR #48, a tenth of the processor load. MSI gate on `main`
   before the tag.
 - 0.20.0 (2026-12-24, owner's yes): PRs #43 to #46, reviewed updates, runners that leap,

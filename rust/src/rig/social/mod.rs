@@ -436,6 +436,20 @@ impl Pet {
     }
 
     /// After every step of a tower.
+    /// It is about to catch a friend: who is how large, since when it stands
+    /// there, and when the other one comes down.
+    pub(crate) fn rig_expect(&mut self, sizes: [f64; 2], now: f64, due: f64) {
+        let mut stack = Stack {
+            len: 2,
+            by_hand: true,
+            ..Stack::EMPTY
+        };
+        stack.scales[..2].copy_from_slice(&sizes.map(|size| size.clamp(0.5, 3.0)));
+        stack.landed[0] = 0.0;
+        stack.due[1] = due.max(now);
+        self.rig_stack(stack);
+    }
+
     pub(crate) fn rig_stack(&mut self, stack: Stack) {
         self.rig.play.stack = Some(stack);
     }

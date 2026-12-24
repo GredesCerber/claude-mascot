@@ -28,6 +28,8 @@ pub(super) const DUET: Duet = Duet {
 /// Rows of the canvas under the feet that a pet may use to stand lower than
 /// the engine puts it.
 const BELOW: f64 = 22.0;
+/// A tower that stands for long celebrates again after so many seconds.
+const AGAIN: f64 = 9.0;
 /// Height of a pet, as the engine stacks them.
 const STOREY: f64 = 55.0;
 /// How far the head moves with the shear of the body.
@@ -45,6 +47,9 @@ pub(crate) struct Stack {
     pub left: [f64; CAP],
     /// When whoever is in the air is going to land.
     pub due: [f64; CAP],
+    /// Built by the user: it stands for long, and until `ends`.
+    pub by_hand: bool,
+    pub ends: Option<f64>,
 }
 
 impl Stack {
@@ -56,6 +61,8 @@ impl Stack {
         landed: [f64::INFINITY; CAP],
         left: [f64::INFINITY; CAP],
         due: [f64::INFINITY; CAP],
+        by_hand: false,
+        ends: None,
     };
 
     /// When the last one stood on top.
@@ -219,7 +226,11 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     // soon as there is nobody on their head.
     if k > 0 {
         let load = if k + 1 == s.len {
-            rise(h, 2.36, 2.48)
+            if s.by_hand {
+                s.ends.map_or(0.0, |at| rise(t - at, -0.14, -0.02))
+            } else {
+                rise(h, 2.36, 2.48)
+            }
         } else {
             rise((t - s.left[k + 1]).max(-1.0), 0.07, 0.2)
         };
@@ -230,12 +241,18 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
             act.up[side] -= (act.up[side] + 6.0) * load;
         }
     }
-    if h > 0.0 {
-        celebrate(&mut act, cue.way, s, k, h, top, &mut mood);
+    // Each time in another way.
+    let (h, way) = if s.by_hand && h > 0.0 {
+        (h % AGAIN, (cue.way + (h / AGAIN) as usize) % 3)
+    } else {
+        (h, cue.way)
+    };
+    if h > 0.0 && s.ends.is_none() {
+        celebrate(&mut act, way, s, k, h, top, &mut mood);
     }
     act.mood = [mood; 2];
     let mut pose = act.pose();
-    if h > 0.0 && cue.way > WOBBLE && k + 1 == s.len {
+    if h > 0.0 && way > WOBBLE && k + 1 == s.len && s.ends.is_none() {
         pose.cheeks = hold(h, 1.6, 2.45, 0.2);
     }
     pose

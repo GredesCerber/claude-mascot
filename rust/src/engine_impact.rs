@@ -121,7 +121,7 @@ impl Pet {
             if self.satisfaction.is_finite() {
                 self.satisfaction = (self.satisfaction - 3.0).max(0.0);
             }
-            self.speak(SpeechEvent::Knocked, 1.4);
+            self.cry_out();
         }
         true
     }
@@ -230,6 +230,15 @@ impl Pet {
         }
     }
 
+    /// Whoever has just made a strike goes on about that.
+    fn cry_out(&mut self) {
+        let proud = self.bubble.as_deref() == Some(self.said)
+            && SpeechEvent::Strike.lines().contains(&self.said);
+        if !proud {
+            self.speak(SpeechEvent::Knocked, 1.4);
+        }
+    }
+
     pub(super) fn reset_tumble(&mut self) {
         self.tilt = 0.0;
         self.spin = 0.0;
@@ -332,7 +341,7 @@ impl Pet {
             self.vel.y = impact * 0.4;
             self.squash = self.squash.max(0.45);
             if self.state == State::Thrown && impact >= 500.0 && self.impact_cooldown <= 0.0 {
-                self.speak(SpeechEvent::Knocked, 1.4);
+                self.cry_out();
                 self.impact_cooldown = IMPACT_COOLDOWN;
             }
         }

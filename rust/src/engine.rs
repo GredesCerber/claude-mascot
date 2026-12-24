@@ -251,6 +251,20 @@ pub struct Pet {
     leapfrog_arc: Option<crate::leapfrog::Arc>,
     /// Told by the tower it belongs to: it has jumped off already.
     pub(crate) left_tower: bool,
+    /// Put down by the user, not thrown, and still in the air.
+    pub(crate) set_down: bool,
+    /// Thrown by the user, and still in the air.
+    pub(crate) tossed: bool,
+    /// Its speed at the last step.
+    pub(crate) flight: Vec2,
+    /// Stands in a tower that the user has built.
+    pub(crate) stacked: bool,
+    /// The user has pulled it out of a tower and is still near that.
+    pub(crate) taken: bool,
+    /// Put down next to a scene: it watches that, for so many seconds.
+    pub(crate) invited: f64,
+    /// The friend that the user holds over its head.
+    pub(crate) awaits: Option<u64>,
     /// Short lived point of interest for the renderer (for example, a newly opened file manager).
     pub attention_target: Option<Vec2>,
     /// Enables gentle reactions to visible desktop activity.
@@ -447,6 +461,13 @@ impl Pet {
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
             left_tower: false,
+            set_down: false,
+            tossed: false,
+            flight: Vec2::default(),
+            stacked: false,
+            taken: false,
+            invited: 0.0,
+            awaits: None,
             attention_target: None,
             auto_reactions: true,
             activity: None,
@@ -606,6 +627,7 @@ impl Pet {
         self.behavior_manual_lock = (self.behavior_manual_lock - dt).max(0.0);
         self.aside_rest = (self.aside_rest - dt).max(0.0);
         self.watch_cooldown = (self.watch_cooldown - dt).max(0.0);
+        self.invited = (self.invited - dt).max(0.0);
         self.yield_time = if self.state == State::Walk && self.social.is_none() {
             (self.yield_time - dt).max(0.0)
         } else {
@@ -1239,6 +1261,9 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.taken |= std::mem::take(&mut self.stacked);
+        self.set_down = false;
+        self.tossed = false;
         self.aside = None;
         self.ordered = None;
         self.pointer_drag_pose = None;
@@ -1268,6 +1293,8 @@ impl Pet {
     pub fn release_from_pointer(&mut self, velocity: Vec2) {
         let placed = self.dragging && valid_vec(velocity);
         self.release(velocity);
+        self.set_down = placed && Self::puts_down(self.vel);
+        self.tossed = placed && !self.set_down;
         self.placement_look = placed && self.state == State::Fall && self.auto_reactions;
     }
 
@@ -1324,6 +1351,13 @@ impl Pet {
     }
 
     pub fn pet(&mut self) {
+        if self.stacked {
+            // It enjoys that where it stands.
+            self.satisfaction = (self.satisfaction + 12.0).min(100.0);
+            self.hearts = 1.5;
+            self.speak(SpeechEvent::Petted, 1.8);
+            return;
+        }
         self.return_nod_started = None;
         self.clear_exploration();
         self.cancel_auto_pursuit();
@@ -1331,6 +1365,11 @@ impl Pet {
         self.attention_time = 0.0;
         self.cancel_leapfrog();
         let perched = matches!(self.social_motion, Some(SocialMotion::Perch { .. }));
+        if matches!(self.social_motion, Some(SocialMotion::Run { .. })) && self.state == State::Run
+        {
+            // It ran for a game, and nobody would tell it to stop.
+            self.set_state(State::Idle, 0.0);
+        }
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -1514,7 +1553,9 @@ impl Pet {
             } else {
                 // Preserve horizontal impact momentum and let ground friction
                 // bring the pet to rest instead of snapping it to a stop.
-                if let Some(i) = self.current_surface_index(world) {
+                if self.ui_surface.is_some() {
+                    // `update_ui_surface` keeps it on its button.
+                } else if let Some(i) = self.current_surface_index(world) {
                     self.follow_surface(i, world);
                 } else {
                     self.pos.y = self.floor_y(world);
@@ -2928,7 +2969,12 @@ impl Pet {
         }
     }
 
-    fn is_airborne(&self) -> bool {
+    /// The user has told it what to do, and it does that.
+    pub(crate) fn has_orders(&self) -> bool {
+        self.ordered == Some(self.state)
+    }
+
+    pub(crate) fn is_airborne(&self) -> bool {
         matches!(self.state, State::Fall | State::Jump | State::Thrown)
     }
 
@@ -2956,6 +3002,52 @@ impl Pet {
     }
 
     /// Jumped off a finished tower that is still coming down.
+    /// Onto somebody's head, or somebody onto its own.
+    pub(crate) fn stand_in_tower(&mut self, on_a_head: bool) {
+        self.placement_look = false;
+        if on_a_head {
+            self.reset_tumble();
+            self.surface = None;
+            self.surface_id = None;
+            self.surface_prev = None;
+            self.ui_surface = None;
+        }
+        // The coordinator ends it.
+        self.set_state(State::Social, 3600.0);
+    }
+
+    /// Out of a tower that the user has built: over the edge, if nobody has
+    /// taken it away.
+    pub(crate) fn leave_tower(&mut self, direction: f64) {
+        if self
+            .social
+            .is_some_and(|s| s.kind == crate::social::SocialKind::Tower)
+        {
+            self.social = None;
+        }
+        if matches!(self.social_motion, Some(SocialMotion::Perch { .. })) {
+            self.social_motion = None;
+        }
+        self.stacked = false;
+        if !self.dragging && self.surface.is_none() && !matches!(self.state, State::Thrown) {
+            self.set_state(State::Fall, 0.0);
+            self.vel = Vec2::new(direction * 260.0, -200.0);
+        }
+    }
+
+    /// The user holds a friend over its head: it waits and looks up.
+    pub(crate) fn await_friend(&mut self, id: u64, at: Vec2) {
+        self.awaits = Some(id);
+        if self.stacked || matches!(self.state, State::Sleep | State::Activity) {
+            return;
+        }
+        self.attention_target = Some(at);
+        self.attention_time = 0.3;
+        if self.state == State::Walk {
+            self.yield_time = 0.3;
+        }
+    }
+
     pub(crate) fn has_left_tower(&self) -> bool {
         self.left_tower
             && self

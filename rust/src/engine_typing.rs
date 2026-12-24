@@ -301,6 +301,10 @@ impl Pet {
     /// Whether the pet, standing about, would turn to a friend's scene now. A
     /// "no" holds for a while.
     pub(crate) fn cares_to_watch(&mut self, world: &World) -> bool {
+        if self.invited > 0.0 && self.state == State::Idle && self.aside.is_none() {
+            self.invited = 0.0;
+            return true;
+        }
         if self.state != State::Idle
             || self.watch_cooldown > 0.0
             || self.aside.is_some()

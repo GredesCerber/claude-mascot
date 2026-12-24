@@ -38,6 +38,38 @@ A tower that breaks topples: the upper pets are pushed to alternating sides, the
 higher the faster, away from a wall that is too close, and the fastest roll. A
 body that comes to rest on a head slides off it, so nobody stays in the air.
 
+## The user's hand
+
+A pet can be put onto a friend, taken out again, thrown to somebody or put down
+next to somebody. `social_hands.rs` and `social_toys.rs` answer that; both work with
+the social setting on only.
+
+**A tower by hand.** A pet that is let go gently at or up to 110 px above a head (at
+100 %) stays there. It is the tower of above with `by_hand`: the members are led to
+their places instead of leaping, so nobody misses. Any friend on a support can be the
+base, a sleeper or one in a scene too. It stops walking and looks up while the user
+holds somebody over its head, and nobody is shoved by a pet that is carried past.
+
+- Taking one out lowers the ones above by a storey. Without its base the tower falls.
+- A click pets a member. A command makes it leave; the rest stays.
+- Put on by more than 14 px beside the middle, a pet stands askew. If the weight on
+  any head gets more than 20 px beside it, the tower rocks for 1.3 s and falls. To take
+  one off in time saves it.
+- After 45 s without a change they get tired and jump down as from any tower.
+- Only the one on top speaks: it would cover the words of the others.
+
+**A catch.** For a thrown pet the coordinator works out where it will come down. An idle
+friend that can be there in time runs and catches it on its head; five seconds later they
+part. A throw too fast sideways (950 px/s) knocks over as before. A throw into the side of
+a tower brings it down.
+
+**A visit.** Next to a friend who has nothing to do the newcomer is greeted. Next to a
+scene it watches at once; every third time it says boo instead, and gets chased for it.
+
+**Sleepers** less than 220 px apart move together, a little whenever they turn over.
+
+Pictures: `cargo run --release --example play_gif -- OUTPUT gif [CLIP ...]`.
+
 ## Leapfrog
 
 Two friends alternate between crouching and jumping across one another, changing
