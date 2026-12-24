@@ -5,7 +5,10 @@
 //! the sizes at hand and the font is let go. It is read again, which takes as
 //! long as several frames, only for another size or an unusual sign.
 use fontdue::{Font, FontSettings, Metrics};
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 /// Letters of one size, with their coverage.
 pub(crate) type Alphabet = BTreeMap<char, (Metrics, Vec<u8>)>;
@@ -14,18 +17,44 @@ pub(crate) type Alphabet = BTreeMap<char, (Metrics, Vec<u8>)>;
 /// the old ones go away.
 const SIZES: usize = 8;
 
+/// While the size is being changed in the settings, each step needs letters.
+const KEEP: Duration = Duration::from_secs(5);
+
+/// A font that cannot be read is not looked for at every frame.
+const RETRY: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+enum Source {
+    #[default]
+    Unread,
+    Read(Box<Font>, Instant),
+    Missing(Instant),
+}
+
 #[derive(Default)]
 pub(crate) struct Letters {
     /// By the bits of the size, which is never negative.
     sizes: BTreeMap<u32, Alphabet>,
+    source: Source,
 }
 impl Letters {
-    /// Reads the font once for all these sizes, so that the first word does
-    /// not hold up a frame.
+    /// Call it before every picture: the letters for all these sizes are there
+    /// before the first word, and a font that is not needed any more goes away.
     pub fn prepare(&mut self, sizes: &[f32]) {
+        self.let_go(Instant::now());
         let known = |size: &f32| self.sizes.contains_key(&size.to_bits());
         if !sizes.iter().all(known) {
             self.draw("", sizes);
+        }
+    }
+    fn let_go(&mut self, now: Instant) {
+        let over = match &self.source {
+            Source::Unread => false,
+            Source::Read(_, used) => now.saturating_duration_since(*used) >= KEEP,
+            Source::Missing(tried) => now.saturating_duration_since(*tried) >= RETRY,
+        };
+        if over {
+            self.source = Source::Unread;
         }
     }
     /// An alphabet with everything that `text` needs, or `None` without a font.
@@ -37,18 +66,26 @@ impl Letters {
         self.sizes.get(&size.to_bits())
     }
     fn draw(&mut self, text: &str, sizes: &[f32]) {
-        let Some(font) = font() else {
+        let now = Instant::now();
+        if matches!(self.source, Source::Unread) {
+            self.source = match font() {
+                Some(font) => Source::Read(Box::new(font), now),
+                None => Source::Missing(now),
+            };
+        }
+        let Source::Read(font, used) = &mut self.source else {
             return;
         };
+        *used = now;
         for &size in sizes {
-            let key = size.to_bits();
-            if self.sizes.len() >= SIZES && !self.sizes.contains_key(&key) {
-                self.sizes.clear();
-            }
-            let known = self.sizes.entry(key).or_default();
+            let known = self.sizes.entry(size.to_bits()).or_default();
             for c in usual().chain(text.chars()) {
                 known.entry(c).or_insert_with(|| font.rasterize(c, size));
             }
+        }
+        if self.sizes.len() > SIZES {
+            self.sizes
+                .retain(|key, _| sizes.iter().any(|size| size.to_bits() == *key));
         }
     }
 }
@@ -122,8 +159,41 @@ mod tests {
     fn old_sizes_do_not_pile_up() {
         let mut letters = Letters::default();
         for step in 0..3 * SIZES {
-            letters.of("z", 13.0 + step as f32);
+            let sizes = [15.0, 16.0 + step as f32];
+            letters.prepare(&sizes);
             assert!(letters.sizes.len() <= SIZES);
+            // Never one of those that are needed now.
+            let known = |size: &f32| letters.sizes.contains_key(&size.to_bits());
+            assert!(sizes.iter().all(known) || font().is_none());
         }
+    }
+
+    #[test]
+    fn the_font_is_kept_for_a_moment_only() {
+        let mut letters = Letters::default();
+        letters.prepare(&[15.0]);
+        let Source::Read(_, used) = letters.source else {
+            return;
+        };
+        letters.let_go(used + KEEP / 2);
+        assert!(matches!(letters.source, Source::Read(..)));
+        letters.let_go(used + KEEP);
+        assert!(matches!(letters.source, Source::Unread));
+        assert!(letters.of("z", 15.0).is_some());
+        assert!(matches!(letters.source, Source::Unread), "read for nothing");
+    }
+
+    #[test]
+    fn a_missing_font_is_not_looked_for_at_every_frame() {
+        let tried = Instant::now();
+        let mut letters = Letters {
+            source: Source::Missing(tried),
+            ..Letters::default()
+        };
+        assert!(letters.of("z", 15.0).is_none());
+        letters.let_go(tried + RETRY / 2);
+        assert!(matches!(letters.source, Source::Missing(_)));
+        letters.let_go(tried + RETRY);
+        assert!(matches!(letters.source, Source::Unread));
     }
 }

@@ -405,6 +405,7 @@ impl Renderer {
         scale: f64,
     ) -> Option<Area> {
         let scale = valid_scale(scale);
+        self.letters.prepare(&[SNORE_SIZE, speech_size(scale)]);
         // At its own size a picture has the speech in it, see `frame_scaled`.
         let enlarged = scale != 1.0;
         self.frame(pet, show_bubbles && !enlarged);
@@ -413,9 +414,6 @@ impl Renderer {
             .as_deref()
             .filter(|_| enlarged && show_bubbles && pet.bubble_time > 0.0 && speech_visible(pet));
         let fresh = picture.scale != scale || picture.small.len() != self.canvas.pixels.len();
-        if fresh {
-            self.letters.prepare(&[SNORE_SIZE, speech_size(scale)]);
-        }
         let mut changed = if fresh || picture.speech.as_deref() != speech {
             Some(Area::of(&self.canvas))
         } else {
