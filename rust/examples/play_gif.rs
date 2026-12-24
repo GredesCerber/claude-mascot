@@ -18,7 +18,7 @@ const FLOOR: f64 = 1000.0;
 const MIDDLE: f64 = 900.0;
 const STEP: f64 = 1.0 / 240.0;
 const GROUND: u32 = 0xFF22_262E;
-const PICTURE: (usize, usize) = (680, 400);
+const PICTURE: (usize, usize) = (760, 400);
 
 /// What the hand does with a pet, one after the other.
 #[derive(Clone, Copy)]

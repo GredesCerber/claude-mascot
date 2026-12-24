@@ -81,6 +81,10 @@ impl SocialCoordinator {
             p.tossed &= !over;
         }
         self.advance_strike(refs, n, world);
+        for p in refs[..n].iter_mut().flatten() {
+            // Contacts slow it down before anybody here hears of the hit.
+            p.flight = p.vel;
+        }
         self.advance_catch(refs, n, world);
         self.advance_prank(refs, n, world);
         self.drift_together(refs, n, world, dt);
@@ -91,8 +95,8 @@ impl SocialCoordinator {
         let hit = (0..n).find(|&i| {
             let p = pet_at(refs, i);
             p.tossed
-                && p.vel.x.hypot(p.vel.y) >= STRIKE
-                && p.vel.x.abs() >= 0.5 * STRIKE
+                && p.flight.x.hypot(p.flight.y) >= STRIKE
+                && p.flight.x.abs() >= 0.5 * STRIKE
                 && g.ids[..g.len].iter().any(|&id| {
                     find(refs, n, id).is_some_and(|k| {
                         let q = pet_at(refs, k);
@@ -104,7 +108,7 @@ impl SocialCoordinator {
                 })
         });
         let Some(i) = hit else { return };
-        let speed = pet_at(refs, i).vel.x;
+        let speed = pet_at(refs, i).flight.x;
         g.direction = speed.signum();
         self.tower = None;
         self.finish_tower(g, refs, n, world, false);
@@ -286,7 +290,8 @@ impl SocialCoordinator {
         if !more {
             g.patience = PROUD;
         }
-        refs[j]
+        refs[j].as_deref_mut().unwrap().hush();
+        refs[i]
             .as_deref_mut()
             .unwrap()
             .speak(SpeechEvent::Caught, 2.0);

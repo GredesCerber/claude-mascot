@@ -255,6 +255,8 @@ pub struct Pet {
     pub(crate) set_down: bool,
     /// Thrown by the user, and still in the air.
     pub(crate) tossed: bool,
+    /// Its speed at the last step.
+    pub(crate) flight: Vec2,
     /// Stands in a tower that the user has built.
     pub(crate) stacked: bool,
     /// The user has pulled it out of a tower and is still near that.
@@ -461,6 +463,7 @@ impl Pet {
             left_tower: false,
             set_down: false,
             tossed: false,
+            flight: Vec2::default(),
             stacked: false,
             taken: false,
             invited: 0.0,

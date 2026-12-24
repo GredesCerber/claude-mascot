@@ -246,9 +246,6 @@ impl SocialCoordinator {
             let base = refs[j].as_deref_mut().unwrap();
             let asleep = base.state == State::Sleep;
             base.join_tower(SocialRole::Initiator, id);
-            if asleep {
-                base.speak(SpeechEvent::SatOn, 2.4);
-            }
             g.quiet = asleep;
             let way = pet_at(refs, j).rig_choose(SocialKind::Tower, &[], 0.0);
             refs[j]
@@ -262,6 +259,9 @@ impl SocialCoordinator {
         let pet = refs[i].as_deref_mut().unwrap();
         pet.join_tower(SocialRole::Partner, g.ids[k - 1]);
         pet.rig_play(SocialKind::Tower, g.way, false);
+        if g.quiet {
+            pet.speak(SpeechEvent::SatOn, 2.4);
+        }
         pet.social_motion = Some(SocialMotion::Perch {
             target: pos,
             owner_id: g.ids[k - 1],
@@ -344,7 +344,7 @@ impl SocialCoordinator {
         }
         g.link(refs, n);
         g.elapsed += dt;
-        if landed && g.settled() {
+        if landed && g.settled() && g.lean().abs() <= BALANCE {
             self.comment(&mut g, refs, n);
         }
         if g.settled() {
@@ -368,7 +368,7 @@ impl SocialCoordinator {
         }
         if g.settled() && g.elapsed >= g.patience && g.ends.is_none() && g.falls.is_none() {
             g.ends = Some(g.formation_time + FAREWELL);
-            if let Some(i) = find(refs, n, g.ids[0]) {
+            if let Some(i) = find(refs, n, g.ids[g.len - 1]) {
                 refs[i]
                     .as_deref_mut()
                     .unwrap()
@@ -385,7 +385,8 @@ impl SocialCoordinator {
         self.tower = Some(g);
     }
 
-    /// What they say when one more stands: one of them, and only one.
+    /// What they say when one more stands. The one on top does: the words of
+    /// the others would be behind whoever stands on their head.
     fn comment(&self, g: &mut TowerGroup, refs: &mut [Option<&mut Pet>; CAP], n: usize) {
         let all = n >= 3 && g.len == n;
         let grew = g.len > g.tallest;
@@ -397,20 +398,20 @@ impl SocialCoordinator {
                 }
             }
         }
-        let (level, event) = if std::mem::take(&mut g.quiet) || !grew {
+        let event = if std::mem::take(&mut g.quiet) || !grew {
             return;
         } else if all {
-            (g.len - 1, SpeechEvent::TowerAll)
+            SpeechEvent::TowerAll
         } else if g.len >= 3 {
-            (0, SpeechEvent::TowerHeavy)
+            SpeechEvent::TowerHigh
         } else {
-            (g.len - 1, SpeechEvent::TowerTop)
+            SpeechEvent::TowerTop
         };
         for (k, &id) in g.ids[..g.len].iter().enumerate() {
             if let Some(i) = find(refs, n, id) {
                 let p = refs[i].as_deref_mut().unwrap();
                 p.hush();
-                if k == level {
+                if k + 1 == g.len {
                     p.speak(event, 2.0);
                 }
             }

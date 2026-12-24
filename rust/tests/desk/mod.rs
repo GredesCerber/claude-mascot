@@ -84,6 +84,28 @@ impl Desk {
         }
     }
 
+    /// Until this one stands there and does nothing.
+    pub fn settle(&mut self, who: usize) {
+        for _ in 0..4000 {
+            let pet = &self.pets[who];
+            if pet.state == State::Idle && pet.social.is_none() {
+                return;
+            }
+            self.hold();
+        }
+        panic!("{:?} for so long", self.pets[who].state);
+    }
+
+    /// A step in which the hand keeps still.
+    fn hold(&mut self) {
+        for pet in &mut self.pets {
+            if pet.dragging {
+                pet.drag_to(pet.pos);
+            }
+        }
+        self.step();
+    }
+
     pub fn let_go(&mut self, who: usize) {
         self.pets[who].release_from_pointer(Vec2::default());
     }

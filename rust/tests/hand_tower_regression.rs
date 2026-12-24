@@ -32,8 +32,11 @@ fn let_go_a_little_beside_above_or_below_the_head_is_on_it_too() {
     ] {
         let mut desk = Desk::new(2, 1.5);
         desk.run(0.5);
+        desk.settle(0);
         let head = desk.pets[0].pos;
         desk.carry(1, Vec2::new(head.x, head.y - 300.0));
+        desk.settle(0);
+        let head = desk.pets[0].pos;
         let to = Vec2::new(head.x + x * 1.5, head.y + (y - 55.0) * 1.5);
         desk.carry(1, to);
         desk.let_go(1);
@@ -98,7 +101,7 @@ fn a_tower_of_all_pets_is_built_one_by_one() {
             .any(|line| event.lines().contains(&line.as_str()))
     };
     assert!(has(&said[0], SpeechEvent::TowerTop), "{said:?}");
-    assert!(has(&said[2], SpeechEvent::TowerHeavy), "{said:?}");
+    assert!(has(&said[2], SpeechEvent::TowerHigh), "{said:?}");
     assert!(has(&said[4], SpeechEvent::TowerAll), "{said:?}");
     assert!(desk.pets.iter().all(|pet| pet.hearts > 0.0), "a feast");
 }
@@ -190,7 +193,7 @@ fn a_sleeper_and_a_player_can_carry_too() {
     assert_eq!(desk.pets[0].state, State::Sleep);
     desk.put(1, 0);
     assert!(desk.stands_on(1, 0));
-    let line = desk.pets[0].bubble.clone().unwrap();
+    let line = desk.pets[1].bubble.clone().unwrap();
     assert!(
         SpeechEvent::SatOn.lines().contains(&line.as_str()),
         "{line}"
@@ -235,7 +238,7 @@ fn a_tower_gets_tired_and_comes_down_by_itself() {
     let mut tired = false;
     for _ in 0..(20.0 / STEP) as usize {
         desk.step();
-        tired |= is(&desk.pets[0], SpeechEvent::TowerTired);
+        tired |= is(&desk.pets[2], SpeechEvent::TowerTired);
     }
     assert!(tired);
     for pet in &desk.pets {

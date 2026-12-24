@@ -18,12 +18,14 @@ fn friends(count: u64, scale: f64) -> Desk {
     desk
 }
 
-/// Throw the last one so that it would come down at `x`.
-fn throw_to(desk: &mut Desk, x: f64, up: f64) {
+/// Throw the last one so that it would come down so far beside the first one.
+fn throw_beside(desk: &mut Desk, off: f64, up: f64) {
     const GRAVITY: f64 = 2200.0;
     let who = desk.pets.len() - 1;
-    let from = Vec2::new(1300.0, FLOOR - 250.0);
-    desk.carry(who, Vec2::new(1300.0, 300.0));
+    desk.carry(who, Vec2::new(1000.0, 300.0));
+    desk.settle(0);
+    let x = desk.pets[0].pos.x + off;
+    let from = Vec2::new(x + 500.0, FLOOR - 250.0);
     desk.carry(who, from);
     let head = FLOOR - 55.0 * desk.pets[0].display_scale;
     let time = (up + (up * up + 2.0 * GRAVITY * (head - from.y)).sqrt()) / GRAVITY;
@@ -35,13 +37,12 @@ fn a_thrown_pet_is_caught() {
     for scale in [1.0, 1.5] {
         for off in [-90.0, -30.0, 0.0, 40.0, 100.0] {
             let mut desk = friends(2, scale);
-            let x = desk.pets[0].pos.x + off;
-            throw_to(&mut desk, x, 900.0);
+            throw_beside(&mut desk, off, 900.0);
             let mut caught = false;
             let mut story = Vec::new();
             for _ in 0..(3.0 / STEP) as usize {
                 desk.step();
-                caught |= is(&desk.pets[0], SpeechEvent::Caught);
+                caught |= is(&desk.pets[1], SpeechEvent::Caught);
                 let now = desk.pets.iter().map(|p| p.state).collect::<Vec<_>>();
                 if story.last().is_none_or(|(_, last)| *last != now) {
                     let places = desk.pets.iter().map(|p| p.pos).collect::<Vec<_>>();
@@ -63,8 +64,7 @@ fn a_thrown_pet_is_caught() {
 #[test]
 fn too_far_away_nobody_tries_and_nobody_is_left_running() {
     let mut desk = friends(2, 1.0);
-    let at = desk.pets[0].pos;
-    throw_to(&mut desk, at.x + 700.0, 500.0);
+    throw_beside(&mut desk, 700.0, 500.0);
     for _ in 0..(3.0 / STEP) as usize {
         desk.step();
         assert!(!is(&desk.pets[0], SpeechEvent::CatchCall));
@@ -75,8 +75,7 @@ fn too_far_away_nobody_tries_and_nobody_is_left_running() {
 #[test]
 fn a_catcher_that_is_taken_away_is_free_again() {
     let mut desk = friends(2, 1.0);
-    let x = desk.pets[0].pos.x + 60.0;
-    throw_to(&mut desk, x, 900.0);
+    throw_beside(&mut desk, 60.0, 900.0);
     for _ in 0..(2.0 / STEP) as usize {
         desk.step();
         if is(&desk.pets[0], SpeechEvent::CatchCall) {
