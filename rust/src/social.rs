@@ -4,6 +4,9 @@ use crate::{
     Rect, Vec2, World,
 };
 
+#[path = "social_hands.rs"]
+mod hands;
+
 const CAP: usize = 8;
 const TICK: f64 = 0.1;
 const INITIAL_DELAY: f64 = 2.0;
@@ -122,6 +125,17 @@ struct TowerGroup {
     left: [f64; CAP],
     /// When the one in the air will land.
     due: [f64; CAP],
+    /// The user puts it together, see `social_hands.rs`: `away` is how far a
+    /// member still is from its place, `speed` how fast it falls.
+    by_hand: bool,
+    away: [Vec2; CAP],
+    speed: [f64; CAP],
+    /// When it comes down on its own.
+    ends: Option<f64>,
+    /// The most that have stood in it, for what they say.
+    tallest: usize,
+    quiet: bool,
+    way: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +214,8 @@ impl TowerGroup {
             due: self.due,
             len: self.len,
             scales: self.scales,
+            by_hand: self.by_hand,
+            ends: self.ends,
             ..crate::rig::Stack::EMPTY
         };
         for k in 0..self.len {
@@ -207,7 +223,9 @@ impl TowerGroup {
                 return;
             };
             stack.sides[k] = if p.facing < 0.0 { -1.0 } else { 1.0 };
-            let up = k == 0 || matches!(p.social_motion, Some(SocialMotion::Perch { .. }));
+            let up = k == 0
+                || matches!(p.social_motion, Some(SocialMotion::Perch { .. }))
+                    && !(self.by_hand && self.landed[k].is_infinite());
             if up && self.landed[k].is_infinite() {
                 self.landed[k] = self.formation_time;
             } else if !up && self.landed[k].is_finite() && self.left[k].is_infinite() {
@@ -381,6 +399,9 @@ impl SocialCoordinator {
         }
         if !self.enabled {
             self.cancel_all(&mut refs, count, world);
+            for pet in refs.iter_mut().flatten() {
+                (pet.set_down, pet.stacked, pet.awaits) = (false, false, None);
+            }
             self.request = None;
             return;
         }
@@ -443,6 +464,7 @@ impl SocialCoordinator {
         }
         self.advance_approach(&mut refs, count, world, step);
         self.advance_pairs(&mut refs, count, world, step);
+        self.advance_hands(&mut refs, count, world);
         self.advance_tower(&mut refs, count, world, step);
         if step == 0.0 && self.request.is_some() {
             self.tick(&mut refs, count, world);
@@ -1068,6 +1090,13 @@ impl SocialCoordinator {
             landed: [f64::INFINITY; CAP],
             left: [f64::INFINITY; CAP],
             due: [f64::INFINITY; CAP],
+            by_hand: false,
+            away: [Vec2::default(); CAP],
+            speed: [0.0; CAP],
+            ends: None,
+            tallest: len,
+            quiet: false,
+            way: 0,
         };
         if !tower_path_fits(refs, n, &group) {
             if manual {
@@ -1119,6 +1148,7 @@ impl SocialCoordinator {
             .as_deref()
             .unwrap()
             .rig_choose(SocialKind::Tower, &ways, 0.0);
+        group.way = way;
         for &id in &chosen[..len] {
             if let Some(p) = find(refs, n, id).and_then(|i| refs[i].as_deref_mut()) {
                 p.rig_play(SocialKind::Tower, way, false);
@@ -1157,6 +1187,10 @@ impl SocialCoordinator {
     ) {
         let Some(mut g) = self.tower else { return };
         g.formation_time += dt;
+        if g.by_hand && g.phase == TowerPhase::Holding {
+            self.advance_by_hand(g, refs, n, world, dt);
+            return;
+        }
         let valid = (0..g.len).all(|k| {
             find(refs, n, g.ids[k]).is_some_and(|i| {
                 let p = refs[i].as_deref().unwrap();
@@ -1180,7 +1214,7 @@ impl SocialCoordinator {
                     )
             })
         }) && support_exists(g.support, world, Vec2::new(g.stack_x, g.support.y));
-        if !valid || g.formation_time > 20.0 {
+        if !valid || g.formation_time > 20.0 && !g.by_hand {
             self.tower = None;
             self.finish_tower(g, refs, n, world, false);
             return;

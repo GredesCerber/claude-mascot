@@ -50,6 +50,8 @@ struct Body {
     mate: Option<u64>,
     /// Walking out of the typing zone.
     aside: bool,
+    /// The user holds this friend over its head.
+    awaits: Option<u64>,
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
@@ -127,6 +129,7 @@ impl ContactCoordinator {
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
                 mate: mate(p),
                 aside: p.aside.is_some(),
+                awaits: p.awaits,
                 supported: p.socially_supported(world),
                 loose: loose(p),
             });
@@ -139,6 +142,11 @@ impl ContactCoordinator {
                 // The tower itself is no pile of contacts. Whoever has jumped
                 // off it is a body like any other.
                 if a.mate == Some(b.id) && b.mate == Some(a.id) {
+                    continue;
+                }
+                // Whoever waits for the one in the user's hand is not shoved away
+                // by it.
+                if a.dragged && b.awaits == Some(a.id) || b.dragged && a.awaits == Some(b.id) {
                     continue;
                 }
                 // Pets that make way walk past each other: nobody is shoved

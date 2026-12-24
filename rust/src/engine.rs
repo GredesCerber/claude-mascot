@@ -251,6 +251,12 @@ pub struct Pet {
     leapfrog_arc: Option<crate::leapfrog::Arc>,
     /// Told by the tower it belongs to: it has jumped off already.
     pub(crate) left_tower: bool,
+    /// Put down by the user, not thrown, and still in the air.
+    pub(crate) set_down: bool,
+    /// Stands in a tower that the user has built.
+    pub(crate) stacked: bool,
+    /// The friend that the user holds over its head.
+    pub(crate) awaits: Option<u64>,
     /// Short lived point of interest for the renderer (for example, a newly opened file manager).
     pub attention_target: Option<Vec2>,
     /// Enables gentle reactions to visible desktop activity.
@@ -447,6 +453,9 @@ impl Pet {
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
             left_tower: false,
+            set_down: false,
+            stacked: false,
+            awaits: None,
             attention_target: None,
             auto_reactions: true,
             activity: None,
@@ -1216,6 +1225,7 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.set_down = false;
         self.aside = None;
         self.ordered = None;
         self.pointer_drag_pose = None;
@@ -1245,6 +1255,7 @@ impl Pet {
     pub fn release_from_pointer(&mut self, velocity: Vec2) {
         let placed = self.dragging && valid_vec(velocity);
         self.release(velocity);
+        self.set_down = placed && Self::puts_down(self.vel);
         self.placement_look = placed && self.state == State::Fall && self.auto_reactions;
     }
 
@@ -1301,6 +1312,13 @@ impl Pet {
     }
 
     pub fn pet(&mut self) {
+        if self.stacked {
+            // It enjoys that where it stands.
+            self.satisfaction = (self.satisfaction + 12.0).min(100.0);
+            self.hearts = 1.5;
+            self.speak(SpeechEvent::Petted, 1.8);
+            return;
+        }
         self.return_nod_started = None;
         self.clear_exploration();
         self.cancel_auto_pursuit();
@@ -2933,6 +2951,51 @@ impl Pet {
     }
 
     /// Jumped off a finished tower that is still coming down.
+    /// Onto somebody's head, or somebody onto its own.
+    pub(crate) fn stand_in_tower(&mut self, on_a_head: bool) {
+        self.placement_look = false;
+        if on_a_head {
+            self.reset_tumble();
+            self.surface = None;
+            self.surface_id = None;
+            self.surface_prev = None;
+            self.ui_surface = None;
+        }
+        self.set_state(State::Social, 0.0);
+    }
+
+    /// Out of a tower that the user has built: over the edge, if nobody has
+    /// taken it away.
+    pub(crate) fn leave_tower(&mut self, direction: f64) {
+        if self
+            .social
+            .is_some_and(|s| s.kind == crate::social::SocialKind::Tower)
+        {
+            self.social = None;
+        }
+        if matches!(self.social_motion, Some(SocialMotion::Perch { .. })) {
+            self.social_motion = None;
+        }
+        self.stacked = false;
+        if !self.dragging && self.surface.is_none() && !matches!(self.state, State::Thrown) {
+            self.set_state(State::Fall, 0.0);
+            self.vel = Vec2::new(direction * 260.0, -200.0);
+        }
+    }
+
+    /// The user holds a friend over its head: it waits and looks up.
+    pub(crate) fn await_friend(&mut self, id: u64, at: Vec2) {
+        self.awaits = Some(id);
+        if self.stacked || matches!(self.state, State::Sleep | State::Activity) {
+            return;
+        }
+        self.attention_target = Some(at);
+        self.attention_time = 0.3;
+        if self.state == State::Walk {
+            self.yield_time = 0.3;
+        }
+    }
+
     pub(crate) fn has_left_tower(&self) -> bool {
         self.left_tower
             && self
