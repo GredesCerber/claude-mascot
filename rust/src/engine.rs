@@ -194,6 +194,8 @@ pub struct Pet {
     pub body_color: u32,
     pub activity_intensity: u8,
     pub(crate) quiet_mode: bool,
+    /// Hats are on, and there is snow to play with.
+    pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
     pub pos: Vec2,
     pub vel: Vec2,
@@ -255,6 +257,8 @@ pub struct Pet {
     pub(crate) set_down: bool,
     /// Thrown by the user, and still in the air.
     pub(crate) tossed: bool,
+    /// Where and when the user last let go of it in a throw.
+    pub(crate) thrown_from: Option<(Vec2, f64)>,
     /// Its speed at the last step.
     pub(crate) flight: Vec2,
     /// Stands in a tower that the user has built.
@@ -419,6 +423,7 @@ impl Pet {
             body_color: crate::palette::DEFAULT_BODY_COLOR,
             activity_intensity: 50,
             quiet_mode: false,
+            winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
             vel: Vec2::default(),
@@ -463,6 +468,7 @@ impl Pet {
             left_tower: false,
             set_down: false,
             tossed: false,
+            thrown_from: None,
             flight: Vec2::default(),
             stacked: false,
             taken: false,
@@ -1272,6 +1278,9 @@ impl Pet {
         self.release(velocity);
         self.set_down = placed && Self::puts_down(self.vel);
         self.tossed = placed && !self.set_down;
+        if self.tossed {
+            self.thrown_from = Some((self.pos, self.time));
+        }
         self.placement_look = placed && self.state == State::Fall && self.auto_reactions;
     }
 
@@ -2949,6 +2958,11 @@ impl Pet {
     /// The user has told it what to do, and it does that.
     pub(crate) fn has_orders(&self) -> bool {
         self.ordered == Some(self.state)
+    }
+
+    /// On its way to a window that the user has chosen.
+    pub(crate) fn climbs_on_request(&self) -> bool {
+        self.manual_climb.is_some()
     }
 
     pub(crate) fn is_airborne(&self) -> bool {

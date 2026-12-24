@@ -189,6 +189,7 @@ unsafe fn clicked(s: &mut WindowState, id: i32, control: HWND) {
         ID_RANDOM => return run(s, cmd::ANY_SCENE),
         ID_REACTIONS => toggle(&mut s.data.auto_reactions, ToggleReactions),
         ID_AVOID_TYPING => toggle(&mut s.data.avoid_typing, ToggleAvoidTyping),
+        ID_WINTER_HATS => toggle(&mut s.data.winter_hats, ToggleWinterHats),
         ID_DESKTOP => toggle(&mut s.data.desktop_perches, ToggleDesktop),
         ID_UI_PERCHES => toggle(&mut s.data.ui_perches, ToggleUiPerches),
         ID_HIDE_FULLSCREEN => toggle(&mut s.data.hide_fullscreen, ToggleHideFullscreen),

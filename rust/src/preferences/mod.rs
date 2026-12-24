@@ -80,6 +80,7 @@ const ID_DISTINCT_COLORS: i32 = 122;
 const ID_AVOID_TYPING: i32 = 124;
 const ID_MIN_GAP: i32 = 125;
 const ID_MAX_GAP: i32 = 126;
+const ID_WINTER_HATS: i32 = 127;
 const ID_GALLERY: i32 = 130;
 const ID_RANDOM: i32 = 131;
 const ID_SEARCH: i32 = 132;

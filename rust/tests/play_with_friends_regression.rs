@@ -73,6 +73,55 @@ fn too_far_away_nobody_tries_and_nobody_is_left_running() {
 }
 
 #[test]
+fn friends_give_marks_for_a_throw() {
+    let shows = |desk: &Desk| {
+        let judges = desk.pets.iter().filter(|p| p.state == State::Watch);
+        judges.count()
+    };
+    let throw = |speed: Vec2| {
+        let mut desk = friends(4, 1.0);
+        desk.carry(3, Vec2::new(700.0, 760.0));
+        desk.settle(0);
+        desk.pets[3].release_from_pointer(speed);
+        desk
+    };
+    let mut desk = throw(Vec2::new(240.0, -1000.0));
+    let mut most = 0;
+    let mut story = Vec::new();
+    for _ in 0..(3.0 / STEP) as usize {
+        desk.step();
+        assert!(
+            !matches!(desk.pets[3].state, State::Thrown | State::Fall) || shows(&desk) == 0,
+            "before it is down"
+        );
+        most = most.max(shows(&desk));
+        let now: Vec<_> = desk.pets.iter().map(|p| p.state).collect();
+        if story.last().is_none_or(|(_, last)| *last != now) {
+            let places: Vec<_> = desk.pets.iter().map(|p| p.pos.x.round()).collect();
+            story.push((places, now));
+        }
+    }
+    assert_eq!(most, 3, "{story:?}");
+    // Nobody keeps the card.
+    desk.run(4.0);
+    assert_eq!(shows(&desk), 0);
+    // A little hop is no sport, and a pet that is taken away has no marks.
+    let mut desk = throw(Vec2::new(300.0, 0.0));
+    for _ in 0..(3.0 / STEP) as usize {
+        desk.step();
+        assert_eq!(shows(&desk), 0);
+    }
+    let mut desk = throw(Vec2::new(240.0, -1000.0));
+    desk.run(0.4);
+    desk.carry(3, Vec2::new(1200.0, 300.0));
+    for _ in 0..(1.0 / STEP) as usize {
+        desk.pets[3].drag_to(Vec2::new(1200.0, 300.0));
+        desk.step();
+        assert_eq!(shows(&desk), 0);
+    }
+}
+
+#[test]
 fn a_catcher_that_is_taken_away_is_free_again() {
     let mut desk = friends(2, 1.0);
     throw_beside(&mut desk, 60.0, 900.0);

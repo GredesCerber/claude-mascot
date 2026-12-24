@@ -8,7 +8,7 @@ use claude_mascot::{
     contacts::ContactCoordinator,
     engine::{Command, Pet, Skin, State},
     render::{Canvas, Renderer, FEET_X, FEET_Y, HEIGHT, WIDTH},
-    social::SocialCoordinator,
+    social::{SocialCoordinator, SocialKind},
     Rect, Vec2, World,
 };
 use std::{fs, path::Path};
@@ -31,6 +31,8 @@ enum Act {
     Drop(usize),
     Throw(usize, f64, f64),
     Tell(usize, Command),
+    /// The first one shall play this.
+    Play(SocialKind),
 }
 use Act::*;
 
@@ -71,6 +73,19 @@ fn clip(name: &str) -> Option<(Vec<f64>, Vec<Act>)> {
                 Throw(1, -330.0, -760.0),
                 Wait(8.5),
             ],
+        ),
+        "marks" => (
+            vec![-330.0, -240.0, -150.0, 40.0],
+            vec![
+                Wait(0.4),
+                Carry(3, 20.0, 260.0),
+                Throw(3, 240.0, -900.0),
+                Wait(5.6),
+            ],
+        ),
+        "train" => (
+            vec![-150.0, -40.0, 80.0, 200.0],
+            vec![Wait(0.3), Play(SocialKind::Train), Wait(17.5)],
         ),
         "strike" => (
             vec![-60.0, 60.0, 150.0, 270.0],
@@ -187,7 +202,8 @@ fn play(name: &str, rate: usize) -> Result<Vec<Canvas>> {
         })
         .collect();
     let mut social = SocialCoordinator::new();
-    social.frequency = 1;
+    // The judges shall not begin a game of their own.
+    social.frequency = u8::from(name != "marks");
     let mut stage = Stage {
         world: World {
             work_areas: vec![Rect::new(0.0, 0.0, 1800.0, FLOOR)],
@@ -222,6 +238,7 @@ fn play(name: &str, rate: usize) -> Result<Vec<Canvas>> {
             }
             Drop(who) => stage.pets[who].release_from_pointer(Vec2::default()),
             Throw(who, x, y) => stage.pets[who].release_from_pointer(Vec2::new(x, y)),
+            Play(kind) => stage.social.request_for(1, Some(kind)),
             Tell(who, command) => stage.pets[who].command(command, &stage.world),
         }
     }

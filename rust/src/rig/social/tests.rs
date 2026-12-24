@@ -10,12 +10,13 @@ use crate::{Rect, World};
 
 const FLOOR: f64 = 1040.0;
 const STEP: f64 = 1.0 / 240.0;
-const TIMED: [SocialKind; 5] = [
+const TIMED: [SocialKind; 6] = [
     SocialKind::Greeting,
     SocialKind::HighFive,
     SocialKind::DanceTogether,
     SocialKind::ShareLaptop,
     SocialKind::Comfort,
+    SocialKind::Snowballs,
 ];
 
 /// Usual distance of a kind, in sprites of the larger one.
@@ -362,7 +363,7 @@ impl Company {
     }
 }
 
-const ALL: [SocialKind; 9] = [
+const ALL: [SocialKind; 10] = [
     SocialKind::Greeting,
     SocialKind::HighFive,
     SocialKind::DanceTogether,
@@ -372,6 +373,7 @@ const ALL: [SocialKind; 9] = [
     SocialKind::Tower,
     SocialKind::Leapfrog,
     SocialKind::RoughPlay,
+    SocialKind::Snowballs,
 ];
 
 fn places(kind: SocialKind) -> [(f64, f64); 2] {
@@ -663,6 +665,9 @@ fn nothing_that_is_thrown_over_breaks_between_two_windows() {
             60,
             (2.385, 2.545),
         ),
+        (SocialKind::Snowballs, 0, 0xFFEEF5FF, 40, (1.22, 1.58)),
+        (SocialKind::Snowballs, 0, 0xFFEEF5FF, 40, (2.77, 3.13)),
+        (SocialKind::Snowballs, 1, 0xFFEEF5FF, 40, (3.02, 3.38)),
     ] {
         for scales in [[1.0, 1.0], [0.75, 1.5], [2.0, 1.0]] {
             for far in [54.0, 80.0, HALFWAY] {

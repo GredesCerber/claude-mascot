@@ -27,6 +27,7 @@ mod soak;
 #[cfg(test)]
 mod tests;
 mod variants;
+mod winter;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
@@ -524,6 +525,8 @@ pub(crate) struct Memory {
     roll: Option<air::Roll>,
     /// The game it plays with others.
     play: scenes::social::Play,
+    /// Its winter hat, on or off.
+    hat: winter::Hat,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// Shift of the gait in cycles, so that a turn goes on from the same soles.
@@ -974,6 +977,9 @@ impl Pet {
         let mut play = self.rig.play;
         play.follow(self);
         self.rig.play = play;
+        let mut hat = self.rig.hat;
+        hat.follow(self);
+        self.rig.hat = hat;
     }
 }
 

@@ -547,6 +547,7 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
     if pose.hidden <= 0.5 {
         sleeves(&mut b, &body, &pose, &pins, painted, &palette);
     }
+    super::winter::draw(&mut b, &body, &pose, p);
     calm(&mut b, true);
     if dazed {
         super::air::stars(&mut b, &body, p, true);

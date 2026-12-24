@@ -445,6 +445,18 @@ impl Stage<'_, '_> {
         lag: f64,
         slant: f64,
     ) {
+        self.worn(rows, colors, Vec2::new(0.0, raised), lag, slant);
+    }
+
+    /// The same, moved aside and up.
+    pub(in crate::rig) fn worn(
+        &mut self,
+        rows: &[&str],
+        colors: &[(u8, u32)],
+        by: Vec2,
+        lag: f64,
+        slant: f64,
+    ) {
         let head = self.head();
         for (j, row) in rows.iter().enumerate() {
             let up = (rows.len() - j) as f64;
@@ -456,8 +468,8 @@ impl Stage<'_, '_> {
                 ..Art::new(std::slice::from_ref(row), colors).row(0.0)
             };
             self.brush.art(
-                head.x - back,
-                head.y + 4.0 - raised - 2.0 * up,
+                head.x + by.x - back,
+                head.y + 4.0 - by.y - 2.0 * up,
                 &art.on(self.body).slant(slant),
             );
         }

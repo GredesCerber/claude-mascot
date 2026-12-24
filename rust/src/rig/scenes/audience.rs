@@ -23,6 +23,7 @@ pub(super) fn drawing(answer: Answer) -> &'static Scene {
         Answer::Worry => &WORRY,
         Answer::Sniff => &SNIFF,
         Answer::Hush => &HUSH,
+        Answer::Mark(mark) => super::marks::drawing(mark),
     }
 }
 

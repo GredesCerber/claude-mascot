@@ -34,8 +34,12 @@ pub(crate) enum Action {
     Shove,
     /// The short sign after a game.
     Nod,
+    /// A snowball fight.
+    Snow,
+    /// A ride in a row.
+    Train,
 }
-const ACTIONS: usize = Action::Nod as usize + 1;
+const ACTIONS: usize = Action::Train as usize + 1;
 
 /// What this pet does now, and how often it has done it.
 #[derive(Clone, Copy, Debug, Default)]

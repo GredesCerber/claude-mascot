@@ -233,6 +233,8 @@ impl Desktop {
                 SocialKind::Tag,
                 SocialKind::Leapfrog,
                 SocialKind::RoughPlay,
+                SocialKind::Snowballs,
+                SocialKind::Train,
                 SocialKind::Tower,
                 SocialKind::Tower,
             ];

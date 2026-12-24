@@ -112,10 +112,12 @@ pub enum Answer {
     Worry,
     Sniff,
     Hush,
+    /// A card with a mark, 3 to 10, for a throw of the user's.
+    Mark(u8),
 }
 
 impl Answer {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -123,6 +125,9 @@ impl Answer {
         Self::Worry,
         Self::Sniff,
         Self::Hush,
+        Self::Mark(3),
+        Self::Mark(7),
+        Self::Mark(10),
     ];
 
     /// To a scene that asks for one. The others are only looked at.
@@ -171,6 +176,7 @@ impl Answer {
             Self::Worry => 3.7,
             Self::Sniff => 3.9,
             Self::Hush => 3.4,
+            Self::Mark(_) => 2.8,
         }
     }
 }

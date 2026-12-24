@@ -27,10 +27,12 @@ mod laptop;
 mod leap;
 pub(in crate::rig) mod nod;
 mod rough;
+mod snow;
 mod tag;
 #[cfg(test)]
 mod tests;
 mod tower;
+mod train;
 
 pub(crate) use leap::Jump;
 pub(crate) use nod::After;
@@ -95,6 +97,8 @@ const DUETS: &[Duet] = &[
     tag::DUET,
     leap::DUET,
     rough::DUET,
+    snow::DUET,
+    train::DUET,
 ];
 
 fn duet(kind: SocialKind) -> Option<&'static Duet> {
@@ -123,6 +127,11 @@ pub(in crate::rig) struct Play {
 const TUCK: f64 = 0.16;
 
 impl Play {
+    /// The tower this pet is a part of, or the last one.
+    pub fn stack(&self) -> Option<Stack> {
+        self.stack
+    }
+
     /// How long the soles take to come down for good: on a head at once, on the
     /// ground after a leap a little longer, since the legs come from far apart.
     pub fn landing(&self) -> f64 {
@@ -192,6 +201,8 @@ fn action(kind: SocialKind) -> Action {
         SocialKind::Tower => Action::Tower,
         SocialKind::Leapfrog => Action::Leapfrog,
         SocialKind::RoughPlay => Action::Shove,
+        SocialKind::Snowballs => Action::Snow,
+        SocialKind::Train => Action::Train,
     }
 }
 
@@ -217,6 +228,7 @@ fn throws(kind: SocialKind, way: usize) -> bool {
     match kind {
         SocialKind::Comfort => way == comfort::HEART,
         SocialKind::DanceTogether => way == dance::WAVE,
+        SocialKind::Snowballs => way != snow::LARGE_ONE,
         _ => false,
     }
 }
@@ -296,6 +308,7 @@ pub(in crate::rig) fn overlay(p: &Pet, pose: &mut Pose) {
         SocialKind::Greeting if cue.coming && p.state == State::Run => greet::run_up(cue.t, pose),
         SocialKind::Tag if p.state == State::Run => tag::overlay(p, &cue, pose),
         SocialKind::RoughPlay if p.state == State::Run => rough::charge(&cue, pose),
+        SocialKind::Train if p.state == State::Run => train::overlay(&cue, pose),
         SocialKind::Leapfrog if flies => leap::overlay(&cue, pose),
         SocialKind::Tower if flies => tower::overlay(p, &cue, pose),
         _ => {}
@@ -339,18 +352,20 @@ pub(crate) fn props(p: &Pet, canvas: &mut Canvas, front: bool) {
     if let Some(cue) = cue(p) {
         let pose = crate::rig::pose(p);
         paint(&cue, &pose, facing(p), p.body_color, canvas, front);
-    } else if front && p.rig.play.after.is_some() {
+    } else if front && (p.rig.play.after.is_some() || train::steams(p)) {
         let pose = crate::rig::pose(p);
-        nod::front(
-            p,
-            &mut Stage {
-                brush: &mut Brush::melting(canvas, facing(p) < 0.0),
-                body: &Body::of(&pose),
-                pose: &pose,
-                t: p.time,
-                palette: &Palette::from_rgb(p.body_color),
-            },
-        );
+        let stage = &mut Stage {
+            brush: &mut Brush::melting(canvas, facing(p) < 0.0),
+            body: &Body::of(&pose),
+            pose: &pose,
+            t: p.time,
+            palette: &Palette::from_rgb(p.body_color),
+        };
+        if train::steams(p) {
+            train::steam(stage, p.time, p.state_time);
+        } else {
+            nod::front(p, stage);
+        }
     }
 }
 
@@ -461,6 +476,9 @@ impl Pet {
         let mut weights = taste(kind, self.motion_profile());
         for (way, weight) in weights.iter_mut().enumerate() {
             if far > HALFWAY && throws(kind, way) {
+                *weight = 0;
+            }
+            if kind == SocialKind::Snowballs && way == snow::LARGE_ONE && far < snow::ROOM {
                 *weight = 0;
             }
         }
