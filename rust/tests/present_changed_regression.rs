@@ -239,6 +239,53 @@ fn a_pet_that_walks_has_two_windows_that_take_turns() {
     assert!(moves < 40, "{moves} moves for {:.0} px", speed * long);
 }
 
+/// A pet that goes to and fro never lets a window go that has just been emptied:
+/// that would be a move and another picture at once.
+#[test]
+fn a_window_rests_before_it_goes_again() {
+    on_private_desktop();
+    let size = SIZE as i32;
+    let host = NativeHost::new("Mascot to and fro test", size, size).unwrap();
+    let mut host = host.with_room().unwrap();
+    host.set_visible(true);
+    let picture = face(9);
+    let start = std::time::Instant::now();
+    // For both windows: where it is, whether it shows the pet, since when.
+    let mut last = [None; 2];
+    let mut moves = 0;
+    while start.elapsed().as_secs_f64() < 8.0 {
+        let time = start.elapsed().as_secs_f64();
+        let way = (time * 180.0) % 260.0;
+        let x = 300 + way.min(260.0 - way) as i32 + (time * 25.0) as i32;
+        host.present_changed(&picture, None, x, 200).unwrap();
+        let windows = [Some(host.hwnd()), host.second_hwnd()];
+        for (window, last) in windows.into_iter().zip(&mut last) {
+            let Some(window) = window else {
+                *last = None;
+                continue;
+            };
+            let (place, shows) = (place_of(window), !points(window).is_empty());
+            let now = std::time::Instant::now();
+            let since = match *last {
+                Some((_, shown, since)) if shown == shows => since,
+                _ => now,
+            };
+            if let Some((from, shown, emptied)) = *last {
+                let (from, shown): ((i32, i32, i32, i32), bool) = (from, shown);
+                let emptied: std::time::Instant = emptied;
+                if (place.0 - from.0).abs() > 8 {
+                    moves += 1;
+                    assert!(!shown && !shows, "a window moves with the pet in it");
+                    assert!(emptied.elapsed().as_millis() >= 25, "just emptied");
+                }
+            }
+            *last = Some((place, shows, since));
+        }
+    }
+    println!("{moves} far moves");
+    assert!(moves > 4);
+}
+
 /// Hidden, resized or thrown far away in the middle of a turn.
 #[test]
 fn a_turn_that_is_broken_off_leaves_one_pet() {

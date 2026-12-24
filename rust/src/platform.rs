@@ -117,6 +117,8 @@ pub struct NativeHost {
     /// The second window of a pet that walks, see `Relay`.
     spare: Option<Box<NativeHost>>,
     relay: Relay,
+    /// Windows has refused a second one: the first one does without.
+    single: bool,
 }
 
 /// How two windows of a pet take turns.
@@ -176,6 +178,9 @@ const STEPS: f64 = 5.0;
 const WALKS: std::ops::RangeInclusive<f64> = 20.0..=350.0;
 /// The border behind a pet in a window that has gone ahead.
 const BEHIND: i32 = 16;
+/// The mouse is this near to a pet: a click must find it, and an empty window
+/// lets the click through.
+const NEAR: i32 = 40;
 /// A second window that nobody needs for so long is given back.
 const SPARE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -309,6 +314,7 @@ impl NativeHost {
             drawn: None,
             spare: None,
             relay: Relay::default(),
+            single: false,
         })
     }
 
@@ -484,15 +490,26 @@ impl NativeHost {
         }
         let now = std::time::Instant::now();
         self.relay.look(now, (x, y));
-        self.advance_relay(now, (x, y), pixels)?;
+        if self.advance_relay(now, (x, y), pixels).is_err() {
+            // It only saves time; the pet goes on with one window.
+            self.stop_relay();
+            self.single = true;
+        }
         let mut done = false;
         if !matches!(self.relay.step, Step::Alone | Step::Behind) {
             done |= self.paint(pixels, changed, x, y)?;
         }
         if !matches!(self.relay.step, Step::Rest | Step::Ahead) {
-            if let Some(spare) = &mut self.spare {
-                done |= spare.paint(pixels, changed, x, y)?;
+            if let Some(Err(_)) = self
+                .spare
+                .as_mut()
+                .map(|spare| spare.paint(pixels, changed, x, y))
+            {
+                self.stop_relay();
+                self.single = true;
+                return self.paint(pixels, changed, x, y);
             }
+            done = true;
         }
         Ok(done)
     }
@@ -507,8 +524,13 @@ impl NativeHost {
         if self.relay.step == Step::Rest {
             // Before its first picture, or with a new size, there is no border.
             let ready = self.drawn.is_some()
+                && !self.single
                 && !self.state.dragging.load(Ordering::Relaxed)
-                && self.relay.wanted(self.inset, self.room, HOLD)
+                // The second window has just been emptied. It must be so on the
+                // screen, too, before it goes anywhere.
+                && since.is_none_or(|since| since >= self.relay.hold)
+                && self.relay.wanted(self.inset, self.room, self.relay.hold.max(HOLD))
+                && !self.mouse_is_near(at)
                 && self.dib_size == self.place()?[1]
                 // Painted twice, that would be darker for a moment.
                 && pixels.iter().all(|pixel| matches!(pixel >> 24, 0 | 255));
@@ -564,6 +586,18 @@ impl NativeHost {
         Ok(())
     }
 
+    fn mouse_is_near(&self, (x, y): (i32, i32)) -> bool {
+        let (width, height) = (
+            self.dib_size.0 - 2 * self.room,
+            self.dib_size.1 - 2 * self.room,
+        );
+        cursor_position().is_some_and(|mouse| {
+            let (left, top) = (f64::from(x - NEAR), f64::from(y - NEAR));
+            let (right, bottom) = (f64::from(x + width + NEAR), f64::from(y + height + NEAR));
+            (left..right).contains(&mouse.x) && (top..bottom).contains(&mouse.y)
+        })
+    }
+
     /// The first window is the only one again; its next picture is whole.
     fn stop_relay(&mut self) {
         self.spare = None;
@@ -576,7 +610,7 @@ impl NativeHost {
             let size = self.place()?[1];
             let mut spare = Self::new("", size.0, size.1)?;
             spare.room = self.room;
-            // Nobody can click it: the pet is in the first window.
+            // The menu, clicks and drags belong to the first window.
             spare.set_input_transparent()?;
             spare.resize_dib(size.0, size.1)?;
             spare.update(None, None, true)?;
