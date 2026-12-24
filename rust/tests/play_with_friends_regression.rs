@@ -38,11 +38,17 @@ fn a_thrown_pet_is_caught() {
             let x = desk.pets[0].pos.x + off;
             throw_to(&mut desk, x, 900.0);
             let mut caught = false;
+            let mut story = Vec::new();
             for _ in 0..(3.0 / STEP) as usize {
                 desk.step();
                 caught |= is(&desk.pets[0], SpeechEvent::Caught);
+                let now = desk.pets.iter().map(|p| p.state).collect::<Vec<_>>();
+                if story.last().is_none_or(|(_, last)| *last != now) {
+                    let places = desk.pets.iter().map(|p| p.pos).collect::<Vec<_>>();
+                    story.push((places, now));
+                }
             }
-            assert!(caught, "size {scale}, {off} px beside");
+            assert!(caught, "size {scale}, {off} px beside: {story:?}");
             assert!(desk.stands_on(1, 0));
             // Not forever.
             desk.run(12.0);

@@ -62,6 +62,13 @@ fn head(p: &Pet) -> f64 {
 }
 
 impl SocialCoordinator {
+    /// For pictures and tests: as if pets had been put down next to scenes
+    /// that often already.
+    #[doc(hidden)]
+    pub fn skip_visits(&mut self, visits: u64) {
+        self.visits += visits;
+    }
+
     pub(super) fn advance_toys(
         &mut self,
         refs: &mut [Option<&mut Pet>; CAP],
@@ -69,8 +76,7 @@ impl SocialCoordinator {
         world: &World,
         dt: f64,
     ) {
-        for i in 0..n {
-            let p = refs[i].as_deref_mut().unwrap();
+        for p in refs[..n].iter_mut().flatten() {
             let over = p.dragging || p.social.is_some() || p.socially_supported(world);
             p.tossed &= !over;
         }
@@ -306,7 +312,7 @@ impl SocialCoordinator {
         let (joker, victim) = (pet.id, pet_at(refs, j).id);
         // Every third time, and only from where one can be heard.
         self.visits += 1;
-        let boo = far <= 150.0 * pair_scale(pet, pet_at(refs, j)) && self.visits % 3 == 0;
+        let boo = far <= 150.0 * pair_scale(pet, pet_at(refs, j)) && self.visits.is_multiple_of(3);
         if !boo {
             refs[i].as_deref_mut().unwrap().invited = INVITED;
             return true;

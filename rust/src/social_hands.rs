@@ -146,14 +146,12 @@ impl SocialCoordinator {
         n: usize,
         world: &World,
     ) {
-        for i in 0..n {
-            let p = refs[i].as_deref_mut().unwrap();
+        for p in refs[..n].iter_mut().flatten() {
             p.stacked = false;
             p.awaits = None;
         }
         let stack = self.tower.map(|g| (g.stack_x, 150.0 * g.scales[0]));
-        for i in 0..n {
-            let p = refs[i].as_deref_mut().unwrap();
+        for p in refs[..n].iter_mut().flatten() {
             let near = stack.is_some_and(|(x, far)| (p.pos.x - x).abs() < far);
             p.taken &= p.dragging && near;
         }
@@ -393,8 +391,8 @@ impl SocialCoordinator {
         let grew = g.len > g.tallest;
         g.tallest = g.tallest.max(g.len);
         if all && grew {
-            for k in 0..g.len {
-                if let Some(i) = find(refs, n, g.ids[k]) {
+            for &id in &g.ids[..g.len] {
+                if let Some(i) = find(refs, n, id) {
                     refs[i].as_deref_mut().unwrap().hearts = 1.5;
                 }
             }
@@ -408,8 +406,8 @@ impl SocialCoordinator {
         } else {
             (g.len - 1, SpeechEvent::TowerTop)
         };
-        for k in 0..g.len {
-            if let Some(i) = find(refs, n, g.ids[k]) {
+        for (k, &id) in g.ids[..g.len].iter().enumerate() {
+            if let Some(i) = find(refs, n, id) {
                 let p = refs[i].as_deref_mut().unwrap();
                 p.hush();
                 if k == level {
@@ -434,7 +432,7 @@ impl SocialCoordinator {
             return false;
         }
         let near = (0..n)
-            .filter(|&j| j != i && free_eligible(refs, j, world, self, false))
+            .filter(|&j| j != i && tower_eligible(refs, j, world, self, false))
             .filter(|&j| near_on_support(pet, pet_at(refs, j), world))
             .map(|j| (pair_distance(pet, pet_at(refs, j)), j))
             .filter(|&(far, j)| far <= BESIDE * pair_scale(pet, pet_at(refs, j)))
@@ -443,13 +441,17 @@ impl SocialCoordinator {
             return false;
         };
         // It has only just touched the floor: over with the landing.
-        let before = pet.state;
-        refs[i].as_deref_mut().unwrap().state = State::Idle;
+        let before = [i, j].map(|i| pet_at(refs, i).state);
+        for i in [i, j] {
+            refs[i].as_deref_mut().unwrap().state = State::Idle;
+        }
         let started = [SocialKind::HighFive, SocialKind::Greeting]
             .into_iter()
             .any(|kind| self.start(i, j, kind, refs, world));
         if !started {
-            refs[i].as_deref_mut().unwrap().state = before;
+            for (i, state) in [i, j].into_iter().zip(before) {
+                refs[i].as_deref_mut().unwrap().state = state;
+            }
         }
         started
     }

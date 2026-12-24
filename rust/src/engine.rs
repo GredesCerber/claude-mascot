@@ -1235,6 +1235,7 @@ impl Pet {
             return;
         }
         self.dragging = true;
+        self.taken |= std::mem::take(&mut self.stacked);
         self.set_down = false;
         self.tossed = false;
         self.aside = None;

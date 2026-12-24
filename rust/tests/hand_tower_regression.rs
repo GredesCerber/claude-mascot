@@ -48,7 +48,9 @@ fn let_go_a_little_beside_above_or_below_the_head_is_on_it_too() {
             );
             last = at;
             let x = desk.pets[0].pos.x;
-            assert!((x - stood).abs() < 0.8, "the friend was shoved");
+            let state = desk.pets[0].state;
+            let far = (x - stood).abs();
+            assert!(far < 0.8, "{state:?} shoved by {far} from {x}, {to:?}");
             stood = x;
         }
         assert!(desk.stands_on(1, 0), "let go at {x}, {y}");
@@ -250,9 +252,7 @@ fn too_low_a_ceiling_is_said_and_nobody_hangs_in_it() {
     desk.run(0.5);
     let mut said = false;
     for upper in 1..4 {
-        let head = desk.pets[upper - 1].pos;
-        desk.carry(upper, Vec2::new(head.x, head.y - 120.0));
-        desk.let_go(upper);
+        desk.put(upper, upper - 1);
         for _ in 0..480 {
             desk.step();
             said |= desk
