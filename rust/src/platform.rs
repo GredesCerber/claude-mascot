@@ -121,6 +121,10 @@ pub struct NativeHost {
     single: bool,
     /// How often its windows were moved, and the ones it had before.
     moves: u64,
+    /// Moves with the pet in the window: it was held, too fast or too slow for
+    /// a turn, the mouse was near, there was something half-transparent, a turn
+    /// was under way, or anything else.
+    pub why: [u64; 7],
 }
 
 /// How two windows of a pet take turns.
@@ -318,6 +322,7 @@ impl NativeHost {
             relay: Relay::default(),
             single: false,
             moves: 0,
+            why: [0; 7],
         })
     }
 
@@ -505,7 +510,27 @@ impl NativeHost {
         }
         let mut done = false;
         if !matches!(self.relay.step, Step::Alone | Step::Behind) {
+            let before = self.moves;
             done |= self.paint(pixels, changed, x, y)?;
+            if self.moves > before {
+                let fast = self.relay.speed.0.abs().max(self.relay.speed.1.abs());
+                let why = if self.state.dragging.load(Ordering::Relaxed) {
+                    0
+                } else if fast > *WALKS.end() {
+                    1
+                } else if fast < *WALKS.start() {
+                    2
+                } else if self.relay.step != Step::Rest {
+                    5
+                } else if self.mouse_is_near((x, y)) {
+                    3
+                } else if pixels.iter().any(|pixel| !matches!(pixel >> 24, 0 | 255)) {
+                    4
+                } else {
+                    6
+                };
+                self.why[why] += 1;
+            }
         }
         if !matches!(self.relay.step, Step::Rest | Step::Ahead) {
             if let Some(Err(_)) = self

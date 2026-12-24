@@ -2153,6 +2153,7 @@ mod native {
                 "presented_frames": presented_frames,
                 "window_updates": window_updates,
                 "window_moves": entries.iter().map(|e| e.host.moves()).sum::<u64>(),
+                "moves_why": entries.iter().map(|e| e.host.why).collect::<Vec<_>>(),
                 "seconds_snapshot": spent[0],
                 "seconds_simulation": spent[1],
                 "seconds_painting": spent[2],
