@@ -18,9 +18,31 @@ through XWayland: Wayland itself does not let a program say where its windows ar
 | Hide from a full-screen program | yes | from X11 programs |
 | Fall asleep when nobody is there | yes | no: nobody tells how long the user is away |
 
-Not there yet on any of them: the settings window (a hint says where the file is), the tray icon,
-updates, an installer, icons, buttons and films to sit on or watch, the place where the user
+Not there yet on any of them: the settings window (a hint says where the file is), the tray icon, icons, buttons and films to sit on or watch, the place where the user
 types. A second start brings pets back that were sent away with "Do not disturb".
+
+## Install, update, remove
+
+`install-linux.sh` of a release downloads the one file `claude-mascot-linux-x86_64` (x86-64,
+linked with musl, no libraries), compares it with `SHA256SUMS` and lets it install itself:
+
+| | |
+| --- | --- |
+| `claude-mascot --install [--autostart]` | into `~/.local/share/claude-mascot`, an entry in the menu, a link in `~/.local/bin` |
+| `claude-mascot --uninstall [--remove-settings]` | ends the running copy and removes exactly these files; also in the menu of the desktop, with a question |
+
+Updates ask first, as the portable EXE does on Windows, unless "auto_install_updates" is on in
+the settings. The new file is loaded over TLS from GitHub's hosts only (each redirect is
+checked), has to have the size and the SHA-256 that GitHub announces, is written beside the
+running one, read back and compared again, started once with `--version`, and then renamed
+over the old name. The old one stays as `claude-mascot.previous` and comes back by itself if
+the new one does not start. A copy that belongs to root or that others can write to never
+replaces itself. The hash comes from the same GitHub answer as the file: it protects against
+damage and a wrong file, not against somebody who controls the releases (signing: issue 18).
+
+`rust/build-linux.sh` builds the file, `rust/tools/linux-install-test.sh` goes through all of
+this without a network. Debug builds take the answers of GitHub from the folder in
+`CLAUDE_MASCOT_REHEARSAL`; release builds do not know that name.
 
 ## Decisions (2026-12-24)
 

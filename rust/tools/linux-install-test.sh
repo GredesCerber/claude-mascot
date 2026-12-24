@@ -11,6 +11,8 @@ ours=()
 trap 'kill "${ours[@]}" 2>/dev/null || true; pkill -f "$work/home" 2>/dev/null || true; rm -rf "$work"' EXIT
 fail() {
     echo "FAILED: $1"
+    # A picture says more, if somebody wants one.
+    [ -z "${SHOTS:-}" ] || import -window root "$SHOTS/failed.png" || true
     exit 1
 }
 real_home=$HOME
@@ -24,7 +26,8 @@ cp Cargo.toml Cargo.lock "$work/"
 restore() { cp "$work/Cargo.toml" "$work/Cargo.lock" .; }
 sed -i "0,/^version = .*/s//version = \"99.0.0\"/" Cargo.toml
 cargo build || { restore; fail "the build of the later version"; }
-cp target/debug/claude-mascot "$work/new"
+# What it knows for debugging makes it larger than an update may be.
+strip -o "$work/new" target/debug/claude-mascot
 restore
 
 export HOME="$work/home" XDG_RUNTIME_DIR="$work/run" DISPLAY=:8
@@ -89,27 +92,32 @@ announce() { # announce SHA256
 "browser_download_url":"https://github.com/GredesCerber/claude-mascot/releases/download/rust-v99.0.0/claude-mascot-linux-x86_64"}]}
 J
 }
-# Click the first answer of the question: the second line from below.
+# The answers come at once here, so the question may stand there before the pet.
+# Click its first answer: the second line from below.
 say_yes() {
-    local id
-    id=$(xdotool search --onlyvisible --name '^Claude Mascot$' | tail -1)
+    local id=
+    for _ in $(seq 100); do
+        id=$(xdotool search --onlyvisible --name '^Claude Mascot$' 2>/dev/null | tail -1) || true
+        [ -n "$id" ] && break
+        sleep 0.1
+    done
+    [ -n "$id" ] || fail "the question about the update"
     eval "$(xdotool getwindowgeometry --shell "$id")"
     xdotool mousemove $((X + 60)) $((Y + HEIGHT - 47)) click 1
 }
 export CLAUDE_MASCOT_REHEARSAL="$answers"
 announce "$(printf 0%.0s $(seq 64))"
+"$program" --check-updates | grep -q '"available":"99.0.0"' || fail "the announcement of the update"
 "$program" >/dev/null 2>&1 &
-wait_for 2 "the question about the update"
 say_yes
 sleep 3
 [ "$("$program" --version)" = "claude-mascot $version" ] || fail "a wrong file was installed"
-[ -z "$(ls -A "$folder" | grep new || true)" ] || fail "the wrong file is left"
+[ ! -e "$folder/.claude-mascot.new" ] || fail "the wrong file is left"
 pkill -f "$program" || true
 wait_for 0 "the end"
 
 announce "$(sha256sum "$work/new" | cut -d' ' -f1)"
 "$program" >/dev/null 2>&1 &
-wait_for 2 "the question about the update"
 say_yes
 for _ in $(seq 100); do
     [ "$("$program" --version)" = "claude-mascot 99.0.0" ] && break

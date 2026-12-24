@@ -66,5 +66,14 @@ jobs:
       - name: The pets on a virtual desktop
         run: |
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -yq xvfb xdotool openbox xterm >/dev/null
+          sudo apt-get install -yq xvfb xdotool openbox xterm musl-tools desktop-file-utils shellcheck >/dev/null
           bash tools/linux-desktop-test.sh target/debug/claude-mascot
+      - run: shellcheck install-linux.sh build-linux.sh tools/*.sh
+      - name: The one file for Linux, installed, updated and removed
+        run: |
+          bash build-linux.sh
+          bash tools/linux-install-test.sh target/linux
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: claude-mascot-linux-x86_64
+          path: rust/target/linux

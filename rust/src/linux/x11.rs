@@ -171,6 +171,14 @@ impl X {
                 atoms.UTF8_STRING,
                 title.as_bytes(),
             )?;
+            // Older tools read this one.
+            conn.change_property8(
+                PropMode::REPLACE,
+                window,
+                AtomEnum::WM_NAME,
+                AtomEnum::STRING,
+                title.as_bytes(),
+            )?;
             conn.change_property8(
                 PropMode::REPLACE,
                 window,
