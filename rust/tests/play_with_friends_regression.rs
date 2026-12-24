@@ -282,18 +282,22 @@ fn a_pet_thrown_onto_a_button_is_not_caught_from_there() {
         id: 1,
         rect: Rect::new(900.0, 700.0, 300.0, 40.0),
     }];
+    // The friend is right below.
+    desk.carry(0, Vec2::new(1050.0, FLOOR - 20.0));
+    desk.pets[0].release(Vec2::default());
+    desk.settle(0);
     desk.carry(1, Vec2::new(1050.0, 640.0));
-    desk.pets[1].release_from_pointer(Vec2::new(60.0, -300.0));
-    desk.run(1.5);
-    assert!(
-        (desk.pets[1].pos.y - 700.0).abs() < 2.0,
-        "{:?}",
-        desk.pets[1].pos
-    );
+    desk.settle(0);
+    desk.pets[1].release_from_pointer(Vec2::new(0.0, -300.0));
+    let mut stood = 0;
     for _ in 0..(6.0 / STEP) as usize {
         desk.step();
-        assert!(!is(&desk.pets[0], SpeechEvent::CatchCall));
+        if (desk.pets[1].pos.y - 700.0).abs() < 1.0 {
+            stood += 1;
+            assert!(desk.pets[0].social.is_none(), "after {stood} steps");
+        }
     }
+    assert!(stood > 60, "{stood}: {:?}", desk.pets[1].pos);
 }
 
 #[test]
