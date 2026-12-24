@@ -344,6 +344,10 @@ impl State {
         self.bar = bar(&self.data, &self.view, &self.fonts, bar_w, self.size.1);
         let width = (self.size.0 - bar_w - self.fonts.px(RAIL)).max(1);
         self.page = page(&self.data, &self.view, &self.fonts, width);
+        if self.spec(ID_MIN_GAP).is_none_or(|spec| !spec.enabled) {
+            // Half an edit does not outlive its fields.
+            self.gaps = None;
+        }
         for spec in &mut self.page.specs {
             match (spec.kind, &self.gaps) {
                 (Kind::Slider, _) => spec.note = scale_step(self.data.scale).to_string(),
@@ -441,6 +445,7 @@ impl State {
     fn close(&mut self) {
         self.leave_field();
         self.set_focus(None);
+        self.gaps = None;
         (self.drag, self.pressed, self.hover) = (None, None, None);
         self.mouse = (-1, -1);
         self.shelf.choose(None);
@@ -472,7 +477,13 @@ impl State {
             Event::FocusIn(e) | Event::FocusOut(e)
                 if matches!(e.mode, NotifyMode::GRAB | NotifyMode::UNGRAB) => {}
             // What was typed counts, even if the user goes on elsewhere.
-            Event::FocusOut(_) => self.leave_field(),
+            Event::FocusOut(_) => {
+                self.leave_field();
+                if self.hover != Some(ID_GALLERY) {
+                    self.shelf.choose(None);
+                    self.dirty = true;
+                }
+            }
             Event::FocusIn(_) => {
                 if let Some(id) = self.focus.filter(|_| self.typing.is_none()) {
                     self.begin_typing(id);

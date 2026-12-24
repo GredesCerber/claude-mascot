@@ -147,6 +147,23 @@ fn both_distances_are_one_edit() {
 }
 
 #[test]
+fn half_an_edit_does_not_outlive_its_fields() {
+    let mut state = window(company(2));
+    state.open_page(DESKTOP);
+    click(&mut state, ID_SPACING + 3);
+    click(&mut state, ID_MIN_GAP);
+    write(&mut state, "150");
+    state.key(key(named::TAB));
+    // Somebody else has chosen one of the usual distances meanwhile.
+    state.view.own_spacing = false;
+    state.refresh();
+    state.view.own_spacing = true;
+    state.refresh();
+    let shown = &state.spec(ID_MIN_GAP).unwrap().text;
+    assert_eq!(*shown, compact_number(state.data.min_gap));
+}
+
+#[test]
 fn a_company_is_saved_and_deleted() {
     use PreferencesEvent::*;
     let mut state = window(company(2));

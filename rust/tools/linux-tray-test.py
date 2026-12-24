@@ -100,6 +100,13 @@ try:
     # The menu says so when the pets hide.
     click("30 minutes")
     wait("a menu that knows of the rest", lambda: "Hidden until" in entries()[0][1])
+    # Many changes in a row: a fault in there would end the whole program.
+    for turn in range(12):
+        hidden = "Hidden until" in entries()[0][1]
+        number = {label: n for n, label, _ in entries()}
+        click("Bring the pets back" if hidden else ("1 hour" if turn % 4 else "30 minutes"))
+        wait("another menu", lambda: ("Hidden until" in entries()[0][1]) != hidden)
+        assert program.poll() is None, "the program has ended"
     number = {label: n for n, label, _ in entries()}
     click("Quit")
     wait("the end after Quit", lambda: program.poll() is not None)
