@@ -45,6 +45,11 @@ pet=$(xdotool search --onlyvisible --class claude-mascot | head -1)
 place
 xdotool mousemove $((X + 140)) $((Y + 185)) click 3
 wait_for 3 "the menu"
+# The menu goes up from the mouse: right above it is "Quit". The wheel must not
+# choose it, and the menu must stay.
+xdotool mousemove_relative -- 30 -18 click 5 click 4
+sleep 0.4
+[ "$(windows)" = 3 ] || fail "the wheel over the menu: $(windows) windows"
 xdotool key Escape
 wait_for 2 "the menu after Escape"
 

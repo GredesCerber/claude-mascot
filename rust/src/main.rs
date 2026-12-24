@@ -223,6 +223,11 @@ fn main() {
             );
             claude_mascot::platform::error("Claude Mascot Rust", &text);
         }
+        // Started from a menu, nobody sees what is written to the terminal.
+        #[cfg(target_os = "linux")]
+        if std::env::args_os().len() == 1 {
+            claude_mascot::platform::message("Claude Mascot", &e, false);
+        }
         std::process::exit(1);
     }
 }
@@ -1523,8 +1528,13 @@ mod native {
                             save = true;
                         }
                         ToggleAutostart(value) => {
-                            settings::set_autostart(value)?;
-                            autostart = value;
+                            // The pets can live without it.
+                            match settings::set_autostart(value) {
+                                Ok(()) => autostart = value,
+                                Err(error) => {
+                                    update_dialog(&error, false);
+                                }
+                            }
                         }
                         ToggleQuietMode(value) => {
                             settings.quiet_mode = value;
@@ -1694,8 +1704,13 @@ mod native {
                         save = true;
                     }
                     cmd::TOGGLE_AUTOSTART => {
-                        settings::set_autostart(!autostart)?;
-                        autostart = !autostart;
+                        // The pets can live without it.
+                        match settings::set_autostart(!autostart) {
+                            Ok(()) => autostart = !autostart,
+                            Err(error) => {
+                                update_dialog(&error, false);
+                            }
+                        }
                     }
                     cmd::TOGGLE_BUBBLES => {
                         settings.show_bubbles = !settings.show_bubbles;

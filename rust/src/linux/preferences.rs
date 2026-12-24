@@ -1,5 +1,4 @@
-//! There is no settings window on Linux yet: the file with the settings opens
-//! in the program that the user has chosen for such files.
+//! There is no settings window on Linux yet, only a hint where the file is.
 use crate::settings::Frequencies;
 
 #[path = "../preferences/model.rs"]
@@ -15,27 +14,13 @@ impl PreferencesWindow {
     }
 
     pub fn show(&mut self, _state: PreferencesState) {
-        let file = crate::settings::config_path();
-        let opened = std::process::Command::new("xdg-open")
-            .arg(&file)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match opened {
-            Ok(mut child) => {
-                // Nobody waits for it, but it must not stay behind either.
-                std::thread::spawn(move || child.wait());
-            }
-            Err(_) => {
-                let place = crate::localized_format!(
-                    "The settings are in this file. They count after the next start.\n{}",
-                    "Настройки лежат в этом файле. Они подействуют после перезапуска.\n{}",
-                    file.display()
-                );
-                super::platform::message("Claude Mascot", &place, false);
-            }
-        }
+        // Not opened for the user: the running program would write over it.
+        let words = crate::localized_format!(
+            "There is no settings window on Linux yet. Quit the pets, change this file and start them again:\n{}",
+            "Окна настроек на Linux пока нет. Закрой питомцев, поправь этот файл и запусти их снова:\n{}",
+            crate::settings::config_path().display()
+        );
+        super::platform::message("Claude Mascot", &words, false);
     }
 
     pub fn focus_name(&mut self) {}

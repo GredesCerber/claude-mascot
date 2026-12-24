@@ -1,6 +1,6 @@
 //! The connection to the X server that all windows of the program share. On
 //! Wayland that is XWayland: only there may a program say where its windows are.
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use x11rb::connection::{Connection, RequestConnection as _};
 use x11rb::protocol::shape::ConnectionExt as _;
@@ -39,7 +39,9 @@ pub(crate) struct X {
     colormap: Colormap,
     /// Somebody puts half-transparent windows together. Without that the parts
     /// of a window that are not painted have to be cut off.
-    pub composited: bool,
+    composited: Cell<bool>,
+    /// Whoever owns this selection does that.
+    compositor: Atom,
 }
 
 thread_local! {
@@ -96,24 +98,38 @@ impl X {
             .map_err(said("X11"))?
             .reply()
             .map_err(said("X11"))?;
-        let owner = conn
-            .get_selection_owner(manager.atom)
-            .map_err(said("X11"))?
-            .reply()
-            .map_err(said("X11"))?;
         conn.shape_query_version()
             .map_err(said("X11"))?
             .reply()
             .map_err(said("The SHAPE extension is missing"))?;
-        Ok(Self {
-            composited: owner.owner != x11rb::NONE || wayland(),
+        let x = Self {
+            composited: Cell::new(true),
+            compositor: manager.atom,
             conn,
             root,
             size,
             atoms,
             visual,
             colormap,
-        })
+        };
+        x.look_for_compositor();
+        Ok(x)
+    }
+
+    pub fn composited(&self) -> bool {
+        self.composited.get()
+    }
+
+    /// It can come and go while the pets are there.
+    pub fn look_for_compositor(&self) {
+        let owner = self
+            .conn
+            .get_selection_owner(self.compositor)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok());
+        if let Some(owner) = owner {
+            self.composited.set(owner.owner != x11rb::NONE || wayland());
+        }
     }
 
     /// A window without a frame that no window manager touches. Not shown yet.

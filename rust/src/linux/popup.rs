@@ -1,7 +1,7 @@
 //! The menu of a pet, painted by the program itself: there is no menu that all
 //! Linux desktops share. Questions with "yes" and "no" are such a menu, too.
 //!
-//! While it is open the mouse and the keyboard belong to it. The pets go on.
+//! While a menu is open the mouse and the keyboard belong to it. The pets go on.
 use super::platform::{chosen, NativeHost};
 use super::x11::{wayland, x, X};
 use crate::letters::{width, Letters};
@@ -24,9 +24,9 @@ const LIT: u32 = 0xFFD9_7757;
 
 /// On the way to a submenu the mouse crosses other lines.
 const PATIENCE: Duration = Duration::from_millis(160);
-/// On Wayland a click into another program does not get here. A menu that the
-/// mouse has left for so long closes by itself.
-const FORGOTTEN: Duration = Duration::from_secs(4);
+/// On Wayland a click into another program does not get here, nor that the mouse
+/// has gone there. A menu that hears nothing for so long closes by itself.
+const FORGOTTEN: Duration = Duration::from_secs(12);
 
 /// The keys, by the numbers that all Linux keyboards share.
 mod key {
@@ -59,7 +59,8 @@ struct Menu {
     soon: Option<(usize, usize, Instant)>,
     /// The press that opened it is still to be let go.
     fresh: bool,
-    outside: Option<Instant>,
+    /// When the mouse or a key was last heard of.
+    touched: Instant,
 }
 
 thread_local! {
@@ -114,6 +115,8 @@ pub(super) fn ask(message: &str, question: bool) -> bool {
         enabled: true,
     }));
     ANSWER.set(None);
+    // The loop stands still meanwhile, and nobody would hear the button go up.
+    super::platform::let_go();
     begin(None, items, None);
     while is_open() {
         NativeHost::wait(50);
@@ -152,9 +155,12 @@ fn begin(owner: Option<Window>, items: Vec<Item>, at: Option<Vec2>) {
         letters: Letters::default(),
         soon: None,
         fresh: owner.is_some(),
-        outside: None,
+        touched: Instant::now(),
     };
-    if menu.add(items, at, None).is_err() || !menu.grab() {
+    // A question can stand there for long: it takes the mouse and the keys from
+    // nobody. Its buttons are clicked like those of any window.
+    let shown = menu.add(items, at, None).is_ok() && (owner.is_none() || menu.grab());
+    if !shown {
         menu.clear();
         if owner.is_none() {
             eprintln!("Could not show a message");
@@ -180,11 +186,7 @@ pub(super) fn tick() {
                 menu.enter(level, row);
             }
         }
-        menu.owner.is_some()
-            && wayland()
-            && menu
-                .outside
-                .is_some_and(|since| since.elapsed() >= FORGOTTEN)
+        menu.owner.is_some() && wayland() && menu.touched.elapsed() >= FORGOTTEN
     });
     if over {
         close();
@@ -210,7 +212,12 @@ pub(super) fn handle(event: &Event) -> bool {
                 Then::Nothing
             }
             Event::MotionNotify(motion) => {
+                menu.touched = Instant::now();
                 menu.hover(point(motion.root_x, motion.root_y));
+                Then::Nothing
+            }
+            // The wheel is a button, too, and chooses nothing.
+            Event::ButtonPress(wheel) | Event::ButtonRelease(wheel) if wheel.detail > 3 => {
                 Then::Nothing
             }
             Event::ButtonPress(press) => {
@@ -472,10 +479,8 @@ impl Menu {
 
     fn hover(&mut self, at: Vec2) {
         let Some((level, row)) = self.under(at) else {
-            self.outside.get_or_insert_with(Instant::now);
             return;
         };
-        self.outside = None;
         if self.soon.is_some_and(|(waiting, ..)| waiting < level) {
             // It has reached the submenu: the lines on the way do not count.
             self.soon = None;

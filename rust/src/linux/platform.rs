@@ -45,6 +45,8 @@ struct Inbox {
     /// Its picture is gone, or a part of it.
     exposed: bool,
     covered: bool,
+    /// Where it is, while it is shown.
+    place: Option<Rect>,
 }
 
 #[derive(Default)]
@@ -78,6 +80,8 @@ pub struct NativeHost {
     stale: bool,
     /// The part that takes clicks belongs to an older picture.
     reshape: bool,
+    /// What is not painted has been cut off, for want of a compositor.
+    cut_off: bool,
     shaped: Option<Instant>,
     raised: Instant,
 }
@@ -102,6 +106,7 @@ impl NativeHost {
             visible: false,
             stale: true,
             reshape: true,
+            cut_off: false,
             shaped: None,
             raised: Instant::now(),
         })
@@ -139,6 +144,7 @@ impl NativeHost {
         // An empty window goes up when its first picture is there.
         if !visible {
             let _ = self.x.conn.unmap_window(self.window);
+            inbox(self.window, |inbox| inbox.place = None);
         }
         self.at = None;
     }
@@ -171,13 +177,14 @@ impl NativeHost {
             return Err("The picture has another size than its window".into());
         }
         let (exposed, covered) = inbox(self.window, |inbox| {
-            (
-                std::mem::take(&mut inbox.exposed),
-                std::mem::take(&mut inbox.covered),
-            )
+            inbox.place = Some(Rect::new(x.into(), y.into(), width as f64, height as f64));
+            (std::mem::take(&mut inbox.exposed), inbox.covered)
         })
         .unwrap_or_default();
         self.stale |= exposed;
+        if self.x.composited() == self.cut_off {
+            self.cut_or_mend(pixels)?;
+        }
         let failed = said("Could not show a pet");
         let appears = self.at.is_none();
         let mut done = false;
@@ -208,7 +215,7 @@ impl NativeHost {
             })
         };
         if let Some(area) = area {
-            if !self.x.composited {
+            if self.cut_off {
                 self.cut(pixels)?;
             }
             self.x.paint((self.window, self.pen), pixels, width, area)?;
@@ -220,9 +227,45 @@ impl NativeHost {
             self.cut(pixels)?;
         }
         if covered && self.raised.elapsed() >= RAISE && !popup::is_open() {
-            self.raise()?;
+            // Friends may stand in front of each other.
+            if self.is_alone() {
+                self.raise()?;
+            }
+            inbox(self.window, |inbox| inbox.covered = false);
         }
         Ok(done)
+    }
+
+    /// No other pet is where this one is.
+    fn is_alone(&self) -> bool {
+        DESK.with_borrow(|desk| {
+            let Some(own) = desk.windows.get(&self.window).and_then(|w| w.place) else {
+                return true;
+            };
+            !desk.windows.iter().any(|(window, other)| {
+                *window != self.window
+                    && other.place.is_some_and(|p| {
+                        p.x < own.right()
+                            && own.x < p.right()
+                            && p.y < own.bottom()
+                            && own.y < p.bottom()
+                    })
+            })
+        })
+    }
+
+    /// A compositor has come or gone.
+    fn cut_or_mend(&mut self, pixels: &[u32]) -> Result<(), String> {
+        self.cut_off = !self.x.composited();
+        self.stale = true;
+        if self.cut_off {
+            return self.cut(pixels);
+        }
+        self.x
+            .conn
+            .shape_mask(SO::SET, SK::BOUNDING, self.window, 0, 0, x11rb::NONE)
+            .map(drop)
+            .map_err(said("Could not show a pet"))
     }
 
     fn raise(&mut self) -> Result<(), String> {
@@ -241,7 +284,7 @@ impl NativeHost {
         self.shaped = Some(Instant::now());
         let rows = outline(pixels, self.size.0);
         let mut kinds = vec![SK::INPUT];
-        if !self.x.composited {
+        if self.cut_off {
             kinds.push(SK::BOUNDING);
         }
         for kind in kinds {
@@ -376,6 +419,15 @@ fn receive(event: &Event) {
     }
 }
 
+/// Nobody carries a pet any more.
+pub(super) fn let_go() {
+    DESK.with_borrow_mut(|desk| {
+        for inbox in desk.windows.values_mut() {
+            inbox.events.push_back(InputEvent::PointerCancel);
+        }
+    });
+}
+
 /// Somebody has chosen from the menu of this window.
 pub(super) fn chosen(owner: Window, command: u16) {
     inbox(owner, |inbox| {
@@ -421,6 +473,7 @@ pub fn cursor_position() -> Option<Vec2> {
 pub fn snapshot() -> World {
     let mut world = World::default();
     let Ok(x) = x() else { return world };
+    x.look_for_compositor();
     world.work_areas = work_areas(&x);
     if let Some(cursor) = cursor_position() {
         world.cursor = cursor;

@@ -419,7 +419,18 @@ fn autostart_file() -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 pub fn autostart_enabled() -> bool {
-    autostart_file().is_some_and(|file| file.is_file())
+    autostart_file()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|entry| starts_by_itself(&entry))
+}
+
+/// Desktops switch an entry off with a line in it instead of removing it.
+#[cfg(any(target_os = "linux", test))]
+fn starts_by_itself(entry: &str) -> bool {
+    !entry
+        .lines()
+        .map(|line| line.replace(' ', "").to_ascii_lowercase())
+        .any(|line| line == "hidden=true" || line == "x-gnome-autostart-enabled=false")
 }
 
 #[cfg(target_os = "linux")]
@@ -442,17 +453,29 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 /// The program may have moved since autostart was switched on.
 #[cfg(target_os = "linux")]
 pub fn refresh_autostart() -> Result<(), String> {
-    if autostart_enabled() {
-        set_autostart(true)?;
+    let Some(file) = autostart_file().filter(|_| autostart_enabled()) else {
+        return Ok(());
+    };
+    let old = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let new = autostart_entry(program.to_str().ok_or("The path is not readable")?)?;
+    let exec = |entry: &str| {
+        let line = entry.lines().find(|line| line.starts_with("Exec="));
+        line.map(str::to_owned)
+    };
+    match (exec(&old), exec(&new)) {
+        (Some(was), Some(is)) if was != is => {
+            std::fs::write(&file, old.replacen(&was, &is, 1)).map_err(|e| e.to_string())
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// `Exec` takes a quoted path; these signs mean something in it.
 #[cfg(any(target_os = "linux", test))]
 fn autostart_entry(program: &str) -> Result<String, String> {
-    if program.contains(['\n', '\r']) {
-        return Err("The path has a line break in it".into());
+    if program.contains(['\n', '\r', '=', '%']) {
+        return Err("Desktops cannot start a program from a folder with such a name".into());
     }
     let mut path = String::new();
     for c in program.chars() {
@@ -460,7 +483,6 @@ fn autostart_entry(program: &str) -> Result<String, String> {
             // Once for the command and once for the file.
             '"' | '`' | '$' => path.extend(['\\', '\\', c]),
             '\\' => path.push_str("\\\\\\\\"),
-            '%' => path.push_str("%%"),
             _ => path.push(c),
         }
     }
@@ -1132,10 +1154,18 @@ mod autostart_entry_tests {
             line("/home/me/My Apps/mascot"),
             r#"Exec="/home/me/My Apps/mascot" --autostart"#
         );
-        assert_eq!(
-            line(r#"/a"b$c%d\e"#),
-            r#"Exec="/a\\"b\\$c%%d\\\\e" --autostart"#
-        );
-        assert!(autostart_entry("/a\nExec=/bin/other").is_err());
+        assert_eq!(line(r#"/a"b$c\e"#), r#"Exec="/a\\"b\\$c\\\\e" --autostart"#);
+        for path in ["/a\nExec=/bin/other", "/a=b", "/50%"] {
+            assert!(autostart_entry(path).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_desktop_can_switch_it_off() {
+        let entry = autostart_entry("/a").unwrap();
+        assert!(super::starts_by_itself(&entry));
+        for line in ["Hidden=true", "X-GNOME-Autostart-enabled = false"] {
+            assert!(!super::starts_by_itself(&format!("{entry}{line}\n")));
+        }
     }
 }

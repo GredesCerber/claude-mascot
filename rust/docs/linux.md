@@ -16,8 +16,9 @@ through XWayland: Wayland itself does not let a program say where its windows ar
 | Sit on and climb windows | yes | not yet; on KDE a KWin script can tell where they are |
 | Follow the mouse everywhere | yes | only above X11 programs |
 | Hide from a full-screen program | yes | from X11 programs |
+| Fall asleep when nobody is there | yes | no: nobody tells how long the user is away |
 
-Not there yet on any of them: the settings window (the file opens instead), the tray icon,
+Not there yet on any of them: the settings window (a hint says where the file is), the tray icon,
 updates, an installer, icons, buttons and films to sit on or watch, the place where the user
 types. A second start brings pets back that were sent away with "Do not disturb".
 
