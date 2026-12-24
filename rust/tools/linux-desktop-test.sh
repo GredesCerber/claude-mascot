@@ -13,6 +13,8 @@ trap 'kill "${jobs_of_ours[@]}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 fail() {
     echo "FAILED: $1"
+    # A picture says more, if somebody wants one.
+    [ -z "${SHOTS:-}" ] || import -window root "$SHOTS/failed.png" || true
     cat "$work/out.txt" 2>/dev/null || true
     exit 1
 }

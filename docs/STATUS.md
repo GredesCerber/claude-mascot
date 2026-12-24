@@ -29,9 +29,14 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 ## Linux (started 2026-12-24)
 
 The owner wants the program on Linux, with an installer and updates. `rust/docs/linux.md` has
-the design and what is missing. Order: the pets on the desktop (this step), installer and
-updates, then the tray icon, the settings window, windows on KDE Wayland. He has not said
-which desktop he uses. Tried on a virtual X11 screen only.
+the design and what is missing.
+
+- Done: the pets on the desktop (PR 57); installer, updates and removal, with a release job.
+- With the next release: the Linux command in both READMEs (`install-linux.sh` exists only then),
+  the row "Platforms", a word in the release notes. Watch the new job of `rust-release.yml`: it
+  has never run with a tag.
+- Then: the tray icon, the settings window, windows of other programs on KDE Wayland.
+- He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
 ## Winter hats, snowballs, marks, a train (2026-12-24)
 

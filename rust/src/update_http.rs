@@ -1,7 +1,10 @@
 //! Bounded HTTPS transport and verified staging for official GitHub releases.
 //! TLS validation and proxy selection remain WinHTTP system defaults.
 
-use super::{AssetKind, ReleaseInfo, StagedUpdate, MAX_EXECUTABLE_SIZE};
+use super::{
+    download_path, release_answer, validate_download_metadata, AssetKind, ReleaseInfo,
+    StagedUpdate, MAX_EXECUTABLE_SIZE, MAX_JSON_SIZE,
+};
 use sha2::{Digest, Sha256};
 use std::ffi::c_void;
 use std::fs::{self, OpenOptions};
@@ -13,7 +16,6 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::*;
 
-const MAX_JSON_SIZE: u64 = 1024 * 1024;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(180);
 const IO_CHUNK_SIZE: usize = 64 * 1024;
 static STAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -46,16 +48,6 @@ pub(crate) fn fetch_latest_json(repo: &str) -> Result<String, String> {
         MAX_JSON_SIZE,
     )?;
     release_answer(status, bytes)
-}
-
-/// No release at all is not the same as no newer one.
-fn release_answer(status: u32, bytes: Vec<u8>) -> Result<String, String> {
-    match status {
-        200 => {}
-        404 => return Err(super::NO_RELEASE.into()),
-        _ => return Err(format!("GitHub release API returned HTTP {status}")),
-    }
-    String::from_utf8(bytes).map_err(|_| "GitHub release metadata was not valid UTF-8".into())
 }
 
 pub(crate) fn download_and_stage(
@@ -91,6 +83,7 @@ pub(crate) fn download_and_stage(
     let signature_ok = match release.kind {
         AssetKind::Executable => bytes.starts_with(b"MZ"),
         AssetKind::Msi => bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]),
+        AssetKind::Linux => false,
     };
     if !signature_ok {
         return Err("Downloaded asset has an invalid package signature".into());
@@ -104,51 +97,6 @@ pub(crate) fn download_and_stage(
         sha256: digest,
         version: release.version.clone(),
     })
-}
-
-fn download_path(repo: &str, tag: &str, asset: &str) -> String {
-    format!("/{repo}/releases/download/{tag}/{asset}")
-}
-
-fn validate_download_metadata(repo: &str, release: &ReleaseInfo) -> Result<(), String> {
-    let version = semver::Version::parse(&release.version)
-        .map_err(|error| format!("Invalid release version: {error}"))?;
-    if !version.pre.is_empty() || release.size == 0 || release.size > MAX_EXECUTABLE_SIZE {
-        return Err("Release metadata is not a stable, size-bounded update".into());
-    }
-    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
-        .map_err(|error| format!("Invalid current application version: {error}"))?;
-    if version <= current {
-        return Err("Release is not newer than this application".into());
-    }
-    let tag_version = release
-        .tag
-        .strip_prefix("rust-v")
-        .or_else(|| release.tag.strip_prefix('v'))
-        .ok_or_else(|| "Release tag must start with v or rust-v".to_string())?;
-    if semver::Version::parse(tag_version).ok().as_ref() != Some(&version) {
-        return Err("Release version does not match its tag".into());
-    }
-    if release.sha256.len() != 64 || !release.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("Release SHA-256 digest is malformed".into());
-    }
-    if release.kind == AssetKind::Msi
-        && release
-            .executable_sha256
-            .as_ref()
-            .is_none_or(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        return Err("MSI update is missing the companion executable digest".into());
-    }
-    let asset = release.kind.asset_name(&release.version);
-    let expected_url = format!(
-        "https://github.com/{repo}/releases/download/{}/{asset}",
-        release.tag
-    );
-    if release.url != expected_url {
-        return Err("Release URL is not the canonical repository download URL".into());
-    }
-    Ok(())
 }
 
 fn stage_bytes(bytes: &[u8], kind: AssetKind) -> Result<PathBuf, String> {
@@ -354,25 +302,4 @@ fn wide(value: &str) -> Vec<u16> {
 
 fn last_error(api: &str) -> String {
     format!("{api} failed ({})", unsafe { GetLastError() })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{download_path, release_answer};
-
-    #[test]
-    fn a_missing_release_is_not_the_latest_version() {
-        assert_eq!(release_answer(200, b"{}".to_vec()).unwrap(), "{}");
-        assert!(release_answer(404, Vec::new()).unwrap_err().contains("404"));
-        assert!(release_answer(503, Vec::new()).is_err());
-        assert!(release_answer(200, vec![0xff]).is_err());
-    }
-
-    #[test]
-    fn asset_path_matches_github_browser_download_route() {
-        assert_eq!(
-            download_path("kerimovernes/claude-mascot", "rust-v0.2.2", "claude-mascot-windows-x64.exe"),
-            "/kerimovernes/claude-mascot/releases/download/rust-v0.2.2/claude-mascot-windows-x64.exe"
-        );
-    }
 }

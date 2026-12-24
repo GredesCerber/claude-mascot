@@ -1,4 +1,4 @@
-name: Rust Windows release
+name: Rust release
 
 on:
   push:
@@ -130,8 +130,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    env:
+      MASCOT_UPDATE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Release only what is on main
+        id: source
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -1)
+          if [ "$RELEASE_TAG" != "rust-v$version" ]; then
+            echo "Release tag '$RELEASE_TAG' is not the version tag 'rust-v$version'."; exit 1
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-unknown-linux-musl
+      - name: Build, install, update and remove it
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq xvfb xdotool openbox xterm musl-tools desktop-file-utils >/dev/null
+          bash rust/build-linux.sh "$RUNNER_TEMP/linux"
+          # A virtual screen can stumble once; a fault does it twice.
+          twice() { "$@" || "$@"; }
+          twice bash rust/tools/linux-desktop-test.sh "$RUNNER_TEMP/linux/claude-mascot-linux-x86_64"
+          twice bash rust/tools/linux-install-test.sh "$RUNNER_TEMP/linux"
+          rm -f "$RUNNER_TEMP/linux/SHA256SUMS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rust-linux-x86_64-release
+          path: ${{ runner.temp }}/linux
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: build
+    needs: [build, build-linux]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -140,11 +184,29 @@ jobs:
         with:
           name: rust-windows-x64-release
           path: release-assets
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rust-linux-x86_64-release
+          path: linux-assets
+      - name: One list of checksums for all systems
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content linux-assets/SHA256SUMS-linux) {
+            if ($line -notmatch '^([0-9a-f]{64})  ([A-Za-z0-9._-]+)$') { throw 'Invalid SHA256SUMS line for Linux.' }
+            $file = Join-Path 'linux-assets' $Matches[2]
+            if ((Get-FileHash -Algorithm SHA256 $file).Hash -ne $Matches[1]) { throw "Changed on the way: $file" }
+            Copy-Item $file release-assets
+            # Lines end as sha256sum on Linux expects it.
+            [IO.File]::AppendAllText("$PWD/release-assets/SHA256SUMS", "$line`n")
+          }
+          $all = [IO.File]::ReadAllText("$PWD/release-assets/SHA256SUMS").Replace("`r`n", "`n")
+          [IO.File]::WriteAllText("$PWD/release-assets/SHA256SUMS", $all)
       - name: Publish verified release assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           BUILT_COMMIT: ${{ needs.build.outputs.commit }}
+          LINUX_COMMIT: ${{ needs.build-linux.outputs.commit }}
         run: |
           if ($env:RELEASE_TAG -notmatch '^rust-v[0-9]+\.[0-9]+\.[0-9]+$') {
             throw "Release tag '$env:RELEASE_TAG' is not a semantic rust-v tag."
@@ -153,6 +215,7 @@ jobs:
           if ($LASTEXITCODE -or !$env:BUILT_COMMIT -or $tagged -ne $env:BUILT_COMMIT) {
             throw "The tag is at '$tagged', but the build is of '$env:BUILT_COMMIT'."
           }
+          if ($env:LINUX_COMMIT -ne $env:BUILT_COMMIT) { throw 'The two systems were built from different commits.' }
           $existingJson = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json apiUrl,isDraft,isPrerelease,tagName 2>$null
           if ($LASTEXITCODE -eq 0) {
             $existing = $existingJson | ConvertFrom-Json
@@ -163,6 +226,8 @@ jobs:
               release-assets/claude-mascot-windows-x64.exe `
               release-assets/claude-mascot-windows-x64.zip `
               release-assets/*.msi `
+              release-assets/claude-mascot-linux-x86_64 `
+              release-assets/install-linux.sh `
               release-assets/SHA256SUMS `
               --clobber --repo $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE) { throw 'Draft asset recovery failed.' }
@@ -171,6 +236,8 @@ jobs:
               release-assets/claude-mascot-windows-x64.exe `
               release-assets/claude-mascot-windows-x64.zip `
               release-assets/*.msi `
+              release-assets/claude-mascot-linux-x86_64 `
+              release-assets/install-linux.sh `
               release-assets/SHA256SUMS `
               --draft --verify-tag --repo $env:GITHUB_REPOSITORY `
               --title "Claude Mascot $($env:RELEASE_TAG)" `

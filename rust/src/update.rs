@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-#[cfg(windows)]
-#[path = "update_http.rs"]
+#[cfg_attr(windows, path = "update_http.rs")]
+#[cfg_attr(target_os = "linux", path = "linux/update_http.rs")]
 mod update_http;
 
 pub use crate::settings::DEFAULT_UPDATE_REPOSITORY as DEFAULT_REPOSITORY;
@@ -19,6 +19,7 @@ pub use crate::settings::DEFAULT_UPDATE_REPOSITORY as DEFAULT_REPOSITORY;
 /// Said when somebody asks, but no reason to bother anybody unasked.
 pub const NO_RELEASE: &str = "The update source has no published release (HTTP 404)";
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const MAX_JSON_SIZE: u64 = 1024 * 1024;
 pub(crate) const MAX_EXECUTABLE_SIZE: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,12 +28,26 @@ pub enum AssetKind {
     #[default]
     Executable,
     Msi,
+    /// One file without libraries, for 64-bit PCs.
+    Linux,
 }
 impl AssetKind {
+    /// What replaces a copy like this one.
+    pub fn of_this_program(msi: bool) -> Self {
+        if cfg!(target_os = "linux") {
+            Self::Linux
+        } else if msi {
+            Self::Msi
+        } else {
+            Self::Executable
+        }
+    }
+
     pub fn asset_name(self, version: &str) -> String {
         match self {
             Self::Executable => "claude-mascot-windows-x64.exe".into(),
             Self::Msi => format!("claude-mascot-{version}-x64.msi"),
+            Self::Linux => "claude-mascot-linux-x86_64".into(),
         }
     }
 }
@@ -230,28 +245,12 @@ fn send_check_result(
 }
 
 fn check_latest(repo: &str, kind: AssetKind) -> Result<Option<ReleaseInfo>, String> {
-    #[cfg(windows)]
-    {
-        let json = update_http::fetch_latest_json(repo)?;
-        parse_release_for_kind(&json, repo, env!("CARGO_PKG_VERSION"), kind)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (repo, kind);
-        Err("Automatic update checks are supported on Windows only".into())
-    }
+    let json = update_http::fetch_latest_json(repo)?;
+    parse_release_for_kind(&json, repo, env!("CARGO_PKG_VERSION"), kind)
 }
 
 fn download_release(repo: &str, release: &ReleaseInfo) -> Result<StagedUpdate, String> {
-    #[cfg(windows)]
-    {
-        update_http::download_and_stage(repo, release)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (repo, release);
-        Err("Update downloads are supported on Windows only".into())
-    }
+    update_http::download_and_stage(repo, release)
 }
 
 #[derive(Deserialize)]
@@ -318,11 +317,14 @@ pub fn parse_release_for_kind(
         .assets
         .iter()
         .filter(|asset| asset.name == asset_name);
-    let asset = matching
-        .next()
-        .ok_or_else(|| format!("Release is missing required asset {asset_name}"))?;
+    let asset = match matching.next() {
+        Some(asset) => asset,
+        // Versions before the first one for Linux, or one that is not ready yet.
+        None if kind == AssetKind::Linux => return Ok(None),
+        None => return Err(format!("Release is missing required asset {asset_name}")),
+    };
     if matching.next().is_some() {
-        return Err("Release contains ambiguous duplicate Windows assets".into());
+        return Err("Release contains ambiguous duplicate assets".into());
     }
     if asset.size == 0 || asset.size > MAX_EXECUTABLE_SIZE {
         return Err(format!(
@@ -365,6 +367,63 @@ pub fn parse_release_for_kind(
     }))
 }
 
+// What the transports of both systems share.
+
+/// No release at all is not the same as no newer one.
+fn release_answer(status: u32, bytes: Vec<u8>) -> Result<String, String> {
+    match status {
+        200 => {}
+        404 => return Err(NO_RELEASE.into()),
+        _ => return Err(format!("GitHub release API returned HTTP {status}")),
+    }
+    String::from_utf8(bytes).map_err(|_| "GitHub release metadata was not valid UTF-8".into())
+}
+
+fn download_path(repo: &str, tag: &str, asset: &str) -> String {
+    format!("/{repo}/releases/download/{tag}/{asset}")
+}
+
+fn validate_download_metadata(repo: &str, release: &ReleaseInfo) -> Result<(), String> {
+    let version = semver::Version::parse(&release.version)
+        .map_err(|error| format!("Invalid release version: {error}"))?;
+    if !version.pre.is_empty() || release.size == 0 || release.size > MAX_EXECUTABLE_SIZE {
+        return Err("Release metadata is not a stable, size-bounded update".into());
+    }
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
+        .map_err(|error| format!("Invalid current application version: {error}"))?;
+    if version <= current {
+        return Err("Release is not newer than this application".into());
+    }
+    let tag_version = release
+        .tag
+        .strip_prefix("rust-v")
+        .or_else(|| release.tag.strip_prefix('v'))
+        .ok_or_else(|| "Release tag must start with v or rust-v".to_string())?;
+    if semver::Version::parse(tag_version).ok().as_ref() != Some(&version) {
+        return Err("Release version does not match its tag".into());
+    }
+    if release.sha256.len() != 64 || !release.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Release SHA-256 digest is malformed".into());
+    }
+    if release.kind == AssetKind::Msi
+        && release
+            .executable_sha256
+            .as_ref()
+            .is_none_or(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("MSI update is missing the companion executable digest".into());
+    }
+    let asset = release.kind.asset_name(&release.version);
+    let expected_url = format!(
+        "https://github.com/{repo}/releases/download/{}/{asset}",
+        release.tag
+    );
+    if release.url != expected_url {
+        return Err("Release URL is not the canonical repository download URL".into());
+    }
+    Ok(())
+}
+
 /// Where updates prepare themselves, each in a folder of its own.
 #[cfg(windows)]
 pub(crate) fn staging_base() -> Option<std::path::PathBuf> {
@@ -402,7 +461,10 @@ fn validate_repository(repo: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_release, validate_repository};
+    use super::{
+        download_path, parse_release, parse_release_for_kind, release_answer, validate_repository,
+        AssetKind,
+    };
     use serde_json::json;
 
     fn msi_fixture() -> serde_json::Value {
@@ -617,5 +679,43 @@ mod tests {
             64 * 1024 * 1024 + 1,
         );
         assert!(parse_release(&oversize, "owner/repo", "0.2.0").is_err());
+    }
+
+    #[test]
+    fn a_missing_release_is_not_the_latest_version() {
+        assert_eq!(release_answer(200, b"{}".to_vec()).unwrap(), "{}");
+        assert!(release_answer(404, Vec::new()).unwrap_err().contains("404"));
+        assert!(release_answer(503, Vec::new()).is_err());
+        assert!(release_answer(200, vec![0xff]).is_err());
+    }
+
+    #[test]
+    fn asset_path_matches_github_browser_download_route() {
+        assert_eq!(
+            download_path("kerimovernes/claude-mascot", "rust-v0.2.2", "claude-mascot-windows-x64.exe"),
+            "/kerimovernes/claude-mascot/releases/download/rust-v0.2.2/claude-mascot-windows-x64.exe"
+        );
+    }
+
+    #[test]
+    fn linux_waits_for_a_version_of_its_own() {
+        let release = |name: &str| {
+            format!(
+                r#"{{"tag_name":"rust-v9.0.0","draft":false,"prerelease":false,"assets":[{{"name":"{name}","browser_download_url":"https://github.com/a/b/releases/download/rust-v9.0.0/{name}","size":10,"digest":"sha256:{}"}}]}}"#,
+                "a".repeat(64)
+            )
+        };
+        let parse = |json: &str| parse_release_for_kind(json, "a/b", "1.0.0", AssetKind::Linux);
+        assert_eq!(
+            parse(&release("claude-mascot-windows-x64.exe")).unwrap(),
+            None
+        );
+        let found = parse(&release("claude-mascot-linux-x86_64"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (found.kind, found.version.as_str()),
+            (AssetKind::Linux, "9.0.0")
+        );
     }
 }
