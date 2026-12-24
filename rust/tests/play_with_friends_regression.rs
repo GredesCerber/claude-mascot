@@ -85,7 +85,7 @@ fn friends_give_marks_for_a_throw() {
         desk.pets[3].release_from_pointer(speed);
         desk
     };
-    let mut desk = throw(Vec2::new(420.0, -1000.0));
+    let mut desk = throw(Vec2::new(240.0, -1000.0));
     let mut most = 0;
     let mut story = Vec::new();
     for _ in 0..(3.0 / STEP) as usize {
@@ -111,7 +111,7 @@ fn friends_give_marks_for_a_throw() {
         desk.step();
         assert_eq!(shows(&desk), 0);
     }
-    let mut desk = throw(Vec2::new(420.0, -1000.0));
+    let mut desk = throw(Vec2::new(240.0, -1000.0));
     desk.run(0.4);
     desk.carry(3, Vec2::new(1200.0, 300.0));
     for _ in 0..(1.0 / STEP) as usize {

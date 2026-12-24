@@ -10,7 +10,7 @@ use claude_mascot::{
 const STEP: f64 = 1.0 / 60.0;
 const FLOOR: f64 = 1040.0;
 
-/// How many of the games that begin within 20 minutes are snowball fights.
+/// How many of the games that begin within 40 minutes are snowball fights.
 fn fights(winter: bool) -> (u64, usize) {
     let world = World {
         work_areas: vec![Rect::new(0.0, 0.0, 1920.0, FLOOR)],
@@ -23,20 +23,17 @@ fn fights(winter: bool) -> (u64, usize) {
         .map(|(i, x)| {
             let mut p = Pet::new(i as u64 + 1, Skin::Claude, Vec2::new(x, FLOOR));
             p.winter = winter;
-            p.satisfaction = 80.0;
             p
         })
         .collect();
     let mut social = SocialCoordinator::new();
     let (mut started, mut snow) = (0, 0);
-    for _ in 0..(20.0 * 60.0 / STEP) as usize {
+    for _ in 0..(40.0 * 60.0 / STEP) as usize {
         for (p, x) in pets.iter_mut().zip([800.0, 960.0]) {
-            if p.social.is_none() {
-                // Always at hand, always in the mood.
+            // Always in the mood, and never far away.
+            p.satisfaction = 80.0;
+            if p.social.is_none() && p.state == State::Idle {
                 p.pos = Vec2::new(x, FLOOR);
-                p.vel = Vec2::default();
-                p.state = State::Idle;
-                p.satisfaction = 80.0;
             }
             p.update(STEP, &world);
         }
