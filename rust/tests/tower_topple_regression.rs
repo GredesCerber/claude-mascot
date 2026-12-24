@@ -163,7 +163,7 @@ impl Scene {
                     let grip = Vec2::new(feet.x, feet.y - 40.0);
                     self.pets[i].drag_from_pointer(feet, grip, Vec2::default());
                 } else if self.pets[i].dragging {
-                    self.pets[i].release_from_pointer(Vec2::default());
+                    self.pets[i].release(Vec2::default());
                 }
             }
             self.step();

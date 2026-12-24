@@ -26,6 +26,13 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## Play with the user's hand (2026-12-24)
+
+The owner asked what should happen when one Claude is put on another, and for all of the
+ideas: towers by hand, a catch, ninepins, leaning towers, visits to a scene, sleepers that
+move together. See `rust/docs/social-play.md`, "The user's hand". Not tried on a real desktop.
+Left out: a helper for each scene of its own (blowing out a fire and the like).
+
 ## Flashes, speech, memory: released as 0.20.2
 
 The owner approved each merge and the release (2026-12-24).
