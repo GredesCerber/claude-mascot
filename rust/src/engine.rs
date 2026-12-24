@@ -1342,6 +1342,11 @@ impl Pet {
         self.attention_time = 0.0;
         self.cancel_leapfrog();
         let perched = matches!(self.social_motion, Some(SocialMotion::Perch { .. }));
+        if matches!(self.social_motion, Some(SocialMotion::Run { .. })) && self.state == State::Run
+        {
+            // It ran for a game, and nobody would tell it to stop.
+            self.set_state(State::Idle, 0.0);
+        }
         self.social_motion = None;
         self.social = None;
         self.activity = None;
@@ -2939,7 +2944,12 @@ impl Pet {
         }
     }
 
-    fn is_airborne(&self) -> bool {
+    /// The user has told it what to do, and it does that.
+    pub(crate) fn has_orders(&self) -> bool {
+        self.ordered == Some(self.state)
+    }
+
+    pub(crate) fn is_airborne(&self) -> bool {
         matches!(self.state, State::Fall | State::Jump | State::Thrown)
     }
 

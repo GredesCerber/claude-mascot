@@ -167,6 +167,9 @@ impl SocialCoordinator {
                 if let Some((j, _)) = self.head_below(refs, n, i, 2.0 * ABOVE, world) {
                     refs[j].as_deref_mut().unwrap().await_friend(id, at);
                 }
+            } else if pet.set_down && !pet.is_airborne() && !pet.socially_supported(world) {
+                // On something that is no place for games: a button, an icon.
+                refs[i].as_deref_mut().unwrap().set_down = false;
             } else if pet.set_down {
                 if pet.social.is_some() || pet.socially_supported(world) {
                     refs[i].as_deref_mut().unwrap().set_down = false;
@@ -175,6 +178,9 @@ impl SocialCoordinator {
                     }
                 } else if let Some((j, more)) = self.head_below(refs, n, i, ABOVE, world) {
                     refs[i].as_deref_mut().unwrap().set_down = false;
+                    if !more {
+                        self.free_catcher(refs, n, world);
+                    }
                     self.put_on(refs, n, i, j, more, world);
                 }
             }
@@ -581,6 +587,7 @@ impl TowerGroup {
         }
         self.elapsed = 0.0;
         self.falls = None;
+        self.ends = None;
         self.patience = PATIENCE;
         self.tallest = self.len.max(1);
     }

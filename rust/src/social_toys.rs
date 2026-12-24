@@ -57,6 +57,11 @@ fn comes_down(p: &Pet, y: f64, world: &World) -> Option<(f64, f64)> {
     (time.is_finite() && time >= 0.0 && free.contains(&x)).then_some((time, x))
 }
 
+/// The engine lets nobody run faster than that in a game.
+fn dash(size: f64) -> f64 {
+    (DASH * size).min(280.0)
+}
+
 fn head(p: &Pet) -> f64 {
     p.pos.y - 55.0 * p.display_scale.clamp(0.5, 3.0)
 }
@@ -77,7 +82,7 @@ impl SocialCoordinator {
         dt: f64,
     ) {
         for p in refs[..n].iter_mut().flatten() {
-            let over = p.dragging || p.social.is_some() || p.socially_supported(world);
+            let over = p.dragging || p.social.is_some() || !p.is_airborne();
             p.tossed &= !over;
         }
         self.advance_strike(refs, n, world);
@@ -97,6 +102,8 @@ impl SocialCoordinator {
             p.tossed
                 && p.flight.x.hypot(p.flight.y) >= STRIKE
                 && p.flight.x.abs() >= 0.5 * STRIKE
+                // Towards it: one that was just pulled out flies away.
+                && (g.stack_x - p.pos.x) * p.flight.x > 0.0
                 && g.ids[..g.len].iter().any(|&id| {
                     find(refs, n, id).is_some_and(|k| {
                         let q = pet_at(refs, k);
@@ -114,7 +121,10 @@ impl SocialCoordinator {
         self.finish_tower(g, refs, n, world, false);
         for &id in &g.ids[1..g.len] {
             if let Some(k) = find(refs, n, id) {
-                refs[k].as_deref_mut().unwrap().vel.x += 0.3 * speed;
+                let q = refs[k].as_deref_mut().unwrap();
+                if q.is_airborne() {
+                    q.vel.x += 0.3 * speed;
+                }
             }
         }
         let p = refs[i].as_deref_mut().unwrap();
@@ -153,13 +163,14 @@ impl SocialCoordinator {
                         q.state,
                         State::Sleep | State::Activity | State::Laptop | State::Land
                     );
-                    if !awake || !q.auto_reactions || q.quiet_mode || !q.can_carry(world) {
+                    let free = q.auto_reactions && !q.quiet_mode && !q.has_orders();
+                    if !awake || !free || !q.can_carry(world) {
                         return None;
                     }
                     let (time, x) = comes_down(p, head(q), world)?;
                     let size = q.display_scale.clamp(0.5, 3.0);
                     let way = ((x - q.pos.x).abs() - 0.5 * REACH * size).max(0.0);
-                    let in_time = way <= DASH * size * (time - REACTION).max(0.0);
+                    let in_time = way <= dash(size) * (time - REACTION).max(0.0);
                     let seen = (0.05..FORESIGHT).contains(&time);
                     // Not through others who stand in between.
                     let free = (0..n).filter(|&k| k != i && k != j).all(|k| {
@@ -207,14 +218,9 @@ impl SocialCoordinator {
                 && q.social
                     .is_some_and(|s| s.kind == SocialKind::Tower && s.partner_id == c.thrown)
         });
-        if !ready {
-            // It has been taken away itself, or knocked over.
-            if let Some(q) = j.and_then(|j| refs[j].as_deref_mut()) {
-                if q.social.is_some_and(|s| s.partner_id == c.thrown) {
-                    q.social = None;
-                    q.social_motion = None;
-                }
-            }
+        // Taken away itself or knocked over, a tower in its place, or no end.
+        if !ready || self.tower.is_some() || self.age - c.since > 2.0 * FORESIGHT {
+            self.free_catcher(refs, n, world);
             return false;
         }
         let j = j.unwrap();
@@ -237,7 +243,7 @@ impl SocialCoordinator {
                     q.awaits = Some(c.thrown);
                     q.social_motion = Some(SocialMotion::Run {
                         target_x: x,
-                        speed: DASH * size,
+                        speed: dash(size),
                     });
                     if (x - q.pos.x).abs() <= 8.0 {
                         q.facing = if at.x < q.pos.x { -1.0 } else { 1.0 };
@@ -252,14 +258,37 @@ impl SocialCoordinator {
             }
         }
         // Past, or into a wall.
-        let q = refs[j].as_deref_mut().unwrap();
-        q.social = None;
-        q.social_motion = None;
-        q.vel = Vec2::default();
-        q.state = State::Social;
-        q.set_social_end(world);
-        q.speak(SpeechEvent::Missed, 1.8);
+        self.free_catcher(refs, n, world);
+        refs[j]
+            .as_deref_mut()
+            .unwrap()
+            .speak(SpeechEvent::Missed, 1.8);
         false
+    }
+
+    /// Whoever was about to catch somebody does what it likes again.
+    pub(super) fn free_catcher(
+        &mut self,
+        refs: &mut [Option<&mut Pet>; CAP],
+        n: usize,
+        world: &World,
+    ) {
+        let Some(c) = self.catch.take() else { return };
+        let Some(q) = find(refs, n, c.catcher).and_then(|j| refs[j].as_deref_mut()) else {
+            return;
+        };
+        let waits = q
+            .social
+            .is_some_and(|s| s.kind == SocialKind::Tower && s.partner_id == c.thrown);
+        if waits {
+            q.social = None;
+            q.social_motion = None;
+            if matches!(q.state, State::Social | State::Run) {
+                q.vel = Vec2::default();
+                q.state = State::Social;
+                q.set_social_end(world);
+            }
+        }
     }
 
     fn caught(
@@ -278,10 +307,12 @@ impl SocialCoordinator {
             .and_then(|q| q.social_motion)
             .filter(|_| more);
         self.put_on(refs, n, i, j, more, world);
-        let Some(g) = self.tower.as_mut() else { return };
-        if g.ids[g.len - 1] != pet_at(refs, i).id {
+        let id = pet_at(refs, i).id;
+        let Some(g) = self.tower.as_mut().filter(|g| g.ids[g.len - 1] == id) else {
+            // No room above its head.
+            self.free_catcher(refs, n, world);
             return;
-        }
+        };
         let k = g.len - 1;
         g.speed[k] = fall;
         // Hands that have caught it also put it straight.
@@ -317,7 +348,9 @@ impl SocialCoordinator {
         let (joker, victim) = (pet.id, pet_at(refs, j).id);
         // Every third time, and only from where one can be heard.
         self.visits += 1;
-        let boo = far <= 150.0 * pair_scale(pet, pet_at(refs, j)) && self.visits.is_multiple_of(3);
+        let boo = !pet.quiet_mode
+            && far <= 150.0 * pair_scale(pet, pet_at(refs, j))
+            && self.visits.is_multiple_of(3);
         if !boo {
             refs[i].as_deref_mut().unwrap().invited = INVITED;
             return true;

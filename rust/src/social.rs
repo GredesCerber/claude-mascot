@@ -419,7 +419,7 @@ impl SocialCoordinator {
             self.cancel_all(&mut refs, count, world);
             for pet in refs.iter_mut().flatten() {
                 (pet.set_down, pet.stacked, pet.awaits) = (false, false, None);
-                pet.tossed = false;
+                (pet.tossed, pet.taken) = (false, false);
             }
             self.request = None;
             return;
@@ -960,7 +960,8 @@ impl SocialCoordinator {
         world: &World,
         manual: bool,
     ) -> bool {
-        if self.tower.is_some() {
+        // A friend who waits for the one in the air may become a tower itself.
+        if self.tower.is_some() || self.catch.is_some() {
             return false;
         }
         let base_i = target
@@ -2404,6 +2405,8 @@ impl SocialCoordinator {
         }
     }
     fn cancel_all(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, world: &World) {
+        self.free_catcher(refs, n, world);
+        (self.prank, self.guest) = (None, None);
         if let Some(a) = self.approach.take() {
             self.clear_approach(a, refs, n, world);
         }

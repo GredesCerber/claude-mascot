@@ -4,7 +4,7 @@ use claude_mascot::{
     dialogue::SpeechEvent,
     engine::{Command, State},
     social::SocialKind,
-    Vec2,
+    Rect, UiSurface, Vec2, WindowInfo,
 };
 mod desk;
 use desk::{is, Desk, FLOOR, STEP};
@@ -183,4 +183,131 @@ fn sleepers_move_together_and_stay_two() {
     assert!((70.0..90.0).contains(&gap), "{gap} px apart");
     assert!((desk.pets[2].pos.x - 1300.0).abs() < 1.0);
     assert!(desk.pets.iter().all(|pet| pet.state == State::Sleep));
+}
+
+/// A pet in the air and a friend that runs to catch it.
+fn throw_and_wait(desk: &mut Desk) {
+    throw_beside(desk, 80.0, 900.0);
+    for _ in 0..(2.0 / STEP) as usize {
+        desk.step();
+        if desk.pets[0].state == State::Run {
+            return;
+        }
+    }
+    panic!("nobody runs");
+}
+
+/// Everybody on the floor, busy with nothing that somebody else has to end.
+fn assert_free(desk: &mut Desk, what: &str) {
+    desk.social.frequency = 0;
+    desk.run(14.0);
+    for pet in &desk.pets {
+        let idle = pet.social.is_none() && !matches!(pet.state, State::Social | State::Run);
+        assert!(idle, "{what}: {:?} {:?}", pet.state, pet.social);
+        assert!((pet.pos.y - FLOOR).abs() < 1.0, "{what}: {:?}", pet.pos);
+    }
+}
+
+#[test]
+fn a_catch_that_is_broken_off_leaves_nobody_behind() {
+    let mut desk = friends(2, 1.0);
+    throw_and_wait(&mut desk);
+    desk.pets[0].pet();
+    assert_ne!(desk.pets[0].state, State::Run, "clicked");
+    assert_free(&mut desk, "clicked");
+
+    let mut desk = friends(2, 1.0);
+    throw_and_wait(&mut desk);
+    desk.social.enabled = false;
+    desk.step();
+    assert!(desk.pets[0].social.is_none(), "switched off");
+    assert_free(&mut desk, "switched off");
+
+    let mut desk = friends(2, 1.0);
+    throw_and_wait(&mut desk);
+    let thrown = desk.pets.pop();
+    desk.step();
+    assert!(thrown.is_some() && desk.pets[0].social.is_none());
+    assert_free(&mut desk, "removed");
+
+    // A tower asked for in the meantime.
+    let mut desk = friends(5, 1.0);
+    throw_and_wait(&mut desk);
+    desk.social.request_tower(Some(2));
+    desk.run(1.0);
+    assert_free(&mut desk, "tower");
+}
+
+#[test]
+fn no_catch_where_nobody_can_stand_on_a_head() {
+    let mut desk = friends(2, 1.0);
+    desk.world.windows = vec![WindowInfo {
+        id: 7,
+        rect: Rect::new(100.0, 100.0, 900.0, 500.0),
+        title: String::new(),
+        active: false,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
+    }];
+    desk.carry(0, Vec2::new(500.0, 60.0));
+    desk.pets[0].release(Vec2::default());
+    desk.run(2.0);
+    assert!((desk.pets[0].pos.y - 100.0).abs() < 1.0);
+    desk.settle(0);
+    let at = desk.pets[0].pos;
+    desk.carry(1, Vec2::new(at.x + 260.0, 80.0));
+    desk.pets[1].release_from_pointer(Vec2::new(-500.0, -400.0));
+    desk.run(6.0);
+    for pet in &desk.pets {
+        assert!(pet.social.is_none(), "{:?} {:?}", pet.state, pet.social);
+        assert_ne!(pet.state, State::Social);
+    }
+}
+
+#[test]
+fn a_pet_thrown_onto_a_button_is_not_caught_from_there() {
+    let mut desk = friends(2, 1.0);
+    desk.world.windows = vec![WindowInfo {
+        id: 7,
+        rect: Rect::new(700.0, 300.0, 900.0, 600.0),
+        title: String::new(),
+        active: false,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
+    }];
+    desk.world.ui_surfaces = vec![UiSurface {
+        owner: 7,
+        id: 1,
+        rect: Rect::new(900.0, 700.0, 300.0, 40.0),
+    }];
+    desk.carry(1, Vec2::new(1050.0, 640.0));
+    desk.pets[1].release_from_pointer(Vec2::new(60.0, -300.0));
+    desk.run(1.5);
+    assert!(
+        (desk.pets[1].pos.y - 700.0).abs() < 2.0,
+        "{:?}",
+        desk.pets[1].pos
+    );
+    for _ in 0..(6.0 / STEP) as usize {
+        desk.step();
+        assert!(!is(&desk.pets[0], SpeechEvent::CatchCall));
+    }
+}
+
+#[test]
+fn one_pulled_out_and_thrown_away_is_no_strike() {
+    let mut desk = friends(4, 1.0);
+    for pet in &mut desk.pets {
+        pet.auto_reactions = false;
+    }
+    for upper in 1..4 {
+        desk.put(upper, upper - 1);
+    }
+    let at = desk.pets[2].pos;
+    desk.carry(2, Vec2::new(at.x + 60.0, at.y));
+    desk.pets[2].release_from_pointer(Vec2::new(900.0, -200.0));
+    desk.run(1.0);
+    assert!(desk.stands_on(1, 0) && desk.stands_on(3, 1));
 }
