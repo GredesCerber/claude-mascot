@@ -1530,7 +1530,9 @@ impl Pet {
             } else {
                 // Preserve horizontal impact momentum and let ground friction
                 // bring the pet to rest instead of snapping it to a stop.
-                if let Some(i) = self.current_surface_index(world) {
+                if self.ui_surface.is_some() {
+                    // `update_ui_surface` keeps it on its button.
+                } else if let Some(i) = self.current_surface_index(world) {
                     self.follow_surface(i, world);
                 } else {
                     self.pos.y = self.floor_y(world);
