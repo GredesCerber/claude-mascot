@@ -39,7 +39,7 @@ Rendering rate is independent of the 240 Hz physics loop.
 
 ## Install and remove
 
-Windows 10/11 x64. No Python or Rust runtime is required.
+For Linux see [Linux](docs/linux.md). Windows 10/11 x64. No Python or Rust runtime is required.
 Use the per-user MSI for shortcuts, upgrades and removal through Windows
 Settings or the Start Menu uninstall shortcut. See [MSI packaging](docs/msi.md)
 and [publishing to winget](docs/winget.md).
@@ -209,8 +209,8 @@ See [architecture](docs/architecture.md). Older plans and verification records
 are kept in [docs/archive](docs/archive/README.md).
 Runtime speech banks and their cooldowns are implemented in `dialogue.rs`.
 
-This port does not provide complete Python parity. Linux/KDE/Wayland integration
-is provided by Python; window route planning and media peek remain simplified.
+This port does not provide complete Python parity. On Linux it is new, see
+[Linux](docs/linux.md); windows on KDE Wayland are known to the Python version only; window route planning and media peek remain simplified.
 Mixed-DPI hardware coverage, a complete clean-install/uninstall MSI cycle and a
 published portable updater cycle remain separate acceptance checks. An installed
 MSI upgrade from 0.7.1 to 0.8.0 was verified on the development machine.
