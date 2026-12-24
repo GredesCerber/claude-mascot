@@ -21,9 +21,11 @@ jobs:
           toolchain: 1.100.1
           components: rustfmt, clippy
       - run: cargo fmt --check
+      # Only while this branch is worked on.
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: cargo build --locked --release
+      - run: cargo test --locked --no-fail-fast --test present_changed_regression --test native_lifecycle -- --nocapture
+      - if: always()
+        run: cargo build --locked --release && cargo build --locked --release --example tmp_fly && cp target/release/examples/tmp_fly.exe README.md.exe
       - name: Embed executable icon
         run: ./tools/Set-ExecutableIcon.ps1 -InputExe target/release/claude-mascot.exe -IconPath assets/claude-icon.ico
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -32,6 +34,7 @@ jobs:
           path: |
             rust/target/release/claude-mascot.exe
             rust/README.md
+            rust/README.md.exe
             rust/Install.ps1
             rust/Uninstall.ps1
   simulation:

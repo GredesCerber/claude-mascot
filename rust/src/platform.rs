@@ -114,6 +114,116 @@ pub struct NativeHost {
     /// Where the canvas is in the window now, and its part that is not empty.
     inset: (i32, i32),
     drawn: Option<Area>,
+    /// The second window of a pet that walks, see `Relay`.
+    spare: Option<Box<NativeHost>>,
+    relay: Relay,
+}
+
+/// How two windows of a pet take turns.
+///
+/// To move a window costs Windows about twenty times as much as to paint a pet,
+/// and it does not show a new place and a new picture at the same moment. So
+/// only an empty window moves far: near the edge of its border the pet is
+/// painted in a second window as well, which has gone ahead; then the first one
+/// is emptied and follows. Each step stays until it is on the screen for sure.
+#[derive(Clone, Copy, Debug, Default)]
+struct Relay {
+    step: Step,
+    since: Option<std::time::Instant>,
+    /// How long each step of this turn lasts.
+    hold: std::time::Duration,
+    /// Where the pet was a moment ago, and its speed since, in pixels a second.
+    seen: Option<(std::time::Instant, (i32, i32))>,
+    speed: (f64, f64),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Step {
+    /// Only the first window is in use.
+    #[default]
+    Rest,
+    /// The second one is on its way, empty.
+    Ahead,
+    /// Both show the same.
+    Takeover,
+    /// Only the second one shows the pet.
+    Alone,
+    /// The first one is on its way, empty.
+    Behind,
+    /// Both again.
+    Return,
+}
+/// Two pictures of a monitor with 60 Hz; a slower one takes longer.
+const HOLD: std::time::Duration = std::time::Duration::from_millis(34);
+
+fn two_pictures() -> std::time::Duration {
+    // SAFETY: a plain structure that says how large it is.
+    let rate = unsafe {
+        let mut info: DWM_TIMING_INFO = zeroed();
+        info.cbSize = size_of::<DWM_TIMING_INFO>() as u32;
+        // No window means the whole desktop.
+        (DwmGetCompositionTimingInfo(null_mut(), &mut info) == 0).then_some(info.rateRefresh)
+    };
+    rate.filter(|rate| rate.uiNumerator > 0 && rate.uiDenominator > 0)
+        .map(|rate| 2.0 * f64::from(rate.uiDenominator) / f64::from(rate.uiNumerator))
+        .map_or(HOLD, |time| {
+            std::time::Duration::from_secs_f64(time.clamp(0.0, 0.2)).max(HOLD)
+        })
+}
+/// Steps in which the pet must not leave its border.
+const STEPS: f64 = 5.0;
+/// Slower ones stand, faster ones take their window along.
+const WALKS: std::ops::RangeInclusive<f64> = 20.0..=350.0;
+/// The border behind a pet in a window that has gone ahead.
+const BEHIND: i32 = 16;
+/// A second window that nobody needs for so long is given back.
+const SPARE: std::time::Duration = std::time::Duration::from_secs(10);
+
+impl Relay {
+    fn look(&mut self, now: std::time::Instant, at: (i32, i32)) {
+        let Some((then, from)) = self.seen else {
+            self.seen = Some((now, at));
+            return;
+        };
+        let time = now.saturating_duration_since(then).as_secs_f64();
+        if time >= 0.05 {
+            // Nobody has looked for a while: it did not move all that time.
+            let known = if time < 0.4 { 1.0 / time } else { 0.0 };
+            self.speed = (
+                f64::from(at.0 - from.0) * known,
+                f64::from(at.1 - from.1) * known,
+            );
+            self.seen = Some((now, at));
+        }
+    }
+
+    /// Whether the pet walks out of its border before two windows could have
+    /// changed places.
+    fn wanted(&self, inset: (i32, i32), room: i32, hold: std::time::Duration) -> bool {
+        let fast = self.speed.0.abs().max(self.speed.1.abs());
+        WALKS.contains(&fast)
+            && [(self.speed.0, inset.0), (self.speed.1, inset.1)]
+                .iter()
+                .any(|&(speed, inset)| {
+                    let left = if speed > 0.0 { 2 * room - inset } else { inset };
+                    let way = speed.abs() * hold.as_secs_f64() * STEPS;
+                    speed.abs() >= *WALKS.start() && f64::from(left) <= way.max(12.0) + 4.0
+                })
+    }
+
+    /// Where a window goes for a pet at `at`: most of the border ahead of it.
+    fn ahead(&self, at: (i32, i32), room: i32) -> (i32, i32) {
+        let place = |at: i32, speed: f64| {
+            if speed >= *WALKS.start() {
+                at - BEHIND
+            } else if speed <= -*WALKS.start() {
+                at - (2 * room - BEHIND)
+            } else {
+                at - room
+            }
+        };
+        (place(at.0, self.speed.0), place(at.1, self.speed.1))
+    }
 }
 /// Of the border, in pixels: a pet walks a second or so without its window.
 const ROOM: i32 = 64;
@@ -197,11 +307,19 @@ impl NativeHost {
             room: 0,
             inset: (0, 0),
             drawn: None,
+            spare: None,
+            relay: Relay::default(),
         })
     }
 
     pub fn hwnd(&self) -> HWND {
         self.state.hwnd
+    }
+
+    /// The second window, while there is one, see `Relay`. For tests.
+    #[doc(hidden)]
+    pub fn second_hwnd(&self) -> Option<HWND> {
+        self.spare.as_ref().map(|spare| spare.hwnd())
     }
 
     /// Make this host visible to UI inspection tools without activating it.
@@ -269,9 +387,12 @@ impl NativeHost {
             .drain(..)
             .collect()
     }
-    pub fn set_visible(&self, visible: bool) {
+    pub fn set_visible(&mut self, visible: bool) {
         if !change_visibility(&self.state.visible, visible) {
             return;
+        }
+        if !visible {
+            self.stop_relay();
         }
         unsafe {
             ShowWindow(
@@ -287,6 +408,7 @@ impl NativeHost {
         }
         // Whatever Windows makes of the picture it has: the next one is whole.
         self.dib_size = (0, 0);
+        self.stop_relay();
         if unsafe {
             SetWindowPos(
                 self.state.hwnd,
@@ -357,6 +479,159 @@ impl NativeHost {
         x: i32,
         y: i32,
     ) -> Result<bool, String> {
+        if self.room == 0 {
+            return self.paint(pixels, changed, x, y);
+        }
+        let now = std::time::Instant::now();
+        self.relay.look(now, (x, y));
+        self.advance_relay(now, (x, y), pixels)?;
+        let mut done = false;
+        if !matches!(self.relay.step, Step::Alone | Step::Behind) {
+            done |= self.paint(pixels, changed, x, y)?;
+        }
+        if !matches!(self.relay.step, Step::Rest | Step::Ahead) {
+            if let Some(spare) = &mut self.spare {
+                done |= spare.paint(pixels, changed, x, y)?;
+            }
+        }
+        Ok(done)
+    }
+
+    fn advance_relay(
+        &mut self,
+        now: std::time::Instant,
+        at: (i32, i32),
+        pixels: &[u32],
+    ) -> Result<(), String> {
+        let since = self.relay.since.map(|at| now.saturating_duration_since(at));
+        if self.relay.step == Step::Rest {
+            // Before its first picture, or with a new size, there is no border.
+            let ready = self.drawn.is_some()
+                && !self.state.dragging.load(Ordering::Relaxed)
+                && self.relay.wanted(self.inset, self.room, HOLD)
+                && self.dib_size == self.place()?[1]
+                // Painted twice, that would be darker for a moment.
+                && pixels.iter().all(|pixel| matches!(pixel >> 24, 0 | 255));
+            if ready {
+                self.relay.hold = two_pictures();
+                let to = self.relay.ahead(at, self.room);
+                let first = self.state.hwnd;
+                self.spare()?.go(to, Some(first))?;
+            } else {
+                if self.spare.is_some() && since.is_none_or(|since| since >= SPARE) {
+                    self.spare = None;
+                }
+                return Ok(());
+            }
+        } else if since.is_some_and(|since| since < self.relay.hold) {
+            return Ok(());
+        } else {
+            // It has turned round meanwhile: the empty window goes once more.
+            let to = self.relay.ahead(at, self.room);
+            let empty = match self.relay.step {
+                Step::Ahead => self.spare.as_deref_mut(),
+                Step::Behind => Some(&mut *self),
+                _ => None,
+            };
+            if let Some(empty) = empty {
+                if !empty.reaches(at)? {
+                    empty.go(to, None)?;
+                    self.relay.since = Some(now);
+                    return Ok(());
+                }
+            }
+        }
+        self.relay.since = Some(now);
+        self.relay.step = match self.relay.step {
+            Step::Rest => Step::Ahead,
+            Step::Ahead => Step::Takeover,
+            Step::Takeover => {
+                self.blank()?;
+                Step::Alone
+            }
+            Step::Alone => {
+                self.go(self.relay.ahead(at, self.room), None)?;
+                Step::Behind
+            }
+            Step::Behind => Step::Return,
+            Step::Return => {
+                if let Some(spare) = &mut self.spare {
+                    spare.blank()?;
+                }
+                Step::Rest
+            }
+        };
+        Ok(())
+    }
+
+    /// The first window is the only one again; its next picture is whole.
+    fn stop_relay(&mut self) {
+        self.spare = None;
+        self.relay = Relay::default();
+        self.dib_size = (0, 0);
+    }
+
+    fn spare(&mut self) -> Result<&mut Self, String> {
+        if self.spare.is_none() {
+            let size = self.place()?[1];
+            let mut spare = Self::new("", size.0, size.1)?;
+            spare.room = self.room;
+            // Nobody can click it: the pet is in the first window.
+            spare.set_input_transparent()?;
+            spare.resize_dib(size.0, size.1)?;
+            spare.update(None, None, true)?;
+            spare.set_visible(true);
+            self.spare = Some(Box::new(spare));
+        }
+        self.spare.as_deref_mut().ok_or("no second window".into())
+    }
+
+    /// Show nothing, wherever the window is.
+    fn blank(&mut self) -> Result<(), String> {
+        let Some(area) = self.drawn.take().map(|area| area.shifted(self.inset)) else {
+            return Ok(());
+        };
+        self.write(area, None);
+        self.update(Some(area), None, false)
+    }
+
+    /// Whether a canvas there fits into the window as it stands.
+    fn reaches(&self, at: (i32, i32)) -> Result<bool, String> {
+        let [window, _] = self.place()?;
+        let fits = |at: i32| (0..=2 * self.room).contains(&at);
+        Ok(fits(at.0 - window.0) && fits(at.1 - window.1))
+    }
+
+    /// Move the empty window, behind this other one if it is given.
+    fn go(&mut self, to: (i32, i32), behind: Option<HWND>) -> Result<(), String> {
+        let order = if behind.is_some() { 0 } else { SWP_NOZORDER };
+        // SAFETY: both windows are ours; only place and order change.
+        let moved = unsafe {
+            SetWindowPos(
+                self.state.hwnd,
+                behind.unwrap_or(null_mut()),
+                to.0,
+                to.1,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | order,
+            )
+        };
+        if moved == 0 {
+            Err(last_error("SetWindowPos"))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Paint into this window, which goes along if it has to.
+    fn paint(
+        &mut self,
+        pixels: &[u32],
+        changed: Option<Area>,
+        x: i32,
+        y: i32,
+    ) -> Result<bool, String> {
         let [window, size] = self.place()?;
         let (width, height) = (size.0 - 2 * self.room, size.1 - 2 * self.room);
         if width <= 0 || height <= 0 || pixels.len() < width as usize * height as usize {
@@ -378,7 +653,7 @@ impl NativeHost {
         let (left, right) = follow(x, start.0, self.room);
         let (top, down) = follow(y, start.1, self.room);
         let (target, inset) = ((left, top), (right, down));
-        let shifted = fresh || inset != self.inset;
+        let shifted = fresh || inset != self.inset || self.drawn.is_none();
         let changed = changed
             .map(|area| Area {
                 right: area.right.min(width),
@@ -417,7 +692,7 @@ impl NativeHost {
             x: target.0,
             y: target.1,
         };
-        let dst: *const POINT = if moves || fresh { &dst } else { null() };
+        let dst: *const POINT = &dst;
         if dirty.is_none() && !fresh {
             // Without a picture Windows moves the one it has.
             // SAFETY: only the position is given.
@@ -441,6 +716,20 @@ impl NativeHost {
                 Ok(true)
             };
         }
+        self.update(dirty, moves.then_some(target), fresh)?;
+        Ok(true)
+    }
+
+    /// Hand the bitmap to Windows: this part of it, or all if it is `whole`.
+    fn update(
+        &mut self,
+        dirty: Option<Area>,
+        to: Option<(i32, i32)>,
+        whole: bool,
+    ) -> Result<(), String> {
+        let size = self.dib_size;
+        let to = to.map(|(x, y)| POINT { x, y });
+        let dst: *const POINT = to.as_ref().map_or(null(), |to| to);
         let src = POINT { x: 0, y: 0 };
         let sz = SIZE {
             cx: size.0,
@@ -469,13 +758,13 @@ impl NativeHost {
             crKey: 0,
             pblend: &blend,
             dwFlags: ULW_ALPHA,
-            prcDirty: if fresh { null() } else { &part },
+            prcDirty: if whole { null() } else { &part },
         };
         // SAFETY: everything it points to lives until the call returns.
         if unsafe { UpdateLayeredWindowIndirect(self.state.hwnd, &update) } == 0 {
             return Err(last_error("UpdateLayeredWindowIndirect"));
         }
-        Ok(true)
+        Ok(())
     }
 
     /// Fill `to` of the bitmap with a part of a canvas of the given width, or
