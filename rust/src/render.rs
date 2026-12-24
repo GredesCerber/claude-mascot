@@ -67,6 +67,7 @@ impl Area {
             bottom: self.bottom.max(other.bottom),
         }
     }
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn shifted(self, (x, y): (i32, i32)) -> Self {
         let (x, y) = (x as usize, y as usize);
         Self {
@@ -77,6 +78,7 @@ impl Area {
         }
     }
     /// The smallest part that holds everything that is not empty.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn used(pixels: &[u32], width: usize) -> Option<Self> {
         Self::around(pixels.chunks(width).enumerate(), width, |row, x| {
             row[x] != 0

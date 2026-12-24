@@ -21,6 +21,7 @@ not affiliated with Anthropic.
 | `rust/src/rig/` | Every pose and scene of the pets: movement, `scenes/`, `social/`, `calm/`, ways of doing a thing (`variants.rs`), long random run (`soak.rs`); design in `docs/reforge.md` |
 | `rust/src/render.rs` | Procedural pixel renderer around the rig (no image assets for the pets) |
 | `rust/src/platform.rs`, `desktop.rs`, `main.rs` | Win32 host: windows, input, frame pacing |
+| `rust/src/linux/` | The same modules for Linux (X11, XWayland); limits and decisions in `rust/docs/linux.md` |
 | `rust/src/menu.rs`, `tray.rs`, `preferences/` | Right-click menu (model and command numbers), tray icon and second start, settings window |
 | `rust/src/update*.rs`, `rust/installer/` | Verified GitHub updates, WiX MSI |
 | `rust/docs/` | Architecture, behavior model, release notes (`releases/<version>.md`), verification logs |

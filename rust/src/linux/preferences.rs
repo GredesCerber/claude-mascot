@@ -1,6 +1,5 @@
 //! There is no settings window on Linux yet: the file with the settings opens
 //! in the program that the user has chosen for such files.
-use crate::language::text;
 use crate::settings::Frequencies;
 
 #[path = "../preferences/model.rs"]

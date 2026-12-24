@@ -5,7 +5,7 @@ pub(crate) mod animation_gallery;
 pub mod behavior;
 pub mod company;
 pub mod contacts;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(windows)]
 pub mod desktop;
 pub mod dialogue;
 pub mod displays;
@@ -21,7 +21,9 @@ mod letters;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{media, platform, preferences, tray, ui_perches, update_apply, update_cleanup};
+pub use linux::{
+    desktop, media, platform, preferences, tray, ui_perches, update_apply, update_cleanup,
+};
 #[cfg(windows)]
 pub mod media;
 pub mod menu;

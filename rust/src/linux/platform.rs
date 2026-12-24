@@ -464,11 +464,11 @@ fn work_areas(x: &X) -> Vec<Rect> {
         .first()
         .map_or(0, |&n| n as usize);
     let areas = x.numbers(x.root, x.atoms._NET_WORKAREA, AtomEnum::CARDINAL);
+    let (areas, _) = areas.as_chunks::<4>();
     let free = areas
-        .chunks_exact(4)
-        .nth(desktop)
-        .or_else(|| areas.chunks_exact(4).next())
-        .map(|a| Rect::new(a[0].into(), a[1].into(), a[2].into(), a[3].into()));
+        .get(desktop)
+        .or(areas.first())
+        .map(|&[x, y, w, h]| Rect::new(x.into(), y.into(), w.into(), h.into()));
     monitors
         .into_iter()
         .map(|monitor| without_panels(monitor, free))

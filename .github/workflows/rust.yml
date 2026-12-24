@@ -59,5 +59,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
+          components: clippy
       - run: cargo test --locked
       - run: cargo run --locked -- --headless
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: The pets on a virtual desktop
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq xvfb xdotool openbox xterm >/dev/null
+          bash tools/linux-desktop-test.sh target/debug/claude-mascot

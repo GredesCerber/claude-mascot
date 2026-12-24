@@ -1116,3 +1116,26 @@ mod company_set_tests {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[cfg(test)]
+mod autostart_entry_tests {
+    use super::autostart_entry;
+
+    #[test]
+    fn odd_paths_stay_one_word() {
+        let line = |path: &str| {
+            let entry = autostart_entry(path).unwrap();
+            let exec = entry.lines().find(|line| line.starts_with("Exec="));
+            exec.unwrap().to_owned()
+        };
+        assert_eq!(
+            line("/home/me/My Apps/mascot"),
+            r#"Exec="/home/me/My Apps/mascot" --autostart"#
+        );
+        assert_eq!(
+            line(r#"/a"b$c%d\e"#),
+            r#"Exec="/a\\"b\\$c%%d\\\\e" --autostart"#
+        );
+        assert!(autostart_entry("/a\nExec=/bin/other").is_err());
+    }
+}
