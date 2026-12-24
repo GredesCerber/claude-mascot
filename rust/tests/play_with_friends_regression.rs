@@ -108,7 +108,12 @@ fn a_tower_is_a_row_of_ninepins() {
     let mut strike = false;
     for _ in 0..(1.0 / STEP) as usize {
         desk.step();
-        strike |= is(&desk.pets[4], SpeechEvent::Strike);
+        let says = is(&desk.pets[4], SpeechEvent::Strike);
+        assert!(
+            says || !is(&desk.pets[4], SpeechEvent::Knocked),
+            "talked over"
+        );
+        strike |= says;
     }
     assert!(strike);
     assert!(desk.pets.iter().all(|pet| pet.social.is_none()));
