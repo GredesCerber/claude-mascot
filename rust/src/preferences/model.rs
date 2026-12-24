@@ -23,6 +23,7 @@ pub struct PreferencesState {
     pub desktop_perches: bool,
     pub ui_perches: bool,
     pub avoid_typing: bool,
+    pub winter_hats: bool,
     /// While the pets rest: "until 14:30".
     pub resting: Option<String>,
     pub hide_fullscreen: bool,
@@ -53,6 +54,7 @@ impl Default for PreferencesState {
             desktop_perches: true,
             ui_perches: false,
             avoid_typing: true,
+            winter_hats: true,
             resting: None,
             hide_fullscreen: true,
             autostart: false,
@@ -252,6 +254,7 @@ pub enum PreferencesEvent {
     ToggleDesktop(bool),
     ToggleUiPerches(bool),
     ToggleAvoidTyping(bool),
+    ToggleWinterHats(bool),
     ToggleQuietMode(bool),
     ToggleHideFullscreen(bool),
     ToggleAutostart(bool),

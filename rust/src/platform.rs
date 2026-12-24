@@ -1159,6 +1159,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 /// Seconds since the local midnight at a moment given in seconds since the Unix
 /// epoch, with the clock changes of the user's time zone.
 pub fn local_seconds(unix: u64) -> u64 {
+    local_time(unix).map_or(unix % (24 * 60 * 60), |local| {
+        u64::from(local.wHour) * 3600 + u64::from(local.wMinute) * 60 + u64::from(local.wSecond)
+    })
+}
+
+/// Month and day at such a moment, for the user. 0 and 0 if nobody knows.
+pub fn local_date(unix: u64) -> (u16, u16) {
+    local_time(unix).map_or((0, 0), |local| (local.wMonth, local.wDay))
+}
+
+fn local_time(unix: u64) -> Option<windows_sys::Win32::Foundation::SYSTEMTIME> {
     use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     /// 1970 in the 100 ns steps since 1601 that Windows counts.
     const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
@@ -1173,9 +1184,9 @@ pub fn local_seconds(unix: u64) -> u64 {
         if FileTimeToSystemTime(&time, &mut utc) == 0
             || SystemTimeToTzSpecificLocalTime(null(), &utc, &mut local) == 0
         {
-            return unix % (24 * 60 * 60);
+            return None;
         }
-        u64::from(local.wHour) * 3600 + u64::from(local.wMinute) * 60 + u64::from(local.wSecond)
+        Some(local)
     }
 }
 

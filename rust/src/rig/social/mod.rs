@@ -27,6 +27,7 @@ mod laptop;
 mod leap;
 pub(in crate::rig) mod nod;
 mod rough;
+mod snow;
 mod tag;
 #[cfg(test)]
 mod tests;
@@ -95,6 +96,7 @@ const DUETS: &[Duet] = &[
     tag::DUET,
     leap::DUET,
     rough::DUET,
+    snow::DUET,
 ];
 
 fn duet(kind: SocialKind) -> Option<&'static Duet> {
@@ -123,6 +125,11 @@ pub(in crate::rig) struct Play {
 const TUCK: f64 = 0.16;
 
 impl Play {
+    /// The tower this pet is a part of, or the last one.
+    pub fn stack(&self) -> Option<Stack> {
+        self.stack
+    }
+
     /// How long the soles take to come down for good: on a head at once, on the
     /// ground after a leap a little longer, since the legs come from far apart.
     pub fn landing(&self) -> f64 {
@@ -192,6 +199,7 @@ fn action(kind: SocialKind) -> Action {
         SocialKind::Tower => Action::Tower,
         SocialKind::Leapfrog => Action::Leapfrog,
         SocialKind::RoughPlay => Action::Shove,
+        SocialKind::Snowballs => Action::Snow,
     }
 }
 
@@ -217,6 +225,7 @@ fn throws(kind: SocialKind, way: usize) -> bool {
     match kind {
         SocialKind::Comfort => way == comfort::HEART,
         SocialKind::DanceTogether => way == dance::WAVE,
+        SocialKind::Snowballs => way != snow::LARGE_ONE,
         _ => false,
     }
 }

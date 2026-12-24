@@ -134,6 +134,7 @@ fn main() {
         SocialKind::DanceTogether,
         SocialKind::Comfort,
         SocialKind::RoughPlay,
+        SocialKind::Snowballs,
     ] {
         measure(&format!("{kind:?}"), 180, || {
             let mut day = Company::new();

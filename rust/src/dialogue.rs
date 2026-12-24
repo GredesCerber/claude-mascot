@@ -64,8 +64,10 @@ pub enum SpeechEvent {
     RoughPlayReply,
     PlayTumble,
     PlayLaugh,
+    Snowballs,
+    SnowballsReply,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::PlayLaugh as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::SnowballsReply as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -127,6 +129,8 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::RoughPlayReply,
     SpeechEvent::PlayTumble,
     SpeechEvent::PlayLaugh,
+    SpeechEvent::Snowballs,
+    SpeechEvent::SnowballsReply,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -489,6 +493,18 @@ impl SpeechEvent {
                 "All claws accounted for",
                 "Back in action",
                 "Phew, I landed",
+            ],
+            Self::Snowballs => &[
+                "Snowball fight!",
+                "Look, snow!",
+                "Heads up, snow!",
+                "Fresh snow today!",
+            ],
+            Self::SnowballsReply => &[
+                "You asked for it!",
+                "My paws are cold already!",
+                "Not in the face!",
+                "I never miss!",
             ],
             Self::RoughPlay => &[
                 "Let's wrestle!",
@@ -859,6 +875,18 @@ impl SpeechEvent {
                 "Лапки на месте",
                 "Снова в строю",
                 "Фух, приземлился",
+            ],
+            Self::Snowballs => &[
+                "Играем в снежки!",
+                "Смотри, снег!",
+                "Берегись, снежок!",
+                "Свежий снежок!",
+            ],
+            Self::SnowballsReply => &[
+                "Ну держись!",
+                "Уже лапки замёрзли!",
+                "Только не в лицо!",
+                "Я не промахнусь!",
             ],
             Self::RoughPlay => &[
                 "Давай поборемся!",

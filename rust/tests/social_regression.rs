@@ -56,6 +56,7 @@ fn all_kinds_start_and_complete_with_owned_states() {
         SocialKind::DanceTogether,
         SocialKind::ShareLaptop,
         SocialKind::Comfort,
+        SocialKind::Snowballs,
     ]
     .into_iter()
     .enumerate()

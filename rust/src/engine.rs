@@ -194,6 +194,8 @@ pub struct Pet {
     pub body_color: u32,
     pub activity_intensity: u8,
     pub(crate) quiet_mode: bool,
+    /// Hats are on, and there is snow to play with.
+    pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
     pub pos: Vec2,
     pub vel: Vec2,
@@ -419,6 +421,7 @@ impl Pet {
             body_color: crate::palette::DEFAULT_BODY_COLOR,
             activity_intensity: 50,
             quiet_mode: false,
+            winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
             vel: Vec2::default(),

@@ -552,6 +552,7 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
         SocialKind::DanceTogether,
         SocialKind::ShareLaptop,
         SocialKind::Comfort,
+        SocialKind::Snowballs,
     ] {
         for phase in [0.4, 1.2, 2.0] {
             let mut pair = claude_mascot::render::Canvas::new(WIDTH + 90, HEIGHT);
@@ -913,6 +914,7 @@ mod native {
             desktop_perches: settings.desktop_perches,
             ui_perches: settings.ui_perches,
             avoid_typing: settings.avoid_typing,
+            winter_hats: settings.winter_hats,
             resting: resting(settings),
             hide_fullscreen: settings.hide_fullscreen,
             autostart,
@@ -1566,6 +1568,10 @@ mod native {
                             settings.auto_install_updates = value;
                             save = true;
                         }
+                        ToggleWinterHats(value) => {
+                            settings.winter_hats = value;
+                            save = true;
+                        }
                         ToggleDesktop(value) => {
                             settings.desktop_perches = value;
                             desktop.set_enabled(value && presence != Presence::Resting);
@@ -1763,7 +1769,7 @@ mod native {
                     cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
                     cmd::STRETCH => e.pet.command(Command::Stretch, &world),
                     cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
-                    cmd::PLAY_ANY..=cmd::PLAY_FIGHT => {
+                    cmd::PLAY_SNOWBALLS..=cmd::PLAY_FIGHT => {
                         use claude_mascot::social::SocialKind;
                         let kind = match c {
                             cmd::PLAY_GREETING => Some(SocialKind::Greeting),
@@ -1775,6 +1781,7 @@ mod native {
                             cmd::PLAY_TOWER => Some(SocialKind::Tower),
                             cmd::PLAY_LEAPFROG => Some(SocialKind::Leapfrog),
                             cmd::PLAY_FIGHT => Some(SocialKind::RoughPlay),
+                            cmd::PLAY_SNOWBALLS => Some(SocialKind::Snowballs),
                             _ => None,
                         };
                         e.pet.command(Command::Wander, &world);
@@ -2037,9 +2044,14 @@ mod native {
                 settings.personal_space_min,
                 settings.personal_space_max,
             ));
+            let winter = settings.winter_hats && {
+                let (month, day) = platform::local_date(settings::unix_now());
+                settings::is_winter(month, day)
+            };
             for entry in &mut entries {
                 settings.apply_behavior(&mut entry.pet);
                 entry.pet.display_scale = settings.scale;
+                entry.pet.winter = winter;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
             typing.set_enabled(settings.avoid_typing && presence != Presence::Resting);

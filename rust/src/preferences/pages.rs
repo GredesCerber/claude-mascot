@@ -428,6 +428,15 @@ fn character(w: &mut Writer, data: &PreferencesState) {
         ),
         data.auto_reactions,
     );
+    w.toggle(
+        ID_WINTER_HATS,
+        text("Winter hats", "Зимние шапки"),
+        text(
+            "From 15 December to 14 January. Then they also throw snowballs of their own accord",
+            "С 15 декабря по 14 января. В эти дни они и сами играют в снежки",
+        ),
+        data.winter_hats,
+    );
 }
 
 /// Distances between pets behind the words Closer, Normal and Farther.

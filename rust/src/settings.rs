@@ -136,11 +136,18 @@ pub struct Settings {
     pub was_paused: bool,
     /// Keep the pets clear of the place where the user types.
     pub avoid_typing: bool,
+    /// Hats around New Year, see `is_winter`.
+    pub winter_hats: bool,
     pub auto_updates: bool,
     /// Download/install without a prompt only after explicit opt-in.
     #[serde(default)]
     pub auto_install_updates: bool,
     pub update_repo: String,
+}
+/// The days when pets wear hats and throw snowballs of their own accord: from
+/// 15 December to 14 January.
+pub fn is_winter(month: u16, day: u16) -> bool {
+    month == 12 && day >= 15 || month == 1 && day <= 14
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -171,6 +178,7 @@ impl Default for Settings {
             paused: false,
             was_paused: false,
             avoid_typing: true,
+            winter_hats: true,
             auto_updates: true,
             auto_install_updates: false,
             update_repo: DEFAULT_UPDATE_REPOSITORY.into(),

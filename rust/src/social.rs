@@ -38,6 +38,8 @@ pub enum SocialKind {
     Leapfrog,
     /// Friendly shove: square up, a short charge, then the partner tumbles.
     RoughPlay,
+    /// A snowball fight. Of their own accord only in winter.
+    Snowballs,
 }
 
 /// Distance at which the rough-play charge stops just short of body contact.
@@ -2379,7 +2381,9 @@ impl SocialCoordinator {
                                     + if pet.satisfaction < 35.0 { 8.0 } else { 4.0 })
                                 .min(100.0)
                             }
-                            SocialKind::DanceTogether | SocialKind::RoughPlay => {
+                            SocialKind::DanceTogether
+                            | SocialKind::RoughPlay
+                            | SocialKind::Snowballs => {
                                 pet.satisfaction = (pet.satisfaction + 2.0).min(100.0)
                             }
                             _ => {}
@@ -2517,6 +2521,7 @@ fn has_delayed_reply(kind: SocialKind) -> bool {
             | SocialKind::DanceTogether
             | SocialKind::ShareLaptop
             | SocialKind::Comfort
+            | SocialKind::Snowballs
     )
 }
 
@@ -2617,10 +2622,18 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
         && (a.id.wrapping_mul(0x9E37) ^ b.id.wrapping_mul(0x85EB))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(13);
+    let snow = playful
+        && a.winter
+        && b.winter
+        && (a.id.wrapping_mul(0xC2B3) ^ b.id.wrapping_mul(0x27D5))
+            .wrapping_add(age as u64 / 4)
+            .is_multiple_of(4);
     let preferred = if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
         SocialKind::Comfort
     } else if rough_play {
         SocialKind::RoughPlay
+    } else if snow {
+        SocialKind::Snowballs
     } else {
         match ((a.id ^ b.id).wrapping_add(age as u64)) % 23 {
             0 => SocialKind::Tag,
@@ -2666,6 +2679,7 @@ fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
         SocialKind::Tower => (60.0 * scale, f64::INFINITY),
         SocialKind::Leapfrog => (60.0 * scale, 260.0 * scale),
         SocialKind::RoughPlay => (100.0 * scale, 240.0 * scale),
+        SocialKind::Snowballs => (120.0 * scale, 220.0 * scale),
     }
 }
 
@@ -2687,6 +2701,7 @@ pub(crate) fn duration(k: SocialKind) -> f64 {
         SocialKind::Tower => 8.0,
         SocialKind::Leapfrog => 10.0,
         SocialKind::RoughPlay => 3.5,
+        SocialKind::Snowballs => 6.0,
     }
 }
 fn same_support(a: &Pet, b: &Pet, w: &World) -> bool {
@@ -3003,6 +3018,13 @@ impl Pet {
                     E::RoughPlay
                 } else {
                     E::RoughPlayReply
+                }
+            }
+            SocialKind::Snowballs => {
+                if initiator {
+                    E::Snowballs
+                } else {
+                    E::SnowballsReply
                 }
             }
         };

@@ -2,6 +2,7 @@
 use super::draw::{Body, Brush};
 use super::{coffee, Pins, Pose};
 use crate::activities::{ActivityId, Answer};
+
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 

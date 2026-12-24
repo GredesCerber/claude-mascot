@@ -34,6 +34,7 @@ pub mod command {
     pub const STRETCH: u16 = 75;
     pub const LOOK_AROUND: u16 = 76;
     pub const ANY_SCENE: u16 = 77;
+    pub const PLAY_SNOWBALLS: u16 = 89;
     pub const PLAY_ANY: u16 = 90;
     pub const PLAY_GREETING: u16 = 91;
     pub const PLAY_HIGH_FIVE: u16 = 92;
@@ -81,7 +82,7 @@ pub mod command {
                 | ADD_PET
                 | RETURN_ALL
                 | JUMP..=ANY_SCENE
-                | PLAY_ANY..=PLAY_FIGHT
+                | PLAY_SNOWBALLS..=PLAY_FIGHT
         ) || scene_of(command).is_some()
     }
 
@@ -302,7 +303,7 @@ pub fn action_names() -> [(u16, &'static str); 11] {
 }
 
 /// What pets can be asked to do together.
-pub fn game_names() -> [(u16, &'static str); 9] {
+pub fn game_names() -> [(u16, &'static str); 10] {
     [
         (
             command::PLAY_TOWER,
@@ -321,6 +322,7 @@ pub fn game_names() -> [(u16, &'static str); 9] {
             text("Cheer up a friend", "Утешить друга"),
         ),
         (command::PLAY_FIGHT, text("Play fight", "Повозиться")),
+        (command::PLAY_SNOWBALLS, text("Snowballs", "Снежки")),
         (command::PLAY_GREETING, text("Say hello", "Поздороваться")),
     ]
 }

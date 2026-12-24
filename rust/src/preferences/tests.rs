@@ -568,6 +568,7 @@ fn switches_say_what_they_do_and_read_out_both_lines() {
     let mut seen = Vec::new();
     for (page, id) in [
         (CHARACTER, ID_REACTIONS),
+        (CHARACTER, ID_WINTER_HATS),
         (DESKTOP, ID_AVOID_TYPING),
         (DESKTOP, ID_DESKTOP),
         (DESKTOP, ID_UI_PERCHES),
@@ -587,6 +588,7 @@ fn switches_say_what_they_do_and_read_out_both_lines() {
         seen,
         [
             ToggleReactions(false),
+            ToggleWinterHats(false),
             ToggleAvoidTyping(false),
             ToggleDesktop(false),
             ToggleUiPerches(true),

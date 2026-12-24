@@ -83,7 +83,7 @@ impl Scene {
     }
 }
 
-const KINDS: [SocialKind; 9] = [
+const KINDS: [SocialKind; 10] = [
     SocialKind::Greeting,
     SocialKind::HighFive,
     SocialKind::DanceTogether,
@@ -93,6 +93,7 @@ const KINDS: [SocialKind; 9] = [
     SocialKind::Tower,
     SocialKind::Leapfrog,
     SocialKind::RoughPlay,
+    SocialKind::Snowballs,
 ];
 
 /// Watches for a while. `moves` is the way of the window per picture.
