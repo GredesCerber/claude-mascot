@@ -110,7 +110,11 @@ fn taking_one_out_of_the_middle_lowers_the_rest() {
     }
     desk.carry(2, Vec2::new(1500.0, 500.0));
     desk.run(0.5);
-    assert!(desk.stands_on(1, 0) && desk.stands_on(3, 1) && desk.stands_on(4, 3));
+    let places: Vec<_> = desk.pets.iter().map(|p| (p.state, p.pos)).collect();
+    assert!(
+        desk.stands_on(1, 0) && desk.stands_on(3, 1) && desk.stands_on(4, 3),
+        "{places:?}"
+    );
     assert!(desk.pets[2].dragging && desk.pets[2].social.is_none());
     desk.let_go(2);
     desk.run(2.0);
@@ -257,7 +261,8 @@ fn too_low_a_ceiling_is_said_and_nobody_hangs_in_it() {
                 .any(|pet| is(pet, SpeechEvent::TowerLowCeiling));
         }
     }
-    assert!(said);
+    let places: Vec<_> = desk.pets.iter().map(|p| (p.state, p.pos)).collect();
+    assert!(said, "{places:?}");
     for pet in &desk.pets {
         assert!(pet.pos.y >= FLOOR - 360.0);
         let stands = pet.social.is_some() || (pet.pos.y - FLOOR).abs() < 1.0;
@@ -325,8 +330,18 @@ fn put_down_next_to_a_friend_it_is_greeted() {
     }
     desk.social.frequency = 50;
     desk.run(0.3);
+    let high = |desk: &Desk| Vec2::new(desk.pets[0].pos.x + 100.0, FLOOR - 200.0);
+    desk.carry(1, high(&desk));
+    // Not while it is in the air itself.
+    for _ in 0..2000 {
+        if desk.pets[0].state == State::Idle && desk.pets[0].social.is_none() {
+            break;
+        }
+        let at = high(&desk);
+        desk.pets[1].drag_to(at);
+        desk.step();
+    }
     let friend = desk.pets[0].pos;
-    desk.carry(1, Vec2::new(friend.x + 300.0, friend.y - 200.0));
     desk.carry(1, Vec2::new(friend.x + 100.0, friend.y - 30.0));
     desk.let_go(1);
     let mut met = false;

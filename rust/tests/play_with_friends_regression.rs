@@ -123,21 +123,27 @@ fn a_newcomer_at_a_scene_watches_or_spoils_it() {
         }
         desk.run(9.0);
         desk.pets[0].command(Command::Activity(scene), &world);
-        desk.run(0.8);
+        desk.run(0.1);
         let at = desk.pets[0].pos;
         desk.carry(1, Vec2::new(at.x + 135.0, at.y - 250.0));
         desk.carry(1, Vec2::new(at.x + 135.0, at.y - 30.0));
         desk.let_go(1);
         let (mut saw, mut boo, mut tag) = (false, false, false);
+        let mut story = Vec::new();
         for _ in 0..(5.0 / STEP) as usize {
             desk.step();
             saw |= desk.pets[1].state == State::Watch;
+            let now = desk.pets.iter().map(|p| p.state).collect::<Vec<_>>();
+            if story.last() != Some(&now) {
+                story.push(now);
+            }
             boo |= is(&desk.pets[0], SpeechEvent::Startled);
             tag |= desk.pets[0]
                 .social
                 .is_some_and(|s| s.kind == SocialKind::Tag);
         }
         assert!(!(saw && boo));
+        println!("{saw} {boo} {tag} {story:?}");
         watched += usize::from(saw);
         spoiled += usize::from(boo);
         chased += usize::from(tag && boo);

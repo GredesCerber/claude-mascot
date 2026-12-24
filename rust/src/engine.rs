@@ -257,6 +257,10 @@ pub struct Pet {
     pub(crate) tossed: bool,
     /// Stands in a tower that the user has built.
     pub(crate) stacked: bool,
+    /// The user has pulled it out of a tower and is still near that.
+    pub(crate) taken: bool,
+    /// Put down next to a scene: it watches that, for so many seconds.
+    pub(crate) invited: f64,
     /// The friend that the user holds over its head.
     pub(crate) awaits: Option<u64>,
     /// Short lived point of interest for the renderer (for example, a newly opened file manager).
@@ -458,6 +462,8 @@ impl Pet {
             set_down: false,
             tossed: false,
             stacked: false,
+            taken: false,
+            invited: 0.0,
             awaits: None,
             attention_target: None,
             auto_reactions: true,
@@ -618,6 +624,7 @@ impl Pet {
         self.behavior_manual_lock = (self.behavior_manual_lock - dt).max(0.0);
         self.aside_rest = (self.aside_rest - dt).max(0.0);
         self.watch_cooldown = (self.watch_cooldown - dt).max(0.0);
+        self.invited = (self.invited - dt).max(0.0);
         self.yield_time = if self.state == State::Walk && self.social.is_none() {
             (self.yield_time - dt).max(0.0)
         } else {

@@ -5,7 +5,7 @@ use super::*;
 use crate::dialogue::SpeechEvent;
 
 /// A friend runs this fast to be there in time, at 100%.
-const DASH: f64 = 340.0;
+const DASH: f64 = 270.0;
 /// It needs a moment to see what is coming, and does not wait forever.
 const REACTION: f64 = 0.1;
 const FORESIGHT: f64 = 1.6;
@@ -19,6 +19,8 @@ const PROUD: f64 = 5.0;
 const STRIKE: f64 = 350.0;
 /// So near to a scene a newcomer has something to do with it.
 const AT_THE_SCENE: f64 = 260.0;
+/// It has so long to find a place from which it sees something.
+const INVITED: f64 = 5.0;
 /// Sleepers this far apart move together, that slowly, when they turn over.
 const DRIFT_FROM: f64 = 220.0;
 const DRIFT: f64 = 16.0;
@@ -270,7 +272,10 @@ impl SocialCoordinator {
         if g.ids[g.len - 1] != pet_at(refs, i).id {
             return;
         }
-        g.speed[g.len - 1] = fall;
+        let k = g.len - 1;
+        g.speed[k] = fall;
+        // Hands that have caught it also put it straight.
+        g.away[k].x += std::mem::take(&mut g.askew[k]);
         g.quiet = true;
         if !more {
             g.patience = PROUD;
@@ -303,7 +308,7 @@ impl SocialCoordinator {
         self.visits += 1;
         let boo = far <= 150.0 * pair_scale(pet, pet_at(refs, j)) && self.visits % 3 == 0;
         if !boo {
-            refs[i].as_deref_mut().unwrap().watch_cooldown = 0.0;
+            refs[i].as_deref_mut().unwrap().invited = INVITED;
             return true;
         }
         let x = pet_at(refs, j).pos.x;

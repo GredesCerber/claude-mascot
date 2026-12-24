@@ -151,6 +151,12 @@ impl SocialCoordinator {
             p.stacked = false;
             p.awaits = None;
         }
+        let stack = self.tower.map(|g| (g.stack_x, 150.0 * g.scales[0]));
+        for i in 0..n {
+            let p = refs[i].as_deref_mut().unwrap();
+            let near = stack.is_some_and(|(x, far)| (p.pos.x - x).abs() < far);
+            p.taken &= p.dragging && near;
+        }
         for i in 0..n {
             let pet = pet_at(refs, i);
             let (id, at) = (pet.id, pet.pos);
@@ -297,7 +303,9 @@ impl SocialCoordinator {
         let gone: [bool; CAP] = std::array::from_fn(|k| k > 0 && k < g.len && !belongs(refs, k));
         for k in (1..g.len).rev().filter(|&k| gone[k]) {
             if let Some(i) = find(refs, n, g.ids[k]) {
-                refs[i].as_deref_mut().unwrap().leave_tower(g.direction);
+                let p = refs[i].as_deref_mut().unwrap();
+                p.taken = p.dragging;
+                p.leave_tower(g.direction);
             }
             g.take_out(k);
         }

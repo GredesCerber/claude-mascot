@@ -54,8 +54,10 @@ struct Body {
     aside: bool,
     /// The user holds this friend over its head.
     awaits: Option<u64>,
-    /// In the user's hand, or thrown from it.
+    /// In the user's hand, or just let go or thrown from it.
     in_hand: bool,
+    /// Taken out of a tower that is still near.
+    taken: bool,
     /// Stands in a tower that the user has built.
     stacked: bool,
     supported: bool,
@@ -136,7 +138,8 @@ impl ContactCoordinator {
                 mate: mate(p),
                 aside: p.aside.is_some(),
                 awaits: p.awaits,
-                in_hand: p.dragging || p.tossed,
+                in_hand: p.dragging || p.tossed || p.set_down,
+                taken: p.taken,
                 stacked: p.stacked,
                 supported: p.socially_supported(world),
                 loose: loose(p),
@@ -380,7 +383,7 @@ impl Default for ContactCoordinator {
 fn carried_past(hand: Body, other: Body) -> bool {
     hand.dragged
         && !other.dragged
-        && hand.vel.x.hypot(hand.vel.y) < BLOW
+        && (hand.vel.x.hypot(hand.vel.y) < BLOW || hand.taken)
         && (other.stacked
             || other.supported && hand.pos.y <= other.pos.y - HALF_HEIGHT * other.scale)
 }
