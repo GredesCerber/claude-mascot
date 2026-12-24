@@ -26,6 +26,13 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## Linux (started 2026-12-24)
+
+The owner wants the program on Linux, with an installer and updates. `rust/docs/linux.md` has
+the design and what is missing. Order: the pets on the desktop (this step), installer and
+updates, then the tray icon, the settings window, windows on KDE Wayland. He has not said
+which desktop he uses. Tried on a virtual X11 screen only.
+
 ## Winter hats, snowballs, marks, a train (2026-12-24)
 
 The owner asked to go on with ideas, animations and play; load comes second. Hats and

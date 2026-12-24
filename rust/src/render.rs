@@ -67,6 +67,7 @@ impl Area {
             bottom: self.bottom.max(other.bottom),
         }
     }
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn shifted(self, (x, y): (i32, i32)) -> Self {
         let (x, y) = (x as usize, y as usize);
         Self {
@@ -77,6 +78,7 @@ impl Area {
         }
     }
     /// The smallest part that holds everything that is not empty.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn used(pixels: &[u32], width: usize) -> Option<Self> {
         Self::around(pixels.chunks(width).enumerate(), width, |row, x| {
             row[x] != 0
@@ -465,7 +467,7 @@ fn speech_size(scale: f64) -> f32 {
     (16.0 * scale as f32).clamp(13.0, 40.0)
 }
 
-fn draw_text(
+pub(crate) fn draw_text(
     canvas: &mut Canvas,
     letters: &mut Letters,
     text: &str,

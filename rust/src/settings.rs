@@ -407,6 +407,90 @@ pub fn config_path() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("claude-mascot-rust/settings.json")
 }
+/// The file that makes a Linux desktop start the program after signing in.
+#[cfg(target_os = "linux")]
+fn autostart_file() -> Option<PathBuf> {
+    let folder = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(folder.join("autostart/claude-mascot.desktop"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn autostart_enabled() -> bool {
+    autostart_file()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|entry| starts_by_itself(&entry))
+}
+
+/// Desktops switch an entry off with a line in it instead of removing it.
+#[cfg(any(target_os = "linux", test))]
+fn starts_by_itself(entry: &str) -> bool {
+    !entry
+        .lines()
+        .map(|line| line.replace(' ', "").to_ascii_lowercase())
+        .any(|line| line == "hidden=true" || line == "x-gnome-autostart-enabled=false")
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    let file = autostart_file().ok_or("There is no home folder")?;
+    if !enabled {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let entry = autostart_entry(program.to_str().ok_or("The path is not readable")?)?;
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&file, entry).map_err(|e| e.to_string())
+}
+
+/// The program may have moved since autostart was switched on.
+#[cfg(target_os = "linux")]
+pub fn refresh_autostart() -> Result<(), String> {
+    let Some(file) = autostart_file().filter(|_| autostart_enabled()) else {
+        return Ok(());
+    };
+    let old = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let new = autostart_entry(program.to_str().ok_or("The path is not readable")?)?;
+    let exec = |entry: &str| {
+        let line = entry.lines().find(|line| line.starts_with("Exec="));
+        line.map(str::to_owned)
+    };
+    match (exec(&old), exec(&new)) {
+        (Some(was), Some(is)) if was != is => {
+            std::fs::write(&file, old.replacen(&was, &is, 1)).map_err(|e| e.to_string())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `Exec` takes a quoted path; these signs mean something in it.
+#[cfg(any(target_os = "linux", test))]
+fn autostart_entry(program: &str) -> Result<String, String> {
+    if program.contains(['\n', '\r', '=', '%']) {
+        return Err("Desktops cannot start a program from a folder with such a name".into());
+    }
+    let mut path = String::new();
+    for c in program.chars() {
+        match c {
+            // Once for the command and once for the file.
+            '"' | '`' | '$' => path.extend(['\\', '\\', c]),
+            '\\' => path.push_str("\\\\\\\\"),
+            _ => path.push(c),
+        }
+    }
+    Ok(format!(
+        "[Desktop Entry]\nType=Application\nName=Claude Mascot\nExec=\"{path}\" --autostart\nTerminal=false\n"
+    ))
+}
+
 #[cfg(windows)]
 fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -1052,5 +1136,36 @@ mod company_set_tests {
         s.save(&path).unwrap();
         assert!(Settings::load(&path).is_err());
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod autostart_entry_tests {
+    use super::autostart_entry;
+
+    #[test]
+    fn odd_paths_stay_one_word() {
+        let line = |path: &str| {
+            let entry = autostart_entry(path).unwrap();
+            let exec = entry.lines().find(|line| line.starts_with("Exec="));
+            exec.unwrap().to_owned()
+        };
+        assert_eq!(
+            line("/home/me/My Apps/mascot"),
+            r#"Exec="/home/me/My Apps/mascot" --autostart"#
+        );
+        assert_eq!(line(r#"/a"b$c\e"#), r#"Exec="/a\\"b\\$c\\\\e" --autostart"#);
+        for path in ["/a\nExec=/bin/other", "/a=b", "/50%"] {
+            assert!(autostart_entry(path).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_desktop_can_switch_it_off() {
+        let entry = autostart_entry("/a").unwrap();
+        assert!(super::starts_by_itself(&entry));
+        for line in ["Hidden=true", "X-GNOME-Autostart-enabled = false"] {
+            assert!(!super::starts_by_itself(&format!("{entry}{line}\n")));
+        }
     }
 }

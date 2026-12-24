@@ -18,6 +18,12 @@ mod gdi;
 pub mod language;
 pub(crate) mod leapfrog;
 mod letters;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{
+    desktop, media, platform, preferences, tray, ui_perches, update_apply, update_cleanup,
+};
 #[cfg(windows)]
 pub mod media;
 pub mod menu;
@@ -40,7 +46,7 @@ pub mod timing;
 #[cfg(windows)]
 pub mod tray;
 pub mod typing;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod update;
 #[cfg(windows)]
 pub mod update_apply;

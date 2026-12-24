@@ -18,13 +18,13 @@ fn msi_update_message() -> &'static str {
 )
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 enum UpdateChoice {
     DownloadExe,
     DownloadMsi,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn update_choice(
     msi_mode: bool,
     repository: &str,
@@ -216,27 +216,17 @@ fn main() {
             .nth(1)
             .is_some_and(|a| a == "--apply-update")
         {
-            unsafe {
-                use windows_sys::Win32::UI::WindowsAndMessaging::*;
-                let msg = claude_mascot::localized_format!(
-                    "{e}\n\nDetails: {}",
-                    "{e}\n\nПодробности: {}",
-                    p.display()
-                )
-                .encode_utf16()
-                .chain(Some(0))
-                .collect::<Vec<_>>();
-                let title = "Claude Mascot Rust"
-                    .encode_utf16()
-                    .chain(Some(0))
-                    .collect::<Vec<_>>();
-                MessageBoxW(
-                    std::ptr::null_mut(),
-                    msg.as_ptr(),
-                    title.as_ptr(),
-                    MB_OK | MB_ICONERROR,
-                );
-            }
+            let text = claude_mascot::localized_format!(
+                "{e}\n\nDetails: {}",
+                "{e}\n\nПодробности: {}",
+                p.display()
+            );
+            claude_mascot::platform::error("Claude Mascot Rust", &text);
+        }
+        // Started from a menu, nobody sees what is written to the terminal.
+        #[cfg(target_os = "linux")]
+        if std::env::args_os().len() == 1 {
+            claude_mascot::platform::message("Claude Mascot", &e, false);
         }
         std::process::exit(1);
     }
@@ -296,9 +286,16 @@ fn run() -> Result<(), String> {
     {
         native::run(o, msi_mode)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        Err("The native desktop host currently supports Windows. Use --headless or --preview on other platforms.".into())
+        native::run(o, false)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Err(
+            "The pets live on Windows and Linux. Use --headless or --preview on other platforms."
+                .into(),
+        )
     }
 }
 
@@ -809,7 +806,7 @@ fn behavior_settings(min: f64, max: f64) -> BehaviorSettings {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod native {
     use super::*;
     use claude_mascot::update::{UpdateEvent, UpdateService};
@@ -824,26 +821,9 @@ mod native {
     };
     use std::time::{Duration, Instant};
     fn update_dialog(text: &str, question: bool) -> bool {
-        use windows_sys::Win32::UI::WindowsAndMessaging::*;
-        let text = text.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
         let title =
-            claude_mascot::language::text("Claude Mascot · Updates", "Claude Mascot — обновления")
-                .encode_utf16()
-                .chain(Some(0))
-                .collect::<Vec<_>>();
-        // SAFETY: both nul-terminated buffers live for this synchronous call.
-        unsafe {
-            MessageBoxW(
-                std::ptr::null_mut(),
-                text.as_ptr(),
-                title.as_ptr(),
-                if question {
-                    MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2
-                } else {
-                    MB_OK | MB_ICONINFORMATION
-                },
-            ) == IDYES
-        }
+            claude_mascot::language::text("Claude Mascot · Updates", "Claude Mascot — обновления");
+        platform::message(title, text, question)
     }
     struct Drag {
         offset: Vec2,
@@ -1049,7 +1029,7 @@ mod native {
         let media = claude_mascot::media::MediaMonitor::new();
         let updates = UpdateService::new_deferred(
             settings.update_repo.clone(),
-            settings.auto_updates && o.seconds.is_none(),
+            cfg!(windows) && settings.auto_updates && o.seconds.is_none(),
             if msi_mode {
                 claude_mascot::update::AssetKind::Msi
             } else {
@@ -1548,8 +1528,13 @@ mod native {
                             save = true;
                         }
                         ToggleAutostart(value) => {
-                            settings::set_autostart(value)?;
-                            autostart = value;
+                            // The pets can live without it.
+                            match settings::set_autostart(value) {
+                                Ok(()) => autostart = value,
+                                Err(error) => {
+                                    update_dialog(&error, false);
+                                }
+                            }
                         }
                         ToggleQuietMode(value) => {
                             settings.quiet_mode = value;
@@ -1719,8 +1704,13 @@ mod native {
                         save = true;
                     }
                     cmd::TOGGLE_AUTOSTART => {
-                        settings::set_autostart(!autostart)?;
-                        autostart = !autostart;
+                        // The pets can live without it.
+                        match settings::set_autostart(!autostart) {
+                            Ok(()) => autostart = !autostart,
+                            Err(error) => {
+                                update_dialog(&error, false);
+                            }
+                        }
                     }
                     cmd::TOGGLE_BUBBLES => {
                         settings.show_bubbles = !settings.show_bubbles;
@@ -1836,7 +1826,9 @@ mod native {
                     }
                     cmd::TOGGLE_AUTO_UPDATES => {
                         settings.auto_updates = !settings.auto_updates;
-                        updates.set_enabled(settings.auto_updates && o.seconds.is_none());
+                        updates.set_enabled(
+                            cfg!(windows) && settings.auto_updates && o.seconds.is_none(),
+                        );
                         save = true;
                     }
                     cmd::TOGGLE_AUTO_INSTALL => {
