@@ -2714,7 +2714,7 @@ fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
         SocialKind::Tower | SocialKind::Train => (60.0 * scale, f64::INFINITY),
         SocialKind::Leapfrog => (60.0 * scale, 260.0 * scale),
         SocialKind::RoughPlay => (100.0 * scale, 240.0 * scale),
-        SocialKind::Snowballs => (120.0 * scale, 220.0 * scale),
+        SocialKind::Snowballs => (68.0 * scale, 220.0 * scale),
     }
 }
 

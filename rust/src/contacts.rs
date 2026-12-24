@@ -180,8 +180,9 @@ impl ContactCoordinator {
                 // A game of tag runs past a scene, and past all who stand or
                 // walk there, instead of pushing them along.
                 let plays = |p: Body| p.state == State::Activity;
-                let bystander = |p: Body| plays(p) || !p.tag && p.supported && calm(p);
-                let player = |p: Body| p.tag && calm(p);
+                // So does a train whose wagon has got off.
+                let player = |p: Body| (p.tag || p.train) && calm(p);
+                let bystander = |p: Body| plays(p) || !player(p) && p.supported && calm(p);
                 if player(a) && bystander(b) || player(b) && bystander(a) {
                     continue;
                 }

@@ -14,6 +14,8 @@ const LINE_UP: f64 = 6.0;
 const WHISTLE: f64 = 0.7;
 /// Two turns in less than this: there is no room to ride in.
 const SHORTEST: f64 = 1.2;
+/// It does not leave for less than this, at 100%.
+const SHORTEST_WAY: f64 = 170.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Train {
@@ -25,6 +27,8 @@ pub(super) struct Train {
     ready: Option<f64>,
     begun: f64,
     turned: f64,
+    /// The user has asked for it.
+    manual: bool,
 }
 
 fn size(p: &Pet) -> f64 {
@@ -44,12 +48,14 @@ fn rides(p: &Pet, world: &World) -> bool {
 }
 
 /// How far the one in front can go that way: to the end of its floor, to a
-/// scene of a friend, or to somebody who does not ride along.
+/// scene of a friend, or to somebody who does not ride along. Unless the user
+/// has asked for the train, also to the place where he or she types.
 fn end_of_the_line(
     refs: &[Option<&mut Pet>; CAP],
     n: usize,
     lead: &Pet,
     direction: f64,
+    manual: bool,
     world: &World,
 ) -> f64 {
     let support = support_rect(lead, world);
@@ -59,7 +65,10 @@ fn end_of_the_line(
     } else {
         lead.pos.x - support.x - half
     };
-    for stage in lead.stages.iter().flatten() {
+    let typing = world
+        .typing
+        .filter(|zone| !manual && lead.sweeps_typing(world, Vec2::new(zone.x, lead.pos.y), 0.0));
+    for stage in lead.stages.iter().flatten().chain(&typing) {
         let near = if direction > 0.0 {
             stage.x - lead.pos.x
         } else {
@@ -111,20 +120,16 @@ impl SocialCoordinator {
         // Nobody has to pass a friend: the outermost one leads, on the side
         // with more room.
         let support = support_rect(pet_at(refs, first), world);
-        let room = [
-            line[0].0 - support.x,
-            support.right() - line[line.len() - 1].0,
-        ];
+        let room = [(0, -1.0), (line.len() - 1, 1.0)].map(|(k, side)| {
+            let lead = pet_at(refs, line[k].2);
+            (end_of_the_line(refs, n, lead, side, manual, world) - lead.pos.x).abs()
+        });
         let direction = if room[1] >= room[0] { 1.0 } else { -1.0 };
         if direction > 0.0 {
             line.reverse();
         }
-        let long: f64 = line
-            .windows(2)
-            .map(|two| apart(pet_at(refs, two[0].2), pet_at(refs, two[1].2)))
-            .sum();
         let lead = pet_at(refs, line[0].2);
-        if support.w < long + 340.0 * size(lead) {
+        if room[0].max(room[1]) < SHORTEST_WAY * size(lead) {
             if manual {
                 self.refusal = Some(crate::dialogue::SpeechEvent::SocialNoRoom);
             }
@@ -149,6 +154,7 @@ impl SocialCoordinator {
             ready: None,
             begun: self.age,
             turned: self.age,
+            manual,
         };
         for (id, &(_, one, _)) in train.ids.iter_mut().zip(&line) {
             *id = one;
@@ -212,7 +218,7 @@ impl SocialCoordinator {
             return;
         }
         let lead = pet_at(refs, places[0]);
-        let mut end = end_of_the_line(refs, n, lead, train.direction, world);
+        let mut end = end_of_the_line(refs, n, lead, train.direction, train.manual, world);
         let rolling = train.ready.is_some_and(|at| self.age - at > WHISTLE);
         let mut places = places;
         if rolling && (end - lead.pos.x) * train.direction < 14.0 {
@@ -225,7 +231,8 @@ impl SocialCoordinator {
             train.direction = -train.direction;
             train.ids[..train.len].reverse();
             places.reverse();
-            end = end_of_the_line(refs, n, pet_at(refs, places[0]), train.direction, world);
+            let lead = pet_at(refs, places[0]);
+            end = end_of_the_line(refs, n, lead, train.direction, train.manual, world);
         }
         let mut lined_up = true;
         for (k, &i) in places.iter().enumerate() {
@@ -280,7 +287,8 @@ impl SocialCoordinator {
         }
         if train.ready.is_none() && lined_up {
             train.ready = Some(self.age);
-            train.turned = self.age;
+            // The first turn may come at once.
+            train.turned = self.age - SHORTEST;
             refs[places[0]]
                 .as_deref_mut()
                 .unwrap()

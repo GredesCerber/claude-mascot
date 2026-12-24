@@ -73,6 +73,8 @@ const SLIPS: f64 = 3.15;
 const BURIED: f64 = 3.32;
 const FREE: f64 = 4.6;
 const LARGE: f64 = 18.0;
+/// The friend has to stand so far away for it, in sprites of both together.
+pub(super) const ROOM: f64 = 60.0;
 
 fn throws(way: usize) -> &'static [Throw] {
     match way {

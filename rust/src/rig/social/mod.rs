@@ -478,6 +478,9 @@ impl Pet {
             if far > HALFWAY && throws(kind, way) {
                 *weight = 0;
             }
+            if kind == SocialKind::Snowballs && way == snow::LARGE_ONE && far < snow::ROOM {
+                *weight = 0;
+            }
         }
         let possible = weights;
         for way in others.iter().flatten() {

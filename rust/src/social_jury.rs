@@ -40,12 +40,16 @@ fn free(p: &Pet, world: &World) -> bool {
     available_on_support(p, world)
         && matches!(
             p.state,
-            State::Idle | State::Walk | State::LookAround | State::Happy
+            State::Idle | State::Walk | State::LookAround | State::Happy | State::Sit
         )
         && p.auto_reactions
         && !p.quiet_mode
         && p.aside.is_none()
         && !p.has_exploration_route()
+        // What the user has told it to do comes first.
+        && !p.has_orders()
+        && p.behavior_manual_lock <= 0.0
+        && !p.climbs_on_request()
 }
 
 impl SocialCoordinator {
@@ -55,16 +59,21 @@ impl SocialCoordinator {
         n: usize,
         world: &World,
     ) {
-        let Some(mut show) = self.show else {
-            self.show = refs[..n].iter().flatten().find(|p| p.tossed).map(|p| Show {
-                thrown: p.id,
-                from: p.pos,
-                top: p.pos.y,
-                since: self.age,
-                marks: None,
+        // The next throw does not wait until all have seen the last marks.
+        if self.show.is_none_or(|show| show.marks.is_some()) {
+            let thrown = refs[..n].iter().flatten().find_map(|p| {
+                let (from, at) = p.thrown_from.filter(|_| p.tossed)?;
+                Some(Show {
+                    thrown: p.id,
+                    from,
+                    top: from.y.min(p.pos.y),
+                    since: self.age - (p.time - at),
+                    marks: None,
+                })
             });
-            return;
-        };
+            self.show = thrown.or(self.show);
+        }
+        let Some(mut show) = self.show else { return };
         // Taken in hand again, or a friend has caught it.
         let Some(p) = find(refs, n, show.thrown)
             .map(|i| pet_at(refs, i))

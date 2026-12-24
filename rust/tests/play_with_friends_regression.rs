@@ -86,17 +86,22 @@ fn friends_give_marks_for_a_throw() {
         desk
     };
     let mut desk = throw(Vec2::new(420.0, -1000.0));
-    let (mut seen, mut most) = (0, 0);
+    let mut most = 0;
+    let mut story = Vec::new();
     for _ in 0..(3.0 / STEP) as usize {
         desk.step();
         assert!(
             !matches!(desk.pets[3].state, State::Thrown | State::Fall) || shows(&desk) == 0,
             "before it is down"
         );
-        seen = shows(&desk);
-        most = most.max(seen);
+        most = most.max(shows(&desk));
+        let now: Vec<_> = desk.pets.iter().map(|p| p.state).collect();
+        if story.last().is_none_or(|(_, last)| *last != now) {
+            let places: Vec<_> = desk.pets.iter().map(|p| p.pos.x.round()).collect();
+            story.push((places, now));
+        }
     }
-    assert_eq!(most, 3, "{seen} at the end");
+    assert_eq!(most, 3, "{story:?}");
     // Nobody keeps the card.
     desk.run(4.0);
     assert_eq!(shows(&desk), 0);

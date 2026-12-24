@@ -81,7 +81,8 @@ Two or more on one floor line up behind the outermost one, on the side with more
 on to each other and ride for 13 seconds. The one in front steams. At the end of the floor,
 before a scene or before somebody who does not ride along they all turn round and the last
 one leads. Whoever the user takes out leaves no gap; one alone is no train. Of their own
-accord only three or more, and not through the place where the user types. `social_train.rs`.
+accord only three or more, and then the place where the user types is an end as well. They
+pass whoever stands between two wagons. `social_train.rs`.
 
 ## Winter
 

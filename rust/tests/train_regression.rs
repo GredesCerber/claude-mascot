@@ -154,3 +154,31 @@ fn it_stops_before_a_stranger_and_needs_room() {
         assert!(!desk.pets.iter().any(rides));
     }
 }
+
+#[test]
+fn it_passes_whoever_gets_off_and_leaves_on_the_free_side() {
+    // The user tells one in the middle to sleep.
+    let mut desk = departed(4, 1.0);
+    let mut order: Vec<_> = (0..4).collect();
+    order.sort_by(|&a, &b| desk.pets[a].pos.x.total_cmp(&desk.pets[b].pos.x));
+    let out = order[1];
+    let world = desk.world.clone();
+    desk.pets[out].command(Command::Sleep, &world);
+    let bed = desk.pets[out].pos.x;
+    desk.run(2.0);
+    assert!((desk.pets[out].pos.x - bed).abs() < 2.0, "it is shoved");
+    assert_eq!(desk.pets.iter().filter(|p| rides(p)).count(), 3);
+
+    // Somebody sleeps right beside them: they leave the other way.
+    let mut desk = Desk::new(3, 1.0);
+    for (p, x) in desk.pets.iter_mut().zip([700.0, 790.0, 920.0]) {
+        p.pos.x = x;
+    }
+    let world = desk.world.clone();
+    desk.pets[2].command(Command::Sleep, &world);
+    desk.run(0.3);
+    desk.social.request_for(1, Some(SocialKind::Train));
+    desk.run(5.0);
+    assert!(rides(&desk.pets[0]) && rides(&desk.pets[1]));
+    assert!(desk.pets[0].pos.x < 500.0, "{}", desk.pets[0].pos.x);
+}

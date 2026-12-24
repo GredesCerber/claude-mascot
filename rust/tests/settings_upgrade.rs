@@ -22,7 +22,7 @@ fn assert_kept(old: &Value, saved: &Value) {
         assert_eq!(saved.get(key), Some(value), "{key}");
     }
     let new: Vec<_> = saved.keys().filter(|key| !old.contains_key(*key)).collect();
-    assert_eq!(new, ["avoid_typing", "dnd"]);
+    assert_eq!(new, ["avoid_typing", "dnd", "winter_hats"]);
     assert_eq!(saved["version"], json!(1));
     assert_eq!(saved["paused"], json!(false));
 }
