@@ -32,13 +32,11 @@ The owner wants the program on Linux, with an installer and updates. `rust/docs/
 the design and what is missing.
 
 - Done: the pets on the desktop (PR 57); installer, updates and removal, with a release job.
-- With the next release: the Linux command in both READMEs (`install-linux.sh` exists only then),
-  the row "Platforms", a word in the release notes. Watch the new job of `rust-release.yml`: it
-  has never run with a tag.
+- First released with 0.21.0, for trying out.
 - Then: the tray icon, the settings window, windows of other programs on KDE Wayland.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
-## Winter hats, snowballs, marks, a train (2026-12-24)
+## Winter hats, snowballs, marks, a train: released as 0.21.0
 
 The owner asked to go on with ideas, animations and play; load comes second. Hats and
 snowballs from 15 December to 14 January, cards with marks for a throw, a train of pets. See
@@ -46,14 +44,14 @@ snowballs from 15 December to 14 January, cards with marks for a throw, a train 
 Where the load goes on a real desktop was measured (branch `perf/measure-load`): nearly all
 of it is showing windows of pets that fly, jump or are held; nothing cheap is left there.
 
-## Two windows for a walking pet (2026-12-24)
+## Two windows for a walking pet: released as 0.21.0
 
 Gives back what the fix of the flashes cost: 4 pets, one of them walking, 120 FPS: 24 ->
 14 % of a core, 2 MB more memory. Filmed on a real desktop: seen in 1958 of 1958 looks,
 no jump. See `Relay` in `platform.rs`. Not tried: Windows 10, two monitors, slow monitors,
 order among pets that overlap.
 
-## Play with the user's hand (2026-12-24)
+## Play with the user's hand: released as 0.21.0
 
 The owner asked what should happen when one Claude is put on another, and for all of the
 ideas: towers by hand, a catch, ninepins, leaning towers, visits to a scene, sleepers that
@@ -190,6 +188,8 @@ has no API for it).
 
 ## Releases
 
+- 0.21.0 (2026-12-24, owner's yes): PRs #54 to #58, towers by hand, a train, snowballs, marks,
+  winter hats, cheaper walking, the first version for Linux. MSI gate on `main` before the tag.
 - 0.20.2 (2026-12-24, owner's yes): PRs #50 to #52, no more flashes, speech at its moment, half
   the memory. MSI gate on `main` before the tag.
 - 0.20.1 (2026-12-24, owner's yes): PR #48, a tenth of the processor load. MSI gate on `main`

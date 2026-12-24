@@ -1,8 +1,8 @@
 [package]
 name = "claude-mascot"
-version = "0.20.2"
+version = "0.21.0"
 edition = "2021"
-description = "Native Windows desktop mascot with a platform-independent Rust simulation"
+description = "Native desktop mascot for Windows and Linux with a platform-independent Rust simulation"
 publish = false
 repository = "https://github.com/GredesCerber/claude-mascot"
 

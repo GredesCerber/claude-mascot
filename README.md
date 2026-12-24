@@ -51,7 +51,8 @@ several lineups and switch between them.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
   window edges, and hop back down.
 - **Play together.** Eleven kinds of social play: greetings, high-fives, dancing,
-  sharing a laptop, tag, leapfrog for 2–10 jumps, towers of 2–8 pets and more.
+  sharing a laptop, tag, a train, snowballs, leapfrog for 2–10 jumps, towers of 2–8 pets
+  and more. You can stack a tower by hand, and friends catch a pet that you throw.
 - **Bounce around.** Bump into each other, pass on momentum, and bounce off walls
   or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
 - **Tell you why they can't play.** If the ceiling is too low, space is tight, or
@@ -78,6 +79,16 @@ with the Start menu shortcut. Launch at startup is off by default.
 
 **Portable option:** download `claude-mascot-windows-x64.zip`, extract it, and run
 `claude-mascot.exe`. Releases include **SHA256SUMS** for their files.
+
+**Linux, for trying out** (x86-64, no root). They live on an X11 desktop, on Wayland through
+XWayland; so far this was tried on a virtual screen only.
+[What works and what does not](rust/docs/linux.md).
+
+```sh
+curl -fsSL https://github.com/GredesCerber/claude-mascot/releases/latest/download/install-linux.sh | sh
+```
+
+Start **Claude Mascot** from the menu of your desktop. `claude-mascot --uninstall` removes it.
 
 **Updates.** The app checks this repository's releases. With the MSI, confirm
 **Update now** once: the app downloads the package, verifies its digest, installs it,
@@ -122,23 +133,24 @@ tomorrow or until you bring them back. They return by themselves, also after a r
 - **Program:** language (English by default, Russian available), start with Windows,
   30 to 240 frames per second, updates.
 
-Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`.
+Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on Linux in
+`~/.config/claude-mascot-rust/settings.json`; there is no settings window there yet.
 
 ## What I built on top of the original
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.20.2 (2026-12-24).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.21.0 (2026-12-24).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
-| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32, ~69k lines plus ~10k lines of tests |
-| Platforms | Linux (KDE) and Windows | Windows 10/11 x64; the Python version is kept |
+| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~76k lines plus ~11k lines of tests |
+| Platforms | Linux (KDE) and Windows | Windows 10/11 x64, Linux x86-64 for trying out; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 11 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI and portable ZIP, 37 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 690 tests, CI on Windows plus a headless Linux simulation |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 39 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 747 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -167,7 +179,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 on 2026-11-09 · settings and gallery search v0.12.0 on 2026-11-11 · authored timelines
 for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 2026-12-17 ·
 all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
-reviewed updates v0.20.0, a tenth of the processor load v0.20.1 on 2026-12-24.
+reviewed updates v0.20.0, a tenth of the processor load v0.20.1, towers by hand, winter games
+and a first version for Linux v0.21.0 on 2026-12-24.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,
