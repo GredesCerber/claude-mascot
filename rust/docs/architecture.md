@@ -58,13 +58,20 @@ the 0.3.1 drag performance fix.
 Most frames look like the one before. `Renderer::repaint` compares the picture at
 its logical size and enlarges only the part that differs, and
 `NativeHost::present_changed` hands only that part to Windows, or nothing. Moving
-a layered window costs about ten times as much as painting in it, whatever its
-size. So a pet window has an empty border of 64 px on each side: the pet moves
+a layered window costs about twenty times as much as painting in it (2 ms),
+whatever its size and however it is done. So a pet window has an empty border of 64 px on each side: the pet moves
 inside it, and when the border is used up the window goes along, just as far as the
 pet does. It must not go back to the middle: Windows does not show a new place and
 a new picture of a window at the same moment, so for one frame the pet would be
-seen a border away (0.20.1 did that). Nothing may take the rectangle of the window
-for that of the pet. `cargo run --release --example
+seen a border away (0.20.1 did that).
+
+A pet that walks (20 to 350 px/s) has a second, click-through window, and the two
+take turns (`Relay`): the second one goes ahead while it is empty, both show the pet,
+the first one is emptied and follows, both show it, the second one is emptied. Each
+step lasts two pictures of the monitor, so whatever is on the screen shows the pet
+in its place. That takes two moves for about 70 px instead of one for every pixel.
+No turn begins while the pet is held or has half-transparent pixels, which would be
+darker for a moment. Nothing may take the rectangle of a window for that of the pet. `cargo run --release --example
 paint_cost` measures the load.
 
 Laptop is one timed state: open 0..1 s, type 1..9 s, close 9..10 s.

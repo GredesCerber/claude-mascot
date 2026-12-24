@@ -63,7 +63,7 @@ fn main() {
         let mut hosts: Vec<(NativeHost, Shown)> = (0..4)
             .map(|_| {
                 let host = NativeHost::new("Paint cost", size(WIDTH), size(HEIGHT)).unwrap();
-                let host = if whole {
+                let mut host = if whole {
                     host
                 } else {
                     host.with_room().unwrap()

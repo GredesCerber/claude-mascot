@@ -26,6 +26,13 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
+## Two windows for a walking pet (2026-12-24)
+
+Gives back what the fix of the flashes cost: 4 pets, one of them walking, 120 FPS: 24 ->
+14 % of a core, 2 MB more memory. Filmed on a real desktop: seen in 1958 of 1958 looks,
+no jump. See `Relay` in `platform.rs`. Not tried: Windows 10, two monitors, slow monitors,
+order among pets that overlap.
+
 ## Play with the user's hand (2026-12-24)
 
 The owner asked what should happen when one Claude is put on another, and for all of the
