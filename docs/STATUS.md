@@ -33,7 +33,9 @@ the design and what is missing.
 
 - Done: the pets on the desktop (PR 57); installer, updates and removal, with a release job.
 - First released with 0.21.0, for trying out.
-- Then: the tray icon, the settings window, windows of other programs on KDE Wayland.
+- After 0.21.0 (owner, 2026-12-24: "yes, do it"): the settings window and the tray icon. With the next
+  release: say so in both READMEs, which still tell that there is no settings window.
+- Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
 ## Winter hats, snowballs, marks, a train: released as 0.21.0

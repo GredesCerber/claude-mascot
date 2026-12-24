@@ -78,4 +78,23 @@ wait_for 1 "the first start"
 timeout 10 "$program" || fail "the second start"
 [ "$(windows)" = 1 ] || fail "one pet after the second start"
 kill -0 "$first" || fail "the first copy still runs"
+kill "$first"
+wait_for 0 "the end of the first copy"
+
+# The settings: another name for the pet, typed like a person does.
+"$program" --smoke-test 20 --settings --config "$work/named.json" >"$work/out.txt" 2>&1 &
+run=$!
+jobs_of_ours+=("$run")
+wait_for 2 "a pet and the settings"
+pet=$(xdotool search --onlyvisible --name 'Settings$')
+sleep 1
+xdotool mousemove --window "$pet" 417 290 click 1
+sleep 0.3
+xdotool type --delay 60 "Bob the 2nd"
+xdotool key Return
+for _ in $(seq 50); do grep -q '"Bob the 2nd"' "$work/named.json" 2>/dev/null && break; sleep 0.1; done
+grep -q '"Bob the 2nd"' "$work/named.json" || fail "the name that was typed"
+xdotool key Escape
+wait_for 1 "the pet after the settings"
+wait "$run" || fail "the end after the settings"
 echo "The pets live on this desktop."

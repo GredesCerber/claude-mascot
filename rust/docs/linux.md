@@ -12,13 +12,15 @@ through XWayland: Wayland itself does not let a program say where its windows ar
 | | X11 session | Wayland (XWayland) |
 | --- | --- | --- |
 | Walk, sleep, play, be carried and thrown | yes | yes |
+| Settings window | yes | yes |
+| Icon in the tray | where the desktop shows such icons | the same; GNOME needs the AppIndicator extension, which Ubuntu has |
 | Menu of a pet | yes | yes; it closes by itself if it is forgotten |
 | Sit on and climb windows | yes | not yet; on KDE a KWin script can tell where they are |
 | Follow the mouse everywhere | yes | only above X11 programs |
 | Hide from a full-screen program | yes | from X11 programs |
 | Fall asleep when nobody is there | yes | no: nobody tells how long the user is away |
 
-Not there yet on any of them: the settings window (a hint says where the file is), the tray icon, icons, buttons and films to sit on or watch, the place where the user
+Not there yet on any of them: icons, buttons and films to sit on or watch, the place where the user
 types. A second start brings pets back that were sent away with "Do not disturb".
 
 ## Install, update, remove
@@ -44,6 +46,19 @@ damage and a wrong file, not against somebody who controls the releases (signing
 `rust/build-linux.sh` builds the file, `rust/tools/linux-install-test.sh` goes through all of
 this without a network. Debug builds take the answers of GitHub from the folder in
 `CLAUDE_MASCOT_REHEARSAL`; release builds do not know that name.
+
+## Settings window and tray icon
+
+The pages, their words and what a click means are the same files as on Windows
+(`src/preferences`: `pages`, `spec`, `acts`, `model`, `ids`, `look`, `gallery`). On Linux
+`linux/preferences` paints them on one canvas and does by itself what the controls of Windows do
+there: focus, Tab and arrow keys, text fields with a caret, the wheel. What pets cannot do on
+Linux is not offered (`HERE`). Typing goes through the layouts of the X server, two of them;
+Ctrl+V works, input methods and copying do not. A screen reader sees nothing of this window yet.
+
+The icon in the tray is a StatusNotifierItem (`linux/tray_icon.rs`, crate `ksni`) with the same
+menu as on Windows. It lives on threads of its own. `tools/linux-tray-test.py` plays the desktop
+that takes the icon, reads its menu and clicks in it.
 
 ## Decisions (2026-12-24)
 

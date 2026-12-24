@@ -8,6 +8,7 @@ pub mod platform;
 mod popup;
 pub mod preferences;
 pub mod tray;
+mod tray_icon;
 pub mod ui_perches;
 pub mod update_apply;
 pub mod update_cleanup;
