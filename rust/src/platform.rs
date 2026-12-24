@@ -118,6 +118,18 @@ pub struct NativeHost {
 /// Of the border, in pixels: a pet walks a second or so without its window.
 const ROOM: i32 = 64;
 
+/// Along one axis: where the window goes for a canvas at `at`, and where the
+/// canvas is in it then. The window goes no farther than it must.
+///
+/// Windows does not show a new place and a new picture of a window at the same
+/// moment. If the window went to the middle at once, with the canvas moved back
+/// inside it, one frame would show the pet a whole border away. This way each
+/// of the two is on the way from the old place to the new one.
+fn follow(at: i32, window: i32, room: i32) -> (i32, i32) {
+    let inset = (at - window).clamp(0, 2 * room);
+    (at - inset, inset)
+}
+
 impl NativeHost {
     pub fn choose_body_color(&self, initial: u32) -> Option<u32> {
         use windows_sys::Win32::UI::Controls::Dialogs::*;
@@ -357,14 +369,15 @@ impl NativeHost {
             self.resize_dib(size.0, size.1)?;
             self.drawn = None;
         }
-        // The canvas may be anywhere in the window; if it does not fit where
-        // the window is, the window comes after it.
-        let fits = |at: i32| (0..=2 * self.room).contains(&at);
-        let (target, inset) = if fits(x - window.0) && fits(y - window.1) {
-            (window, (x - window.0, y - window.1))
+        // A window without a picture yet begins with the canvas in the middle.
+        let start = if fresh {
+            (x - self.room, y - self.room)
         } else {
-            ((x - self.room, y - self.room), (self.room, self.room))
+            window
         };
+        let (left, right) = follow(x, start.0, self.room);
+        let (top, down) = follow(y, start.1, self.room);
+        let (target, inset) = ((left, top), (right, down));
         let shifted = fresh || inset != self.inset;
         let changed = changed
             .map(|area| Area {
@@ -1255,10 +1268,35 @@ pub(crate) fn last_error(api: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{change_visibility, enqueue_pointer_move, wait_millis_ceil, InputEvent};
+    use super::{
+        change_visibility, enqueue_pointer_move, follow, wait_millis_ceil, InputEvent, ROOM,
+    };
     use crate::Vec2;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
+
+    /// A frame may show the new place of a window with the old picture, or the
+    /// other way round: also then the pet is between where it was and where it is.
+    #[test]
+    fn half_a_step_of_a_window_never_shows_a_pet_elsewhere() {
+        let (mut at, mut window, mut inset) = (500, 500 - ROOM, ROOM);
+        let mut luck = 5u64;
+        for n in 0..20_000 {
+            luck = luck.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let dice = (luck >> 33) as i32;
+            // Steps, flights and jumps to somewhere else, to both sides.
+            let far = [2, 30, 400][n / 50 % 3];
+            let next = at + dice % (2 * far + 1) - far + [1, -1][n / 700 % 2];
+            let (new_window, new_inset) = follow(next, window, ROOM);
+            assert_eq!(new_window + new_inset, next);
+            assert!((0..=2 * ROOM).contains(&new_inset));
+            for shown in [new_window + inset, window + new_inset] {
+                let between = at.min(next)..=at.max(next);
+                assert!(between.contains(&shown), "{at} -> {next}: {shown}");
+            }
+            (at, window, inset) = (next, new_window, new_inset);
+        }
+    }
 
     #[test]
     fn captured_pointer_move_flood_is_coalesced_without_crossing_event_barriers() {
