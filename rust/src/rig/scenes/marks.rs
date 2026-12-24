@@ -127,9 +127,9 @@ fn card(stage: &mut Stage<'_, '_>, mark: usize) {
     }
     let palm = stage.palm(1);
     let figure = &FIGURES[mark - 3];
-    let wide = 2 * figure[0].len() as i32 + 10;
+    let wide = 4 * figure[0].len() as i32 + 12;
     let half = (px(f64::from(wide) * k / 2.0)).max(2);
-    let tall = px(12.0 * k).max(2) * 2;
+    let tall = px(20.0 * k).max(2) * 2;
     let bottom = palm.y - 8.0 * k;
     let b = &mut *stage.brush;
     b.bar(palm.x - 1.0, bottom - 2.0, 2, px(8.0 * k + 8.0), WOOD);
@@ -144,7 +144,7 @@ fn card(stage: &mut Stage<'_, '_>, mark: usize) {
         };
         let colors = [(b'X', color)];
         // It reads the same whichever way the friend looks.
-        let art = Art::new(figure, &colors).sign();
+        let art = Art::new(figure, &colors).size(2.0, 2.0).sign();
         b.art(palm.x, top + f64::from(tall) / 2.0, &art);
     }
     stage.arm(1);

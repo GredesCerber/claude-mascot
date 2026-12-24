@@ -286,8 +286,10 @@ fn ball(stage: &mut Stage<'_, '_>, at: Vec2, r: f64) {
     }
     let up = at.y.max(r);
     let (x, y) = (CX + at.x, GROUND - up);
-    stage.brush.disc(x, y, r, SHADE);
-    if r > 4.0 {
+    if r <= 6.0 {
+        stage.brush.disc(x, y, r, SNOW);
+    } else {
+        stage.brush.disc(x, y, r, SHADE);
         stage.brush.disc(x, y - 2.0, r - 2.0, SNOW);
         let light = (r / 6.0).round() as i32 * 2;
         stage
@@ -364,7 +366,8 @@ fn fly(stage: &mut Stage<'_, '_>, cue: &Cue, throw: &Throw) {
             start.x + (end.x - start.x) * u,
             start.y + (end.y - start.y) * u + high * 4.0 * u * (1.0 - u),
         );
-        ball(stage, at, BALL * size);
+        // Of a small friend it is still a ball, not a dot.
+        ball(stage, at, (BALL * size).max(5.0));
     } else if let Some(u) = life(t, lands, 0.5) {
         match throw.aim {
             // Whoever is hit has all of it.
@@ -472,6 +475,6 @@ fn front(stage: &mut Stage<'_, '_>, cue: &Cue) {
     } else {
         let size = hold(t, LIFTS.1 - 0.1, SLIPS, 0.1);
         let head = stage.head();
-        stage.brush.bang(head.x, head.y - 2.0, size, ALARM);
+        stage.brush.bang(head.x, head.y - 14.0, size, ALARM);
     }
 }

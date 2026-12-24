@@ -196,7 +196,8 @@ fn play(name: &str, rate: usize) -> Result<Vec<Canvas>> {
         })
         .collect();
     let mut social = SocialCoordinator::new();
-    social.frequency = 1;
+    // The judges shall not begin a game of their own.
+    social.frequency = u8::from(name != "marks");
     let mut stage = Stage {
         world: World {
             work_areas: vec![Rect::new(0.0, 0.0, 1800.0, FLOOR)],

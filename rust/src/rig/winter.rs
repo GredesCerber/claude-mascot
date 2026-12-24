@@ -39,10 +39,10 @@ const BOBBLE: [&str; 8] = [
     ".LDLDLDLDLDLDLD.",
 ];
 const BOBBLE_INK: Colors<'static> = &[
-    (b'B', 0x3F7FC4),
-    (b'D', 0x2D5F98),
-    (b'L', 0x6FA8E0),
-    (b'Y', 0xF6D365),
+    (b'B', 0x3B9A5C),
+    (b'D', 0x2B7344),
+    (b'L', 0x74C58D),
+    (b'Y', 0xE5484D),
     (b'W', 0xFFFFFF),
     (b'S', 0xD5DEEA),
 ];

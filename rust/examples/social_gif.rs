@@ -225,6 +225,7 @@ fn clips() -> Vec<Clip> {
     };
     let snow = |name, title, way, color| Clip {
         seconds: 6.8,
+        pets: near(75.0, 0, color),
         ..clip(name, title, Snowballs, way)
     };
     let tower = |name, title, way, n: usize| Clip {
