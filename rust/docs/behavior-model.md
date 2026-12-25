@@ -43,6 +43,38 @@ The Desktop section of the settings window offers closer, normal and farther,
 and the numbers behind them. `--spacing MIN:MAX` saves a custom range, for
 example `--spacing 32:112`. Values are checked before use.
 
+## Play with windows
+
+A pet that stands about before a window, or on top of one, plays with it now and then:
+every 24 to 42 seconds at the usual intensity, plus the few seconds until it has the idea.
+`engine_windows.rs` decides, `rig/scenes/windows.rs` draws; the ideas are answers
+(`State::Watch`) that belong to nobody else's scene.
+
+| Where | Ideas |
+| --- | --- |
+| Before or on a window of the file manager | leafs through a folder and finds its own picture; dives into one head first |
+| Before any other window | reads along with its back to the user (shrugs, laughs or falls asleep); a magnifying glass; knocks and listens; polishes the pane |
+| On top of any other window | the magnifying glass; knocks |
+
+- A folder that the user opens is looked into at once, also after a walk of up to 420 px;
+  of several pets not all go, and they stand side by side. The next folder in the same window
+  counts only after the usual rest.
+- When the user has been typing for six seconds, a pet on the same monitor that has nothing
+  to do takes out its laptop and types along, every one or two minutes at most. It knows that
+  somebody types and where (`World::typing`), not what. Not on Linux yet.
+- A window that is closed or minimized behind an idle pet is missed, and so is one a pet is
+  busy with. One that is dragged away or
+  covered is simply let go.
+- "Play with a window" in "What to do" asks for one: the pet goes to the nearest window
+  that reaches down to its floor, or climbs one if there is none and plays up there.
+- On the way up a window, one of five ways over the rim begins with three chin-ups.
+- It needs reactions and scenes of its own to be on, and stops for everything the user or
+  a friend wants. A pet without a window near it behaves as before, down to the random numbers.
+
+It knows where a window is, whether it is on top there, whether the file manager owns it
+(by its class) and whether it still exists. What is written in it or lies in the folder it
+does not know: the papers and the letters are drawn. It clicks and moves nothing.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including
@@ -78,8 +110,8 @@ missing destinations do not teleport or stop the pet in midair.
 
 Climbing starts only after walking to the actual edge position, preserves feet
 height on attachment and uses ordinary vertical climb motion. Once the hands take the rim,
-75 px over the feet, `engine_climb.rs` carries the pet over it in one of four ways (0.44 to
-1.20 s). Its place is a function of the time since the grip: beside the window up to the rim
+75 px over the feet, `engine_climb.rs` carries the pet over it in one of five ways (0.44 to
+1.20 s, and 3.3 s with chin-ups first). Its place is a function of the time since the grip: beside the window up to the rim
 (`Climb`), then inwards on top (`Ledge`). A route ends as soon as the pet stands there. A rim
 that starts lower than the raised hands is stepped over without such a finish. Jump preparation holds a fixed pixel pose for 0.22 seconds.
 Descent can first stage at a safe ledge and must clear its old platform on the

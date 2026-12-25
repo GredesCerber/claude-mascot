@@ -1270,8 +1270,12 @@ fn a_paw_holds_the_visible_rim_and_then_the_pet_stands_on_it() {
                 assert_eq!(p.state, State::Climb);
                 check(&p, &w, false);
             }
-            for _ in 0..90 {
+            // Some do chin-ups first.
+            for _ in 0..300 {
                 step(&mut p, &w, 1);
+                if p.state == State::Idle && p.state_time > 0.5 {
+                    break;
+                }
             }
             assert_eq!((p.state, p.pos.y), (State::Idle, 300.));
             check(&p, &w, true);

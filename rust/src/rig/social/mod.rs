@@ -609,7 +609,7 @@ fn reach(act: &mut Act, at: Vec2, short: f64, k: f64) {
 
 /// Turns the pet around its own axis, by an angle in radians: the face slides
 /// over the body, the back follows.
-fn whirl(pose: &mut Pose, angle: f64) {
+pub(in crate::rig) fn whirl(pose: &mut Pose, angle: f64) {
     let turned = angle.sin().hypot(1.0 - angle.cos());
     if turned < 1e-6 {
         return;

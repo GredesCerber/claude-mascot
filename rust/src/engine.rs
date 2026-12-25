@@ -11,7 +11,7 @@ mod exploration_runtime;
 use exploration_runtime::ExploreRoute;
 #[path = "engine_climb.rs"]
 mod climb_runtime;
-pub(crate) use climb_runtime::{ClimbFinish, FLOURISH, GRIP, PULL, SALTO, VAULT};
+pub(crate) use climb_runtime::{ClimbFinish, CHIN_UPS, GRIP, PULL, SALTO, VAULT};
 
 #[path = "engine_impact.rs"]
 mod impact_runtime;
@@ -20,6 +20,8 @@ pub(crate) use impact_runtime::MAX_SPIN;
 
 #[path = "engine_typing.rs"]
 mod typing_runtime;
+#[path = "engine_windows.rs"]
+mod windows_runtime;
 
 use serde::{de, Deserialize, Deserializer, Serialize};
 
@@ -194,6 +196,7 @@ pub struct Pet {
     pub body_color: u32,
     pub activity_intensity: u8,
     pub(crate) quiet_mode: bool,
+    window_play: windows_runtime::WindowPlay,
     /// Hats are on, and there is snow to play with.
     pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
@@ -423,6 +426,7 @@ impl Pet {
             body_color: crate::palette::DEFAULT_BODY_COLOR,
             activity_intensity: 50,
             quiet_mode: false,
+            window_play: windows_runtime::WindowPlay::NEW,
             winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
@@ -757,6 +761,7 @@ impl Pet {
         }
 
         self.update_reactions(dt, world);
+        self.follow_window_play(dt, world);
 
         self.update_ui_surface(world);
         self.update_window_motion(world);
@@ -2894,6 +2899,9 @@ impl Pet {
     }
 
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
+        if self.ends_errand(world) {
+            return;
+        }
         if self.state != State::Idle
             || !self.auto_activities
             || self.behavior_manual_lock > 0.0
@@ -2906,6 +2914,9 @@ impl Pet {
             || self.keeping_clear(world)
             || !self.has_support(world)
         {
+            return;
+        }
+        if self.plays_with_window(dt, world) {
             return;
         }
         if self.auto_activity_cooldown <= 0.0
@@ -3478,9 +3489,14 @@ impl Pet {
                         if let Some(w) =
                             world.windows.iter().find(|w| w.is_file_manager && w.active)
                         {
+                            let id = w.id;
                             self.attention_target =
                                 Some(Vec2::new(w.rect.x + w.rect.w * 0.5, w.rect.y + 30.0));
                             self.attention_time = 1.5;
+                            let new = !self
+                                .prior_reaction_windows
+                                .iter()
+                                .any(|(old, ..)| *old == id);
                             let opened_or_navigated = self
                                 .prior_reaction_windows
                                 .iter()
@@ -3488,6 +3504,14 @@ impl Pet {
                                 .is_none_or(|(_, _, _, old_title)| {
                                     *old_title != title_hash(&w.title)
                                 });
+                            if opened_or_navigated && self.looks_into_folder(id, new, world) {
+                                self.reaction_cooldown = 12.0;
+                                std::mem::swap(
+                                    &mut self.prior_reaction_windows,
+                                    &mut self.current_reaction_windows,
+                                );
+                                return;
+                            }
                             self.speak(
                                 if opened_or_navigated {
                                     SpeechEvent::FolderOpened

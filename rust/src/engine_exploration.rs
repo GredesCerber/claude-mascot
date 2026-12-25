@@ -1536,7 +1536,7 @@ mod tests {
         w.windows[0].rect = Rect::new(600., 690., 650., 310.);
         for after in [0.0, 0.1, 0.2, 0.35, 0.5, 1.0] {
             for (start, edge, side) in side_routes(&w) {
-                for way in 0..4 {
+                for way in 0..5 {
                     let mut p = start.clone();
                     p.show_variant(Some(way));
                     while p.climb_finish().is_none_or(|f| p.time - f.at < after) {

@@ -1530,6 +1530,40 @@ fn the_picture_of_a_finish_stays_on_the_canvas_and_lands_with_the_engine() {
     }
 }
 
+/// The head comes up over the rim three times, the hands stay on it, and then
+/// it goes on like the ordinary way.
+#[test]
+fn chin_ups_are_three_and_end_on_top() {
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [0.75, 1.0, 2.0] {
+        for side in [-1.0, 1.0] {
+            let mut before: Option<(Pose, f64)> = None;
+            let (mut above, mut times) = (false, 0);
+            let mut last = 0.0;
+            let p = over_rim(scale, side, 90.0, Some(4), |p, w| {
+                let now = shown(p);
+                if let Some(before) = before.replace(now) {
+                    let far = pop(before, now);
+                    assert!(far < 5.5, "{scale} {side} {}: {far}", p.time);
+                }
+                assert!(depth(&mut renderer, p) <= UNDER, "{scale} {side}");
+                let Some(t) = finish::since(p) else { return };
+                last = t;
+                if t < 2.7 {
+                    let feet = p.pos.y - now.0.y * scale;
+                    let head = feet - 48.0 * scale;
+                    let over = head < w.windows[0].rect.y;
+                    times += usize::from(over && !above);
+                    above = over;
+                }
+            });
+            assert_eq!(times, 3, "{scale} {side}");
+            assert_eq!(p.pos.y, 500.0);
+            assert!((4.6..4.75).contains(&last), "{last}");
+        }
+    }
+}
+
 #[test]
 fn a_rim_below_the_raised_hands_is_stepped_over_on_the_canvas() {
     let mut renderer = Renderer::new().unwrap();
@@ -1723,7 +1757,7 @@ fn a_flourish_goes_along_with_a_dragged_window() {
 #[test]
 fn ways_are_varied_repeatable_and_ask_for_room() {
     use variants::{variant, Action, Cast};
-    let mut all = [0; 4];
+    let mut all = [0; 5];
     for id in 1..=40 {
         let mut p = pet(State::Climb);
         p.id = id;
@@ -1747,16 +1781,17 @@ fn ways_are_varied_repeatable_and_ask_for_room() {
         assert_eq!(p.climb_ways(60.0)[..2], [0, 0]);
         p.climb_shaken = Some(p.time);
         let ways = p.climb_ways(400.0);
-        assert!(ways[0] + ways[1] + ways[3] == 0 && ways[2] > 0);
+        assert!(ways[0] + ways[1] + ways[3] + ways[4] == 0 && ways[2] > 0);
         for _ in 0..3 {
             p.cast.pick(id, Action::Climb, &ways);
             assert_eq!(variant(&p, Action::Climb), 2);
         }
     }
     let share = all.map(|n| f64::from(n) / 2400.0);
-    assert!((0.38..0.55).contains(&share[0]), "{share:?}");
+    assert!((0.28..0.45).contains(&share[0]), "{share:?}");
+    assert!((0.15..0.35).contains(&share[4]), "{share:?}");
     assert!(share[1] > share[2] && share[2] > share[3], "{share:?}");
-    assert!((0.05..0.15).contains(&share[3]), "{share:?}");
+    assert!((0.04..0.15).contains(&share[3]), "{share:?}");
 }
 
 #[test]

@@ -19,10 +19,14 @@ pub(crate) const FLOURISH: f64 = 2.0;
 /// Free height over the rim that a somersault and a vault need.
 const ROOM: [f64; 2] = [115.0, 95.0];
 
-// Ways to get on top, in the order of `Action::Climb`; the last is clumsy.
+// Ways to get on top, in the order of `Action::Climb`; the fourth is clumsy.
 pub(crate) const SALTO: usize = 0;
 pub(crate) const VAULT: usize = 1;
 pub(crate) const PULL: usize = 2;
+/// Three chin-ups first, and then the ordinary way.
+pub(crate) const CHINS: usize = 4;
+/// So long they take.
+pub(crate) const CHIN_UPS: f64 = 2.7;
 
 /// Moments of one way, in seconds after the grip.
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +40,7 @@ pub(crate) struct Pace {
     pub land: f64,
 }
 
-const PACES: [Pace; 4] = [
+const PACES: [Pace; 5] = [
     Pace {
         hold: 0.12,
         up: 0.22,
@@ -59,6 +63,11 @@ const PACES: [Pace; 4] = [
         up: 0.50,
         land: 1.20,
     },
+    Pace {
+        hold: CHIN_UPS + 0.14,
+        up: CHIN_UPS + 0.36,
+        land: CHIN_UPS + 0.62,
+    },
 ];
 
 /// A pet on its way over a rim.
@@ -74,6 +83,12 @@ pub(crate) struct ClimbFinish {
 impl ClimbFinish {
     pub fn pace(self) -> Pace {
         PACES[self.way]
+    }
+
+    /// When the flourish on top is over.
+    pub fn over(self) -> f64 {
+        let first = if self.way == CHINS { CHIN_UPS } else { 0.0 };
+        self.at + first + FLOURISH
     }
 
     pub fn landed(self, now: f64) -> bool {
@@ -94,9 +109,13 @@ impl Pet {
 
     /// How likely each way is for this pet, here and now, with `room` sprite
     /// pixels free over the rim.
-    pub(crate) fn climb_ways(&self, room: f64) -> [u32; 4] {
-        let mut ways =
-            [[14, 3, 2, 1], [15, 4, 1, 1], [11, 4, 3, 1], [14, 3, 1, 2]][self.motion_profile()];
+    pub(crate) fn climb_ways(&self, room: f64) -> [u32; 5] {
+        let mut ways = [
+            [14, 3, 2, 1, 6],
+            [15, 4, 1, 1, 8],
+            [11, 4, 3, 1, 5],
+            [14, 3, 1, 2, 7],
+        ][self.motion_profile()];
         let shaken = self.climb_shaken.is_some_and(|at| self.time - at < 0.5);
         for (way, need) in ways.iter_mut().zip(ROOM) {
             if shaken || room < need {
@@ -105,6 +124,7 @@ impl Pet {
         }
         if shaken {
             ways[3] = 0;
+            ways[CHINS] = 0;
         }
         ways
     }
@@ -119,6 +139,9 @@ impl Pet {
             window: self.surface_id,
         };
         self.climb_finish = Some(finish);
+        if finish.way == CHINS {
+            self.speak(crate::dialogue::SpeechEvent::ChinUps, 2.6);
+        }
         finish
     }
 
@@ -154,7 +177,7 @@ impl Pet {
     /// The end of a route: it was on its way to the window, so it turns there.
     pub(super) fn arrive_from_route(&mut self) {
         let finish = self.climb_finish();
-        self.turn_inwards_at = Some(finish.map_or(self.time, |finish| finish.at + FLOURISH));
+        self.turn_inwards_at = Some(finish.map_or(self.time, ClimbFinish::over));
     }
 
     /// Turn away from the edge that a route came over, if that is still due.

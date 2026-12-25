@@ -60,6 +60,7 @@ mod talk;
 mod tangle;
 #[cfg(test)]
 mod tests;
+mod windows;
 mod wizard;
 
 /// What a prop drawer works with. Coordinates are those of the forward-facing
