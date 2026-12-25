@@ -71,13 +71,15 @@ fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
 }
 
 /// As large as on a desktop at 100 %: 48 px in a cell of 76 by 80.
-fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
+fn sketch(stage: &mut Canvas, icon: Icon, up: i32, facing: f64) {
     let bar = |stage: &mut Canvas, x, y, w, h, color| bar(stage, x, y - up, w, h, color);
     if matches!(icon, Icon::Floor | Icon::Pointer | Icon::Edge) {
         bar(stage, -150, 0, 300, 40, 0x14202B);
         if icon == Icon::Edge {
-            bar(stage, EDGE_AT as i32, -170, 200, 170, 0xE9EDF0);
-            bar(stage, EDGE_AT as i32, -170, 200, 22, 0xC4CDD4);
+            let edge = EDGE_AT as i32;
+            let x = if facing > 0.0 { edge } else { -edge - 200 };
+            bar(stage, x, -170, 200, 170, 0xE9EDF0);
+            bar(stage, x, -170, 200, 22, 0xC4CDD4);
         }
         return;
     }
@@ -120,7 +122,7 @@ fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
         let mut stage = Canvas::new(SIZE.0, SIZE.1);
         stage.pixels.fill(GROUND);
         let behind = matches!(icon, Icon::BinBehind | Icon::FolderBehind);
-        sketch(&mut stage, icon, if behind { 52 } else { 0 });
+        sketch(&mut stage, icon, if behind { 52 } else { 0 }, facing);
         let frame = renderer.frame(&p, false);
         for y in 0..HEIGHT as i32 {
             for x in 0..WIDTH as i32 {
@@ -172,7 +174,12 @@ fn main() -> Result<()> {
     }
     for name in names {
         let path = Path::new(&dir).join(&name).with_extension("gif");
-        save(&path, &play(&name, 1.0)?)?;
+        // `surf-left`: the same, turned round.
+        let (idea, facing) = match name.strip_suffix("-left") {
+            Some(idea) => (idea, -1.0),
+            None => (name.as_str(), 1.0),
+        };
+        save(&path, &play(idea, facing)?)?;
         println!("{name}");
     }
     Ok(())
