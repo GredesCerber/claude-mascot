@@ -351,7 +351,7 @@ fn stuck_lid(t: f64) -> (f64, f64) {
     (56.0 * pop(t, 0.2, 6.75).min(1.0), 1.95 * open)
 }
 
-const HINGE: Vec2 = Vec2::new(170.0, 213.0);
+const HINGE: Vec2 = Vec2 { x: 170.0, y: 213.0 };
 
 fn stuck_behind(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
