@@ -1,7 +1,7 @@
 //! What the computer does, and what a pet makes of it: music, the full hour,
 //! the battery, and the user who is back.
 use super::cast::{chance, Act, Mood, Tracks};
-use super::paint::{life, pop, Art, Puff, ALARM, TINY_HEART};
+use super::paint::{life, pop, Art, Puff, ALARM};
 use super::{Scene, Stage};
 use crate::rig::draw::Brush;
 use crate::rig::keys::{bump, part, sample, Ease, Key};
@@ -270,8 +270,10 @@ fn conducting(t: f64) -> Act {
     act.sq += 0.1 * chord;
     // And the bow.
     let bow = hold(t, 6.5, 7.7, 0.35);
-    act.sq -= 0.22 * bow;
-    act.crouch += 5.0 * bow;
+    act.sq -= 0.13 * bow;
+    act.crouch += 7.0 * bow;
+    act.lean += 0.2 * bow;
+    act.feet[3] += 6.0 * bow;
     act.look.y += 8.0 * bow;
     act.over[0] += 16.0 * bow;
     act.out[1] += 6.0 * bow;
@@ -292,7 +294,7 @@ fn conductor(stage: &mut Stage<'_, '_>) {
     // A lock of hair comes loose, and swings.
     let loose = hold(t, 2.8, 7.6, 0.35);
     if loose > 0.05 {
-        let swing = 9.0 * (TAU * 1.8 * t).sin() * wild(t);
+        let swing = 11.0 * (TAU * 1.8 * t).sin() * wild(t);
         let root = Vec2::new(head.x - 6.0, head.y + 2.0);
         let mut last = root;
         for k in 1..=10 {
@@ -300,11 +302,11 @@ fn conductor(stage: &mut Stage<'_, '_>) {
             let curl = 7.0 * (u * PI * 1.7).sin();
             let at = Vec2::new(
                 root.x + (-10.0 * u + curl + swing * u * u) * loose,
-                root.y + (-12.0 * (u * PI).sin() + 24.0 * u * u) * loose,
+                root.y + (-18.0 * (u * PI).sin() + 26.0 * u * u) * loose,
             );
             stage
                 .brush
-                .line(last, at, if k < 7 { 4 } else { 2 }, 0x5A3526);
+                .line(last, at, if k < 8 { 6 } else { 4 }, 0x5A3526);
             last = at;
         }
     }
@@ -458,23 +460,24 @@ fn rocker(stage: &mut Stage<'_, '_>) {
         let rest = stage.palm(1);
         let root = Vec2::new(f64::from(body.right()) - 4.0, f64::from(body.top) + 18.0);
         let round = |t: f64| {
-            let a = TAU * 1.6 * (t - 3.55) - PI / 2.0;
+            let a = TAU * 1.25 * (t - 3.55) - PI / 2.0;
             Vec2::new(
-                root.x + 22.0 + 12.0 * a.cos(),
-                root.y - 8.0 + 30.0 * a.sin(),
+                root.x + 24.0 + 18.0 * a.cos(),
+                root.y - 12.0 + 38.0 * a.sin(),
             )
         };
         let goal = round(t);
         let palm = Vec2::new(mix(rest.x, goal.x, w), mix(rest.y, goal.y, w));
         if w > 0.8 {
-            for k in 1..7 {
+            for k in 2..9 {
                 let p = round(t - 0.035 * f64::from(k));
-                stage.brush.star(p.x + 3.0, p.y, 1, GOLD);
+                let size = if k < 6 { 2 } else { 1 };
+                stage.brush.star(p.x + 3.0, p.y, size, GOLD);
             }
         }
         let color = stage.palette.body & 0xFF_FFFF;
-        stage.brush.line(root, palm, 8, color);
-        stage.brush.bar(palm.x - 6.0, palm.y - 5.0, 12, 10, color);
+        stage.brush.line(root, palm, 10, color);
+        stage.brush.bar(palm.x - 8.0, palm.y - 7.0, 16, 14, color);
     } else {
         stage.arm(1);
     }
@@ -531,7 +534,12 @@ const EVERY: f64 = 0.8;
 const fn clock<const N: usize>() -> Scene {
     Scene {
         pose: |t| calling(t, N).pose(),
-        front: |stage| cuckoo_clock(stage, N),
+        front: |stage| {
+            cuckoo_clock(stage, N);
+            if N == 12 {
+                breathless(stage);
+            }
+        },
         ..Scene::BARE
     }
 }
@@ -629,8 +637,8 @@ fn cuckoo_clock(stage: &mut Stage<'_, '_>, calls: usize) {
         b.bar(
             base.x + (x - w / 2.0) * size,
             base.y - (up + h) * size,
-            (w * size) as i32,
-            (h * size) as i32,
+            (w * size).ceil() as i32,
+            (h * size).ceil() as i32,
             color,
         );
     };
@@ -728,7 +736,27 @@ fn cuckoo_clock(stage: &mut Stage<'_, '_>, calls: usize) {
         b.drop(bird.x - 10.0, bird.y - 18.0 + 8.0 * u);
     }
     if calls == 12 && i >= 7 {
-        b.drop(head.x - 40.0, head.y + 6.0 + 14.0 * u);
+        b.drop(head.x - 40.0, head.y - 6.0 + 14.0 * u);
+        b.drop(head.x + 40.0, head.y - 2.0 + 14.0 * u);
+    }
+}
+
+/// Twelve calls: it puffs.
+fn breathless(stage: &mut Stage<'_, '_>) {
+    let done = FIRST + EVERY * 12.0;
+    let head = stage.head();
+    for (from, side) in [(done - 0.1, -1.0), (done + 0.3, 1.0), (done + 0.7, -1.0)] {
+        if let Some(u) = life(stage.t, from, 0.55) {
+            let puff = Puff {
+                r: 8.0,
+                n: 4,
+                rise: 8.0,
+                colors: [0xE9EDF5, 0xC6CCDA, 0xFFFFFF],
+                seed: 1,
+            };
+            let x = head.x + side * (42.0 + 16.0 * u);
+            stage.brush.puff(x, head.y + 24.0, u, &puff);
+        }
     }
 }
 
@@ -1063,16 +1091,19 @@ fn tail(stage: &mut Stage<'_, '_>) {
         return;
     }
     let body = stage.body;
-    let color = stage.palette.body & 0xFF_FFFF;
+    let color = stage.palette.shadow & 0xFF_FFFF;
     let root = Vec2::new(f64::from(body.right()) - 6.0, f64::from(body.bottom) - 8.0);
     let wag = (TAU * 3.4 * t).sin();
     let mut last = root;
-    for k in 1..=8 {
-        let u = f64::from(k) / 8.0;
-        let a = 0.25 + 0.75 * wag * u + 0.6 * u;
-        let next = Vec2::new(last.x + 5.0 * size * a.cos(), last.y - 5.0 * size * a.sin());
-        let wide = if k < 5 { 10 } else { 8 };
-        stage.brush.line(last, next, wide, color);
+    for k in 1..=9 {
+        let u = f64::from(k) / 9.0;
+        // Out of the side and curled up, with a light tip.
+        let a = 0.1 + 0.55 * wag * u + 1.7 * u;
+        let next = Vec2::new(last.x + 5.5 * size * a.cos(), last.y - 5.5 * size * a.sin());
+        let tip = if k < 8 { color } else { WHITE };
+        stage
+            .brush
+            .line(last, next, if k < 5 { 10 } else { 8 }, tip);
         last = next;
     }
     // Which way it swung.
@@ -1091,7 +1122,7 @@ const HEART: [&str; 7] = [
 fn welcome_props(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     let head = stage.head();
-    let bang = pop(t, 1.0, 1.55);
+    let bang = pop(t, 1.0, 1.55) * 1.4;
     stage.brush.bang(head.x, head.y - 8.0, bang, ALARM);
     if (0.3..1.0).contains(&t) {
         stage.arm(0);
@@ -1104,8 +1135,8 @@ fn welcome_props(stage: &mut Stage<'_, '_>) {
         let art = Art::new(&HEART, &colors).size(2.0 * size * beat, 2.0 * size * beat);
         stage.brush.art(head.x, head.y - 34.0, &art);
     }
-    let colors = [(b'X', 0xF0718A)];
-    let little = Art::new(&TINY_HEART, &colors).size(1.3, 1.3);
+    let colors = [(b'X', 0xF0718A), (b'L', 0xFFC4D0)];
+    let little = Art::new(&HEART, &colors);
     for (from, side) in [(2.1, 1.0), (2.5, -1.0), (2.9, 1.0)] {
         if let Some(u) = life(t, from, 0.9) {
             let x = head.x + side * (28.0 + 14.0 * u);
