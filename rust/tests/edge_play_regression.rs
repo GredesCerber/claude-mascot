@@ -40,6 +40,15 @@ fn pet(id: u64, at: Vec2, size: f64) -> Pet {
     p
 }
 
+/// As the settings turn it on: no reactions of its own, no speech.
+fn hush(p: &mut Pet) {
+    let settings = claude_mascot::settings::Settings {
+        quiet_mode: true,
+        ..Default::default()
+    };
+    settings.apply_behavior(p);
+}
+
 fn idea(p: &Pet) -> Option<Answer> {
     p.watch.filter(|_| p.state == State::Watch).map(|w| w.1)
 }
@@ -232,7 +241,7 @@ fn no_edge_no_hiding() {
 fn it_obeys_the_switches() {
     let off: [fn(&mut Pet); 3] = [
         |p| p.auto_reactions = false,
-        |p| p.quiet_mode = true,
+        hush,
         |p| p.activity_intensity = 0,
     ];
     for (n, off) in off.into_iter().enumerate() {
