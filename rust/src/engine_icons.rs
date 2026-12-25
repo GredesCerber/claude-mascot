@@ -968,7 +968,9 @@ impl Pet {
         }
         let here = self.icon_underfoot(world);
         let kind = here.and_then(|id| kind_of(world, id));
-        if let (Some(id), Some(_)) = (here, kind) {
+        // Not the same joke in the same place again: first somewhere else.
+        let done = here.is_some() && here == self.icon_play.last;
+        if let (Some(id), Some(_), false) = (here, kind, done) {
             let eager = f64::from(self.activity_intensity.min(100)) / 50.0;
             if self.icon_play.rest <= 0.0 && self.random_chance(dt / WAITS * eager) {
                 let errand = self.new_errand(id, None, false);
@@ -976,12 +978,18 @@ impl Pet {
                 return true;
             }
         }
-        if self.icon_play.trip > 0.0 || matches!(kind, Some(Kind::Bin | Kind::Folder)) {
+        let stays = !done && matches!(kind, Some(Kind::Bin | Kind::Folder));
+        if self.icon_play.trip > 0.0 || stays {
             return false;
         }
         let Some(id) = self.where_to(false, world) else {
             self.icon_play.trip = RETRY;
-            return false;
+            // There is nowhere else to go.
+            let again = here.filter(|_| kind.is_some() && self.icon_play.rest <= 0.0);
+            let Some(id) = again else { return false };
+            let errand = self.new_errand(id, None, false);
+            self.begin_on_icon(errand, world);
+            return true;
         };
         self.icon_play.trip = (TRIP.0 + TRIP.1 * self.random()) * self.calm_on_icons();
         // There it plays at once.
