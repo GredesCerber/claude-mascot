@@ -115,7 +115,7 @@ pub struct WindowInfo {
 
 /// What kind of thing some desktop icons are, by `WindowInfo::id`. Kinds and a
 /// number only: nobody reads names, paths or contents.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct IconFacts {
     /// The recycle bin, if it lies on the desktop.
     pub bin: Option<usize>,

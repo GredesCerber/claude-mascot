@@ -402,7 +402,15 @@ fn platform_probe(o: &Options) -> Result<(), String> {
             "bin":usize::from(kinds.bin.is_some()),"bin_items":kinds.bin_items,
             "picture":kinds.picture,"folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched
         },
-        "rectangles":icons.iter().map(|icon|rect_json(icon.rect)).collect::<Vec<_>>()
+        "rectangles":icons.iter().map(|icon|{
+            let mut rect=rect_json(icon.rect);
+            // The kind of thing it is, never its name.
+            rect["kind"]=if kinds.bin==Some(icon.id) {"bin"}
+                else if kinds.folders.contains(&icon.id) {"folder"}
+                else if kinds.programs.contains(&icon.id) {"program"}
+                else {"other"}.into();
+            rect
+        }).collect::<Vec<_>>()
     });
     let bytes = serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?;
     if let Some(path) = &o.trace {
