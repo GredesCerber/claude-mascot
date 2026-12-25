@@ -831,9 +831,9 @@ const CORNER_FULL: Corner = Corner {
     out: 4.6,
     front: 5.2,
     close: 6.75,
-    size: 0.74,
-    low: 196.0,
-    deep: 0.44,
+    size: 0.88,
+    low: 200.0,
+    deep: 0.42,
 };
 const CORNER_EMPTY: Corner = Corner {
     end: EMPTY_END,
@@ -922,8 +922,9 @@ fn rear(stage: &mut Stage<'_, '_>, at: Vec2, size: f64, cut: f64, kick: f64) {
         let down = -20.0 - v;
         for (i, toe) in [-25.0, -15.0, 10.0, 20.0].into_iter().enumerate() {
             let wave = (t * 17.0 + [0.0, 2.6, 1.3, 3.9][i]).sin();
-            let long = 15.0 + kick * (5.0 + 6.0 * wave);
-            let bend = kick * wave * down * 0.45;
+            // Out of the hole there is more to see of them.
+            let long = 15.0 + 16.0 * cut + kick * (5.0 + 7.0 * wave);
+            let bend = kick * wave * down * 0.6;
             if down <= long && (toe..toe + 6.0).contains(&(u - bend)) {
                 return Some(shadow);
             }
@@ -1119,7 +1120,7 @@ fn echo_aside(stage: &mut Stage<'_, '_>, from: f64) {
         return;
     };
     let grown = Out.at(u);
-    let (rx, ry) = (36.0 + 46.0 * grown, 18.0 + 24.0 * grown);
+    let (rx, ry) = (44.0 + 42.0 * grown, 18.0 + 24.0 * grown);
     let w = if u < 0.55 { 4 } else { 2 };
     for side in [-1.0, 1.0] {
         for i in 0..=12 {
