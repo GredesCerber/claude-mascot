@@ -153,8 +153,7 @@ fn tumble(stage: &mut Stage<'_, '_>, x: f64, y: f64, turn: f64, narrow: f64, kic
     stage.brush.figure(x, y, 68.0, turn, |u, v| {
         let u = u / k;
         if v.abs() <= 20.0 && u.abs() <= 30.0 {
-            // Head down the face is under the rim.
-            if y < 212.0 && (15.0..20.0).contains(&u.abs()) && (0.0..10.0).contains(&v) {
+            if (15.0..20.0).contains(&u.abs()) && (0.0..10.0).contains(&v) {
                 return Some(ink);
             }
             if v < -15.0 {
