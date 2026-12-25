@@ -149,23 +149,23 @@ tomorrow or until you bring them back. They return by themselves, also after a r
   30 to 240 frames per second, updates.
 
 Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on Linux in
-`~/.config/claude-mascot-rust/settings.json`; there is no settings window there yet.
+`~/.config/claude-mascot-rust/settings.json`.
 
 ## What I built on top of the original
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.21.0 (2026-12-24).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.22.0 (2026-12-25).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
-| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~76k lines plus ~11k lines of tests |
+| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~81k lines plus ~12k lines of tests |
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64, Linux x86-64 for trying out; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
-| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, 41 activities, 11 kinds of social play |
+| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows, 41 activities, 12 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 39 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 747 tests, CI on Windows and Linux, there also on a virtual desktop |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 40 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 789 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -195,7 +195,7 @@ on 2026-11-09 · settings and gallery search v0.12.0 on 2026-11-11 · authored t
 for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 2026-12-17 ·
 all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
 reviewed updates v0.20.0, a tenth of the processor load v0.20.1, towers by hand, winter games
-and a first version for Linux v0.21.0 on 2026-12-24.
+and a first version for Linux v0.21.0 on 2026-12-24 · play with windows v0.22.0 on 2026-12-25.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,
