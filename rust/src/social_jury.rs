@@ -139,7 +139,7 @@ impl SocialCoordinator {
     }
 
     /// Whether this one is in a game, or on its way to one.
-    fn plays(&self, id: u64) -> bool {
+    pub(super) fn plays(&self, id: u64) -> bool {
         self.pairs
             .iter()
             .flatten()
