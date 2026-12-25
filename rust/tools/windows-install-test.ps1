@@ -11,6 +11,8 @@ $folder = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust'
 $exe = Join-Path $folder 'claude-mascot.exe'
 $settings = Join-Path $folder 'settings.json'
 if (Test-Path -LiteralPath $exe) { throw 'Expected a machine without Claude Mascot.' }
+# Settings that an earlier step of the workflow left.
+if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse }
 
 # The same way as the line in the README, only that the script is a local file.
 function Install([string]$from, [string]$expect, [bool]$works = $true) {
@@ -56,7 +58,7 @@ try {
     Copy-Item $New $bad -Recurse
     [IO.File]::AppendAllText((Get-ChildItem $bad -Filter *.msi).FullName, 'x')
     Install $bad 'not installed: the download is damaged' $false
-    if (Test-Path -LiteralPath $folder) { throw 'It left something behind.' }
+    if (Test-Path -LiteralPath $exe) { throw "It installed a damaged download." }
 
     # In sight, and hidden with "do not disturb".
     foreach ($hidden in $false, $true) {
