@@ -205,7 +205,7 @@ fn nudges(t: f64) -> Pose {
     let wipes = hold(t, 3.35, 4.3, 0.2);
     let way = go(t, 3.55, 4.1);
     act.over[1] += wipes * mix(6.0, 34.0, way);
-    act.up[1] += 11.0 * wipes;
+    act.up[1] += 23.0 * wipes;
     act.lean -= 0.06 * wipes;
     act.mood = [match t {
         _ if (PUSH.0..PUSH.1).contains(&t) => Squeeze,
