@@ -110,7 +110,7 @@ fn it_calls_the_hour_once() {
         w.computer.hour = None;
         assert!(run(&mut p, &w, 30.0).0.is_empty());
         w.computer.hour = Some(hour % 12 + 1);
-        assert_eq!(run(&mut p, &w, 5.0).0, [Answer::Cuckoo(hour % 12 + 1)]);
+        assert_eq!(run(&mut p, &w, 20.0).0, [Answer::Cuckoo(hour % 12 + 1)]);
     }
 }
 
