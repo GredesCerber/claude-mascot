@@ -38,6 +38,12 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
+## Windows with one line (2026-12-25)
+
+The owner asked for an install line like the one for Linux. `rust/install-windows.ps1`, read from
+`main`, so it needs no release. Tested in the MSI gate. Not tried: a window without administrator
+rights (the hosted runner has them), where the script also starts the pet.
+
 ## Winter hats, snowballs, marks, a train: released as 0.21.0
 
 The owner asked to go on with ideas, animations and play; load comes second. Hats and

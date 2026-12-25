@@ -27,7 +27,7 @@ not affiliated with Anthropic.
 | `rust/docs/` | Architecture, behavior model, release notes (`releases/<version>.md`), verification logs |
 | `rust/examples/readme_gallery.rs` | Regenerates README images from the real renderer |
 | `docs/images/` | README images and GIFs |
-| `.github/workflows/` | `rust.yml` (CI on `rust/**` changes), `rust-msi-gate.yml` (install, upgrade and uninstall the MSI on a clean Windows runner; run it before tagging), `rust-release.yml` (on `rust-v*` tags) |
+| `.github/workflows/` | `rust.yml` (CI on `rust/**` changes), `rust-msi-gate.yml` (install, upgrade and uninstall the MSI on a clean Windows runner, also with `install-windows.ps1`; run it before tagging), `rust-release.yml` (on `rust-v*` tags) |
 | repo root `*.py`, `install.*`, `kwin_windows.js` | Original Python/Linux version, kept as is; see `LEGACY-PYTHON.md` and `docs/legacy-python-agent-notes.md` |
 
 ## Build and test (from `rust/`)

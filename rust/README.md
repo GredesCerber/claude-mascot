@@ -42,7 +42,8 @@ Rendering rate is independent of the 240 Hz physics loop.
 For Linux see [Linux](docs/linux.md). Windows 10/11 x64. No Python or Rust runtime is required.
 Use the per-user MSI for shortcuts, upgrades and removal through Windows
 Settings or the Start Menu uninstall shortcut. See [MSI packaging](docs/msi.md)
-and [publishing to winget](docs/winget.md).
+and [publishing to winget](docs/winget.md). `install-windows.ps1` installs that MSI from the
+newest release with one line, see [MSI packaging](docs/msi.md#one-line).
 MSI installs download verified installer updates, apply them through Windows
 Installer and restart the pet. Automatic checking and installation can be disabled
 in Settings. Checking is enabled by default; silent installation requires the

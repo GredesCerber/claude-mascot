@@ -70,6 +70,17 @@
 
 ## Установка и запуск
 
+**Windows 10/11, одной строкой** в cmd или PowerShell, без прав администратора:
+
+```powershell
+powershell -c "irm https://raw.githubusercontent.com/GredesCerber/claude-mascot/main/rust/install-windows.ps1 | iex"
+```
+
+Команда скачает установщик последнего релиза, сверит SHA-256, установит и запустит питомца.
+[Скрипт](rust/install-windows.ps1) короткий, его можно сначала прочитать.
+
+**Или вручную:**
+
 1. Открой [последний релиз](https://github.com/GredesCerber/claude-mascot/releases/latest).
 2. Скачай и установи **`claude-mascot-<версия>-x64.msi`**.
 3. Запусти **Claude Mascot** из меню «Пуск».
