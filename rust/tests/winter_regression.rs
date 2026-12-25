@@ -2,7 +2,7 @@
 //! accord and give presents, the others only when the user asks for it.
 use claude_mascot::{
     engine::{Pet, Skin, State},
-    settings::{is_winter, year_ends},
+    settings::{is_winter, year_ends_in},
     social::{SocialCoordinator, SocialKind},
     Rect, Vec2, World,
 };
@@ -79,14 +79,18 @@ fn winter_lasts_from_the_middle_of_december_to_the_middle_of_january() {
 
 #[test]
 fn the_year_ends_once() {
-    assert!(year_ends((12, 31), (1, 1)));
-    for (today, soon) in [
-        ((12, 31), (12, 31)),
-        ((1, 1), (1, 1)),
-        ((12, 30), (12, 31)),
-        ((11, 30), (12, 1)),
-        ((0, 0), (0, 0)),
+    let day = 24.0 * 60.0 * 60.0;
+    assert_eq!(year_ends_in((12, 31), day - 10.0), Some(10.0));
+    assert_eq!(year_ends_in((12, 31), day - 0.5), Some(0.5));
+    for (today, seconds) in [
+        ((12, 31), 0.0),
+        ((12, 31), day - 10.1),
+        ((12, 31), day),
+        ((1, 1), 0.0),
+        ((12, 30), day - 5.0),
+        ((11, 30), day - 5.0),
+        ((0, 0), day - 5.0),
     ] {
-        assert!(!year_ends(today, soon), "{today:?} {soon:?}");
+        assert_eq!(year_ends_in(today, seconds), None, "{today:?} {seconds}");
     }
 }

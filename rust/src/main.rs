@@ -1167,8 +1167,6 @@ mod native {
         // As if they were here: the first pass then stops the workers of pets
         // that go on resting.
         let mut presence = Presence::Here;
-        // Whether it was a moment before midnight in the last pass.
-        let mut year_ended = None;
         // Pets that come back may find another desktop than they left.
         let mut look_for_lost = false;
         let mut pacer = claude_mascot::timing::FramePacer::new(start, settings.target_fps);
@@ -2095,16 +2093,18 @@ mod native {
             // The commands above may have sent the pets away or called them back.
             // The next pass does what a change needs; this one only draws it.
             let here = presence_of(&settings, &world).here();
-            let now_unix = settings::unix_now();
-            let ends = settings::year_ends(
-                platform::local_date(now_unix),
-                platform::local_date(now_unix + 10),
-            );
-            // Not if the program starts in the middle of it: the figure would be wrong.
-            if ends && year_ended == Some(false) && here && winter {
-                social.new_year();
+            if here && winter {
+                let since = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
+                let unix = since.as_secs();
+                let seconds = platform::local_seconds(unix) as f64
+                    + f64::from(since.subsec_millis()) / 1000.0;
+                // Told in every pass: pets that were hidden for a moment go on.
+                if let Some(left) = settings::year_ends_in(platform::local_date(unix), seconds) {
+                    social.new_year(left);
+                }
             }
-            year_ended = Some(ends);
             if !here {
                 accumulator = 0.0;
                 social.cancel_fireworks();
