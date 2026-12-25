@@ -49,17 +49,34 @@
         Get-Process -Name claude-mascot -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
     }
 
-    # Ask it to quit, like its own menu does. Never by force.
+    # Ask it to quit, like Exit in its menu does. Never by force. Only its hidden tray
+    # window may be asked: a pet that is told to close (taskkill does that) goes away
+    # for good, and the others stay.
     function Close-RunningPet {
         $running = @(Get-RunningPet)
-        if (!$running) { return }
+        if (!$running) { return $false }
         Write-Host 'Closing the running Claude Mascot...'
-        foreach ($pet in $running) {
-            Start-Process "$env:SystemRoot\System32\taskkill.exe" -ArgumentList "/PID $($pet.Id)" -WindowStyle Hidden -Wait
+        Add-Type -Namespace ClaudeMascot -Name Tray -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindowW(string type, string title);
+[DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+[DllImport("user32.dll")]
+public static extern bool PostMessageW(IntPtr window, uint message, IntPtr a, IntPtr b);
+'@
+        $tray = [ClaudeMascot.Tray]::FindWindowW('claude-mascot-tray', 'Local\ClaudeMascotRust-v1')
+        $owner = [uint32]0
+        $null = [ClaudeMascot.Tray]::GetWindowThreadProcessId($tray, [ref]$owner)
+        if ($running.Id -contains $owner) {
+            $close = 0x10
+            $null = [ClaudeMascot.Tray]::PostMessageW($tray, $close, [IntPtr]::Zero, [IntPtr]::Zero)
         }
-        foreach ($pet in $running) {
-            if (!$pet.WaitForExit(10000)) { Stop-Install 'it is still running. Quit it with a right click on a pet, then try again.' }
+        $end = [DateTime]::UtcNow.AddSeconds(10)
+        while (Get-RunningPet) {
+            if ([DateTime]::UtcNow -gt $end) { Stop-Install 'the running one did not quit. Choose Exit in the menu of a pet, then try again.' }
+            Start-Sleep -Milliseconds 100
         }
+        return $true
     }
 
     function Start-Pet {
@@ -75,16 +92,19 @@
 
     if ($env:OS -ne 'Windows_NT') { Stop-Install 'this is not Windows.' }
     if (![Environment]::Is64BitOperatingSystem) { Stop-Install 'it needs 64-bit Windows.' }
+    # A 32-bit window does not see where a 64-bit program runs from.
+    if (![Environment]::Is64BitProcess) { Stop-Install 'this is a 32-bit window. Open the usual cmd or PowerShell.' }
 
     $folder = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust'
     $exe = Join-Path $folder 'claude-mascot.exe'
     if ((Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath (Join-Path $folder 'install-mode-msi.marker'))) {
-        Stop-Install "there is a portable copy in $folder. It updates itself; to change to the installer, run Uninstall.ps1 there first."
+        Stop-Install "there is a portable copy in $folder. It updates itself. To change to the installer, run Uninstall.ps1 there first or delete claude-mascot.exe; settings.json can stay."
     }
 
     $work = Join-Path ([IO.Path]::GetTempPath()) "claude-mascot-$([Guid]::NewGuid())"
     $null = New-Item -ItemType Directory -Path $work
     $package = $null
+    $start = $false
     try {
         # Exactly one installer and one program have to be in the list.
         $sums = @([IO.File]::ReadAllLines((Get-ReleaseFile 'SHA256SUMS')))
@@ -97,7 +117,7 @@
 
         if ((Get-InstalledSha256) -eq $programSha) {
             Write-Host "Claude Mascot $version is installed already, it is the newest version."
-            Start-Pet
+            $start = $true
             return
         }
 
@@ -107,7 +127,8 @@
         $package = New-Object IO.FileStream($file, 'Open', 'Read', 'Read')
         if ((Get-Sha256 $package) -ne $msiSha) { Stop-Install 'the download is damaged (SHA-256).' }
 
-        Close-RunningPet
+        # From here on it starts again, also if the installation fails.
+        $start = Close-RunningPet
         Write-Host 'Installing...'
         $log = Join-Path ([IO.Path]::GetTempPath()) 'claude-mascot-install.log'
         $installer = Start-Process "$env:SystemRoot\System32\msiexec.exe" -Wait -PassThru `
@@ -123,9 +144,10 @@
             Stop-Install "the installed program is not the one of the release. Remove Claude Mascot Rust in Windows Settings > Apps, then try again. Log: $log"
         }
         Write-Host "Claude Mascot $version is installed."
-        Start-Pet
+        $start = $true
     } finally {
         if ($package) { $package.Dispose() }
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        if ($start -and (Test-Path -LiteralPath $exe)) { Start-Pet }
     }
 }

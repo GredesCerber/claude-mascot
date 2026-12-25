@@ -25,7 +25,7 @@ powershell -c "irm https://raw.githubusercontent.com/GredesCerber/claude-mascot/
 ```
 
 It works in cmd and in PowerShell. `install-windows.ps1` takes `SHA256SUMS` and the MSI of the
-newest release, compares the checksum, asks a running pet to quit (never by force), runs Windows
+newest release, compares the checksum, asks the running program to quit through its tray window (never by force), runs Windows
 Installer silently and compares the installed EXE with the release. Then it starts the pet, but
 not from an administrator window: the pet would get those rights. Run it again to update. It
 leaves a portable copy in the same folder alone.

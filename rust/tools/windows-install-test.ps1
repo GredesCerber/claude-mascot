@@ -65,16 +65,25 @@ try {
         Write-Host "== install, then update while it runs (hidden: $hidden)"
         Install $Old 'is installed\. Start it from the Start menu'
         Installed $Old
-        @{ version = 1; paused = $hidden; auto_updates = $false } | ConvertTo-Json | Set-Content -Encoding utf8 $settings
-        $pet = Start-Process $exe -ArgumentList '--skip-update-check' -PassThru
+        # Three of them: closing one pet is not closing the program.
+        $three = @(1..3 | ForEach-Object { @{ id = $_; color = 14251351 } })
+        @{ version = 1; paused = $hidden; auto_updates = $false; pet_appearances = $three } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $settings
+        $pet = Start-Process $exe -ArgumentList '--skip-update-check --pets 3' -PassThru
         Start-Sleep -Seconds 4
         if ($pet.HasExited) { throw 'The pet did not start.' }
         Install $New 'Closing the running Claude Mascot.* is installed\.'
         if (!$pet.HasExited -or $pet.ExitCode) { throw 'The pet did not quit by itself.' }
         Installed $New
-        if (!(Test-Path -LiteralPath $settings)) { throw 'The settings are gone.' }
+        $left = @((Get-Content -Raw $settings | ConvertFrom-Json).pet_appearances).Count
+        if ($left -ne 3) { throw "$left pets of 3 are left." }
         Install $New 'is installed already'
-        if (!$hidden) { Install $Old 'Windows Installer says 1603\. A newer version may be there' $false; Installed $New }
+        if (!$hidden) {
+            # With a running pet: it is told to start again.
+            $pet = Start-Process $exe -ArgumentList '--skip-update-check --pets 3' -PassThru
+            Start-Sleep -Seconds 4
+            Install $Old 'Closing the running Claude Mascot.*Start it from the Start menu.*Windows Installer says 1603\. A newer version may be there' $false
+            Installed $New
+        }
         Remove-Installed
         Remove-Item -LiteralPath $settings
     }
