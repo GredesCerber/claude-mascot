@@ -487,8 +487,8 @@ fn chins(t: f64) -> Act {
     );
     let mut act = hanging(0.0, Vec2::new(-TOP, up - GRIP), 0.22, 0.46);
     // The soles hang along; they do not walk up the wall.
-    for i in 0..2 {
-        act.pose.feet[i].y += up.max(-3.0);
+    for foot in act.pose.feet.iter_mut().take(2) {
+        foot.y += up.max(-3.0);
     }
     let hard = ease((t - 1.5) / 0.1) * (1.0 - ease((t - 2.42) / 0.1));
     act.pose.x += 0.9 * hard * (t * 52.0).sin();

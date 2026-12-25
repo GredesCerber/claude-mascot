@@ -38,6 +38,12 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
+## Play with windows (2026-12-25, not released)
+
+The owner asked for reactions to things on the desktop, often: a look into a folder, chin-ups on
+a window, reading what is there, little gags. See `rust/docs/behavior-model.md`, "Play with
+windows". Looked at in pictures of the real renderer, not on a real desktop.
+
 ## Presents and fireworks (2026-12-25, not released)
 
 The owner asked to go on. Presents between two pets, fireworks from the menu and at midnight on

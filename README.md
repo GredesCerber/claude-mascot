@@ -48,6 +48,8 @@ several lineups and switch between them.
   41 animated activities, each with its own start, action and ending.
 - **Notice you.** Watch the nearby cursor and wave back when you wiggle the mouse.
   Now and then they chase the cursor for one to three short runs, then rest.
+- **Play with your windows.** Open a folder and a pet leafs through its own papers. They read
+  along, knock on the pane, polish it, do chin-ups on the edge, and miss a window you close.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
   window edges, and hop back down.
 - **Play together.** Twelve kinds of social play: greetings, high-fives, dancing,
