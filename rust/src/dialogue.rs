@@ -92,8 +92,13 @@ pub enum SpeechEvent {
     BatteryLow,
     BatteryFed,
     WelcomeBack,
+    WindowRide,
+    WindowShaken,
+    PointerRests,
+    PointerMoves,
+    PeekABoo,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::WelcomeBack as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::PeekABoo as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -183,6 +188,11 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::BatteryLow,
     SpeechEvent::BatteryFed,
     SpeechEvent::WelcomeBack,
+    SpeechEvent::WindowRide,
+    SpeechEvent::WindowShaken,
+    SpeechEvent::PointerRests,
+    SpeechEvent::PointerMoves,
+    SpeechEvent::PeekABoo,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -683,6 +693,21 @@ impl SpeechEvent {
                 "I missed you!",
                 "Where have you been?",
             ],
+            Self::WindowRide => &["Surf's up!", "Wheee!", "Faster!", "Hold on!"],
+            Self::WindowShaken => &[
+                "Is it an earthquake?",
+                "Everything's spinning",
+                "Easy, please!",
+                "Oof...",
+            ],
+            Self::PointerRests => &[
+                "Is it asleep?",
+                "Hey, you, arrow",
+                "Not moving...",
+                "Nice thing to lean on",
+            ],
+            Self::PointerMoves => &["It's alive!", "It moved!", "Hey, I was leaning!", "Whoa!"],
+            Self::PeekABoo => &["Peekaboo!", "You can't see me", "I'm not here", "Found me!"],
             Self::Train => &[
                 "Choo-choo!",
                 "All aboard!",
@@ -1193,6 +1218,16 @@ impl SpeechEvent {
                 "Полный вперёд!",
             ],
             Self::WelcomeBack => &["Ты вернулся!", "Наконец-то!", "Я скучал!", "Где пропадал?"],
+            Self::WindowRide => &["Лови волну!", "Уиии!", "Быстрее!", "Держусь!"],
+            Self::WindowShaken => &["Землетрясение?", "Всё кружится", "Потише там!", "Ох..."],
+            Self::PointerRests => &[
+                "Уснула, что ли?",
+                "Эй, стрелка!",
+                "Не шевелится...",
+                "Удобная штука",
+            ],
+            Self::PointerMoves => &["Она живая!", "Шевельнулась!", "Эй, я же опирался!", "Ой!"],
+            Self::PeekABoo => &["Ку-ку, я тут!", "Меня не видно", "Меня тут нет", "Нашёл!"],
             Self::Train => &[
                 "Ту-ту-у!",
                 "Поехали! Чух-чух!",

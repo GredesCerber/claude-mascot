@@ -155,10 +155,20 @@ pub enum Answer {
     Charged,
     /// The user is back.
     Welcome,
+    // At the edge of a window, on one that moves, and with the mouse, see
+    // `rig::scenes::edges`.
+    /// On a window that is being dragged: on a board; flat, holding on.
+    Surf(u8),
+    /// The window has been shaken.
+    Dizzy,
+    /// The mouse lies there: pokes it with a stick; leans on it.
+    Pointer(u8),
+    /// Goes behind the edge of a window: peeps round it; waves from there.
+    Hide(u8),
 }
 
 impl Answer {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 52] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -204,6 +214,13 @@ impl Answer {
         Self::Drained,
         Self::Charged,
         Self::Welcome,
+        Self::Surf(0),
+        Self::Surf(1),
+        Self::Dizzy,
+        Self::Pointer(0),
+        Self::Pointer(1),
+        Self::Hide(0),
+        Self::Hide(1),
     ];
 
     /// To a scene that asks for one. The others are only looked at.
@@ -274,6 +291,10 @@ impl Answer {
             Self::Drained => 7.0,
             Self::Charged => 5.0,
             Self::Welcome => 4.0,
+            Self::Surf(_) => 8.0,
+            Self::Dizzy => 4.0,
+            Self::Pointer(_) => 7.0,
+            Self::Hide(_) => 9.0,
         }
     }
 }

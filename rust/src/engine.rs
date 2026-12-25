@@ -53,6 +53,11 @@ impl ManualClimb {
 }
 
 const BODY_HALF_WIDTH: f64 = 24.0;
+/// Where the point of a mouse is, from the feet, for a pet that plays with it,
+/// and how far before them the edge of a window it hides behind. In px of a pet
+/// at 100 %, the first towards the side it faces.
+pub const POINTER_AT: (f64, f64) = (36.0, -30.0);
+pub const EDGE_AT: f64 = 42.0;
 // Distance to the top at which a side-climber can hook a raised paw.
 const CORNER_REACH: f64 = 79.0;
 const CORNER_ROLLOVER_TIME: f64 = 0.52;
