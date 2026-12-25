@@ -50,7 +50,7 @@ pub enum SocialKind {
     Snowballs,
     /// Two or more in a row that ride along the floor.
     Train,
-    /// One brings a box, the other opens it. Of their own accord only in winter.
+    /// One brings a box, the other opens it.
     Present,
 }
 
@@ -2686,12 +2686,12 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
         && (a.id.wrapping_mul(0xC2B3) ^ b.id.wrapping_mul(0x27D5))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(4);
+    // Around New Year more often.
+    let rarely = if a.winter && b.winter { 6 } else { 9 };
     let present = playful
-        && a.winter
-        && b.winter
         && (a.id.wrapping_mul(0x6A09) ^ b.id.wrapping_mul(0xE667))
             .wrapping_add(age as u64 / 4)
-            .is_multiple_of(6);
+            .is_multiple_of(rarely);
     let preferred = if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
         SocialKind::Comfort
     } else if rough_play {

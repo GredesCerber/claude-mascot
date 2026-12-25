@@ -97,8 +97,8 @@ far as it reaches; hand and face are the same points seen from either side.
 
 **Presents.** One brings out a box, pushes it over and the other one opens it. The box
 belongs to the friend and has its size: up to the middle of the way the giver paints it,
-from there on the one who gets it, never both. Of their own accord with hats on only,
-"Give a present" at any time. `rig/social/gift.rs`.
+from there on the one who gets it, never both. They do it all year,
+a little more often with hats on. `rig/social/gift.rs`.
 
 ## Fireworks
 

@@ -1,5 +1,5 @@
 //! What winter changes: pets that wear hats throw snowballs of their own
-//! accord and give presents, the others only when the user asks for it.
+//! accord, the others only when the user asks for it. Presents know no season.
 use claude_mascot::{
     engine::{Pet, Skin, State},
     settings::{is_winter, year_ends_in},
@@ -50,10 +50,12 @@ fn games(winter: bool) -> (u64, usize, usize) {
 }
 
 #[test]
-fn snowballs_and_presents_come_of_their_own_accord_in_winter_only() {
+fn snowballs_fly_of_their_own_accord_in_winter_only_and_presents_all_year() {
     let (started, snow, presents) = games(false);
     assert!(started > 10, "{started} games");
-    assert_eq!((snow, presents), (0, 0));
+    assert_eq!(snow, 0);
+    assert!(presents > 0, "no presents in {started} games");
+    assert!(presents * 3 <= started as usize, "{presents} of {started}");
     let (started, snow, presents) = games(true);
     assert!(presents > 0, "no presents in {started} games");
     assert!(snow > 0, "no snow in {started} games");
