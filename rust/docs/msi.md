@@ -18,6 +18,22 @@ The MSI is an independent community build, identified as `GredesCerber` in
 Windows' installer listing. The repository's upstream source attribution is
 maintained separately from the installer manufacturer field.
 
+## One line
+
+```powershell
+powershell -c "irm https://raw.githubusercontent.com/GredesCerber/claude-mascot/main/rust/install-windows.ps1 | iex"
+```
+
+It works in cmd and in PowerShell. `install-windows.ps1` takes `SHA256SUMS` and the MSI of the
+newest release, compares the checksum, asks a running pet to quit (never by force), runs Windows
+Installer silently and compares the installed EXE with the release. Then it starts the pet, but
+not from an administrator window: the pet would get those rights. Run it again to update. It
+leaves a portable copy in the same folder alone.
+
+The script is read from `main`, not from a release: a merged change of it reaches everybody at
+once. The checksum proves that the download is whole, not who made it; the files are not
+signed. `tools/windows-install-test.ps1` tries all of this in the `rust-msi-gate.yml` workflow.
+
 ## Build
 
 Build the x64 release executable with the repository's normal Rust build

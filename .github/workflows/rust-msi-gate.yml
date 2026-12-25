@@ -23,6 +23,8 @@ on:
     paths:
       - 'rust/installer/**'
       - 'rust/Build-Msi.ps1'
+      - 'rust/install-windows.ps1'
+      - 'rust/tools/windows-install-test.ps1'
       - 'rust/Cargo.toml'
       - 'rust/Cargo.lock'
       - 'rust/src/update*.rs'
@@ -241,6 +243,19 @@ jobs:
           Removed $active
           if ((Get-FileHash -LiteralPath $settings).Hash -ne $fixtureHash) { throw 'Uninstall did not preserve test preferences' }
           Note 'Verified per-user ownership and preference preservation; no physical display, real user desktop or visual tray behavior tested.'
+      - name: Install and update with the one command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'mascot-msi-proof'
+          $artifact = Get-Content (Join-Path $out 'artifact.json') -Raw | ConvertFrom-Json
+          $new = Join-Path $env:RUNNER_TEMP 'mascot-candidate'
+          New-Item -ItemType Directory $new | Out-Null
+          Copy-Item $artifact.candidate_msi $new
+          # Like the list of a release.
+          "$($artifact.executable_sha256)  claude-mascot-windows-x64.exe`n$($artifact.candidate_msi_sha256)  $(Split-Path -Leaf $artifact.candidate_msi)`n" |
+            Set-Content -NoNewline (Join-Path $new 'SHA256SUMS')
+          ./rust/tools/windows-install-test.ps1 -Old (Join-Path $out 'baseline') -New $new
       - name: Upload installer evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

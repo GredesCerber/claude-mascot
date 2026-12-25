@@ -70,6 +70,17 @@ several lineups and switch between them.
 
 ## Install and run
 
+**Windows 10/11, one line** for cmd or PowerShell, no administrator rights:
+
+```powershell
+powershell -c "irm https://raw.githubusercontent.com/GredesCerber/claude-mascot/main/rust/install-windows.ps1 | iex"
+```
+
+It downloads the installer of the newest release, checks its SHA-256, installs it and starts
+the pet. [The script](rust/install-windows.ps1) is short, have a look first if you like.
+
+**Or by hand:**
+
 1. Open the [latest release](https://github.com/GredesCerber/claude-mascot/releases/latest).
 2. Download and install **`claude-mascot-<version>-x64.msi`**.
 3. Launch **Claude Mascot** from the Start menu.
