@@ -108,6 +108,8 @@ pub(crate) struct IconPlay {
     last_flap: Option<u8>,
     /// The icon it was at the last time.
     last: Option<usize>,
+    /// Where friends play or go to.
+    taken: [Option<usize>; 8],
     /// The icons at the last glance, the screens then, and the bin.
     known: Vec<(usize, Rect)>,
     screens: Vec<Rect>,
@@ -129,6 +131,7 @@ impl IconPlay {
         line: None,
         last_flap: None,
         last: None,
+        taken: [None; 8],
         known: Vec::new(),
         screens: Vec::new(),
         items: None,
@@ -197,6 +200,37 @@ impl Pet {
     /// Its size when it plays there.
     fn size_at(&self, rect: Rect, world: &World) -> f64 {
         self.own_size() * self.fit_for(rect, world)
+    }
+
+    /// In every step, also in the hand of the user or in a game: those end what
+    /// it does on icons.
+    pub(super) fn keeps_size(&mut self, dt: f64, world: &World) {
+        if self.dragging || self.social.is_some() || self.social_motion.is_some() {
+            self.icon_play.at = None;
+            self.icon_play.hangs = None;
+            self.icon_play.line = None;
+            self.icon_play.errand = None;
+        }
+        self.resizes(dt, world);
+    }
+
+    pub(super) fn hangs_before_icon(&self) -> bool {
+        self.icon_play.hangs.is_some() && self.icon_play.at.is_some()
+    }
+
+    /// The icon it plays on or is on its way to.
+    pub(crate) fn icon_claim(&self) -> Option<usize> {
+        let at = self.icon_play.at.map(|(id, ..)| id);
+        at.or(self.icon_play.errand.map(|errand| errand.icon))
+    }
+
+    /// The icons of its friends.
+    pub(crate) fn set_taken_icons(&mut self, taken: [Option<usize>; 8]) {
+        self.icon_play.taken = taken;
+    }
+
+    fn is_taken(&self, icon: usize) -> bool {
+        self.icon_play.taken.contains(&Some(icon))
     }
 
     /// In the air on the last bit of the way it takes on the size of the icon,
@@ -430,7 +464,9 @@ impl Pet {
             if !self.gets_there(top, goal, world) {
                 return None;
             }
+            // On top of that one it has to stand.
             self.way_to(i, far, world)
+                .filter(|way| !matches!(way, Way::Leap(_)))
         })
     }
 
@@ -612,6 +648,9 @@ impl Pet {
 
     /// Off to an icon for this, or at once if it stands on it.
     fn goes_to(&mut self, icon: usize, answer: Option<Answer>, world: &World) -> bool {
+        if self.is_taken(icon) {
+            return false;
+        }
         let errand = self.new_errand(icon, answer, false);
         if self.icon_underfoot(world) == Some(icon) {
             self.begin_on_icon(errand, world);
@@ -633,6 +672,7 @@ impl Pet {
             || self.behavior_manual_lock > 0.0
             || self.time > errand.until
             || index_of(world, errand.icon).is_none()
+            || self.is_taken(errand.icon)
             || !errand.asked && !self.in_icon_mood(world);
         let under_way = match errand.leg {
             Leg::Ready => false,
@@ -680,7 +720,11 @@ impl Pet {
         let hold = self.icon_play.hangs;
         let hidden =
             |i: usize| hold.is_some_and(|at| covered(world, Vec2::new(at.x, at.y - 10.0), i));
-        if index_of(world, id).is_none_or(|i| world.windows[i].rect != rect || hidden(i)) {
+        // Standing pets step aside from the place where the user types.
+        let in_the_way = hold.is_some() && self.covers_typing(world);
+        if in_the_way
+            || index_of(world, id).is_none_or(|i| world.windows[i].rect != rect || hidden(i))
+        {
             self.icon_play.at = None;
             self.icon_play.hangs = None;
             self.icon_play.line = None;
@@ -823,7 +867,6 @@ impl Pet {
         memory.look -= dt;
         self.follow_icon_scene(world);
         self.follow_errand(world);
-        self.resizes(dt, world);
         if self.icon_play.look <= 0.0 {
             self.icon_play.look = GLANCE;
             self.looks_over_icons(world);
@@ -869,6 +912,7 @@ impl Pet {
         let open = |id: usize| {
             Some(id) != here
                 && Some(id) != self.icon_play.last
+                && !self.is_taken(id)
                 && index_of(world, id).is_some_and(|i| self.route_to(i, far, world).is_some())
         };
         let near = |id: &usize| {
@@ -897,7 +941,10 @@ impl Pet {
         let all: f64 = weights.iter().sum();
         if all == 0.0 {
             // Only the one of the last time is left.
-            let last = self.icon_play.last.filter(|&id| Some(id) != here)?;
+            let last = self
+                .icon_play
+                .last
+                .filter(|&id| Some(id) != here && !self.is_taken(id))?;
             let there = index_of(world, last)?;
             return self.route_to(there, far, world).map(|_| last);
         }

@@ -2593,6 +2593,8 @@ fn available_on_support(p: &Pet, world: &World) -> bool {
         && p.social.is_none()
         && p.social_motion.is_none()
         && p.activity.is_none()
+        // Games count with the sizes at their start.
+        && p.fit() == 1.0
         && p.socially_supported(world)
 }
 

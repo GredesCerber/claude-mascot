@@ -123,6 +123,7 @@ pub struct Shown {
     small: Vec<u32>,
     speech: Option<String>,
     scale: f64,
+    fit: f64,
     canvas: Canvas,
 }
 impl Shown {
@@ -442,7 +443,8 @@ impl Renderer {
             .bubble
             .as_deref()
             .filter(|_| enlarged && show_bubbles && pet.bubble_time > 0.0 && speech_visible(pet));
-        let fresh = picture.scale != scale || picture.small.len() != self.canvas.pixels.len();
+        let fresh = (picture.scale, picture.fit) != (scale, 1.0)
+            || picture.small.len() != self.canvas.pixels.len();
         let mut changed = if fresh || picture.speech.as_deref() != speech {
             Some(Area::of(&self.canvas))
         } else {
@@ -452,7 +454,7 @@ impl Renderer {
             // It lies over the pet: both anew.
             changed = Area::of(&self.canvas);
         }
-        picture.scale = scale;
+        (picture.scale, picture.fit) = (scale, 1.0);
         picture.small.clone_from(&self.canvas.pixels);
         if picture.speech.as_deref() != speech {
             picture.speech = speech.map(String::from);
@@ -479,18 +481,23 @@ impl Renderer {
         let scale = valid_scale(scale);
         self.letters.prepare(&[SNORE_SIZE, speech_size(scale)]);
         self.frame(pet, false);
-        self.canvas.zoom_into(&mut picture.canvas, scale, fit);
         let speech = pet
             .bubble
             .as_deref()
             .filter(|_| show_bubbles && pet.bubble_time > 0.0 && speech_visible(pet));
+        if (picture.scale, picture.fit) == (scale, fit)
+            && picture.speech.as_deref() == speech
+            && picture.small == self.canvas.pixels
+        {
+            return None;
+        }
+        self.canvas.zoom_into(&mut picture.canvas, scale, fit);
         if let Some(text) = speech {
             draw_bubble(&mut picture.canvas, &mut self.letters, text, false, scale);
         }
-        // Whatever comes next is painted anew.
-        picture.scale = 0.0;
-        picture.small.clear();
-        picture.speech = None;
+        (picture.scale, picture.fit) = (scale, fit);
+        picture.small.clone_from(&self.canvas.pixels);
+        picture.speech = speech.map(String::from);
         Some(Area::of(&picture.canvas))
     }
     fn text(&mut self, text: &str, x: f64, y: f64, size: f32, color: u32) {

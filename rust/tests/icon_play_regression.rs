@@ -2,8 +2,11 @@
 //! real one: the bin at the top, then folders and programs.
 use claude_mascot::{
     activities::Answer,
+    behavior::{BehaviorCoordinator, BehaviorSettings},
+    contacts::ContactCoordinator,
     dialogue::SpeechEvent,
     engine::{Command, Pet, Skin, State},
+    social::{SocialCoordinator, SocialKind},
     Rect, Vec2, WindowInfo, World,
 };
 
@@ -571,7 +574,7 @@ fn it_hangs_before_the_bin_in_the_corner_and_comes_down_again() {
 
 #[test]
 fn whoever_hangs_before_an_icon_lets_go_when_something_happens() {
-    for what in ["covered", "gone", "drag", "order"] {
+    for what in ["covered", "gone", "drag", "order", "typing"] {
         let mut w = bin_in_row(0);
         let mut p = pet(1, 200.0, 1.0);
         assert!(p.play_with_icon(&w));
@@ -594,6 +597,7 @@ fn whoever_hangs_before_an_icon_lets_go_when_something_happens() {
                 p.update(STEP, &w);
                 p.release_from_pointer(Vec2::default());
             }
+            "typing" => w.typing = Some(Rect::new(0.0, 0.0, 300.0, 90.0)),
             _ => p.command(Command::Wander, &w),
         }
         for _ in 0..240 {
@@ -729,4 +733,95 @@ fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
         }
         assert_eq!(found, 4, "{own}");
     }
+}
+
+#[test]
+fn a_stroke_does_not_make_it_float() {
+    let w = bin_in_row(0);
+    let mut p = pet(1, 200.0, 1.0);
+    assert!(p.play_with_icon(&w));
+    let begun = until_play(&mut p, &w, 30.0);
+    for _ in 0..60 {
+        p.update(STEP, &w);
+    }
+    p.pet();
+    assert!(p.hearts > 0.0);
+    assert_eq!(idea(&p), begun, "it holds on and enjoys it");
+}
+
+/// Two to eight pets and one bin: they do not climb over each other.
+#[test]
+fn one_pet_to_an_icon() {
+    for (row, count) in [(0, 2), (6, 4), (0, 8)] {
+        let mut w = bin_in_row(row);
+        let mut pets: Vec<_> = (0..count)
+            .map(|i| pet(i + 1, 200.0 + 110.0 * i as f64, 1.0))
+            .collect();
+        let mut behavior = BehaviorCoordinator::new(BehaviorSettings::default());
+        let mut contacts = ContactCoordinator::new();
+        let (mut played, mut plays) = (0, vec![None; count as usize]);
+        for n in 0..(240.0 / STEP) as usize {
+            if n % 1800 == 600 {
+                // Something is thrown away twice a minute.
+                w.icons.bin_items = w.icons.bin_items.map(|items| items + 1);
+            }
+            for p in &mut pets {
+                p.update(STEP, &w);
+            }
+            contacts.update(STEP, pets.iter_mut(), &w);
+            behavior.update(STEP, pets.iter_mut(), &w);
+            let busy = pets
+                .iter()
+                .filter(|p| idea(p).is_some_and(on_icons))
+                .count();
+            assert!(busy <= 1, "{row} {count}: {busy} at once");
+            for (p, old) in pets.iter().zip(&mut plays) {
+                let now = idea(p).filter(|&a| on_icons(a));
+                played += usize::from(now.is_some() && now != *old);
+                *old = now;
+            }
+        }
+        assert!(played >= 3, "{row} {count}: {played}");
+    }
+}
+
+/// A game counts with the sizes that everybody has at its start.
+#[test]
+fn a_game_begins_when_the_pet_is_itself_again() {
+    let mut w = bin_in_row(6);
+    w.icons.picture = Some(76.0);
+    let mut pets = [on_icon(1, 1.0, &w, 6, 0.0), pet(2, 60.0, 1.0)];
+    pets[1].pos.y = 600.0;
+    let mut social = SocialCoordinator::new();
+    social.frequency = 0;
+    let mut begun = false;
+    for n in 0..(40.0 / STEP) as usize {
+        for p in &mut pets {
+            p.set_size(1.0);
+            p.update(STEP, &w);
+        }
+        if n % 240 == 200 {
+            social.request_for(1, Some(SocialKind::Greeting));
+        }
+        social.update(STEP, pets.iter_mut(), &w);
+        for p in &pets {
+            if p.social.is_some() {
+                assert_eq!(p.display_scale, 1.0, "at {n}");
+                begun = true;
+            }
+        }
+    }
+    let _ = begun;
+    // In the hand of the user it is itself again as well.
+    let mut p = on_icon(1, 1.0, &w, 6, 0.0);
+    assert!(until_play(&mut p, &w, 30.0).is_some());
+    for _ in 0..60 {
+        p.update(STEP, &w);
+    }
+    assert!(p.fit() > 1.2, "{}", p.fit());
+    for _ in 0..90 {
+        p.drag_to(Vec2::new(500.0, 400.0));
+        p.update(STEP, &w);
+    }
+    assert_eq!((p.fit(), p.display_scale), (1.0, 1.0));
 }

@@ -700,6 +700,7 @@ impl Pet {
             return;
         }
         self.update_floor_motion(dt, world);
+        self.keeps_size(dt, world);
 
         if (self.social.is_some() || self.social_motion.is_some())
             && self.exploration_route.is_some()
@@ -1347,7 +1348,7 @@ impl Pet {
     }
 
     pub fn pet(&mut self) {
-        if self.stacked {
+        if self.stacked || self.hangs_before_icon() {
             // It enjoys that where it stands.
             self.satisfaction = (self.satisfaction + 12.0).min(100.0);
             self.hearts = 1.5;

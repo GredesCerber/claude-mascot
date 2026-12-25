@@ -158,6 +158,9 @@ fn a_pet_of_another_size_keeps_its_feet_and_leaves_nothing_behind() {
         for fit in [0.4, 0.75, 1.3, 1.6] {
             renderer.repaint_fit(&mut picture, &pet, false, scale, fit);
             assert_eq!(picture.pixels().len(), usual.len());
+            // Nothing has changed: nothing to do.
+            let again = renderer.repaint_fit(&mut picture, &pet, false, scale, fit);
+            assert!(again.is_none(), "{scale} {fit}");
             let now = bounds(picture.pixels());
             let width = (now.1 - now.0) / (own.1 - own.0);
             assert!((width - fit).abs() < 0.08, "{scale} {fit}: {width}");

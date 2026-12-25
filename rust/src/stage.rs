@@ -231,6 +231,7 @@ pub(crate) fn direct(slots: &mut [Option<&mut Pet>], world: &World) {
     end_collisions(&mut facts, slots);
     begin_scenes(&mut facts, slots, world);
     clear_stages(&mut facts, slots, world);
+    share_icons(slots);
     seat_audience(&mut facts, slots, world);
     for (i, slot) in slots.iter_mut().enumerate().take(CAP) {
         let Some(p) = slot.as_deref_mut() else {
@@ -335,6 +336,25 @@ fn begin_scenes(facts: &mut Facts, slots: &mut [Option<&mut Pet>], world: &World
                 }
             }
         }
+    }
+}
+
+/// One pet to an icon. Of two on their way to the same one the lower id goes on.
+fn share_icons(slots: &mut [Option<&mut Pet>]) {
+    let claims: [Option<(u64, usize, bool)>; CAP] = std::array::from_fn(|i| {
+        let p = slots.get(i)?.as_deref()?;
+        let icon = p.icon_claim()?;
+        Some((p.id, icon, p.state == State::Watch))
+    });
+    for p in slots.iter_mut().take(CAP).flatten() {
+        let mine = p.icon_claim();
+        let plays = mine.is_some() && p.state == State::Watch;
+        let taken = claims.map(|claim| {
+            let (id, icon, busy) = claim.filter(|claim| claim.0 != p.id)?;
+            let first = busy || !plays && (mine != Some(icon) || id < p.id);
+            first.then_some(icon)
+        });
+        p.set_taken_icons(taken);
     }
 }
 

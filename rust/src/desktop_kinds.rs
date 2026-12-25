@@ -82,13 +82,15 @@ impl Seen {
 }
 
 /// How large the pictures are: the view may or may not count in pixels of this
-/// screen, and only one of the two fits into the cells.
+/// screen, and only one of the two suits the cells.
 fn picture(icons: &[WindowInfo], sizes: [f64; 2]) -> Option<f64> {
     let cell = icons.iter().find(|w| w.is_desktop_icon)?.rect.w;
-    let [told, zoomed] = sizes;
-    [zoomed, told]
+    // About as much of a cell as at the usual size of icons.
+    let usual = 0.64 * cell;
+    sizes
         .into_iter()
-        .find(|size| (0.3 * cell..=cell).contains(size))
+        .filter(|size| (0.3 * cell..=cell).contains(size))
+        .min_by(|a, b| (a - usual).abs().total_cmp(&(b - usual).abs()))
 }
 
 /// Give the ids of `icons` their kinds. A spot that no icon contains is dropped,
@@ -357,7 +359,10 @@ mod tests {
         // 100 %, 150 % told in points, and 150 % told in pixels.
         assert_eq!(picture(&cell(75.0), [48.0, 48.0]), Some(48.0));
         assert_eq!(picture(&cell(112.0), [48.0, 72.0]), Some(72.0));
-        assert_eq!(picture(&cell(75.0), [72.0, 108.0]), Some(72.0));
+        assert_eq!(picture(&cell(112.0), [72.0, 108.0]), Some(72.0));
+        // 200 %, both ways.
+        assert_eq!(picture(&cell(150.0), [48.0, 96.0]), Some(96.0));
+        assert_eq!(picture(&cell(150.0), [96.0, 192.0]), Some(96.0));
         assert_eq!(picture(&cell(75.0), [0.0, 0.0]), None);
         assert_eq!(picture(&[], [48.0, 48.0]), None);
     }
