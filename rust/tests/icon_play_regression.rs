@@ -1,0 +1,530 @@
+//! What pets do on icons of the desktop, in a column at the left edge as on a
+//! real one: the bin at the top, then folders and programs.
+use claude_mascot::{
+    activities::Answer,
+    dialogue::SpeechEvent,
+    engine::{Command, Pet, Skin, State},
+    Rect, Vec2, WindowInfo, World,
+};
+
+const STEP: f64 = 1.0 / 60.0;
+const FLOOR: f64 = 1040.0;
+const SCALES: [f64; 3] = [0.75, 1.0, 2.0];
+const CELLS: usize = 10;
+
+fn icon(row: usize) -> WindowInfo {
+    WindowInfo {
+        id: 100 + row,
+        rect: Rect::new(0.0, 100.0 * row as f64, 76.0, 100.0),
+        title: String::new(),
+        active: false,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: true,
+    }
+}
+
+fn column() -> World {
+    let mut w = World {
+        windows: (0..CELLS).map(icon).collect(),
+        work_areas: vec![Rect::new(0.0, 0.0, 1920.0, FLOOR)],
+        cursor: Vec2::new(-5000.0, -5000.0),
+        ..World::default()
+    };
+    w.icons.bin = Some(100);
+    w.icons.folders = (101..105).collect();
+    w.icons.programs = (105..100 + CELLS).collect();
+    w
+}
+
+/// Nothing but a bin, in this row, among icons of no known kind.
+fn bin_in_row(row: usize) -> World {
+    let mut w = column();
+    w.icons = Default::default();
+    w.icons.bin = Some(100 + row);
+    w.icons.bin_items = Some(4);
+    w
+}
+
+fn pet(id: u64, x: f64, scale: f64) -> Pet {
+    let mut p = Pet::new(id, Skin::Claude, Vec2::new(x, FLOOR));
+    p.state = State::Idle;
+    p.satisfaction = 80.0;
+    p.display_scale = scale;
+    p.frequencies.wandering = 0;
+    p.frequencies.exploration = 0;
+    p.frequencies.speech = 100;
+    p
+}
+
+/// Dropped on the icon in this row, `aside` px from its middle.
+fn on_icon(id: u64, scale: f64, w: &World, row: usize, aside: f64) -> Pet {
+    let x = (38.0_f64).max(24.0 * scale) + aside;
+    let mut p = pet(id, x, scale);
+    p.pos.y = 100.0 * row as f64 - 3.0;
+    p.state = State::Fall;
+    while p.state != State::Idle && p.state != State::Watch {
+        p.update(STEP, w);
+        assert!(p.time < 3.0, "{:?} at {:?}", p.state, p.pos);
+    }
+    assert_eq!(p.pos.y, 100.0 * row as f64);
+    p
+}
+
+fn idea(p: &Pet) -> Option<Answer> {
+    p.watch.filter(|_| p.state == State::Watch).map(|w| w.1)
+}
+
+fn on_icons(a: Answer) -> bool {
+    matches!(
+        a,
+        Answer::Bin(_) | Answer::Flap(_) | Answer::Door | Answer::Nudge | Answer::Measure
+    )
+}
+
+fn says(p: &Pet, event: SpeechEvent) -> bool {
+    let text = p.bubble.as_deref();
+    text.is_some_and(|text| event.lines().contains(&text))
+}
+
+/// The answers it began, one after the other.
+fn watch_for(p: &mut Pet, w: &World, seconds: f64) -> Vec<Answer> {
+    let mut seen = Vec::new();
+    let mut last = idea(p);
+    for _ in 0..(seconds / STEP) as usize {
+        p.update(STEP, w);
+        let now = idea(p);
+        if now != last {
+            seen.extend(now);
+        }
+        last = now;
+    }
+    seen
+}
+
+/// Until it plays on an icon.
+fn until_play(p: &mut Pet, w: &World, seconds: f64) -> Option<Answer> {
+    for _ in 0..(seconds / STEP) as usize {
+        p.update(STEP, w);
+        if let Some(a) = idea(p).filter(|&a| on_icons(a)) {
+            return Some(a);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_folder_is_looked_into_soon_then_after_a_rest_and_never_the_same_way_twice() {
+    let w = column();
+    for scale in SCALES {
+        for id in 1..=4 {
+            let mut p = on_icon(id, scale, &w, 4, 0.0);
+            assert!(until_play(&mut p, &w, 20.0).is_some(), "{id} {scale}");
+            let mut seen = vec![idea(&p).unwrap()];
+            seen.extend(watch_for(&mut p, &w, 600.0));
+            seen.retain(|&a| on_icons(a));
+            assert!((8..=25).contains(&seen.len()), "{id} {scale}: {seen:?}");
+            assert!(seen.iter().all(|a| matches!(a, Answer::Flap(0..=2))));
+            assert!(seen.windows(2).all(|t| t[0] != t[1]), "{seen:?}");
+            assert_eq!(p.pos.y, 400.0);
+        }
+    }
+}
+
+#[test]
+fn the_bin_and_the_programs_have_ways_of_their_own() {
+    for (items, wanted) in [(Some(3), Some(0)), (Some(0), Some(1)), (None, None)] {
+        let mut w = bin_in_row(5);
+        w.icons.bin_items = items;
+        let mut seen = Vec::new();
+        for id in 1..=12 {
+            let mut p = on_icon(id, 1.0, &w, 5, 0.0);
+            seen.extend(until_play(&mut p, &w, 30.0));
+        }
+        assert!(seen.len() >= 10, "{seen:?}");
+        match wanted {
+            Some(way) => assert!(seen.iter().all(|&a| a == Answer::Bin(way)), "{seen:?}"),
+            None => {
+                assert!(seen.contains(&Answer::Bin(0)), "{seen:?}");
+                assert!(seen.contains(&Answer::Bin(1)), "{seen:?}");
+            }
+        }
+    }
+    let w = column();
+    let mut seen = Vec::new();
+    for id in 1..=12 {
+        let mut p = on_icon(id, 1.0, &w, 7, 0.0);
+        seen.extend(until_play(&mut p, &w, 30.0));
+    }
+    assert!(seen.contains(&Answer::Door), "{seen:?}");
+    assert!(seen.contains(&Answer::Nudge), "{seen:?}");
+    assert!(seen
+        .iter()
+        .all(|a| matches!(a, Answer::Door | Answer::Nudge)));
+}
+
+#[test]
+fn the_words_come_when_the_picture_shows_them() {
+    let mut full = bin_in_row(5);
+    full.icons.bin_items = Some(2);
+    let mut empty = bin_in_row(5);
+    empty.icons.bin_items = Some(0);
+    for id in 1..=12 {
+        for w in [&full, &empty, &column()] {
+            let row = if w.icons.folders.is_empty() {
+                5
+            } else {
+                1 + id % 8
+            };
+            let mut p = on_icon(id as u64, 1.0, w, row, 0.0);
+            let answer = until_play(&mut p, w, 30.0);
+            let Some(answer) = answer else { continue };
+            let (event, moment) = match answer {
+                Answer::Bin(0) => (SpeechEvent::BinFull, 5.0),
+                Answer::Bin(_) => (SpeechEvent::BinEmpty, 3.4),
+                Answer::Flap(0) => (SpeechEvent::FolderPeek, 1.0),
+                Answer::Flap(1) => (SpeechEvent::FolderStuck, 2.5),
+                Answer::Flap(_) => (SpeechEvent::FolderHide, 5.2),
+                Answer::Door => (SpeechEvent::ProgramDoor, 0.8),
+                _ => (SpeechEvent::IconPush, 1.0),
+            };
+            let mut at = None;
+            for _ in 0..(8.0 / STEP) as usize {
+                p.update(STEP, w);
+                if says(&p, event) {
+                    at.get_or_insert(p.state_time);
+                }
+            }
+            assert!(
+                at.is_some_and(|t| (t - moment).abs() < 0.1),
+                "{answer:?}: {at:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn it_steps_into_the_middle_before_it_begins() {
+    let w = column();
+    for scale in SCALES {
+        for aside in [-12.0, 3.0, 30.0] {
+            let mut p = on_icon(2, scale, &w, 4, aside);
+            let mut x = p.pos.x;
+            let mut played = false;
+            for _ in 0..(40.0 / STEP) as usize {
+                p.update(STEP, &w);
+                assert!((p.pos.x - x).abs() <= 4.0 * scale + 1e-9, "{scale} {aside}");
+                x = p.pos.x;
+                if idea(&p).is_some_and(on_icons) {
+                    played = true;
+                    break;
+                }
+            }
+            assert!(played, "{scale} {aside}: {:?} at {:?}", p.state, p.pos);
+            assert!((p.pos.x - (38.0_f64).max(24.0 * scale)).abs() < 1e-6);
+            assert_eq!(p.pos.y, 400.0);
+        }
+    }
+}
+
+#[test]
+fn from_the_floor_it_goes_to_the_bin_by_itself() {
+    let w = bin_in_row(6);
+    for scale in SCALES {
+        for id in 1..=4 {
+            let mut p = pet(id, 300.0, scale);
+            let answer = until_play(&mut p, &w, 200.0);
+            assert_eq!(answer, Some(Answer::Bin(0)), "{id} {scale}: {:?}", p.pos);
+            assert_eq!(p.pos.y, 600.0, "{id} {scale}");
+        }
+    }
+}
+
+#[test]
+fn a_far_pet_goes_only_when_asked() {
+    let w = bin_in_row(6);
+    let mut p = pet(1, 1500.0, 1.0);
+    assert_eq!(until_play(&mut p, &w, 300.0), None);
+    assert_eq!(p.pos, Vec2::new(1500.0, FLOOR));
+    assert!(p.play_with_icon(&w));
+    assert_eq!(until_play(&mut p, &w, 45.0), Some(Answer::Bin(0)));
+    assert_eq!(p.pos.y, 600.0);
+}
+
+#[test]
+fn a_high_bin_is_reached_over_another_icon_or_honestly_not_at_all() {
+    // Row, and whether the three sizes get there: the head has to fit under
+    // the top of the screen.
+    let cases = [
+        (0, [false, false, false]),
+        (1, [true, false, false]),
+        (2, [true, true, true]),
+    ];
+    for (row, can) in cases {
+        let w = bin_in_row(row);
+        for (scale, can) in SCALES.into_iter().zip(can) {
+            let mut p = pet(1, 200.0, scale);
+            assert_eq!(p.play_with_icon(&w), can, "{row} {scale}");
+            let answer = until_play(&mut p, &w, 30.0);
+            assert_eq!(answer.is_some(), can, "{row} {scale}: {:?}", p.pos);
+            if can {
+                assert_eq!(p.pos.y, 100.0 * row as f64, "{row} {scale}");
+            }
+        }
+    }
+    // With the whole column it takes what it can reach.
+    for scale in SCALES {
+        let mut p = pet(1, 200.0, scale);
+        assert!(p.play_with_icon(&column()));
+        assert!(until_play(&mut p, &column(), 30.0).is_some(), "{scale}");
+    }
+    let mut p = pet(1, 200.0, 1.0);
+    let mut none = column();
+    none.windows.clear();
+    assert!(!p.play_with_icon(&none));
+}
+
+#[test]
+fn nothing_loops_for_ten_minutes() {
+    let mut w = column();
+    w.icons.bin_items = Some(1);
+    for scale in SCALES {
+        for id in 1..=4 {
+            let mut p = Pet::new(id, Skin::Claude, Vec2::new(250.0, FLOOR));
+            p.state = State::Idle;
+            p.display_scale = scale;
+            let (mut jumps, mut plays) = (0, 0);
+            let (mut state, mut last) = (p.state, None);
+            for _ in 0..(600.0 / STEP) as usize {
+                p.update(STEP, &w);
+                jumps += usize::from(p.state == State::Jump && state != State::Jump);
+                let now = idea(&p).filter(|&a| on_icons(a));
+                plays += usize::from(now.is_some() && now != last);
+                (state, last) = (p.state, now);
+                assert!(p.pos.x.is_finite() && p.pos.y <= FLOOR + 1.0);
+            }
+            assert!(jumps <= 80, "{id} {scale}: {jumps}");
+            assert!(plays <= 30, "{id} {scale}: {plays}");
+        }
+    }
+}
+
+#[test]
+fn icons_that_are_gone_for_a_second_change_nothing() {
+    let full = column();
+    let mut none = column();
+    none.windows.clear();
+    let mut p = pet(1, 600.0, 1.0);
+    assert!(watch_for(&mut p, &full, 3.0).is_empty());
+    assert!(watch_for(&mut p, &none, 1.0).is_empty());
+    assert!(watch_for(&mut p, &full, 10.0).is_empty());
+    assert_eq!(p.pos, Vec2::new(600.0, FLOOR));
+}
+
+#[test]
+fn a_new_icon_is_measured_and_only_a_single_lasting_one() {
+    let full = column();
+    let without = |rows: &[usize]| {
+        let mut w = column();
+        w.windows.retain(|i| !rows.contains(&(i.id - 100)));
+        w
+    };
+    for scale in SCALES {
+        let mut p = pet(1, 300.0, scale);
+        watch_for(&mut p, &without(&[6]), 2.0);
+        assert_eq!(watch_for(&mut p, &full, 0.9), vec![]);
+        assert_eq!(until_play(&mut p, &full, 10.0), Some(Answer::Measure));
+        assert_eq!(p.pos.y, 600.0, "{scale}");
+        let mut said = false;
+        for _ in 0..90 {
+            p.update(STEP, &full);
+            said |= says(&p, SpeechEvent::IconNew);
+        }
+        assert!(said);
+    }
+    // Too high, two at once, gone again, and another screen.
+    for missing in [&[0][..], &[6, 7]] {
+        let mut p = pet(1, 300.0, 1.0);
+        watch_for(&mut p, &without(missing), 2.0);
+        assert!(watch_for(&mut p, &full, 8.0).is_empty(), "{missing:?}");
+    }
+    let mut p = pet(1, 300.0, 1.0);
+    watch_for(&mut p, &without(&[6]), 2.0);
+    watch_for(&mut p, &full, 0.5);
+    assert!(watch_for(&mut p, &without(&[6]), 8.0)
+        .iter()
+        .all(|&a| !on_icons(a)));
+    let mut p = pet(1, 300.0, 1.0);
+    watch_for(&mut p, &without(&[6]), 2.0);
+    let mut other = column();
+    other.work_areas.push(Rect::new(1920.0, 0.0, 1920.0, FLOOR));
+    assert!(watch_for(&mut p, &other, 8.0).is_empty());
+}
+
+#[test]
+fn an_icon_that_vanishes_nearby_startles() {
+    let mut full = column();
+    full.icons = Default::default();
+    let without = |rows: &[usize]| {
+        let mut w = full.clone();
+        w.windows.retain(|i| !rows.contains(&(i.id - 100)));
+        w
+    };
+    // On another icon.
+    let mut p = on_icon(1, 1.0, &full, 5, 0.0);
+    assert_eq!(
+        watch_for(&mut p, &without(&[7]), 0.5),
+        vec![Answer::Startle]
+    );
+    assert!(says(&p, SpeechEvent::IconGone));
+    // Below it on the floor, and far away; two at once are no matter.
+    for (x, rows, startled) in [
+        (100.0, &[9][..], true),
+        (900.0, &[9], false),
+        (100.0, &[8, 9], false),
+    ] {
+        let mut p = pet(1, x, 1.0);
+        watch_for(&mut p, &full, 1.0);
+        let seen = watch_for(&mut p, &without(rows), 0.5);
+        assert_eq!(seen.contains(&Answer::Startle), startled, "{x} {rows:?}");
+    }
+}
+
+#[test]
+fn something_thrown_away_is_looked_at_but_not_every_time() {
+    let mut w = bin_in_row(6);
+    let mut p = pet(1, 200.0, 1.0);
+    watch_for(&mut p, &w, 1.0);
+    w.icons.bin_items = Some(5);
+    assert_eq!(until_play(&mut p, &w, 8.0), Some(Answer::Bin(2)));
+    let mut said = false;
+    for _ in 0..90 {
+        p.update(STEP, &w);
+        said |= says(&p, SpeechEvent::BinThrown);
+    }
+    assert!(said);
+    // Whatever it has taken up since, it stands about again.
+    let rested = |p: &mut Pet, w: &World| {
+        p.command(Command::Wander, w);
+        watch_for(p, w, 3.05);
+        assert_eq!(p.state, State::Idle);
+    };
+    watch_for(&mut p, &w, 5.0);
+    rested(&mut p, &w);
+    w.icons.bin_items = Some(6);
+    assert!(!watch_for(&mut p, &w, 10.0).contains(&Answer::Bin(2)));
+    rested(&mut p, &w);
+    w.icons.bin_items = Some(7);
+    assert!(watch_for(&mut p, &w, 8.0).contains(&Answer::Bin(2)));
+    // A window in front of the bin: nobody sees it.
+    let mut p = pet(1, 200.0, 1.0);
+    let mut w = bin_in_row(6);
+    let mut front = icon(0);
+    front.id = 1;
+    front.is_desktop_icon = false;
+    front.rect = Rect::new(0.0, 600.0, 90.0, 100.0);
+    w.windows.push(front);
+    watch_for(&mut p, &w, 1.0);
+    w.icons.bin_items = Some(5);
+    assert!(watch_for(&mut p, &w, 8.0).is_empty());
+}
+
+#[test]
+fn an_emptied_bin_gets_a_word_and_no_journey() {
+    let mut w = column();
+    w.icons.bin_items = Some(3);
+    let mut p = on_icon(1, 1.0, &w, 3, 0.0);
+    w.icons.bin_items = Some(0);
+    let mut said = false;
+    for _ in 0..30 {
+        p.update(STEP, &w);
+        said |= says(&p, SpeechEvent::IconGone);
+    }
+    assert!(said);
+    assert_eq!(p.pos.y, 300.0);
+}
+
+#[test]
+fn it_obeys_what_windows_obey() {
+    let w = column();
+    for what in 0..4 {
+        let mut w = w.clone();
+        let setup = |p: &mut Pet, w: &mut World| match what {
+            0 => p.activity_intensity = 0,
+            1 => p.auto_reactions = false,
+            2 => p.auto_activities = false,
+            _ => {
+                let mut full = icon(0);
+                full.id = 1;
+                full.is_desktop_icon = false;
+                full.fullscreen = true;
+                full.active = true;
+                full.rect = Rect::new(1200.0, 0.0, 700.0, 300.0);
+                w.windows.push(full);
+            }
+        };
+        let mut p = on_icon(1, 1.0, &w, 4, 0.0);
+        setup(&mut p, &mut w);
+        assert!(
+            !watch_for(&mut p, &w, 120.0).into_iter().any(on_icons),
+            "{what}"
+        );
+        let mut p = pet(1, 300.0, 1.0);
+        setup(&mut p, &mut w);
+        watch_for(&mut p, &w, 120.0);
+        assert_eq!(p.pos.y, FLOOR, "{what}");
+        // Asked for it, it does.
+        assert!(p.play_with_icon(&w), "{what}");
+        assert!(until_play(&mut p, &w, 30.0).is_some(), "{what}");
+    }
+    // Where somebody types nobody hops about.
+    let mut w = bin_in_row(6);
+    w.typing = Some(Rect::new(0.0, 560.0, 400.0, 60.0));
+    let mut p = pet(1, 300.0, 1.0);
+    assert!(watch_for(&mut p, &w, 120.0).is_empty());
+    assert!(!p.play_with_icon(&w));
+}
+
+#[test]
+fn an_order_on_the_way_is_the_end_of_it() {
+    let w = bin_in_row(6);
+    let mut p = pet(1, 450.0, 1.0);
+    let mut steps = 0;
+    while p.state != State::Walk {
+        p.update(STEP, &w);
+        steps += 1;
+        assert!(steps < (200.0 / STEP) as usize);
+    }
+    p.command(Command::Sit, &w);
+    assert!(watch_for(&mut p, &w, 20.0).is_empty());
+    p.command(Command::Wander, &w);
+    assert!(watch_for(&mut p, &w, 20.0).is_empty());
+}
+
+#[test]
+fn a_covered_moved_or_removed_icon_ends_the_play() {
+    for what in 0..3 {
+        let mut w = column();
+        let mut p = on_icon(1, 1.0, &w, 4, 0.0);
+        assert!(p.play_with_icon(&w));
+        assert!(idea(&p).is_some_and(on_icons));
+        watch_for(&mut p, &w, 0.5);
+        match what {
+            0 => {
+                let mut front = icon(0);
+                front.id = 1;
+                front.is_desktop_icon = false;
+                front.rect = Rect::new(0.0, 300.0, 400.0, 200.0);
+                w.windows.push(front);
+            }
+            1 => w.windows[4].rect.x += 20.0,
+            _ => {
+                w.windows.remove(4);
+            }
+        }
+        for _ in 0..3 {
+            p.update(STEP, &w);
+        }
+        assert!(!idea(&p).is_some_and(on_icons), "{what}: {:?}", idea(&p));
+    }
+}

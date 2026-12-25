@@ -75,6 +75,38 @@ It knows where a window is, whether it is on top there, whether the file manager
 (by its class) and whether it still exists. What is written in it or lies in the folder it
 does not know: the papers and the letters are drawn. It clicks and moves nothing.
 
+## Play on icons
+
+`engine_icons.rs` decides. It knows which icon is the recycle bin and whether that holds
+anything, which icons are folders and which are programs (`World::icons`), and where they are.
+It reads no names and opens, moves and deletes nothing.
+
+| On | Ideas |
+| --- | --- |
+| The recycle bin | rummages in it; finds it empty; looks what has just been thrown away |
+| A folder | peeps in and pulls something out; gets stuck; hides (never the same twice in a row) |
+| A program | knocks; pushes it with its shoulder |
+
+- A pet that stands on an icon steps into its middle, plays within a few seconds and then rests
+  25 to 45 seconds at the usual intensity.
+- Every one to two minutes an idle pet elsewhere sets off for the bin (twice as likely) or a
+  folder, if it can hop there from where it is or after a walk of up to 420 px.
+- When something is thrown into a visible bin, half of the idle pets (a lone one always) go and
+  look, at most every 20 seconds. An emptied bin only gets a word from a pet that sits there.
+- One new icon that stays for a second is measured. One that vanishes startles a pet on another
+  icon or close below it. Several changes at once, an empty list or another screen layout mean
+  nothing.
+- A covered, moved or removed icon ends the play.
+- "Rummage on the desktop" in "What to do" asks for one: here or on the nearest icon it can get
+  to, however far the walk; if there is none, the pet plays with a window instead.
+- Everything else is as for windows: the switches, quiet mode, intensity 0, the typing zone,
+  friends' scenes, orders and full screen.
+
+A hop goes upwards only, at most about 830 px at 100%, and the pet has to fit on the screen
+above the icon. A higher icon is reached over another one of the same column. The topmost rows
+stay out of reach (at 100% an icon needs its top about 130 px below the top of the screen), so a
+recycle bin in the top left corner is left alone until it lies lower.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including
