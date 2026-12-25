@@ -59,7 +59,11 @@ every 24 to 42 seconds at the usual intensity, plus the few seconds until it has
 - A folder that the user opens is looked into at once, also after a walk of up to 420 px;
   of several pets not all go, and they stand side by side. The next folder in the same window
   counts only after the usual rest.
-- A window that is closed while a pet is busy with it is missed. One that is dragged away or
+- When the user has been typing for six seconds, a pet on the same monitor that has nothing
+  to do takes out its laptop and types along, every one or two minutes at most. It knows that
+  somebody types and where (`World::typing`), not what. Not on Linux yet.
+- A window that is closed or minimized behind an idle pet is missed, and so is one a pet is
+  busy with. One that is dragged away or
   covered is simply let go.
 - "Play with a window" in "What to do" asks for one: the pet goes to the nearest window
   that reaches down to its floor, or climbs one if there is none and plays up there.

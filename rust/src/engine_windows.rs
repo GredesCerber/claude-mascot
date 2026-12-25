@@ -13,6 +13,12 @@ const WAITS: f64 = 5.0;
 const REST: f64 = 24.0;
 /// It needs so much of the window to both sides.
 const ROOM: f64 = 62.0;
+/// The user types for so long before a pet types along, and it decides so
+/// quickly then.
+const BUSY: f64 = 6.0;
+const JOINS: f64 = 3.0;
+/// How long a glance at the window behind it holds.
+const GLANCE: f64 = 0.2;
 /// So far it walks for a folder that has just been opened.
 const ERRAND: f64 = 420.0;
 
@@ -39,6 +45,13 @@ pub(crate) struct WindowPlay {
     line: Option<(SpeechEvent, f64)>,
     /// How many there have been.
     times: u64,
+    /// The window it stands before while it has nothing to do, and when it
+    /// looks round again.
+    face: Option<usize>,
+    look: f64,
+    /// How long the user has been typing, and until it types along again.
+    typing: f64,
+    types_rest: f64,
 }
 
 impl WindowPlay {
@@ -49,6 +62,10 @@ impl WindowPlay {
         last: None,
         line: None,
         times: 0,
+        face: None,
+        look: 0.0,
+        typing: 0.0,
+        types_rest: 20.0,
     };
 }
 
@@ -161,8 +178,17 @@ impl Pet {
     /// While it is busy with a window: its line, and the shock if somebody
     /// closes it.
     pub(super) fn follow_window_play(&mut self, dt: f64, world: &World) {
-        self.window_play.rest = (self.window_play.rest - dt).max(0.0);
-        let Some(id) = self.window_play.at else {
+        let play = &mut self.window_play;
+        play.rest = (play.rest - dt).max(0.0);
+        play.types_rest = (play.types_rest - dt).max(0.0);
+        play.typing = if world.typing.is_some() {
+            play.typing + dt
+        } else {
+            0.0
+        };
+        play.look -= dt;
+        let Some(id) = play.at else {
+            self.misses_window(world);
             return;
         };
         let busy = self.state == State::Watch && self.watch.is_some_and(|w| is_gag(w.1));
@@ -196,6 +222,50 @@ impl Pet {
             self.answer_by_itself(Answer::Startle);
             self.speak(SpeechEvent::WindowClosed, 2.4);
         }
+    }
+
+    /// The window behind it has been closed or minimized: where did it go?
+    fn misses_window(&mut self, world: &World) {
+        if self.window_play.look > 0.0 {
+            return;
+        }
+        self.window_play.look = GLANCE;
+        let before = self.window_play.face.take();
+        if self.state != State::Idle || !self.auto_reactions || self.quiet_mode {
+            return;
+        }
+        self.window_play.face = self.window_at_hand(world).map(|(w, _)| w.id);
+        let gone = before.is_some_and(|id| !world.windows.iter().any(|w| w.id == id));
+        if gone
+            && self.reaction_cooldown <= 0.0
+            && self.activity_intensity > 0
+            && self.behavior_manual_lock <= 0.0
+            && self.social_motion.is_none()
+            && self.eligible_for_reaction(world)
+        {
+            self.reaction_cooldown = 12.0;
+            self.answer_by_itself(Answer::Startle);
+            self.speak(SpeechEvent::WindowClosed, 2.4);
+        }
+    }
+
+    /// The user has been typing for a while: out with its own laptop.
+    fn types_along(&mut self, dt: f64, world: &World) -> bool {
+        let Some(zone) = world.typing else {
+            return false;
+        };
+        let caret = Vec2::new(zone.x + zone.w / 2.0, zone.y + zone.h / 2.0);
+        if self.window_play.typing < BUSY
+            || self.window_play.types_rest > 0.0
+            || world.area_at(caret) != world.area_at(self.pos)
+            || !self.random_chance(dt / JOINS)
+        {
+            return false;
+        }
+        self.window_play.types_rest = 60.0 + 60.0 * self.random();
+        self.set_state(State::Laptop, 10.0);
+        self.speak(SpeechEvent::TypeAlong, 2.4);
+        true
     }
 
     /// It has arrived where it wanted to play, or something else has come up.
@@ -258,13 +328,15 @@ impl Pet {
     }
 
     /// An idle moment. True if it has begun something. Without a window near
-    /// it nothing happens here, not even a random number is drawn.
+    /// it or somebody who types nothing happens here, not even a random number is drawn.
     pub(super) fn plays_with_window(&mut self, dt: f64, world: &World) -> bool {
-        if self.window_play.rest > 0.0
-            || !self.auto_reactions
-            || self.quiet_mode
-            || self.activity_intensity == 0
-        {
+        if !self.auto_reactions || self.quiet_mode || self.activity_intensity == 0 {
+            return false;
+        }
+        if self.types_along(dt, world) {
+            return true;
+        }
+        if self.window_play.rest > 0.0 {
             return false;
         }
         let Some((w, on_top)) = self.window_at_hand(world) else {

@@ -4,6 +4,7 @@ use claude_mascot::{
     activities::Answer,
     behavior::{BehaviorCoordinator, BehaviorSettings},
     contacts::ContactCoordinator,
+    dialogue::SpeechEvent,
     engine::{Command, Pet, Skin, State},
     Rect, Vec2, WindowInfo, World,
 };
@@ -332,4 +333,52 @@ fn friends_do_not_all_run_to_one_place() {
         }
     }
     assert!(most >= 1, "nobody went there");
+}
+
+#[test]
+fn a_pet_types_along_when_the_user_types_for_a_while() {
+    let zone = Rect::new(1300.0, 300.0, 500.0, 60.0);
+    let mut joined = 0;
+    for id in 1..=6 {
+        let mut w = world(vec![]);
+        let mut p = pet(id, 300.0);
+        let is_line = |p: &Pet| {
+            let text = p.bubble.as_deref();
+            text.is_some_and(|text| SpeechEvent::TypeAlong.lines().contains(&text))
+        };
+        // A word now and then is nothing.
+        for n in 0..(60.0 / STEP) as usize {
+            w.typing = (n % 600 < 240).then_some(zone);
+            p.update(STEP, &w);
+            assert!(!is_line(&p), "{id}: so soon");
+        }
+        w.typing = Some(zone);
+        let mut seen = false;
+        for _ in 0..(90.0 / STEP) as usize {
+            p.update(STEP, &w);
+            seen |= is_line(&p) && p.state == State::Laptop;
+        }
+        joined += usize::from(seen);
+    }
+    assert!(joined >= 5, "{joined} of 6");
+}
+
+#[test]
+fn any_window_that_goes_away_behind_an_idle_pet_is_missed() {
+    let other = Rect::new(100.0, 100.0, 200.0, 200.0);
+    for (closed, missed) in [(1, true), (2, false)] {
+        let mut w = world(vec![window(1, PAGE, false), window(2, other, false)]);
+        let mut p = pet(1, 900.0);
+        for _ in 0..90 {
+            p.update(STEP, &w);
+        }
+        assert_eq!(p.state, State::Idle);
+        w.windows.retain(|w| w.id != closed);
+        let mut startled = false;
+        for _ in 0..60 {
+            p.update(STEP, &w);
+            startled |= idea(&p) == Some(Answer::Startle);
+        }
+        assert_eq!(startled, missed, "{closed}");
+    }
 }

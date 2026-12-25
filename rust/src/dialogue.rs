@@ -76,8 +76,9 @@ pub enum SpeechEvent {
     PolishWindow,
     WindowClosed,
     ChinUps,
+    TypeAlong,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::ChinUps as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::TypeAlong as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -151,6 +152,7 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::PolishWindow,
     SpeechEvent::WindowClosed,
     SpeechEvent::ChinUps,
+    SpeechEvent::TypeAlong,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -563,6 +565,13 @@ impl SpeechEvent {
                 "One more!",
                 "Morning exercise!",
                 "Watch these arms!",
+            ],
+            Self::TypeAlong => &[
+                "I'll type too!",
+                "Who is faster?",
+                "Working together!",
+                "Tap-tap-tap!",
+                "Almost done, right?",
             ],
             Self::Train => &[
                 "Choo-choo!",
@@ -1001,6 +1010,13 @@ impl SpeechEvent {
                 "Ещё разок!",
                 "Зарядка!",
                 "Видал, какие лапы?",
+            ],
+            Self::TypeAlong => &[
+                "И я попечатаю!",
+                "Кто быстрее?",
+                "Работаем вместе!",
+                "Тык-тык-тык!",
+                "Мы почти закончили, да?",
             ],
             Self::Train => &[
                 "Ту-ту-у!",
