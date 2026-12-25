@@ -2,7 +2,7 @@
 //! the same parts, and always turned to the one that plays.
 use super::cast::{Act, Mood, Tracks};
 use super::paint::{life, pop, Art, Puff, ALARM, TINY_HEART};
-use super::{Scene, Stage};
+use super::{windows, Scene, Stage};
 use crate::activities::Answer;
 use crate::rig::draw::px;
 use crate::rig::keys::{bump, part, sample, Ease, Key};
@@ -26,6 +26,13 @@ pub(super) fn drawing(answer: Answer) -> &'static Scene {
         Answer::Mark(mark) => super::marks::drawing(mark),
         Answer::Count(from) => super::marks::countdown(from),
         Answer::Firework(way) => super::firework::drawing(way),
+        Answer::Leaf => &windows::LEAF,
+        Answer::Dive => &windows::DIVE,
+        Answer::Read(way) => &windows::READ[usize::from(way) % 3],
+        Answer::Magnify => &windows::MAGNIFY,
+        Answer::Knock => &windows::KNOCK,
+        Answer::Polish => &windows::POLISH,
+        Answer::Startle => &windows::STARTLE,
     }
 }
 

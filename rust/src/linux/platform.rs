@@ -583,12 +583,13 @@ fn windows(x: &X) -> Vec<WindowInfo> {
                     ask(window, atoms._GTK_FRAME_EXTENTS, AtomEnum::CARDINAL, 4),
                 ],
                 ask(window, atoms._NET_WM_NAME, AtomEnum::ANY, 64),
+                ask(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING, 32),
             )
         })
         .collect();
     asked
         .into_iter()
-        .filter_map(|(window, geometry, place, facts, title)| {
+        .filter_map(|(window, geometry, place, facts, title, class)| {
             // Every answer is read, even if the first one already says no.
             let geometry = geometry.and_then(|cookie| cookie.reply().ok());
             let place = place.and_then(|cookie| cookie.reply().ok());
@@ -603,6 +604,9 @@ fn windows(x: &X) -> Vec<WindowInfo> {
                 .map_or_else(String::new, |reply| {
                     String::from_utf8_lossy(&reply.value).into_owned()
                 });
+            let files = class
+                .and_then(|cookie| cookie.reply().ok())
+                .is_some_and(|reply| shows_files(&reply.value));
             let (geometry, place) = (geometry?, place?);
             let elsewhere = match (on.first(), desktop) {
                 (Some(&on), Some(now)) => on != u32::MAX && on != now,
@@ -627,12 +631,37 @@ fn windows(x: &X) -> Vec<WindowInfo> {
                 title,
                 active: active == Some(window),
                 fullscreen: state.contains(&atoms._NET_WM_STATE_FULLSCREEN),
-                is_file_manager: false,
+                is_file_manager: files,
                 is_desktop_icon: false,
             })
         })
         .filter(|w| w.rect.is_valid())
         .collect()
+}
+
+/// Whether this is the class of a file manager: its name and its kind, each
+/// with a zero at the end.
+fn shows_files(class: &[u8]) -> bool {
+    const KNOWN: [&str; 8] = [
+        "nautilus",
+        "dolphin",
+        "thunar",
+        "nemo",
+        "caja",
+        "pcmanfm",
+        "krusader",
+        "doublecmd",
+    ];
+    String::from_utf8_lossy(class)
+        .to_lowercase()
+        .split('\0')
+        .any(|name| {
+            // "org.gnome.Nautilus", "pcmanfm-qt".
+            let name = name.rsplit('.').next().unwrap_or(name);
+            KNOWN
+                .iter()
+                .any(|known| name.split('-').next() == Some(known))
+        })
 }
 
 /// What the user takes for the window: with the frame that the desktop puts
@@ -684,6 +713,25 @@ pub fn message(_title: &str, text: &str, question: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_managers_are_known_by_their_class() {
+        for class in [
+            "org.gnome.Nautilus\0org.gnome.Nautilus\0",
+            "pcmanfm-qt\0pcmanfm-qt\0",
+            "Thunar\0Thunar\0",
+        ] {
+            assert!(shows_files(class.as_bytes()), "{class}");
+        }
+        for class in [
+            "firefox\0firefox\0",
+            "code\0Code\0",
+            "",
+            "org.kde.kate\0kate\0",
+        ] {
+            assert!(!shows_files(class.as_bytes()), "{class}");
+        }
+    }
 
     #[test]
     fn clicks_belong_to_what_is_painted() {

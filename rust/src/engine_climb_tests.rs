@@ -67,7 +67,7 @@ fn finishing(world: &World, side: f64, way: usize, after: f64) -> Pet {
 fn every_way_is_on_top_when_its_picture_is_at_any_frame_rate() {
     let w = world();
     for scale in [0.75, 1.0, 2.0, 3.0] {
-        for (side, way) in [(-1.0, 0), (1.0, 1), (-1.0, 2), (1.0, 3)] {
+        for (side, way) in [(-1.0, 0), (1.0, 1), (-1.0, 2), (1.0, 3), (-1.0, 4)] {
             let edge = if side < 0.0 { RECT.x } else { RECT.right() };
             for fps in [30.0, 48.0, 60.0, 144.0, 240.0] {
                 let step = 1.0 / fps;
@@ -111,7 +111,7 @@ fn every_way_is_on_top_when_its_picture_is_at_any_frame_rate() {
 
 #[test]
 fn a_finish_can_be_stopped_at_any_moment() {
-    for way in 0..4 {
+    for way in 0..5 {
         for (after, side) in [
             (0.03, -1.0),
             (0.17, 1.0),
@@ -120,6 +120,7 @@ fn a_finish_can_be_stopped_at_any_moment() {
             (0.60, -1.0),
             (0.90, 1.0),
             (1.40, -1.0),
+            (2.90, 1.0),
         ] {
             for reason in [
                 "sit",
@@ -187,7 +188,7 @@ fn a_finish_can_be_stopped_at_any_moment() {
                     assert!(p.is_airborne(), "{place}: {:?}", p.state);
                     assert!(p.climb_finish.is_none(), "{place}");
                 }
-                for tick in 0..4 * 240 {
+                for tick in 0..6 * 240 {
                     if reason == "moved" && tick < 40 {
                         w.windows[0].rect.x += 3.0;
                         w.windows[0].rect.y -= 2.0;
@@ -245,7 +246,7 @@ fn a_window_shorter_than_the_reach_is_climbed_from_below_but_not_kept_when_it_sh
     // 60 px high at 300%: the hands are on the rim while the feet hang far
     // under its bottom.
     w.windows[0].rect.h = 60.0;
-    for way in 0..4 {
+    for way in 0..5 {
         let mut p = climber(&w, 3.0, -1.0, 120.0, Some(way));
         let mut below = false;
         while p.state != State::Idle {

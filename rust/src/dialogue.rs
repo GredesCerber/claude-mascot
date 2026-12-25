@@ -71,8 +71,13 @@ pub enum SpeechEvent {
     PresentReply,
     Fireworks,
     NewYear,
+    ReadWindow,
+    KnockWindow,
+    PolishWindow,
+    WindowClosed,
+    ChinUps,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::NewYear as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::ChinUps as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -141,6 +146,11 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::PresentReply,
     SpeechEvent::Fireworks,
     SpeechEvent::NewYear,
+    SpeechEvent::ReadWindow,
+    SpeechEvent::KnockWindow,
+    SpeechEvent::PolishWindow,
+    SpeechEvent::WindowClosed,
+    SpeechEvent::ChinUps,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -522,6 +532,37 @@ impl SpeechEvent {
                 "Happy New Year, everyone!",
                 "Hooray, it's New Year!",
                 "Best wishes from us all!",
+            ],
+            Self::ReadWindow => &[
+                "Interesting...",
+                "Who wrote this?",
+                "So many letters",
+                "I'll finish it later",
+                "Now I get it. No, I don't",
+            ],
+            Self::KnockWindow => &[
+                "Knock, knock!",
+                "Anybody home?",
+                "Hello in there!",
+                "Open up, it's me!",
+            ],
+            Self::PolishWindow => &[
+                "Spick and span!",
+                "Look how it shines!",
+                "Not a speck left",
+                "You could thank me",
+            ],
+            Self::WindowClosed => &[
+                "Hey, I was reading!",
+                "Where did it go?",
+                "It was just here!",
+                "Put it back, please",
+            ],
+            Self::ChinUps => &[
+                "One... two...",
+                "One more!",
+                "Morning exercise!",
+                "Watch these arms!",
             ],
             Self::Train => &[
                 "Choo-choo!",
@@ -929,6 +970,37 @@ impl SpeechEvent {
                 "С Новым годом всех!",
                 "Ура, Новый год!",
                 "С праздником!",
+            ],
+            Self::ReadWindow => &[
+                "Интере-есно...",
+                "Кто это писал?",
+                "Сколько букв!",
+                "Потом дочитаю",
+                "Всё понял. Хотя нет",
+            ],
+            Self::KnockWindow => &[
+                "Тук-тук!",
+                "Есть кто дома?",
+                "Эй, там, внутри!",
+                "Откройте, это я!",
+            ],
+            Self::PolishWindow => &[
+                "Блестит!",
+                "Чистота!",
+                "Ни пятнышка",
+                "Можно сказать спасибо",
+            ],
+            Self::WindowClosed => &[
+                "Эй, я же читал!",
+                "А куда оно делось?",
+                "Только что тут было!",
+                "Верни, пожалуйста",
+            ],
+            Self::ChinUps => &[
+                "И раз... и два...",
+                "Ещё разок!",
+                "Зарядка!",
+                "Видал, какие лапы?",
             ],
             Self::Train => &[
                 "Ту-ту-у!",

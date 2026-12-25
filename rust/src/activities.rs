@@ -118,10 +118,22 @@ pub enum Answer {
     Count(u8),
     /// Rockets, sparklers or a cracker.
     Firework(u8),
+    // At a window of the user's, see `rig::scenes::windows`.
+    /// Leafs through a folder.
+    Leaf,
+    /// Head first into a folder.
+    Dive,
+    /// Reads along: does not get it, laughs, falls asleep.
+    Read(u8),
+    Magnify,
+    Knock,
+    Polish,
+    /// The window is gone.
+    Startle,
 }
 
 impl Answer {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 24] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -137,6 +149,15 @@ impl Answer {
         Self::Firework(0),
         Self::Firework(1),
         Self::Firework(2),
+        Self::Leaf,
+        Self::Dive,
+        Self::Read(0),
+        Self::Read(1),
+        Self::Read(2),
+        Self::Magnify,
+        Self::Knock,
+        Self::Polish,
+        Self::Startle,
     ];
 
     /// To a scene that asks for one. The others are only looked at.
@@ -188,6 +209,13 @@ impl Answer {
             Self::Mark(_) => 2.8,
             Self::Count(from) => from as f64,
             Self::Firework(_) => 6.0,
+            Self::Leaf => 6.6,
+            Self::Dive => 5.8,
+            Self::Read(_) => 6.4,
+            Self::Magnify => 6.0,
+            Self::Knock => 5.0,
+            Self::Polish => 5.8,
+            Self::Startle => 2.8,
         }
     }
 }

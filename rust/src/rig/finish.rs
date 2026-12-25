@@ -1,5 +1,5 @@
 //! The last part of a climb: from the first grip on the rim to standing on
-//! top, in one go. Four ways to do it.
+//! top, in one go. Five ways to do it.
 //!
 //! `engine_climb` picks the way and moves the pet beside the window, then on
 //! top of it, at the pace of these tracks. The tracks themselves are places of
@@ -10,7 +10,7 @@ use super::acts::{ambient, attend, ease};
 use super::climb;
 use super::keys::{sample, Ease::*, Key};
 use super::{facing, scale, Pin, Pins, Pose, BODY_H, LEG, TOES};
-use crate::engine::{ClimbFinish, Pet, State, FLOURISH, GRIP, PULL, SALTO, VAULT};
+use crate::engine::{ClimbFinish, Pet, State, CHIN_UPS, GRIP, PULL, SALTO, VAULT};
 use crate::Vec2;
 use std::f64::consts::PI;
 
@@ -77,7 +77,7 @@ pub(super) fn follow(p: &Pet, strayed: bool) -> Option<ClimbFinish> {
     let standing = p.state == State::Idle;
     // The step that brought it on top still belongs to the climb.
     let strayed = strayed && p.state_time > 0.0;
-    current(p).filter(|finish| !standing || p.time - finish.at < FLOURISH && !turned && !strayed)
+    current(p).filter(|finish| !standing || p.time < finish.over() && !turned && !strayed)
 }
 
 /// Seconds since the hands took the rim.
@@ -108,7 +108,8 @@ fn act(p: &Pet) -> Option<(Act, f64, Vec2)> {
         SALTO => salto(t),
         VAULT => vault(t),
         PULL => pull(t),
-        _ => clumsy(t),
+        3 => clumsy(t),
+        _ => chins(t),
     };
     if p.state == State::Idle {
         // It stands where it landed, whatever the window does by now.
@@ -135,7 +136,9 @@ pub(super) fn pose(p: &Pet) -> Option<Pose> {
         let w = ease(t / 0.08);
         pose = climb::climb(p).zip(pose, |a, b| a + (b - a) * w);
     }
-    ambient(p, &mut pose, ease((t - 1.6) / 0.6), 1.0);
+    // Breathing comes back with the end of the flourish.
+    let left = current(p).map_or(0.0, |finish| finish.over() - p.time);
+    ambient(p, &mut pose, ease((0.4 - left) / 0.6), 1.0);
     attend(p, &mut pose);
     Some(pose)
 }
@@ -456,6 +459,48 @@ fn pull(t: f64) -> Act {
     act.pose.hands = [Vec2::new(1.0, arms); 2];
     let strain = f64::from((0.12..0.27).contains(&t));
     act.pose.eyes_both(|eye| eye.squeeze = strain);
+    act
+}
+
+/// One, two, and with a lot of trembling three. Then over the edge.
+fn chins(t: f64) -> Act {
+    if t >= CHIN_UPS {
+        return pull(t - CHIN_UPS);
+    }
+    let up = sample(
+        t,
+        &[
+            (0.0, 0.0, Both),
+            (0.12, -6.0, Both),
+            (0.42, 28.0, Both),
+            (0.52, 28.0, Both),
+            (0.80, -6.0, Both),
+            (1.10, 28.0, Both),
+            (1.20, 28.0, Both),
+            (1.48, -6.0, Both),
+            (1.90, 14.0, Both),
+            (2.02, 10.0, Both),
+            (2.28, 28.0, Both),
+            (2.40, 28.0, Both),
+            (CHIN_UPS, 0.0, Both),
+        ],
+    );
+    let mut act = hanging(0.0, Vec2::new(-TOP, up - GRIP), 0.22, 0.46);
+    // The soles hang along; they do not walk up the wall.
+    for i in 0..2 {
+        act.pose.feet[i].y += up.max(-3.0);
+    }
+    let hard = ease((t - 1.5) / 0.1) * (1.0 - ease((t - 2.42) / 0.1));
+    act.pose.x += 0.9 * hard * (t * 52.0).sin();
+    act.pose.lean = -0.10 - 0.002 * up;
+    act.pose.skew = act.pose.lean;
+    act.pose.sq = 1.04;
+    let high = ease((up - 16.0) / 10.0);
+    act.pose.look = Vec2::new(-4.0 + 5.0 * high, -3.0 + 2.0 * high);
+    act.pose.eyes_both(|eye| {
+        eye.squeeze = f64::from(hard > 0.5);
+        eye.happy = f64::from(high > 0.6 && hard <= 0.5);
+    });
     act
 }
 
