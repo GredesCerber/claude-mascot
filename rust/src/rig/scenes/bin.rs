@@ -24,7 +24,6 @@ const TAKEOFF: f64 = 154.0;
 const HEAD_DOWN: f64 = 217.0;
 
 pub(super) static BIN: [Scene; 5] = [
-    // The last two are stubs: see below.
     Scene {
         pose: full,
         behind: |stage| mouth(stage, rim_full(stage.t)),
@@ -47,8 +46,19 @@ pub(super) static BIN: [Scene; 5] = [
         inside: |_| true,
         ..Scene::BARE
     },
-    Scene::BARE,
-    Scene::BARE,
+    // Bin(3) and Bin(4): no room above, so it goes in through a hatch.
+    Scene {
+        pose: hatch_full,
+        behind: |stage| hatch(stage, &CORNER_FULL),
+        front: hatch_full_props,
+        ..Scene::BARE
+    },
+    Scene {
+        pose: hatch_empty,
+        behind: |stage| hatch(stage, &CORNER_EMPTY),
+        front: hatch_empty_props,
+        ..Scene::BARE
+    },
 ];
 
 /// 1 between two moments, with soft ends of `edge` seconds.
@@ -410,30 +420,35 @@ fn full_props(stage: &mut Stage<'_, '_>) {
     if (FULL.up..SHAKEN + 0.55).contains(&t) {
         let head = stage.head();
         let off = part(t, SHAKEN, SHAKEN + 0.55);
-        let swing = 0.06 * (t * 7.0).sin() * (1.0 - off);
         let x = head.x + 76.0 * off;
-        let y = head.y + 2.0 - 90.0 * off * (1.0 - off) + 30.0 * off * off;
+        let y = head.y - 90.0 * off * (1.0 - off) + 30.0 * off * off;
         let size = 1.0 - In.at(part(off, 0.6, 1.0));
-        const HAT: [&str; 12] = [
-            "............KKK............",
-            "............KKD............",
-            "...........DYYYD...........",
-            ".......DDDDYYYYYDDDD.......",
-            "....DDYYYYYYYYYYYYYYYDD....",
-            "..DYYYYYLLLLYYYLLLLYYYYYD..",
-            ".DYYYLLLDDDDYYYDDDDLLLYYYD.",
-            ".DYYLDD....DYLYD....DDLYYD.",
-            "DYYLD......DYLYD......DLYYD",
-            "DYYD........DYD........DYYD",
-            "DYYD.........K.........DYYD",
-            "DKKD...................DKKD",
-        ];
-        let art = Art::new(&HAT, BANANA)
-            .row(4.0)
-            .size(size, size)
-            .turn(swing - 4.0 * off);
-        stage.brush.art(x, y, &art);
+        skin(stage, Vec2::new(x, y), off, size);
     }
+}
+
+/// A banana skin on a head, or on its way off it (`off` 0 to 1).
+fn skin(stage: &mut Stage<'_, '_>, head: Vec2, off: f64, size: f64) {
+    const HAT: [&str; 12] = [
+        "............KKK............",
+        "............KKD............",
+        "...........DYYYD...........",
+        ".......DDDDYYYYYDDDD.......",
+        "....DDYYYYYYYYYYYYYYYDD....",
+        "..DYYYYYLLLLYYYLLLLYYYYYD..",
+        ".DYYYLLLDDDDYYYDDDDLLLYYYD.",
+        ".DYYLDD....DYLYD....DDLYYD.",
+        "DYYLD......DYLYD......DLYYD",
+        "DYYD........DYD........DYYD",
+        "DYYD.........K.........DYYD",
+        "DKKD...................DKKD",
+    ];
+    let swing = 0.06 * (stage.t * 7.0).sin() * (1.0 - off);
+    let art = Art::new(&HAT, BANANA)
+        .row(4.0)
+        .size(size, size)
+        .turn(swing - 4.0 * off);
+    stage.brush.art(head.x, head.y + 2.0, &art);
 }
 
 // ----------------------------------------------------------------- an empty bin
@@ -508,7 +523,8 @@ fn echo(stage: &mut Stage<'_, '_>, from: f64) {
     }
 }
 
-fn moth(stage: &mut Stage<'_, '_>) {
+/// A moth at (x, y), flapping.
+fn moth_at(stage: &mut Stage<'_, '_>, x: f64, y: f64, size: f64) {
     const OPEN: [&str; 7] = [
         ".OO.....OO.",
         "OWWO.K.OWWO",
@@ -528,12 +544,6 @@ fn moth(stage: &mut Stage<'_, '_>) {
         "....O.O....",
     ];
     let t = stage.t;
-    let Some(u) = life(t, 3.0, 1.7) else {
-        return;
-    };
-    let x = CX + 74.0 * u + 13.0 * (u * 15.0).sin();
-    let y = FLOOR - 10.0 - 82.0 * Out.at(u) + 7.0 * (u * 23.0).sin() * u;
-    let size = (0.4 + 4.0 * u).min(1.0) * (1.0 - In.at(part(u, 0.85, 1.0)));
     let rows: &[&str] = if (t * 11.0).fract() < 0.5 {
         &OPEN
     } else {
@@ -544,16 +554,28 @@ fn moth(stage: &mut Stage<'_, '_>) {
     stage.brush.art(x, y, &art);
 }
 
+fn moth(stage: &mut Stage<'_, '_>) {
+    let Some(u) = life(stage.t, 3.0, 1.7) else {
+        return;
+    };
+    let x = CX + 74.0 * u + 13.0 * (u * 15.0).sin();
+    let y = FLOOR - 10.0 - 82.0 * Out.at(u) + 7.0 * (u * 23.0).sin() * u;
+    let size = (0.4 + 4.0 * u).min(1.0) * (1.0 - In.at(part(u, 0.85, 1.0)));
+    moth_at(stage, x, y, size);
+}
+
 /// A web over a corner of the head, with its owner on a thread.
-fn cobweb(stage: &mut Stage<'_, '_>) {
+fn cobweb(stage: &mut Stage<'_, '_>, head: Vec2, sneeze: f64, grown: f64) {
     let t = stage.t;
-    if t < EMPTY.up || t >= SNEEZE + 0.5 {
+    let off = part(t, sneeze, sneeze + 0.5);
+    let size = 0.85 * grown * (1.0 - In.at(part(off, 0.5, 1.0)));
+    if size < 0.1 {
         return;
     }
-    let off = part(t, SNEEZE, SNEEZE + 0.5);
-    let size = 0.85 * (1.0 - In.at(part(off, 0.5, 1.0)));
-    let head = stage.head();
-    let c = Vec2::new(head.x + 14.0 + 52.0 * off, head.y - 2.0 - 40.0 * off);
+    let c = Vec2::new(
+        head.x + 14.0 * grown + 52.0 * off,
+        head.y - 2.0 - 40.0 * off,
+    );
     let spoke = |i: usize, r: f64| {
         let a = -0.5 + 0.68 * i as f64;
         let long = [30.0, 26.0, 28.0, 24.0, 30.0, 34.0, 26.0][i];
@@ -599,7 +621,10 @@ fn empty_props(stage: &mut Stage<'_, '_>) {
     lip(stage, rim_empty(t));
     paws(stage, EMPTY.up + 0.2, EMPTY.out + 0.12);
     moth(stage);
-    cobweb(stage);
+    if (EMPTY.up..SNEEZE + 0.5).contains(&t) {
+        let head = stage.head();
+        cobweb(stage, head, SNEEZE, 1.0);
+    }
     let u = (t - SNEEZE) / 0.55;
     let head = stage.head();
     let cloud = Puff {
@@ -776,4 +801,367 @@ fn thrown_props(stage: &mut Stage<'_, '_>) {
             .brush
             .art(head.x + 24.0, head.y - 6.0 - 20.0 * u, &art);
     }
+}
+
+// ------------------------------------------------- through a hatch in its wall
+
+/// A bin in the corner of the screen: the pet hangs before it, and whatever it
+/// does has to happen at its height and to the sides.
+struct Corner {
+    end: f64,
+    /// It steps aside to open the hatch.
+    aside: f64,
+    /// Into the hole.
+    enter: f64,
+    /// Backing out, and the moment it is itself again.
+    out: f64,
+    front: f64,
+    /// It steps aside once more and shuts it with a foot.
+    close: f64,
+    /// Size, place and hidden part of the body while it is in the hole.
+    size: f64,
+    low: f64,
+    deep: f64,
+}
+
+const CORNER_FULL: Corner = Corner {
+    end: FULL_END,
+    aside: 0.75,
+    enter: 1.75,
+    out: 4.6,
+    front: 5.2,
+    close: 6.75,
+    size: 0.74,
+    low: 196.0,
+    deep: 0.44,
+};
+const CORNER_EMPTY: Corner = Corner {
+    end: EMPTY_END,
+    aside: 0.5,
+    enter: 1.35,
+    out: 3.1,
+    front: 3.6,
+    close: 4.95,
+    size: 0.9,
+    low: 200.0,
+    deep: 0.36,
+};
+/// How far it steps aside.
+const ASIDE: f64 = 46.0;
+/// The middle of the hole.
+const HOLE: f64 = 192.0;
+
+/// Turning to the wall, aside, in, out, to the user and shutting the hatch.
+fn at_hatch(act: &mut Act, t: f64, c: &Corner) {
+    let first = Both.at(part(t, c.aside, c.aside + 0.35));
+    if t < c.enter {
+        act.x += ASIDE * first;
+    }
+    act.hop(&[(c.aside, c.aside + 0.35, 9.0)]);
+    let opens = hold(t, c.aside + 0.36, c.aside + 0.82, 0.12);
+    act.arm[0] += 0.5 * opens;
+    act.lean -= 0.1 * opens;
+    act.sq -= 0.08 * bump(t, c.enter - 0.22, c.enter);
+    // Once more, and a kick.
+    act.x += ASIDE * hold(t, c.close, c.close + 1.0, 0.3);
+    act.hop(&[
+        (c.close, c.close + 0.3, 9.0),
+        (c.close + 0.7, c.close + 1.0, 9.0),
+    ]);
+    let kick = bump(t, c.close + 0.26, c.close + 0.62);
+    act.feet[0] += 10.0 * kick;
+    act.walk[0].x -= 16.0 * kick;
+    act.lean += 0.12 * kick;
+}
+
+/// The back to the user from the first turn until it is done in there.
+fn turned_away(act: &Act, t: f64, c: &Corner) -> Pose {
+    let mut pose = act.pose();
+    let back = Both.at(part(t, 0.3, 0.7)) - Both.at(part(t, c.front, c.front + 0.4));
+    crate::rig::scenes::social::whirl(&mut pose, PI * back);
+    if t >= c.enter && t < c.front {
+        sink(&mut pose, GONE);
+        pose.hidden = 1.0;
+    }
+    pose
+}
+
+/// Seen from behind, `size` small, the upper `cut` of the body gone into the
+/// dark.
+fn rear(stage: &mut Stage<'_, '_>, at: Vec2, size: f64, cut: f64, kick: f64) {
+    let t = stage.t;
+    let p = stage.palette;
+    let (body, shadow, light) = (p.body, p.shadow, p.highlight);
+    let top = 20.0 - 40.0 * cut;
+    stage.brush.figure(at.x, at.y, 56.0, 0.0, |u, v| {
+        let (u, v) = (u / size, v / size);
+        // Round where it goes in.
+        let edge = if cut > 0.05 {
+            top - (u.abs() - 18.0).max(0.0) * 0.6
+        } else {
+            top
+        };
+        if v > edge {
+            return None;
+        }
+        if v >= -20.0 && u.abs() <= 30.0 {
+            if v < -15.0 || (cut > 0.05 && v > edge - 4.0) {
+                return Some(shadow);
+            }
+            if v > 15.0 && u > 15.0 {
+                return Some(light);
+            }
+            return Some(body);
+        }
+        if (-5.0..5.0).contains(&v) && u.abs() <= 40.0 {
+            return Some(body);
+        }
+        if v >= -20.0 {
+            return None;
+        }
+        let down = -20.0 - v;
+        for (i, toe) in [-25.0, -15.0, 10.0, 20.0].into_iter().enumerate() {
+            let wave = (t * 17.0 + [0.0, 2.6, 1.3, 3.9][i]).sin();
+            let long = 15.0 + kick * (5.0 + 6.0 * wave);
+            let bend = kick * wave * down * 0.45;
+            if down <= long && (toe..toe + 6.0).contains(&(u - bend)) {
+                return Some(shadow);
+            }
+        }
+        None
+    });
+}
+
+/// The way in and out. Says where the top of the head is and how much of it is
+/// out of the dark, from the moment it backs out.
+fn crawl(stage: &mut Stage<'_, '_>, c: &Corner, kick: f64, shake: f64) -> Option<(Vec2, f64)> {
+    let t = stage.t;
+    if !(c.enter..c.front).contains(&t) {
+        return None;
+    }
+    let go = part(t, c.enter, c.enter + 0.4);
+    let back = Both.at(part(t, c.out + 0.2, c.front));
+    let way = Both.at(go);
+    let size = 1.0 + (c.size - 1.0) * way * (1.0 - back);
+    let x = CX + ASIDE * (1.0 - way) + 3.0 * shake * (t * 19.0).sin();
+    let y = 181.0 + (c.low - 181.0) * way * (1.0 - back) - 16.0 * (PI * go).sin()
+        + 2.0 * shake * (t * 25.0).sin();
+    let gone = Both.at(part(t, c.enter + 0.32, c.enter + 0.7))
+        * (1.0 - Both.at(part(t, c.out, c.out + 0.35)));
+    let cut = c.deep * gone;
+    rear(stage, Vec2::new(x, y), size, cut, kick);
+    let head = Vec2::new(x, y - 20.0 * size + 40.0 * size * cut);
+    (t >= c.out).then_some((head, 1.0 - gone))
+}
+
+fn rounded(stage: &mut Stage<'_, '_>, w: f64, h: f64, rgb: u32) {
+    let (x, y) = (CX - w / 2.0, HOLE - h / 2.0);
+    let (w, h) = (w as i32, h as i32);
+    stage.brush.bar(x + 6.0, y, w - 12, h, rgb);
+    stage.brush.bar(x + 2.0, y + 2.0, w - 4, h - 4, rgb);
+    stage.brush.bar(x, y + 6.0, w, h - 12, rgb);
+}
+
+/// The hole in the wall of the bin and its little door, hinged on the left.
+fn hatch(stage: &mut Stage<'_, '_>, c: &Corner) {
+    let t = stage.t;
+    let size = pop(t, c.aside + 0.08, c.close + 0.82);
+    if size < 0.15 {
+        return;
+    }
+    let even = |v: f64| (v * size / 2.0).round() * 2.0;
+    rounded(stage, even(56.0), even(50.0), 0x2F3A48);
+    rounded(stage, even(52.0), even(46.0), 0xE4EDF4);
+    rounded(stage, even(44.0), even(40.0), 0x1A1F2B);
+    let open = Both.at(part(t, c.aside + 0.4, c.aside + 0.75))
+        * (1.0 - In.at(part(t, c.close + 0.36, c.close + 0.52)));
+    let angle = 0.72 * PI * open;
+    let hinge = CX - even(44.0) / 2.0;
+    let wide = even(44.0 * angle.cos());
+    let tall = even(40.0 + 8.0 * angle.sin());
+    let left = hinge + wide.min(0.0);
+    let w = (wide.abs() as i32).max(4);
+    let top = HOLE - tall / 2.0;
+    // The inner side is in the shade.
+    let face = if wide < 0.0 { 0x7D93A6 } else { 0xAFC3D2 };
+    stage.brush.bar(left, top, w, tall as i32, 0x2F3A48);
+    if w > 4 && tall > 4.0 {
+        stage
+            .brush
+            .bar(left + 2.0, top + 2.0, w - 4, tall as i32 - 4, face);
+        stage.brush.bar(left + 2.0, top + 2.0, w - 4, 2, 0xE4EDF4);
+    }
+    if w > 10 {
+        // The knob, at the free edge.
+        let x = if wide < 0.0 {
+            left + 4.0
+        } else {
+            left + f64::from(w) - 10.0
+        };
+        stage.brush.bar(x, HOLE - 4.0, 6, 8, 0x2F3A48);
+    }
+    // A bang as it shuts.
+    if let Some(u) = life(t, c.close + 0.52, 0.25) {
+        for side in [-1.0, 1.0] {
+            stage.brush.star(
+                CX + side * (30.0 + 8.0 * u),
+                HOLE - 22.0 - 4.0 * u,
+                2,
+                0xF6B23C,
+            );
+        }
+    }
+}
+
+fn hatch_full(t: f64) -> Pose {
+    let c = &CORNER_FULL;
+    let mut act = act_at(t, c.end);
+    at_hatch(&mut act, t, c);
+    let happy = hold(t, 5.6, 6.05, 0.08);
+    act.up[0] += 14.0 * happy;
+    act.up[1] += 14.0 * happy;
+    act.hop(&[(5.66, 5.94, 8.0)]);
+    let notices = hold(t, 6.02, 6.42, 0.1);
+    act.look.y -= 4.0 * notices;
+    let shakes = hold(t, 6.34, 6.76, 0.08);
+    act.shake += 5.0 * shakes * (t * 38.0).sin();
+    act.lean += 0.14 * shakes * (t * 38.0).sin();
+    act.mood = [match t {
+        _ if (5.55..6.02).contains(&t) => Happy,
+        _ if (6.05..6.36).contains(&t) => Flat,
+        _ if (6.36..6.72).contains(&t) => Squeeze,
+        _ if (7.4..7.85).contains(&t) => Happy,
+        _ => Dot,
+    }; 2];
+    turned_away(&act, t, c)
+}
+
+/// Out of the hole: sideways and down.
+fn tossed(stage: &mut Stage<'_, '_>, from: f64, what: usize, far: f64, high: f64) {
+    let Some(u) = life(stage.t, from, 1.0) else {
+        return;
+    };
+    let side = far.signum();
+    let x = CX + side * 12.0 + far * u;
+    let y = HOLE + 4.0 - high * 4.0 * u * (1.0 - u) + 30.0 * u * u;
+    let size = (0.4 + 4.0 * u).min(1.0) * (1.0 - In.at(part(u, 0.8, 1.0)));
+    let (rows, colors) = RUBBISH[what];
+    let art = Art::new(rows, colors)
+        .size(1.4 * size, 1.4 * size)
+        .turn(-side * (TAU * u * 0.9));
+    stage.brush.art(x, y, &art);
+}
+
+fn hatch_full_props(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    let c = &CORNER_FULL;
+    let kick = hold(t, c.enter + 0.3, c.out + 0.2, 0.2);
+    let out = crawl(stage, c, kick, hold(t, 2.4, c.out, 0.15));
+    for (from, what, far, high) in [
+        (2.35, 0, -84.0, 30.0),
+        (2.7, 1, 80.0, 34.0),
+        (3.05, 2, -76.0, 38.0),
+        (3.4, 3, 88.0, 24.0),
+        (3.7, 0, 66.0, 36.0),
+        (3.9, 1, -90.0, 20.0),
+    ] {
+        tossed(stage, from, what, far, high);
+    }
+    let off = part(t, 6.45, 7.0);
+    if let Some((head, grown)) = out {
+        skin(stage, head, 0.0, grown);
+    } else if t >= c.front && off < 1.0 {
+        // Off to the side and down.
+        let head = stage.head();
+        let x = head.x - 76.0 * off;
+        let y = head.y - 30.0 * 4.0 * off * (1.0 - off) + 56.0 * off * off;
+        let size = 1.0 - In.at(part(off, 0.6, 1.0));
+        skin(stage, Vec2::new(x, y), off, size);
+    }
+}
+
+const CORNER_SNEEZE: f64 = 4.35;
+
+fn hatch_empty(t: f64) -> Pose {
+    let c = &CORNER_EMPTY;
+    let mut act = act_at(t, c.end);
+    at_hatch(&mut act, t, c);
+    let ah = hold(t, 4.05, CORNER_SNEEZE, 0.12);
+    act.lean -= 0.14 * ah;
+    act.sq += 0.12 * ah;
+    act.up[0] += 8.0 * ah;
+    act.up[1] += 8.0 * ah;
+    let choo = sample(
+        t,
+        &[
+            (CORNER_SNEEZE - 0.02, 0.0, Out),
+            (CORNER_SNEEZE + 0.08, 1.0, Out),
+            (CORNER_SNEEZE + 0.34, 0.0, Both),
+        ],
+    );
+    act.sq -= 0.2 * choo;
+    act.lean += 0.2 * choo;
+    let shrug = hold(t, 4.65, 5.05, 0.12);
+    act.up[0] += 16.0 * shrug;
+    act.up[1] += 16.0 * shrug;
+    act.sq += 0.06 * shrug;
+    act.mood = [match t {
+        _ if (4.08..CORNER_SNEEZE + 0.28).contains(&t) => Squeeze,
+        _ if (4.65..5.1).contains(&t) => Flat,
+        _ => Dot,
+    }; 2];
+    turned_away(&act, t, c)
+}
+
+/// Rings of an echo, out to both sides.
+fn echo_aside(stage: &mut Stage<'_, '_>, from: f64) {
+    let Some(u) = life(stage.t, from, 0.9) else {
+        return;
+    };
+    let grown = Out.at(u);
+    let (rx, ry) = (36.0 + 46.0 * grown, 18.0 + 24.0 * grown);
+    let w = if u < 0.55 { 4 } else { 2 };
+    for side in [-1.0, 1.0] {
+        for i in 0..=12 {
+            if u > 0.75 && i % 3 == 0 {
+                continue;
+            }
+            let a = 1.9 * (f64::from(i) / 12.0 - 0.5);
+            let x = CX + side * rx * a.cos();
+            let y = HOLE + ry * a.sin();
+            stage.brush.bar(x - 2.0, y, w, w, 0x5A9BE0);
+        }
+    }
+}
+
+fn hatch_empty_props(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    let c = &CORNER_EMPTY;
+    // Only the head is in; the rest stands and wonders.
+    let kick = 0.5 * hold(t, c.enter + 0.4, 2.0, 0.2);
+    let out = crawl(stage, c, kick, 0.0);
+    for from in [1.9, 2.2, 2.5] {
+        echo_aside(stage, from);
+    }
+    if let Some(u) = life(t, 2.55, 1.6) {
+        let x = CX + 8.0 + 92.0 * u + 9.0 * (u * 15.0).sin();
+        let y = HOLE - 32.0 * (PI * u).sin() + 6.0 * (u * 23.0).sin() * u;
+        let size = (0.4 + 4.0 * u).min(1.0) * (1.0 - In.at(part(u, 0.85, 1.0)));
+        moth_at(stage, x, y, size);
+    }
+    if let Some((head, grown)) = out {
+        cobweb(stage, head, CORNER_SNEEZE, grown);
+    } else if (c.front..CORNER_SNEEZE + 0.5).contains(&t) {
+        let head = stage.head();
+        cobweb(stage, head, CORNER_SNEEZE, 1.0);
+    }
+    let head = stage.head();
+    let cloud = Puff {
+        r: 12.0,
+        n: 6,
+        rise: 6.0,
+        ..Puff::SMOKE
+    };
+    let u = (t - CORNER_SNEEZE) / 0.55;
+    stage.brush.puff(head.x + 40.0, head.y + 30.0, u, &cloud);
 }
