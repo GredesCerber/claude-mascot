@@ -76,7 +76,7 @@ fn all_kinds_start_and_complete_with_owned_states() {
         } else {
             assert_eq!(p[0].state, State::Social)
         }
-        advance(&mut c, &mut p, &w, [4.1, 2.1, 4.1, 10.1, 4.1, 6.1][idx]);
+        advance(&mut c, &mut p, &w, [4.1, 2.1, 4.1, 10.1, 4.1, 6.1, 7.1][idx]);
         assert!(p.iter().all(|x| x.social.is_none()));
         assert_eq!(c.stats.completed, 1);
     }
