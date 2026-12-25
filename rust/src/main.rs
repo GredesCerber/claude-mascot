@@ -377,8 +377,9 @@ fn check_updates(o: &Options, msi_mode: bool) -> Result<(), String> {
 fn platform_probe(o: &Options) -> Result<(), String> {
     claude_mascot::platform::initialize()?;
     let monitor = claude_mascot::desktop::DesktopMonitor::new();
-    std::thread::sleep(std::time::Duration::from_millis(1800));
+    std::thread::sleep(std::time::Duration::from_millis(3000));
     let icons = monitor.snapshot();
+    let (kinds, unmatched) = monitor.kinds_report();
     let (windows, build, revision) = claude_mascot::platform::windows_version();
     let monitors = claude_mascot::platform::monitors();
     let result = serde_json::json!({
@@ -397,6 +398,10 @@ fn platform_probe(o: &Options) -> Result<(), String> {
         "placement_checks":placement_checks(&monitors),
         "version":env!("CARGO_PKG_VERSION"),
         "icon_count":icons.len(),
+        "icon_kinds":{
+            "bin":usize::from(kinds.bin.is_some()),"bin_items":kinds.bin_items,
+            "folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched
+        },
         "rectangles":icons.iter().map(|icon|rect_json(icon.rect)).collect::<Vec<_>>()
     });
     let bytes = serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?;

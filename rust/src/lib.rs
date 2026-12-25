@@ -7,6 +7,8 @@ pub mod company;
 pub mod contacts;
 #[cfg(windows)]
 pub mod desktop;
+#[cfg(windows)]
+mod desktop_kinds;
 pub mod dialogue;
 pub mod displays;
 pub mod engine;
