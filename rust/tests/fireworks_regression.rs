@@ -181,7 +181,7 @@ fn only_one_counts_and_nobody_goes_on_when_the_pets_are_hidden() {
 #[test]
 fn the_new_year_comes_on_time_whoever_counts() {
     let mut desk = Desk::new(3);
-    desk.social.new_year();
+    desk.social.new_year(10.0);
     desk.run(4.3);
     let (first, from, _) = desk.counter().unwrap();
     assert_eq!(from, 10);
@@ -204,4 +204,36 @@ fn the_new_year_comes_on_time_whoever_counts() {
         "{:?}",
         desk.said
     );
+}
+
+/// As the host does it: it says how much is left in every pass, and hides the
+/// pets in between, or stands still.
+#[test]
+fn the_new_year_goes_on_after_a_moment_out_of_sight() {
+    // Hidden from one second to another, and how long the simulation sticks.
+    for (hidden, sticks) in [((3.0, 5.5), 0.0), ((0.0, 7.2), 0.0), ((20.0, 20.0), 1.6)] {
+        let mut desk = Desk::new(2);
+        let (mut clock, mut stuck) = (0.0, false);
+        while clock < 13.0 {
+            clock += STEP;
+            if clock > 4.0 && !stuck {
+                clock += sticks;
+                stuck = true;
+            }
+            if (hidden.0..hidden.1).contains(&clock) {
+                desk.social.cancel_fireworks();
+                desk.social.update(0.0, desk.pets.iter_mut(), &desk.world);
+                continue;
+            }
+            if clock < 10.0 {
+                desk.social.new_year(10.0 - clock);
+            }
+            let before = desk.lit.len();
+            desk.step();
+            if before == 0 && !desk.lit.is_empty() {
+                assert!((clock - 10.0).abs() < 0.2, "{hidden:?} {sticks}: {clock}");
+            }
+        }
+        assert_eq!(desk.lit.len(), 2, "{hidden:?} {sticks}");
+    }
 }

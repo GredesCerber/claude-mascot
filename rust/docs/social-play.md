@@ -111,8 +111,9 @@ lasts nobody begins a game. `social_fireworks.rs`, drawn as answers by
 Ten seconds before midnight on 31 December, by the clock of the computer, somebody counts
 down from ten, if "Winter hats" is on and the pets are not hidden. If the user takes the
 one who counts away, a friend goes on at the right figure. Whoever sleeps or plays a scene is
-left alone. The host calls `SocialCoordinator::new_year`; it does not if the program starts
-within those ten seconds.
+left alone, and so is everybody with reactions off or in quiet mode; if that is all of them,
+there is no show. The host tells `SocialCoordinator::new_year` in every pass how much is left,
+so pets that were hidden for a moment go on at the right figure.
 
 ## Leapfrog
 

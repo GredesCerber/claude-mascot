@@ -7,6 +7,8 @@ use crate::dialogue::SpeechEvent;
 
 /// So long the show waits for somebody who can count.
 const PATIENCE: f64 = 3.0;
+/// The user does not want to wait for ten.
+const FROM: f64 = 3.0;
 /// They light theirs one after the other.
 const NEXT: f64 = 0.45;
 /// Whoever was busy may join for so long.
@@ -23,7 +25,6 @@ pub(super) struct Show {
     begun: f64,
     /// When it goes off.
     zero: f64,
-    from: u8,
     counts: Option<u64>,
     new_year: bool,
     wished: bool,
@@ -55,15 +56,25 @@ impl SocialCoordinator {
 
     /// Fireworks, please. The pet with this id shall count down from three.
     pub fn request_fireworks(&mut self, leader: u64) {
-        self.light(Some(leader), 3, false);
+        self.light(Some(leader), FROM);
     }
 
-    /// Ten seconds are left of the year.
-    pub fn new_year(&mut self) {
-        self.light(None, 10, true);
+    /// So many seconds are left of the year, ten at most. The host says so as
+    /// long as they last.
+    pub fn new_year(&mut self, left: f64) {
+        match &mut self.fireworks {
+            Some(show) if show.new_year => {
+                // The simulation may have stood still for a moment.
+                if (show.zero - self.age - left).abs() > 0.5 {
+                    show.zero = self.age + left;
+                }
+            }
+            _ => self.light(None, left),
+        }
     }
 
-    fn light(&mut self, leader: Option<u64>, from: u8, new_year: bool) {
+    fn light(&mut self, leader: Option<u64>, left: f64) {
+        let new_year = leader.is_none();
         // The New Year does not wait, and nothing else takes its place. Nor does
         // anybody begin to count while a friend does.
         let busy = |show: Show| show.new_year || show.counts.is_some() && self.age < show.zero;
@@ -76,9 +87,8 @@ impl SocialCoordinator {
             // Whoever was asked may still be on its way down.
             zero: match leader {
                 Some(_) => f64::INFINITY,
-                None => self.age + f64::from(from),
+                None => self.age + left,
             },
-            from,
             counts: None,
             new_year,
             wished: false,
@@ -160,7 +170,9 @@ impl SocialCoordinator {
                 wish(refs[i].as_deref_mut().unwrap(), show.new_year);
             }
         }
-        if show.len >= n && show.wished {
+        // The host may still count the last tenths of the old year.
+        let over = !show.new_year || since > 1.0;
+        if show.len >= n && show.wished && over {
             // The next time everybody has something else.
             self.fireworks = None;
             self.shows += 1;
@@ -200,8 +212,8 @@ impl SocialCoordinator {
         };
         let figure = if waits {
             // It begins when the one who was asked is there.
-            show.zero = self.age + f64::from(show.from);
-            show.from
+            show.zero = self.age + FROM;
+            FROM as u8
         } else {
             figure as u8
         };
