@@ -70,7 +70,7 @@ const PAPERS: [Colors<'static>; 3] = [
         (b'B', 0xD8343E),
         (b'D', 0xA82330),
         (b'L', 0xEE6A6A),
-        (b'G', 0xF4E3C1),
+        (b'G', GOLD),
     ],
     &[
         (b'B', 0x4C78C9),
@@ -294,9 +294,9 @@ fn spot(cue: &Cue) -> Option<Spot> {
 fn parcel(stage: &mut Stage<'_, '_>, at: Spot, up: f64, k: f64, off: f64, paper: Colors<'_>) {
     let t = stage.t;
     let size = at.size * k;
-    let base = GROUND - at.up - up * at.size;
-    // Something in there cannot wait.
+    // Something in there cannot wait: it hops from corner to corner.
     let shaken = hold(t, (off - 0.6).max(PUSH.1), off, 0.1);
+    let base = GROUND - at.up - (up + 2.0 * shaken.ceil()) * at.size;
     let turn = 0.05 * shaken * (t * 44.0).sin();
     let art = |rows| Art::new(rows, paper).size(size, size).turn(turn);
     stage.brush.art(at.x, base, &art(&BOX).row(12.0));
@@ -370,7 +370,7 @@ fn bath(stage: &mut Stage<'_, '_>, at: Spot) {
         .into_iter()
         .map(|from| crate::rig::keys::bump(t, from, from + 0.24))
         .sum();
-    let y = GROUND - at.up - (20.0 * out - 14.0) * at.size;
+    let y = GROUND - at.up - (32.0 * out - 14.0) * at.size;
     let k = 0.86 * at.size;
     for rows in [&duck::TRUNK, &duck::HEAD] {
         let base = if rows == &duck::HEAD { 16.0 } else { 8.0 };
@@ -379,8 +379,8 @@ fn bath(stage: &mut Stage<'_, '_>, at: Spot) {
             .size(k * (1.0 + 0.1 * nod), k * (1.0 - 0.14 * nod));
         stage.brush.art(at.x, y, &art);
     }
-    hearts(stage, at.x, y - 34.0, 3.3);
-    hearts(stage, at.x, y - 34.0, 5.0);
+    hearts(stage, at.x, y - 30.0, 3.3);
+    hearts(stage, at.x, y - 30.0, 5.0);
 }
 
 /// How far the spring is out: to the face at once, and then it swings.

@@ -521,6 +521,7 @@ impl SpeechEvent {
                 "Happy New Year!",
                 "Happy New Year, everyone!",
                 "Hooray, it's New Year!",
+                "Best wishes from us all!",
             ],
             Self::Train => &[
                 "Choo-choo!",
@@ -923,7 +924,12 @@ impl SpeechEvent {
                 "Ну ты даёшь!",
             ],
             Self::Fireworks => &["Ура-а!", "Красота!", "Ого! Вот это да!", "Ещё, ещё!"],
-            Self::NewYear => &["С Новым годом!", "С Новым годом всех!", "Ура, Новый год!"],
+            Self::NewYear => &[
+                "С Новым годом!",
+                "С Новым годом всех!",
+                "Ура, Новый год!",
+                "С праздником!",
+            ],
             Self::Train => &[
                 "Ту-ту-у!",
                 "Поехали! Чух-чух!",

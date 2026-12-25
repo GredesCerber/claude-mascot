@@ -1578,6 +1578,10 @@ impl SocialCoordinator {
         if self.request.is_none() && (self.frequency == 0 || self.age < INITIAL_DELAY) {
             return;
         }
+        if self.request.is_none() && self.fireworks.is_some() {
+            // Nobody begins a game when there is something to see.
+            return;
+        }
         // A group invitation must not depend on the generic pair gate finding
         // two walkers first. Resting friends can join without being paired off.
         if self.request.is_none() && self.age >= self.tower_invitation_at {
