@@ -9,9 +9,12 @@ use crate::World;
 /// pet may take to notice it.
 const AWAY: f64 = 300.0;
 const LATE: f64 = 15.0;
+/// So long without the user it stays awake for the music.
+const LISTENS: f64 = 900.0;
 /// So little is left in the battery, and so long until it complains again.
 const LOW: u8 = 15;
 const COMPLAINS: f64 = 240.0;
+const FULL: f64 = 90.0;
 /// It listens for so long before it moves to the music.
 const EARS: f64 = 2.0;
 
@@ -27,6 +30,8 @@ pub(crate) struct ComputerPlay {
     charging: Option<bool>,
     /// Until when it may be glad about the charger, or about the user.
     fed: f64,
+    /// A loose plug is not worth a jolt every time.
+    full: f64,
     away: bool,
     back: f64,
     tired: f64,
@@ -42,6 +47,7 @@ impl ComputerPlay {
         hour: None,
         charging: None,
         fed: 0.0,
+        full: 0.0,
         away: false,
         back: 0.0,
         tired: 0.0,
@@ -64,6 +70,7 @@ impl Pet {
         for rest in [
             &mut play.rest,
             &mut play.fed,
+            &mut play.full,
             &mut play.back,
             &mut play.tired,
         ] {
@@ -75,14 +82,19 @@ impl Pet {
             play.hour = None;
         }
         let charging = now.battery.map(|battery| battery.charging);
-        if play.charging == Some(false) && charging == Some(true) {
+        if charging == Some(false) {
+            play.fed = 0.0;
+        }
+        if play.charging == Some(false) && charging == Some(true) && play.full <= 0.0 {
             play.fed = LATE;
             // Not hungry any more.
             play.tired = 0.0;
         }
         play.charging = charging.or(play.charging);
         if world.idle_seconds.is_finite() {
-            if world.idle_seconds >= AWAY {
+            // Whoever watches or listens is there.
+            let there = now.music || world.video_window.is_some();
+            if world.idle_seconds >= AWAY && !there {
                 play.away = true;
             } else if play.away && world.idle_seconds < 2.0 {
                 play.away = false;
@@ -98,7 +110,8 @@ impl Pet {
             self.computer_play.line = None;
             return;
         };
-        if matches!(answer, Answer::Listen(_)) && !now.music {
+        let over = matches!(answer, Answer::Listen(_)) && !now.music;
+        if over || !self.auto_reactions || self.quiet_mode || self.activity_intensity == 0 {
             self.computer_play.line = None;
             self.end_watch();
             return;
@@ -110,13 +123,25 @@ impl Pet {
         }
     }
 
+    /// A video or music: no time to sleep.
+    pub(super) fn has_something_on(&self, world: &World) -> bool {
+        world.video_window.is_some()
+            || world.computer.music
+                && world.idle_seconds < LISTENS
+                && self.auto_reactions
+                && !self.quiet_mode
+                && self.activity_intensity > 0
+    }
+
     fn begins_about_it(&mut self, answer: Answer, line: SpeechEvent, at: f64) -> bool {
         self.cancel_auto_pursuit();
         self.attention_time = 0.0;
         self.attention_target = None;
         self.hush();
         self.answer_by_itself(answer);
-        self.computer_play.line = Some((line, at));
+        // All of them may be glad, but they do not all shout.
+        let speaks = !self.company || self.random_chance(0.35);
+        self.computer_play.line = speaks.then_some((line, at));
         true
     }
 
@@ -137,6 +162,7 @@ impl Pet {
         }
         if self.computer_play.fed > 0.0 {
             self.computer_play.fed = 0.0;
+            self.computer_play.full = FULL;
             return self.begins_about_it(Answer::Charged, SpeechEvent::BatteryFed, 1.6);
         }
         if let Some(hour) = now.hour.filter(|hour| (1..=12).contains(hour)) {

@@ -131,6 +131,11 @@ titles, no names:
 All of it only from an idle pet with reactions on, no quiet mode and an intensity over 0. While
 the computer does nothing special nothing changes, not even the random numbers.
 
+Music counts from two polls on and only if it is as long as a song, 30 seconds to 12 minutes:
+browsers call everything they play music. For up to a quarter of an hour without the user it keeps
+the pets awake, and whoever listens or watches is not away. A loose plug is worth one jolt in a
+minute and a half. Of several pets all play, but only about a third of them says something.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including

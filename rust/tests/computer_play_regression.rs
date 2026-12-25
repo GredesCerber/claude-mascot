@@ -156,6 +156,81 @@ fn whoever_comes_back_is_welcome() {
 }
 
 #[test]
+fn whoever_only_listens_keeps_it_awake_and_is_not_away() {
+    let mut w = world();
+    w.computer.music = true;
+    let mut p = pet(1);
+    let mut dances = 0;
+    let mut before = None;
+    for n in 0..(600.0 / STEP) as usize {
+        w.idle_seconds = n as f64 * STEP;
+        p.update(STEP, &w);
+        assert_ne!(p.state, State::Sleep, "at {}", w.idle_seconds);
+        dances += usize::from(idea(&p).is_some() && before.is_none());
+        before = idea(&p);
+    }
+    assert!(dances > 5, "{dances}");
+    w.idle_seconds = 0.0;
+    let (seen, _) = run(&mut p, &w, 15.0);
+    assert!(!seen.contains(&Answer::Welcome), "{seen:?}");
+    // But not for the whole night.
+    w.idle_seconds = 1000.0;
+    run(&mut p, &w, 30.0);
+    assert_eq!(p.state, State::Sleep);
+}
+
+#[test]
+fn a_charger_that_is_out_again_is_nothing_to_be_glad_about() {
+    let battery = |charging| {
+        Some(Battery {
+            percent: 60,
+            charging,
+        })
+    };
+    let mut w = world();
+    let mut p = pet(1);
+    w.computer.battery = battery(false);
+    run(&mut p, &w, 1.0);
+    // In and out while it is busy.
+    p.command(Command::Sit, &w);
+    w.computer.battery = battery(true);
+    run(&mut p, &w, 1.0);
+    w.computer.battery = battery(false);
+    run(&mut p, &w, 1.0);
+    p.command(Command::Wander, &w);
+    assert!(run(&mut p, &w, 20.0).0.is_empty());
+    // A loose plug: once.
+    let mut seen = Vec::new();
+    for n in 0..8 {
+        w.computer.battery = battery(n % 2 == 0);
+        seen.extend(run(&mut p, &w, 9.0).0);
+    }
+    assert_eq!(seen, [Answer::Charged]);
+}
+
+#[test]
+fn reactions_off_ends_it_at_once() {
+    let off: [fn(&mut Pet); 3] = [
+        |p| p.auto_reactions = false,
+        |p| p.quiet_mode = true,
+        |p| p.activity_intensity = 0,
+    ];
+    for (n, off) in off.into_iter().enumerate() {
+        let mut w = world();
+        w.computer.hour = Some(12);
+        let mut p = pet(1);
+        while idea(&p).is_none() {
+            p.update(STEP, &w);
+            assert!(p.time < 30.0);
+        }
+        off(&mut p);
+        p.update(STEP, &w);
+        assert_eq!(idea(&p), None, "{n}");
+        assert!(run(&mut p, &w, 20.0).0.is_empty(), "{n}");
+    }
+}
+
+#[test]
 fn it_obeys_the_switches_and_the_user() {
     let mut w = world();
     w.computer.music = true;
@@ -167,7 +242,7 @@ fn it_obeys_the_switches_and_the_user() {
     p.activity_intensity = 0;
     assert!(run(&mut p, &w, 60.0).0.is_empty());
     let mut p = pet(1);
-    p.command(Command::Sleep, &w);
+    p.quiet_mode = true;
     assert!(run(&mut p, &w, 60.0).0.is_empty());
     // Called away from the music.
     let mut p = pet(1);

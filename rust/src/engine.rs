@@ -2803,7 +2803,7 @@ impl Pet {
         if self.settling_to_sleep
             && (self.state != State::Sit
                 || world.idle_seconds < IDLE_SLEEP
-                || world.video_window.is_some())
+                || self.has_something_on(world))
         {
             self.settling_to_sleep = false;
             if self.state == State::Sit {
@@ -2814,7 +2814,7 @@ impl Pet {
         // would strand a scene requested while the pet was airborne.
         if !self.forced_sleep
             && world.idle_seconds >= IDLE_SLEEP
-            && world.video_window.is_none()
+            && !self.has_something_on(world)
             && !self.dragging
             && self.pending_ground.is_none()
             && self.social.is_none()
