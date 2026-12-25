@@ -69,11 +69,13 @@ const BELL: (f64, f64) = (3.35, 4.65);
 
 fn knocks(t: f64) -> Pose {
     let mut act = at(t, DOOR_END);
+    let mut kicked = 0.0;
     for from in RAPS {
         // Up slowly, down at once.
         let raised =
             Out.at(part(t, from - 0.2, from - 0.06)) * (1.0 - In.at(part(t, from - 0.06, from)));
-        act.feet[3] += 11.0 * raised;
+        act.feet[3] += 13.0 * raised;
+        kicked += 7.0 * raised;
         act.sq -= 0.035 * bump(t, from - 0.03, from + 0.12);
     }
     let polite = hold(t, 0.25, 1.25, 0.2) + hold(t, 2.3, 3.2, 0.2);
@@ -102,7 +104,9 @@ fn knocks(t: f64) -> Pose {
         _ if (4.75..5.75).contains(&t) => Flat,
         _ => Dot,
     }; 2];
-    act.pose()
+    let mut pose = act.pose();
+    pose.feet[3].x += kicked;
+    pose
 }
 
 fn door(stage: &mut Stage<'_, '_>) {
@@ -117,8 +121,8 @@ fn door(stage: &mut Stage<'_, '_>) {
                     Vec2::new(x, FLOOR - 4.0 - r * angle.sin())
                 };
                 let near = 8.0 + 10.0 * u;
-                let w = if u > 0.6 { 2 } else { 4 };
-                stage.brush.line(on(near), on(near + 9.0), w, GOLD);
+                let long = 12.0 * (1.0 - u) + 3.0;
+                stage.brush.line(on(near), on(near + long), 4, YELLOW);
             }
         }
     }
@@ -130,19 +134,19 @@ fn door(stage: &mut Stage<'_, '_>) {
         ];
         let colors = [(b'G', GOLD), (b'D', GOLD_DARK), (b'L', 0xFFF3C4)];
         let palm = stage.palm(1);
-        let swing = 0.5 * (t * 22.0).sin();
+        let swing = 0.3 * (t * 22.0).sin();
         let art = Art::new(&BELL_ART, &colors)
             .row(0.0)
             .turn(swing)
-            .size(1.4 * size, 1.4 * size);
-        stage.brush.art(palm.x + 6.0, palm.y - 16.0, &art);
+            .size(2.0 * size, 2.0 * size);
+        stage.brush.art(palm.x + 6.0, palm.y - 24.0, &art);
         stage.arm(1);
         for i in 0..3 {
             if let Some(u) = life(t, BELL.0 + 0.2 + 0.3 * f64::from(i), 0.4) {
                 for side in [-1.0, 1.0] {
-                    let x = palm.x + 6.0 + side * (16.0 + 8.0 * u);
-                    let from = Vec2::new(x, palm.y - 14.0);
-                    let to = Vec2::new(x + side * 6.0, palm.y - 20.0);
+                    let x = palm.x + 6.0 + side * (22.0 + 8.0 * u);
+                    let from = Vec2::new(x, palm.y - 20.0);
+                    let to = Vec2::new(x + side * 6.0, palm.y - 26.0);
                     stage.brush.line(from, to, 2, GOLD);
                     let from = Vec2::new(x, palm.y - 6.0);
                     let to = Vec2::new(x + side * 6.0, palm.y - 4.0);
@@ -201,7 +205,7 @@ fn nudges(t: f64) -> Pose {
     let wipes = hold(t, 3.35, 4.3, 0.2);
     let way = go(t, 3.55, 4.1);
     act.over[1] += wipes * mix(6.0, 34.0, way);
-    act.up[1] += 17.0 * wipes;
+    act.up[1] += 11.0 * wipes;
     act.lean -= 0.06 * wipes;
     act.mood = [match t {
         _ if (PUSH.0..PUSH.1).contains(&t) => Squeeze,
@@ -292,7 +296,7 @@ fn measures(t: f64) -> Pose {
     // Onto the pad with it.
     let notes = hold(t, 3.1, 4.5, 0.18);
     act.up[0] += 10.0 * notes;
-    act.over[1] += notes * (13.0 + 3.0 * (t * 22.0).sin());
+    act.over[1] += notes * (9.0 + 3.0 * (t * 22.0).sin());
     act.up[1] += notes * (3.0 + 2.0 * (t * 31.0).sin());
     act.look.x -= 5.0 * notes;
     act.look.y += 3.0 * notes;
@@ -396,7 +400,7 @@ fn tape(stage: &mut Stage<'_, '_>) {
             // The pencil.
             let palm = stage.palm(1);
             let tip = Vec2::new(palm.x - 10.0, palm.y - 2.0);
-            let top = Vec2::new(palm.x + 4.0, palm.y - 14.0);
+            let top = Vec2::new(palm.x + 4.0, palm.y - 20.0);
             stage.brush.line(tip, top, 4, YELLOW);
             stage.brush.bar(tip.x - 2.0, tip.y - 2.0, 4, 4, DARK);
             stage.arm(1);
