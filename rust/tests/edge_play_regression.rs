@@ -128,6 +128,45 @@ fn a_shaken_window_makes_it_dizzy() {
 }
 
 #[test]
+fn it_is_dizzy_for_a_while_after_a_long_ride_too() {
+    let mut w = world();
+    w.windows = vec![window(5, Rect::new(300.0, 600.0, 500.0, 300.0))];
+    let mut p = rider(1, &w);
+    for n in 0..360 {
+        w.windows[0].rect.x += if n % 200 < 100 { 5.0 } else { -5.0 };
+        p.update(STEP, &w);
+    }
+    assert!(idea(&p).is_some_and(surfs), "{:?}", p.state);
+    let mut n = 0;
+    while idea(&p) != Some(Answer::Dizzy) {
+        w.windows[0].rect.x += if n / 6 % 2 == 0 { 15.0 } else { -15.0 };
+        p.update(STEP, &w);
+        n += 1;
+        assert!(n < 200);
+    }
+    for _ in 0..210 {
+        p.update(STEP, &w);
+        assert_eq!(idea(&p), Some(Answer::Dizzy));
+    }
+    for _ in 0..40 {
+        p.update(STEP, &w);
+    }
+    assert_ne!(idea(&p), Some(Answer::Dizzy));
+}
+
+#[test]
+fn a_window_that_a_program_moves_is_no_ride() {
+    let mut w = world();
+    w.windows = vec![window(5, Rect::new(300.0, 600.0, 500.0, 300.0))];
+    let mut p = rider(1, &w);
+    w.windows[0].rect.x += 700.0;
+    for _ in 0..120 {
+        p.update(STEP, &w);
+        assert!(!idea(&p).is_some_and(surfs));
+    }
+}
+
+#[test]
 fn a_window_that_only_moves_a_little_is_no_ride() {
     let mut w = world();
     w.windows = vec![window(5, Rect::new(700.0, 600.0, 500.0, 300.0))];
@@ -206,9 +245,38 @@ fn it_hides_behind_the_edge_of_a_window_that_stands_on_the_floor() {
                 p.update(STEP, &w);
             }
             w.windows.clear();
-            p.update(STEP, &w);
-            assert_eq!(idea(&p), Some(Answer::Startle));
+            let startled = until(&mut p, &w, 0.4, |answer| answer == Answer::Startle);
+            assert!(startled.is_some());
         }
+    }
+}
+
+#[test]
+fn it_is_found_out_when_the_window_no_longer_hides_it() {
+    let behind = Rect::new(960.0, 0.0, 960.0, FLOOR);
+    for (n, change) in [
+        // Shorter, higher up, or another one in front of it.
+        vec![window(5, Rect::new(960.0, 0.0, 960.0, 700.0))],
+        vec![window(5, Rect::new(960.0, -200.0, 960.0, FLOOR))],
+        vec![
+            window(5, behind),
+            window(6, Rect::new(0.0, 0.0, 1920.0, FLOOR)),
+        ],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut w = world();
+        w.windows = vec![window(5, behind)];
+        let mut p = pet(1, Vec2::new(700.0, FLOOR), 1.0);
+        assert!(until(&mut p, &w, 120.0, hides).is_some());
+        for _ in 0..120 {
+            p.update(STEP, &w);
+        }
+        assert!(idea(&p).is_some_and(hides));
+        w.windows = change;
+        let startled = until(&mut p, &w, 0.4, |answer| answer == Answer::Startle);
+        assert!(startled.is_some(), "{n}");
     }
 }
 

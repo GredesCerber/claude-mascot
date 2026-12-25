@@ -1,7 +1,7 @@
 //! On a window that the user drags, behind the edge of one that stands on the
 //! floor, and beside a mouse that lies still. It knows where windows and the
 //! mouse are, and nothing else; it touches neither.
-use super::{covered, Pet, State, EDGE_AT, POINTER_AT, WALK_SPEED};
+use super::{covered, Pet, State, EDGE_AT, MAX_SUPPORT_STEP, POINTER_AT, WALK_SPEED};
 use crate::activities::Answer;
 use crate::dialogue::SpeechEvent;
 use crate::{Rect, Vec2, World};
@@ -24,6 +24,9 @@ const TREMBLE: f64 = 3.0;
 /// one to the next at the usual intensity.
 const WAITS: f64 = 7.0;
 const REST: f64 = 55.0;
+/// After a walk that led to nothing, and between two looks round.
+const AGAIN: f64 = 12.0;
+const GLANCE: f64 = 0.25;
 /// So far it goes for that.
 const WAY: f64 = 520.0;
 
@@ -83,6 +86,11 @@ impl Ride {
             return;
         }
         self.still = 0.0;
+        if dx.abs() + dy.abs() > MAX_SUPPORT_STEP {
+            // Put somewhere else by a program or a key: nobody drags like that.
+            (self.path, self.stroke, self.turns) = (0.0, 0.0, 0.0);
+            return;
+        }
         if dx.abs() < 0.5 {
             return;
         }
@@ -124,6 +132,7 @@ pub(crate) struct EdgePlay {
     at: Option<Spot>,
     line: Option<(SpeechEvent, f64)>,
     rest: f64,
+    look: f64,
     times: u8,
 }
 
@@ -136,6 +145,7 @@ impl EdgePlay {
         at: None,
         line: None,
         rest: 12.0,
+        look: 0.0,
         times: 0,
     };
 }
@@ -145,12 +155,6 @@ fn is_edge_play(answer: Answer) -> bool {
         answer,
         Answer::Surf(_) | Answer::Dizzy | Answer::Pointer(_) | Answer::Hide(_)
     )
-}
-
-/// The edge of this window on the left or the right.
-fn edge_of(world: &World, id: usize, left: bool) -> Option<f64> {
-    let rect = world.windows.iter().find(|w| w.id == id)?.rect;
-    Some(if left { rect.x } else { rect.right() })
 }
 
 impl Pet {
@@ -180,6 +184,8 @@ impl Pet {
         self.attention_time = 0.0;
         self.attention_target = None;
         self.hush();
+        // From one of these to the next: with a clock of its own.
+        self.set_state(State::Idle, 0.0);
         self.answer_by_itself(answer);
         let speaks = !self.company || self.random_chance(0.5);
         let play = &mut self.edge_play;
@@ -208,6 +214,7 @@ impl Pet {
             .map(|w| (w.id, w.rect));
         let play = &mut self.edge_play;
         play.rest = (play.rest - dt).max(0.0);
+        play.look -= dt;
         play.ride.follow(under, scale, dt);
         let (dx, dy) = (world.cursor.x - play.mouse.x, world.cursor.y - play.mouse.y);
         if dx.hypot(dy) <= TREMBLE {
@@ -234,13 +241,18 @@ impl Pet {
                     Some(Spot::Mouse(_)) if self.edge_play.lies == 0.0 => {
                         self.jumps_back(SpeechEvent::PointerMoves);
                     }
-                    Some(Spot::Edge(id, x)) => match edge_of(world, id, self.facing > 0.0) {
-                        None => self.jumps_back(SpeechEvent::WindowClosed),
-                        Some(now) if (now - x).abs() > 1.0 => {
-                            self.jumps_back(SpeechEvent::PeekABoo);
+                    Some(Spot::Edge(id, x)) if self.edge_play.look <= 0.0 => {
+                        self.edge_play.look = GLANCE;
+                        let window = world.windows.iter().position(|w| w.id == id);
+                        let away = (self.pos.x + self.facing * EDGE_AT * scale - x).abs() > 1.5;
+                        match window {
+                            None => self.jumps_back(SpeechEvent::WindowClosed),
+                            Some(i) if away || !self.hides_it(i, x, self.facing, world) => {
+                                self.jumps_back(SpeechEvent::PeekABoo);
+                            }
+                            Some(_) => {}
                         }
-                        Some(_) => {}
-                    },
+                    }
                     _ => {}
                 }
             }
@@ -262,6 +274,8 @@ impl Pet {
             || !self.may_play_at_edges(world)
             || self.ui_surface.is_some()
             || self.behavior_manual_lock > 0.0
+            || self.climbs_on_request()
+            || self.has_orders()
             || self.social_motion.is_some()
             || self.dragging
         {
@@ -296,7 +310,9 @@ impl Pet {
         let there = match errand.spot {
             Spot::Mouse(at) => at == self.edge_play.mouse,
             Spot::Edge(id, x) => {
-                edge_of(world, id, errand.x < x).is_some_and(|now| (now - x).abs() <= 1.0)
+                let inwards = if errand.x < x { 1.0 } else { -1.0 };
+                let window = world.windows.iter().position(|w| w.id == id);
+                window.is_some_and(|i| self.hides_it(i, x, inwards, world))
             }
         };
         if self.social.is_some()
@@ -309,13 +325,16 @@ impl Pet {
             || self.state != State::Idle && !walks
         {
             self.edge_play.errand = None;
+            self.edge_play.rest = AGAIN;
             return false;
         }
         if walks {
             return false;
         }
         self.edge_play.errand = None;
-        if (self.pos.x - errand.x).abs() > 2.0 {
+        self.edge_play.rest = AGAIN;
+        // A friend may stand there by now.
+        if (self.pos.x - errand.x).abs() > 2.0 || !self.finds_room(errand.x, world) {
             return false;
         }
         let way = self.edge_play.times % 2;
@@ -350,7 +369,19 @@ impl Pet {
             let rect = world.windows[i].rect;
             x - half >= rect.x && x + half <= rect.right()
         });
+        let crowded = self
+            .friends
+            .iter()
+            .flatten()
+            .any(|&(friend, body)| (friend - x).abs() < half + body);
+        let staged = self
+            .stages
+            .iter()
+            .flatten()
+            .any(|stage| stage.x < x + half && x - half < stage.right());
         on_top
+            && !crowded
+            && !staged
             && x - half >= area.x
             && x + half <= area.right()
             && (x - self.pos.x).abs() <= WAY * scale
@@ -376,6 +407,26 @@ impl Pet {
             .map(|x| (Spot::Mouse(mouse), x))
     }
 
+    /// Whether there is enough of this window behind its edge at `edge` for a
+    /// pet that goes in there, from its feet up.
+    fn hides_it(&self, i: usize, edge: f64, inwards: f64, world: &World) -> bool {
+        let scale = self.display_scale.clamp(0.5, 3.0);
+        let window = &world.windows[i];
+        let rect = window.rect;
+        let at = if inwards > 0.0 { rect.x } else { rect.right() };
+        (at - edge).abs() <= 1.0
+            && !window.is_desktop_icon
+            && !window.fullscreen
+            && rect.is_valid()
+            && rect.w >= 120.0 * scale
+            && rect.y <= self.pos.y - 80.0 * scale
+            && rect.bottom() >= self.pos.y - 2.0
+            && [4.0, 34.0, 70.0].into_iter().all(|up| {
+                let inside = Vec2::new(edge + inwards * 6.0, self.pos.y - up * scale);
+                !covered(world, inside, i)
+            })
+    }
+
     /// The nearest edge of a window that reaches down to its feet.
     fn spot_at_edge(&self, world: &World) -> Option<(Spot, f64)> {
         let scale = self.display_scale.clamp(0.5, 3.0);
@@ -383,27 +434,15 @@ impl Pet {
         let mut best: Option<(f64, Spot, f64)> = None;
         for (i, w) in world.windows.iter().enumerate() {
             let rect = w.rect;
-            if w.is_desktop_icon
-                || w.fullscreen
-                || !rect.is_valid()
-                || on == Some(i)
-                || rect.w < 120.0 * scale
-                || rect.y > self.pos.y - 80.0 * scale
-                || rect.bottom() < self.pos.y - 2.0
-                || self.is_taken(w.id)
-            {
+            if on == Some(i) || self.is_taken(w.id) {
                 continue;
             }
             for (edge, out) in [(rect.x, -1.0), (rect.right(), 1.0)] {
                 let x = edge + out * EDGE_AT * scale;
                 let far = (x - self.pos.x).abs();
-                let seen = [4.0, 34.0, 70.0].into_iter().all(|up| {
-                    let inside = Vec2::new(edge - out * 6.0, self.pos.y - up * scale);
-                    !covered(world, inside, i)
-                });
                 let beyond = Vec2::new(edge - out * 60.0 * scale, self.pos.y);
-                if seen
-                    && best.is_none_or(|b| far < b.0)
+                if best.is_none_or(|b| far < b.0)
+                    && self.hides_it(i, edge, -out, world)
                     && world
                         .area_at(self.pos)
                         .contains(Vec2::new(beyond.x, self.pos.y - 1.0))
@@ -421,11 +460,14 @@ impl Pet {
     pub(super) fn plays_with_edge(&mut self, dt: f64, world: &World) -> bool {
         if self.edge_play.rest > 0.0
             || self.edge_play.errand.is_some()
+            || self.aside_rest > 0.0
+            || self.edge_play.look > 0.0
             || self.ui_surface.is_some()
             || !self.may_play_at_edges(world)
         {
             return false;
         }
+        self.edge_play.look = GLANCE;
         let Some((spot, x)) = self
             .spot_at_mouse(world)
             .or_else(|| self.spot_at_edge(world))
@@ -433,7 +475,7 @@ impl Pet {
             return false;
         };
         let eager = f64::from(self.activity_intensity.min(100)) / 50.0;
-        if !self.random_chance(dt / WAITS * eager) {
+        if !self.random_chance(GLANCE.max(dt) / WAITS * eager) {
             return false;
         }
         let far = (x - self.pos.x).abs();

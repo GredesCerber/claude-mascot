@@ -359,6 +359,8 @@ pub struct Pet {
     /// and the nearest running scene of a friend on each side.
     pub(crate) company: bool,
     pub(crate) stages: [Option<Rect>; 2],
+    /// Where its friends on the same support stand: the middle, and half a body.
+    pub(crate) friends: [Option<(f64, f64)>; 8],
     /// A scene that waits for the coordinator to find room for it.
     pub(crate) wish: Option<ActivityId>,
     /// While it watches: the friend's id and the answer to the scene.
@@ -561,6 +563,7 @@ impl Pet {
             aside_rest: 0.0,
             company: false,
             stages: [None; 2],
+            friends: [None; 8],
             wish: None,
             watch: None,
             watch_cooldown: 0.0,
