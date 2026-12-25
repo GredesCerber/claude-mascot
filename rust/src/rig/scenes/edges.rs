@@ -668,7 +668,8 @@ fn leaned(stage: &mut Stage<'_, '_>) {
             let y = f64::from(stage.body.top) + 12.0 - 40.0 * u;
             let color = if k % 2 == 0 { BLUE } else { TEAL };
             let size = pop(t, born, born + 1.1);
-            let art = Art::new(&NOTE, &[(b'X', color)]).size(size, size);
+            let ink = [(b'X', color)];
+            let art = Art::new(&NOTE, &ink).size(size, size);
             stage.brush.art(x, y, &art);
         }
     }
