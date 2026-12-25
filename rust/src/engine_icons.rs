@@ -511,9 +511,26 @@ impl Pet {
         best.map(|b| b.1)
     }
 
+    /// Whether the user types where the pet would be on this icon or before it.
+    fn types_there(&self, rect: Rect, world: &World) -> bool {
+        let s = self.size_at(rect, world);
+        let top = rect.y - 58.0 * s;
+        let bottom = self
+            .hold_before(rect, world)
+            .filter(|_| rect.y - 55.0 * s < world.area_at(self.pos).y)
+            .map_or(rect.y, |hold| hold.y);
+        let left = middle(rect) - 38.0 * s;
+        world.typing.is_some_and(|zone| {
+            zone.x < left + 76.0 * s
+                && left < zone.right()
+                && zone.y < bottom
+                && top < zone.bottom()
+        })
+    }
+
     /// The next move towards `goal`, over another icon if it is too high.
     fn route_to(&self, goal: usize, far: bool, world: &World) -> Option<Way> {
-        if !self.has_support(world) {
+        if !self.has_support(world) || self.types_there(world.windows[goal].rect, world) {
             return None;
         }
         if let Some(way) = self.way_to(goal, far, world) {
