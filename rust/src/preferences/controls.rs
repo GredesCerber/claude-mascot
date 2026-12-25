@@ -365,15 +365,6 @@ pub(super) unsafe fn text_of(hwnd: HWND) -> String {
     String::from_utf16_lossy(&text[..length.max(0) as usize])
 }
 
-/// The slider goes from 75 to 300 percent in steps of 5.
-pub(super) const SCALE_STEPS: i32 = 45;
-pub(super) fn scale_step(scale: f64) -> i32 {
-    (((scale * 100.0 - 75.0) / 5.0).round() as i32).clamp(0, SCALE_STEPS)
-}
-pub(super) fn scale_of_step(step: i32) -> f64 {
-    f64::from(75 + step.clamp(0, SCALE_STEPS) * 5) / 100.0
-}
-
 unsafe fn show_scroll(s: &mut WindowState) {
     let info = SCROLLINFO {
         cbSize: size_of::<SCROLLINFO>() as u32,
@@ -492,5 +483,37 @@ pub(super) unsafe fn follow_card(s: &mut WindowState) {
     };
     if let Some(card) = s.gallery.as_ref().and_then(|g| g.selected_bounds()) {
         scroll_into_view(s, y + card.top, y + card.bottom);
+    }
+}
+
+/// Which control of Windows stands for it.
+impl Kind {
+    pub fn is_button(self) -> bool {
+        !matches!(
+            self,
+            Self::Label(_) | Self::Slider | Self::Edit | Self::Gallery
+        )
+    }
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Label(_) => "STATIC",
+            Self::Slider => "msctls_trackbar32",
+            Self::Edit => "EDIT",
+            Self::Gallery => "",
+            _ => "BUTTON",
+        }
+    }
+    pub fn style(self) -> u32 {
+        const SS_NOPREFIX: u32 = 0x80;
+        match self {
+            Self::Label(_) => SS_NOPREFIX,
+            Self::Slider => TBS_HORZ | TBS_BOTH | TBS_NOTICKS | WS_TABSTOP,
+            Self::Edit => WS_TABSTOP | ES_AUTOHSCROLL as u32,
+            Self::Gallery => WS_TABSTOP,
+            Self::Toggle => (BS_AUTOCHECKBOX | BS_MULTILINE) as u32 | WS_TABSTOP,
+            // The tab stop of a group is set where the choice is.
+            _ if self.is_choice() => BS_AUTORADIOBUTTON as u32,
+            _ => (BS_PUSHBUTTON | BS_MULTILINE) as u32 | WS_TABSTOP,
+        }
     }
 }

@@ -13,7 +13,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | contacts.rs | Body contacts, swept crossings, scaled masses and impact impulses |
 | behavior.rs | Personal space, safe jump-over avoidance and context decisions |
 | stage.rs | Room for scenes: who may start one where, who steps off it, who answers it |
-| preferences/ | The settings window. `pages.rs` and `spec.rs` describe a page as a list of controls, `controls.rs` changes the native ones where the list differs, `paint.rs` draws them, `commands.rs` turns input into the events of `model.rs` |
+| preferences/ | The settings window. `pages.rs` and `spec.rs` describe a page as a list of controls, `controls.rs` changes the native ones where the list differs, `paint.rs` draws them, `commands.rs` hands input on to `acts.rs`, which turns it into the events of `model.rs`. `linux/preferences` shows the same pages and rules in a window that the program paints itself |
 | palette.rs | User-selected body colors with consistent shading and readable eyes |
 | social.rs | Fixed-capacity pair coordinator, stable IDs, 10 Hz selection, smooth timelines and cancellation |
 | social_hands.rs, social_toys.rs, social_jury.rs, social_train.rs | Parts of the coordinator that answer the user's hand: towers by hand; catches, ninepins, visits, sleepers, marks for a throw; and the train |

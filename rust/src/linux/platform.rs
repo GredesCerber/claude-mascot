@@ -1,6 +1,7 @@
 //! What the program needs from a Linux desktop, under the same names as in the
 //! Windows `platform.rs`: windows of the pets, the mouse, and what is around.
 use super::popup;
+use super::preferences;
 use super::x11::{said, wayland, x, X};
 use crate::menu::{pet_items, MenuState};
 use crate::render::Area;
@@ -310,7 +311,7 @@ impl NativeHost {
         for _ in 0..MOST_EVENTS {
             match x.conn.poll_for_event() {
                 Ok(Some(event)) => {
-                    if !popup::handle(&event) {
+                    if !popup::handle(&event) && !preferences::handle(&event) {
                         receive(&event);
                     }
                 }
@@ -430,9 +431,12 @@ pub(super) fn let_go() {
 
 /// Somebody has chosen from the menu of this window.
 pub(super) fn chosen(owner: Window, command: u16) {
-    inbox(owner, |inbox| {
+    let pet = inbox(owner, |inbox| {
         inbox.events.push_back(InputEvent::Command(command));
     });
+    if pet.is_none() {
+        preferences::chosen(command);
+    }
 }
 
 /// What is painted, as rectangles: rows with the same ends are one.

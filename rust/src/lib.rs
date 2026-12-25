@@ -30,6 +30,8 @@ pub mod menu;
 #[cfg(windows)]
 mod native_menu;
 pub mod palette;
+#[cfg(any(windows, target_os = "linux"))]
+mod picture;
 #[cfg(windows)]
 pub mod platform;
 #[cfg(windows)]

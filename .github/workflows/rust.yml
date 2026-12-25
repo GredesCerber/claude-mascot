@@ -66,8 +66,14 @@ jobs:
       - name: The pets on a virtual desktop
         run: |
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -yq xvfb xdotool openbox xterm musl-tools desktop-file-utils shellcheck >/dev/null
+          sudo apt-get install -yq xvfb xdotool openbox xterm musl-tools desktop-file-utils shellcheck imagemagick dbus python3-dbus python3-gi >/dev/null
           bash tools/linux-desktop-test.sh target/debug/claude-mascot
+      - name: The icon in the tray
+        run: |
+          Xvfb :6 -screen 0 1280x900x24 >/dev/null 2>&1 &
+          export DISPLAY=:6 XDG_CONFIG_HOME="$RUNNER_TEMP/tray"
+          sleep 2; openbox >/dev/null 2>&1 &
+          dbus-run-session -- /usr/bin/python3 tools/linux-tray-test.py "$PWD/target/debug/claude-mascot"
       - run: shellcheck install-linux.sh build-linux.sh tools/*.sh
       - name: The one file for Linux, installed, updated and removed
         run: |

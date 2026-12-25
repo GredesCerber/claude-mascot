@@ -1,5 +1,6 @@
 //! One copy of the program, and a second start that shows the pets of the
-//! first. There is no tray icon on Linux yet: the menu of a pet has it all.
+//! first. The icon in the tray is in `tray_icon`.
+use super::tray_icon::TrayIcon;
 use crate::menu::MenuState;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -114,21 +115,26 @@ pub(super) fn quit_running() {
 
 pub struct TrayHost {
     door: Option<UnixListener>,
+    icon: Option<TrayIcon>,
 }
 
 impl TrayHost {
-    pub fn new(instance: &str, _tooltip: &str) -> Result<Self, String> {
+    pub fn new(instance: &str, tooltip: &str) -> Result<Self, String> {
         let [_, socket] = files(&folder()?, instance);
         // What a copy left behind that did not end well. This one has the lock.
         let _ = std::fs::remove_file(&socket);
         let door = UnixListener::bind(&socket)
             .and_then(|door| door.set_nonblocking(true).map(|()| door))
             .ok();
-        Ok(Self { door })
+        // One for the program, none for its tests.
+        let icon = (instance == USUAL)
+            .then(|| TrayIcon::new(tooltip))
+            .flatten();
+        Ok(Self { door, icon })
     }
 
     pub fn take_events(&self) -> Vec<TrayEvent> {
-        let mut events = Vec::new();
+        let mut events: Vec<_> = self.icon.iter().flat_map(TrayIcon::take_events).collect();
         while let Some(Ok((mut guest, _))) = self.door.as_ref().map(UnixListener::accept) {
             let mut word = [0; SHOW.len()];
             let _ = guest.set_read_timeout(Some(Duration::from_millis(20)));
@@ -146,9 +152,17 @@ impl TrayHost {
         events
     }
 
-    pub fn set_menu_state(&self, _menu: MenuState) {}
+    pub fn set_menu_state(&self, menu: MenuState) {
+        if let Some(icon) = &self.icon {
+            icon.set_menu_state(menu);
+        }
+    }
 
-    pub fn set_tooltip(&self, _text: &str) {}
+    pub fn set_tooltip(&self, text: &str) {
+        if let Some(icon) = &self.icon {
+            icon.set_tooltip(text);
+        }
+    }
 
     pub fn announce(&self, title: &str, message: &str) {
         eprintln!("{title}. {message}");

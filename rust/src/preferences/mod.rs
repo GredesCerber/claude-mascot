@@ -33,9 +33,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+mod acts;
 mod commands;
 mod controls;
+mod fonts;
 mod gallery;
+mod ids;
+mod look;
 mod model;
 mod pages;
 mod paint;
@@ -44,9 +48,13 @@ mod spec;
 mod tests;
 mod window_proc;
 
+use acts::*;
 use commands::*;
 use controls::*;
+use fonts::*;
 use gallery::*;
+use ids::*;
+use look::*;
 use model::{Habit, CHARACTERS, HABITS};
 pub use model::{PreferencesEvent, PreferencesState, UpdateStatus};
 use pages::*;
@@ -59,6 +67,15 @@ const PANEL_CLASS: &str = "ClaudeMascotPrefsPage";
 /// Width of the bar with the sections.
 const BAR_W: i32 = 206;
 
+/// All that the pages offer works on Windows.
+const HERE: Abilities = Abilities {
+    icons: true,
+    buttons: true,
+    typing: true,
+    own_color: true,
+    start_with: ("Start with Windows", "Запускать вместе с Windows"),
+};
+
 /// Lay the window out anew.
 const REFRESH: u32 = WM_APP + 1;
 /// Ask for how long the pets shall rest.
@@ -66,55 +83,6 @@ const ASK_HOW_LONG: u32 = WM_APP + 2;
 // Not in windows-sys; from winuser.h.
 const BM_SETDONTCLICK: u32 = 0xF8;
 const TBM_GETPOS: u32 = WM_USER;
-
-const ID_SCALE: i32 = 102;
-const ID_RESET_SCALE: i32 = 106;
-const ID_HIDE_FULLSCREEN: i32 = 107;
-const ID_AUTOSTART: i32 = 108;
-const ID_REACTIONS: i32 = 112;
-const ID_DESKTOP: i32 = 115;
-const ID_AUTO_UPDATES: i32 = 117;
-const ID_AUTO_INSTALL: i32 = 118;
-const ID_UI_PERCHES: i32 = 119;
-const ID_DISTINCT_COLORS: i32 = 122;
-const ID_AVOID_TYPING: i32 = 124;
-const ID_MIN_GAP: i32 = 125;
-const ID_MAX_GAP: i32 = 126;
-const ID_WINTER_HATS: i32 = 127;
-const ID_GALLERY: i32 = 130;
-const ID_RANDOM: i32 = 131;
-const ID_SEARCH: i32 = 132;
-// A button with this offset runs the menu command of the same number.
-const ID_QUICK_BASE: i32 = 140;
-const ID_ADD_PET: i32 = 2020;
-const ID_REMOVE_PET: i32 = 2021;
-const ID_RETURN_ALL: i32 = 2022;
-const ID_RETURN_PET: i32 = 2023;
-const ID_NAME_EDIT: i32 = 2024;
-const ID_SET_NAME: i32 = 2025;
-const ID_SAVE_SET: i32 = 2026;
-const ID_CANCEL_SET: i32 = 2027;
-const ID_NEW_SET: i32 = 2028;
-const ID_DELETE_SET: i32 = 2029;
-const ID_KEEP_SET: i32 = 2030;
-const ID_OWN_COLOR: i32 = 2031;
-// Rows of controls: the first number, then one by one.
-const ID_CARD: i32 = 2100;
-const ID_SWATCH: i32 = 2110;
-const ID_LOAD_SET: i32 = 2120;
-const ID_ASK_DELETE: i32 = 2130;
-const ID_WHO: i32 = 2140;
-const ID_PRESET: i32 = 2150;
-const ID_SPACING: i32 = 2160;
-const ID_LANGUAGE: i32 = 2170;
-const ID_SMOOTHNESS: i32 = 2180;
-const ID_FPS: i32 = 2190;
-/// Ten numbers for each habit.
-const ID_HABIT: i32 = 2200;
-const ID_NAV_BASE: i32 = 3000;
-const ID_REST: i32 = 3100;
-/// Words that are only read.
-const ID_LABELS: i32 = 4000;
 
 static PREFERENCES_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -409,8 +377,8 @@ fn ensure_classes() -> Result<(), String> {
         .clone()
 }
 
-fn quick_id(command: u16) -> i32 {
-    ID_QUICK_BASE + i32::from(command)
+fn gallery_height(width: i32, scale: f64, count: usize) -> i32 {
+    AnimationGallery::height_for(width, scale, count)
 }
 
 /// Let the app's existing pump handle the keys of this dialog-like window.
