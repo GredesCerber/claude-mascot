@@ -16,10 +16,10 @@ const TRIP: (f64, f64) = (35.0, 40.0);
 const RETRY: f64 = 10.0;
 /// So far it goes to get below an icon, on a screen with pictures of 48 px,
 /// and farther than that it runs.
-const WALK: f64 = 1_000.0;
+const WALK: f64 = 1_400.0;
 const RUNS: f64 = 140.0;
 /// Hops in a row on one trip.
-const HOPS: u8 = 3;
+const HOPS: u8 = 6;
 /// The fastest leap to an icon at the top of the screen, and how near to its
 /// place the pet takes hold.
 const LEAP: f64 = 2_600.0;
@@ -79,6 +79,8 @@ enum Way {
     Jump(usize),
     /// With this speed.
     Leap(Vec2),
+    /// Off the icon it stands on, with this speed, to begin from the floor.
+    Down(Vec2),
 }
 
 /// On its way to another size, or back.
@@ -446,6 +448,40 @@ impl Pet {
         .then_some(Way::Walk(x))
     }
 
+    /// Off an icon to the side, so far that the next one of the column is
+    /// missed. It goes where the goal is, if there is room.
+    fn way_down(&self, goal: usize, far: bool, world: &World) -> Option<Vec2> {
+        let here = world.windows.get(self.current_surface_index(world)?)?;
+        let floor = self.floor_y(world);
+        if !here.is_desktop_icon || floor - self.pos.y < 40.0 {
+            return None;
+        }
+        let rect = world.windows[goal].rect;
+        let k = picture_in(rect, world) / PICTURE;
+        let area = world.area_at(self.pos);
+        let half = (BODY_HALF_WIDTH * self.size_on_icons()).min(area.w * 0.5);
+        let x = middle(rect).clamp(area.x + half, area.right() - half);
+        let below = Vec2::new(x, floor);
+        let near = far || (x - self.pos.x).abs() <= WALK * k;
+        if !near
+            || !area.contains(Vec2::new(x, floor - 1.0))
+            || !self.gets_there(below, goal, world)
+        {
+            return None;
+        }
+        // Past the edge of the next one before it is that deep.
+        let deep = here.rect.h.max(40.0);
+        let up = 300.0;
+        let time = (up + (up * up + 2.0 * GRAVITY * deep).sqrt()) / GRAVITY;
+        let side = if x < self.pos.x { -1.0 } else { 1.0 };
+        [side, -side].into_iter().find_map(|side| {
+            let edge = middle(here.rect) + side * (here.rect.w * 0.5 + half + 8.0);
+            let speed = (edge - self.pos.x) / time;
+            let inside = edge >= area.x + half && edge <= area.right() - half;
+            (inside && speed.abs() <= 520.0).then_some(Vec2::new(speed, -up))
+        })
+    }
+
     /// The next move towards `goal`, over another icon if it is too high.
     fn route_to(&self, goal: usize, far: bool, world: &World) -> Option<Way> {
         if !self.has_support(world) {
@@ -455,7 +491,7 @@ impl Pet {
             return Some(way);
         }
         let s = self.size_on_icons();
-        (0..world.windows.len()).find_map(|i| {
+        let over = (0..world.windows.len()).find_map(|i| {
             let w = &world.windows[i];
             if i == goal || !w.is_desktop_icon || !valid_rect(w.rect) || w.rect.y >= self.pos.y {
                 return None;
@@ -467,7 +503,8 @@ impl Pet {
             // On top of that one it has to stand.
             self.way_to(i, far, world)
                 .filter(|way| !matches!(way, Way::Leap(_)))
-        })
+        });
+        over.or_else(|| self.way_down(goal, far, world).map(Way::Down))
     }
 
     /// Makes the next move of an errand. False if there is none.
@@ -498,10 +535,11 @@ impl Pet {
                 errand.leg = if aim == goal { Leg::Land } else { Leg::Fly };
                 errand.until = self.time + 6.0;
             }
-            Way::Leap(vel) => {
+            Way::Leap(vel) | Way::Down(vel) => {
                 if errand.hops >= HOPS {
                     return false;
                 }
+                let down = matches!(way, Way::Down(_));
                 self.facing = if vel.x < 0.0 { -1.0 } else { 1.0 };
                 self.vel = vel;
                 self.surface = None;
@@ -509,7 +547,7 @@ impl Pet {
                 self.surface_prev = None;
                 self.set_state(State::Jump, 0.0);
                 errand.hops += 1;
-                errand.leg = Leg::Leap;
+                errand.leg = if down { Leg::Fly } else { Leg::Leap };
                 errand.until = self.time + 6.0;
             }
         }

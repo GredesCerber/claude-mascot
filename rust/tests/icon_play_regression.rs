@@ -722,6 +722,24 @@ fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
             seen.iter().any(|a| matches!(a, Answer::Flap(_))),
             "{own}: {seen:?}"
         );
+        // From the top of the column on the other side as well.
+        let mut p = pet(2, 75.0, own);
+        p.pos.y = 5.0 + 196.0 * 5.0 - 3.0;
+        p.state = State::Fall;
+        for _ in 0..90 {
+            p.update(STEP, &w);
+        }
+        assert!(p.pos.y < 1100.0, "{own}: {:?}", p.pos);
+        let mut found = false;
+        for _ in 0..6 {
+            assert!(p.play_with_icon(&w), "{own}");
+            let seen = until_play(&mut p, &w, 45.0);
+            found |= matches!(seen, Some(Answer::Bin(_) | Answer::Flap(_)));
+            while p.state == State::Watch {
+                p.update(STEP, &w);
+            }
+        }
+        assert!(found, "{own}: never came down");
         // And by itself it is at the bin or the folder within five minutes.
         let mut found = 0;
         for id in 1..=4 {

@@ -91,7 +91,8 @@ It reads no names and opens, moves and deletes nothing.
   25 to 45 seconds at the usual intensity.
 - Every 35 to 75 seconds an idle pet elsewhere sets off: for the bin (most often), a folder or,
   now and then, the nearest program, never the one of the last time while there is another. It
-  goes up to 1000 px at 100% to get below it, a longer way at a run.
+  goes up to 1400 px at 100% to get below it, a longer way at a run, and jumps off the icon it
+  stands on if the way begins on the floor.
 - When something is thrown into a visible bin, half of the idle pets (a lone one always) go and
   look, at most every 20 seconds. An emptied bin only gets a word from a pet that sits there.
 - One new icon that stays for a second is measured. One that vanishes startles a pet on another
