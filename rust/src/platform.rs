@@ -1185,6 +1185,47 @@ pub fn local_seconds(unix: u64) -> u64 {
     })
 }
 
+/// The battery of the computer, asked at most every few seconds.
+pub fn battery() -> Option<crate::Battery> {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    thread_local! {
+        static LAST: std::cell::Cell<Option<(std::time::Instant, Option<crate::Battery>)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    if let Some((at, battery)) = LAST.get() {
+        if at.elapsed() < std::time::Duration::from_secs(5) {
+            return battery;
+        }
+    }
+    // SAFETY: plain data, filled by the call.
+    let battery = unsafe {
+        let mut status: SYSTEM_POWER_STATUS = zeroed();
+        if GetSystemPowerStatus(&mut status) == 0 {
+            None
+        } else {
+            battery_of(
+                status.ACLineStatus,
+                status.BatteryFlag,
+                status.BatteryLifePercent,
+            )
+        }
+    };
+    LAST.set(Some((std::time::Instant::now(), battery)));
+    battery
+}
+
+/// What the three numbers of Windows say. 255 is "unknown", the flag 128 is
+/// "there is no battery".
+fn battery_of(line: u8, flag: u8, percent: u8) -> Option<crate::Battery> {
+    if line == 255 || flag == 255 || flag & 128 != 0 || percent > 100 {
+        return None;
+    }
+    Some(crate::Battery {
+        percent,
+        charging: line == 1,
+    })
+}
+
 /// Month and day at such a moment, for the user. 0 and 0 if nobody knows.
 pub fn local_date(unix: u64) -> (u16, u16) {
     local_time(unix).map_or((0, 0), |local| (local.wMonth, local.wDay))

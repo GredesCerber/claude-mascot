@@ -687,6 +687,79 @@ pub fn local_seconds(unix: u64) -> u64 {
     })
 }
 
+/// The battery of the computer, read at most every few seconds.
+pub fn battery() -> Option<crate::Battery> {
+    thread_local! {
+        static LAST: std::cell::Cell<Option<(Instant, Option<crate::Battery>)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    if let Some((at, battery)) = LAST.get() {
+        if at.elapsed() < std::time::Duration::from_secs(5) {
+            return battery;
+        }
+    }
+    let battery = battery_of(&supplies(std::path::Path::new("/sys/class/power_supply")));
+    LAST.set(Some((Instant::now(), battery)));
+    battery
+}
+
+/// What the kernel says of one power supply. An empty text: it says nothing.
+#[derive(Default)]
+struct Supply {
+    kind: String,
+    scope: String,
+    capacity: String,
+    status: String,
+    online: String,
+}
+
+fn supplies(root: &std::path::Path) -> Vec<Supply> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let read = |name: &str| {
+                std::fs::read_to_string(entry.path().join(name))
+                    .map_or_else(|_| String::new(), |text| text.trim().to_string())
+            };
+            Supply {
+                kind: read("type"),
+                scope: read("scope"),
+                capacity: read("capacity"),
+                status: read("status"),
+                online: read("online"),
+            }
+        })
+        .collect()
+}
+
+/// The batteries of the computer together. A mouse or a headset has a battery
+/// of its own, marked as that of a device: it does not count.
+fn battery_of(supplies: &[Supply]) -> Option<crate::Battery> {
+    let own = || supplies.iter().filter(|s| s.scope != "Device");
+    let batteries: Vec<(u32, &str)> = own()
+        .filter(|s| s.kind == "Battery")
+        .filter_map(|s| {
+            let percent = s.capacity.parse::<u32>().ok()?;
+            Some((percent.min(100), s.status.as_str()))
+        })
+        .collect();
+    let count = u32::try_from(batteries.len()).ok()?;
+    let percent = batteries
+        .iter()
+        .map(|b| b.0)
+        .sum::<u32>()
+        .checked_div(count)?;
+    let charging = batteries.iter().any(|b| b.1 == "Charging")
+        || own().any(|s| (s.kind == "Mains" || s.kind == "USB") && s.online == "1");
+    Some(crate::Battery {
+        percent: u8::try_from(percent).ok()?,
+        charging,
+    })
+}
+
 /// Month and day at such a moment, for the user. 0 and 0 if nobody knows.
 pub fn local_date(unix: u64) -> (u16, u16) {
     local_time(unix).map_or((0, 0), |time| (time.tm_mon as u16 + 1, time.tm_mday as u16))
@@ -713,6 +786,42 @@ pub fn message(_title: &str, text: &str, question: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn supply(kind: &str, capacity: &str, status: &str, online: &str) -> Supply {
+        Supply {
+            kind: kind.into(),
+            capacity: capacity.into(),
+            status: status.into(),
+            online: online.into(),
+            ..Supply::default()
+        }
+    }
+
+    #[test]
+    fn the_battery_and_its_charger_are_read() {
+        let battery = |supplies: &[Supply]| battery_of(supplies).map(|b| (b.percent, b.charging));
+        let cell = || supply("Battery", "40", "Discharging", "");
+        assert_eq!(battery(&[cell()]), Some((40, false)));
+        for charger in ["Mains", "USB"] {
+            assert_eq!(
+                battery(&[cell(), supply(charger, "", "", "1")]),
+                Some((40, true))
+            );
+            assert_eq!(
+                battery(&[cell(), supply(charger, "", "", "0")]),
+                Some((40, false))
+            );
+        }
+        assert_eq!(
+            battery(&[cell(), supply("Battery", "60", "Charging", "")]),
+            Some((50, true))
+        );
+        let mut mouse = supply("Battery", "90", "Discharging", "");
+        mouse.scope = "Device".into();
+        assert_eq!(battery(&[mouse, supply("Mains", "", "", "1")]), None);
+        assert_eq!(battery(&[supply("Battery", "", "Unknown", "")]), None);
+        assert_eq!(battery(&[]), None);
+    }
 
     #[test]
     fn file_managers_are_known_by_their_class() {
