@@ -124,6 +124,8 @@ pub struct IconFacts {
     pub folders: Vec<usize>,
     /// Programs and shortcuts to them.
     pub programs: Vec<usize>,
+    /// How large the pictures are, in desktop pixels. None: nobody knows.
+    pub picture: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

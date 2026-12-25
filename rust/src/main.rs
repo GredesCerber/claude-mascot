@@ -400,7 +400,7 @@ fn platform_probe(o: &Options) -> Result<(), String> {
         "icon_count":icons.len(),
         "icon_kinds":{
             "bin":usize::from(kinds.bin.is_some()),"bin_items":kinds.bin_items,
-            "folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched
+            "picture":kinds.picture,"folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched
         },
         "rectangles":icons.iter().map(|icon|rect_json(icon.rect)).collect::<Vec<_>>()
     });
@@ -1124,7 +1124,7 @@ mod native {
             settings.save(&o.config)?;
         }
         for entry in &mut entries {
-            entry.pet.display_scale = settings.scale;
+            entry.pet.set_size(settings.scale);
             if let Some(activity) = o.activity {
                 entry.pet.command(Command::Activity(activity), &world);
             }
@@ -2095,7 +2095,7 @@ mod native {
             };
             for entry in &mut entries {
                 settings.apply_behavior(&mut entry.pet);
-                entry.pet.display_scale = settings.scale;
+                entry.pet.set_size(settings.scale);
                 entry.pet.winter = winter;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
@@ -2165,11 +2165,12 @@ mod native {
                 if !here {
                     e.pet.note_desktop_hidden();
                 } else if render_due {
-                    let changed = renderer.repaint(
+                    let changed = renderer.repaint_fit(
                         &mut e.picture,
                         &e.pet,
                         settings.show_bubbles,
                         settings.scale,
+                        e.pet.fit(),
                     );
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;

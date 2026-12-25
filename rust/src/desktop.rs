@@ -120,12 +120,12 @@ impl DesktopMonitor {
     }
 
     fn facts(&self, icons: &[WindowInfo]) -> IconFacts {
-        let (spots, bin_items) = self
-            .kinds
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .read(Instant::now());
-        desktop_kinds::facts(icons, &spots, bin_items)
+        let kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let (spots, bin_items) = kinds.read(Instant::now());
+        IconFacts {
+            picture: kinds.picture(icons),
+            ..desktop_kinds::facts(icons, &spots, bin_items)
+        }
     }
 
     /// For QA: the kinds of the current icons, and how many items of the shell

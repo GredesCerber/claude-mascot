@@ -22,6 +22,13 @@ const HOPS: u8 = 3;
 /// place the pet takes hold.
 const LEAP: f64 = 2_600.0;
 const GRASP: f64 = 34.0;
+/// A pet of the ordinary size is made for a picture of so many pixels. For
+/// others it takes on the size of the icon, as far as this.
+const PICTURE: f64 = 48.0;
+const SHRINKS: f64 = 0.3;
+const GROWS: f64 = 1.6;
+/// How quickly.
+const RESIZES: f64 = 9.0;
 /// How often it looks over the icons.
 const GLANCE: f64 = 0.2;
 /// So long a new icon has to stay.
@@ -42,7 +49,10 @@ enum Leg {
     Ready,
     /// On its way to this place on its support.
     Walk(f64),
+    /// To another icon on the way.
     Fly,
+    /// To the icon itself.
+    Land,
     /// Up to an icon with no room above it, to hang before it.
     Leap,
 }
@@ -69,6 +79,15 @@ enum Way {
     Leap(Vec2),
 }
 
+/// On its way to another size, or back.
+#[derive(Clone, Copy, Debug)]
+struct Fit {
+    /// The size that the user has chosen.
+    base: f64,
+    /// Times that.
+    now: f64,
+}
+
 /// What it remembers about icons.
 #[derive(Clone, Debug)]
 pub(crate) struct IconPlay {
@@ -81,6 +100,7 @@ pub(crate) struct IconPlay {
     at: Option<(usize, Rect, Answer)>,
     /// Hanging before an icon instead of standing on it: where the feet are.
     hangs: Option<Vec2>,
+    fit: Option<Fit>,
     /// What it will say, and when.
     line: Option<(SpeechEvent, f64)>,
     last_flap: Option<u8>,
@@ -101,6 +121,7 @@ impl IconPlay {
         errand: None,
         at: None,
         hangs: None,
+        fit: None,
         line: None,
         last_flap: None,
         known: Vec::new(),
@@ -130,11 +151,77 @@ fn index_of(world: &World, id: usize) -> Option<usize> {
         .position(|w| w.id == id && w.is_desktop_icon && valid_rect(w.rect))
 }
 
+/// Height and width of the picture. A cell is half as wide again, and a little
+/// more.
+fn picture_in(rect: Rect, world: &World) -> f64 {
+    world.icons.picture.unwrap_or(0.64 * rect.w)
+}
+
 fn middle(rect: Rect) -> f64 {
     rect.x + rect.w * 0.5
 }
 
 impl Pet {
+    /// The user has chosen this size. While the pet plays on an icon it has
+    /// the size of that instead.
+    pub fn set_size(&mut self, base: f64) {
+        self.display_scale = match &mut self.icon_play.fit {
+            Some(fit) => {
+                fit.base = base;
+                base * fit.now
+            }
+            None => base,
+        };
+    }
+
+    /// How much larger or smaller it is just now than the user wants it.
+    pub fn fit(&self) -> f64 {
+        self.icon_play.fit.map_or(1.0, |fit| fit.now)
+    }
+
+    fn own_size(&self) -> f64 {
+        let size = self.icon_play.fit.map_or(self.display_scale, |f| f.base);
+        size.clamp(0.5, 3.0)
+    }
+
+    /// As a multiple of its own size: what suits an icon.
+    fn fit_for(&self, rect: Rect, world: &World) -> f64 {
+        (picture_in(rect, world) / PICTURE / self.own_size()).clamp(SHRINKS, GROWS)
+    }
+
+    /// Its size when it plays there.
+    fn size_at(&self, rect: Rect, world: &World) -> f64 {
+        self.own_size() * self.fit_for(rect, world)
+    }
+
+    /// In the air on the last bit of the way it takes on the size of the icon,
+    /// and afterwards its own again.
+    fn resizes(&mut self, dt: f64, world: &World) {
+        let there = self.icon_play.at.map(|(_, rect, _)| rect).or_else(|| {
+            let errand = self.icon_play.errand?;
+            matches!(errand.leg, Leg::Land | Leg::Leap)
+                .then(|| index_of(world, errand.icon))
+                .flatten()
+                .map(|i| world.windows[i].rect)
+        });
+        let goal = there.map_or(1.0, |rect| self.fit_for(rect, world));
+        if self.icon_play.fit.is_none() && (goal - 1.0).abs() < 0.03 {
+            return;
+        }
+        let mut fit = self.icon_play.fit.unwrap_or(Fit {
+            base: self.display_scale,
+            now: 1.0,
+        });
+        fit.now += (goal - fit.now) * (1.0 - (-dt * RESIZES).exp());
+        if there.is_none() && (fit.now - 1.0).abs() < 0.01 {
+            self.display_scale = fit.base;
+            self.icon_play.fit = None;
+            return;
+        }
+        self.display_scale = fit.base * fit.now;
+        self.icon_play.fit = Some(fit);
+    }
+
     fn size_on_icons(&self) -> f64 {
         self.display_scale.clamp(0.5, 3.0)
     }
@@ -172,10 +259,10 @@ impl Pet {
     }
 
     /// Where the feet are when it hangs before an icon: at the words under the
-    /// picture, which is about as high as two thirds of the cell are wide.
+    /// picture.
     fn hold_before(&self, rect: Rect, world: &World) -> Option<Vec2> {
-        let y = rect.y + (0.7 * rect.w).min(0.8 * rect.h);
-        let s = self.size_on_icons();
+        let y = rect.y + (1.1 * picture_in(rect, world)).min(0.85 * rect.h);
+        let s = self.size_at(rect, world);
         let area = world.area_at(Vec2::new(middle(rect), y));
         let half = (BODY_HALF_WIDTH * s).min(area.w * 0.5);
         let x = middle(rect).clamp(area.x + half, area.right() - half);
@@ -271,7 +358,7 @@ impl Pet {
     fn aim_for(&self, from: Vec2, goal: usize, world: &World) -> Option<usize> {
         let rect = world.windows[goal].rect;
         // It is to be seen up there.
-        if rect.y - 55.0 * self.size_on_icons() < world.area_at(from).y {
+        if rect.y - 55.0 * self.size_at(rect, world) < world.area_at(from).y {
             return None;
         }
         let lands = |aim| self.hop_lands(from, aim, world) == Some(goal);
@@ -361,7 +448,7 @@ impl Pet {
                     return false;
                 }
                 errand.hops += 1;
-                errand.leg = Leg::Fly;
+                errand.leg = if aim == goal { Leg::Land } else { Leg::Fly };
                 errand.until = self.time + 6.0;
             }
             Way::Leap(vel) => {
@@ -417,7 +504,7 @@ impl Pet {
         let Some(hold) = self.hold_before(rect, world) else {
             return;
         };
-        let near = GRASP * self.size_on_icons();
+        let near = GRASP * self.own_size();
         if self.vel.y < -400.0
             || (self.pos.x - hold.x).abs() > near
             || (self.pos.y - hold.y).abs() > near
@@ -538,7 +625,9 @@ impl Pet {
         let under_way = match errand.leg {
             Leg::Ready => false,
             Leg::Walk(x) => self.state == State::Walk && self.aside == Some(x),
-            Leg::Fly | Leg::Leap => matches!(self.state, State::Jump | State::Fall | State::Land),
+            Leg::Fly | Leg::Land | Leg::Leap => {
+                matches!(self.state, State::Jump | State::Fall | State::Land)
+            }
         };
         if over || !under_way && (self.state != State::Idle || !self.has_support(world)) {
             self.icon_play.errand = None;
@@ -722,6 +811,7 @@ impl Pet {
         memory.look -= dt;
         self.follow_icon_scene(world);
         self.follow_errand(world);
+        self.resizes(dt, world);
         if self.icon_play.look <= 0.0 {
             self.icon_play.look = GLANCE;
             self.looks_over_icons(world);

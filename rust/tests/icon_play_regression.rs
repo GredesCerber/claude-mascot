@@ -254,9 +254,10 @@ fn a_far_pet_goes_only_when_asked() {
 #[test]
 fn a_high_bin_is_reached_over_another_icon_or_honestly_not_at_all() {
     // Row, and whether the three sizes get there: the head has to fit under
-    // the top of the screen, also of one that hangs before the icon.
+    // the top of the screen, also of one that hangs before the icon. There
+    // every pet has the size of the icon.
     let cases = [
-        (0, [true, true, false]),
+        (0, [true, true, true]),
         (1, [true, true, true]),
         (2, [true, true, true]),
     ];
@@ -618,4 +619,51 @@ fn something_thrown_into_the_bin_in_the_corner_is_looked_at_too() {
         seen += usize::from(said);
     }
     assert!(seen >= 3, "{seen} of 4");
+}
+
+/// Whatever size the user likes and Windows uses: on an icon the pet is as
+/// large as the icon wants it, gets there softly, and is itself again later.
+#[test]
+fn it_takes_on_the_size_of_the_icon_and_then_its_own_again() {
+    for (row, picture, own) in [
+        (0, 48.0, 1.0),
+        (0, 48.0, 2.0),
+        (0, 48.0, 3.0),
+        (0, 48.0, 0.75),
+        (3, 48.0, 2.0),
+        (3, 60.0, 0.75),
+    ] {
+        let mut w = bin_in_row(row);
+        w.icons.picture = Some(picture);
+        let mut p = pet(1, 300.0, own);
+        assert!(p.play_with_icon(&w), "{row} {own}");
+        let mut last = p.display_scale;
+        let mut begun = false;
+        for _ in 0..(30.0 / STEP) as usize {
+            p.set_size(own);
+            p.update(STEP, &w);
+            let step = (p.display_scale / last).ln().abs();
+            assert!(step < 0.25, "{row} {own}: {last} to {}", p.display_scale);
+            last = p.display_scale;
+            begun |= idea(&p).is_some_and(on_icons);
+            if begun && p.state_time > 1.0 {
+                break;
+            }
+        }
+        assert!(begun, "{row} {own}");
+        let wanted = (picture / 48.0).min(1.6 * own);
+        let off = (p.display_scale / wanted - 1.0).abs();
+        assert!(off < 0.02, "{row} {own}: {} for {wanted}", p.display_scale);
+        assert!((p.fit() * own - p.display_scale).abs() < 1e-9);
+        // The user chooses another size meanwhile.
+        p.set_size(own * 1.1);
+        assert!((p.fit() * own * 1.1 - p.display_scale).abs() < 1e-9);
+        p.command(Command::Sit, &w);
+        for _ in 0..180 {
+            p.set_size(own);
+            p.update(STEP, &w);
+        }
+        assert_eq!(p.display_scale, own, "{row}");
+        assert_eq!(p.fit(), 1.0);
+    }
 }

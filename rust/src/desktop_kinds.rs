@@ -55,11 +55,17 @@ pub(crate) struct Spot {
 #[derive(Default)]
 pub(crate) struct Seen {
     spots: Vec<Spot>,
+    /// The size of the pictures as the view tells it, and on this screen.
+    sizes: [f64; 2],
     spots_at: Option<Instant>,
     bin_items: Option<(u64, Instant)>,
 }
 
 impl Seen {
+    pub(crate) fn picture(&self, icons: &[WindowInfo]) -> Option<f64> {
+        picture(icons, self.sizes)
+    }
+
     pub(crate) fn read(&self, now: Instant) -> (Vec<Spot>, Option<u64>) {
         let fresh = |at: Instant, ttl| now.saturating_duration_since(at) <= ttl;
         let spots = if self.spots_at.is_some_and(|at| fresh(at, SPOT_TTL)) {
@@ -73,6 +79,16 @@ impl Seen {
             .map(|(items, _)| items);
         (spots, items)
     }
+}
+
+/// How large the pictures are: the view may or may not count in pixels of this
+/// screen, and only one of the two fits into the cells.
+fn picture(icons: &[WindowInfo], sizes: [f64; 2]) -> Option<f64> {
+    let cell = icons.iter().find(|w| w.is_desktop_icon)?.rect.w;
+    let [told, zoomed] = sizes;
+    [zoomed, told]
+        .into_iter()
+        .find(|size| (0.3 * cell..=cell).contains(size))
 }
 
 /// Give the ids of `icons` their kinds. A spot that no icon contains is dropped,
@@ -144,11 +160,12 @@ fn worker_loop(enabled: &AtomicBool, stopped: &AtomicBool, seen: &Mutex<Seen>) {
             *lock() = Seen::default();
             next = Instant::now();
         } else if Instant::now() >= next {
-            let spots = unsafe { collect_spots() }.unwrap_or_default();
+            let (spots, sizes) = unsafe { collect_spots() }.unwrap_or_default();
             let has_bin = spots.iter().any(|s| s.kind == Kind::Bin);
             {
                 let mut seen = lock();
                 seen.spots = spots;
+                seen.sizes = sizes;
                 seen.spots_at = Some(Instant::now());
             }
             if has_bin && bin_asked.is_none_or(|at| at.elapsed() >= BIN_PERIOD) {
@@ -196,9 +213,10 @@ unsafe fn desktop_view() -> windows::core::Result<IFolderView> {
     browser.QueryActiveShellView()?.cast()
 }
 
-unsafe fn collect_spots() -> Option<Vec<Spot>> {
+unsafe fn collect_spots() -> Option<(Vec<Spot>, [f64; 2])> {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 
     let list_view = crate::desktop::find_list_view()?;
     let view = desktop_view().ok()?;
@@ -266,7 +284,9 @@ unsafe fn collect_spots() -> Option<Vec<Spot>> {
             },
         });
     }
-    Some(spots)
+    let size = f64::from(size.max(0));
+    let zoom = f64::from(GetDpiForWindow(list_view).max(96)) / 96.0;
+    Some((spots, [size, size * zoom]))
 }
 
 #[cfg(test)]
@@ -308,6 +328,7 @@ mod tests {
                 bin_items: Some(4),
                 folders: vec![2],
                 programs: vec![3],
+                picture: None,
             }
         );
     }
@@ -327,10 +348,26 @@ mod tests {
     }
 
     #[test]
+    fn pictures_are_as_large_as_fits_into_the_cells() {
+        let cell = |w: f64| {
+            let mut icon = icon(1, 0.0);
+            icon.rect.w = w;
+            [icon]
+        };
+        // 100 %, 150 % told in points, and 150 % told in pixels.
+        assert_eq!(picture(&cell(75.0), [48.0, 48.0]), Some(48.0));
+        assert_eq!(picture(&cell(112.0), [48.0, 72.0]), Some(72.0));
+        assert_eq!(picture(&cell(75.0), [72.0, 108.0]), Some(72.0));
+        assert_eq!(picture(&cell(75.0), [0.0, 0.0]), None);
+        assert_eq!(picture(&[], [48.0, 48.0]), None);
+    }
+
+    #[test]
     fn old_answers_are_unknown() {
         let now = Instant::now();
         let mut seen = Seen {
             spots: vec![spot(Kind::Bin, 0.0)],
+            sizes: [48.0; 2],
             spots_at: Some(now),
             bin_items: Some((3, now)),
         };
