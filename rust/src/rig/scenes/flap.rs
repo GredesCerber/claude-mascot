@@ -1,8 +1,9 @@
 //! On a folder of the desktop: it lifts a flap, peeps in, dives in head first
 //! and hides inside. Nothing is painted below the rim, so whatever goes down
 //! there is in the folder.
-use super::cast::{chance, Act, Mood, Tracks};
+use super::cast::{Act, Mood, Tracks};
 use super::paint::{life, pop, Art, Puff, ALARM};
+use super::social::whirl;
 use super::{Scene, Stage};
 use crate::rig::keys::{bump, part, Ease};
 use crate::rig::Pose;
@@ -29,6 +30,7 @@ const GOLD: u32 = 0xF6C343;
 pub(super) static FLAP: [Scene; 4] = [
     Scene {
         pose: peeps,
+        behind: peeped_behind,
         front: peeped,
         inside: |_| true,
         ..Scene::BARE
@@ -47,7 +49,12 @@ pub(super) static FLAP: [Scene; 4] = [
         inside: |_| true,
         ..Scene::BARE
     },
-    Scene::BARE,
+    Scene {
+        pose: crawls,
+        behind: oven,
+        front: crawled,
+        ..Scene::BARE
+    },
 ];
 
 fn at(t: f64) -> Act {
@@ -100,37 +107,43 @@ fn sheet(stage: &mut Stage<'_, '_>, x: f64, y: f64, turn: f64, size: f64) {
 
 // ------------------------------------------------------------------ peeps in
 
-/// Where it sits to look, left of the middle.
-const ASIDE: f64 = -30.0;
+/// The lid of this folder: the whole of it, hinged at the back.
+const LEFT: f64 = 116.0;
+const RIGHT: f64 = 164.0;
+
+/// How high its front edge is.
+fn gap(t: f64) -> f64 {
+    let lifted = go(t, 1.05, 1.55) * (1.0 - In.at(part(t, 4.7, 4.92)));
+    14.0 * lifted
+}
 
 fn peeps(t: f64) -> Pose {
     let mut act = at(t);
-    act.x += ASIDE * (go(t, 0.15, 0.65) - go(t, 4.85, 5.35));
-    act.stride((0.15, 0.65), (0.0, ASIDE));
-    act.stride((4.85, 5.35), (ASIDE, 0.0));
-    let sits = hold(t, 0.6, 4.9, 0.3) + hold(t, 5.35, 6.5, 0.25);
-    act.crouch += 9.0 * sits;
-    let peers = hold(t, 0.7, 4.7, 0.25);
-    act.look.x += 6.0 * peers;
-    act.look.y += 4.0 * peers;
-    act.lean += 0.14 * hold(t, 0.8, 2.3, 0.25);
-    // Lifts the flap, then the arm goes in.
-    let lifts = hold(t, 0.8, 1.75, 0.25);
-    let end = flap_end(t);
-    act.touch(1, Vec2::new(end.x, end.y), lifts);
-    let dips = hold(t, 1.75, 2.75, 0.3);
-    act.touch(1, Vec2::new(148.0, 213.0), dips);
-    act.lean += 0.1 * dips;
-    act.sq -= 0.04 * dips;
-    // Up with the paper, and down with it again.
-    let pulls = go(t, 2.45, 3.45) * (1.0 - go(t, 4.0, 4.55));
-    act.touch(1, Vec2::new(152.0, 168.0), pulls);
-    act.look.y -= 8.0 * hold(t, 3.0, 3.9, 0.2);
-    let stuffs = hold(t, 4.0, 4.65, 0.1);
-    act.up[0] += stuffs * (8.0 + 12.0 * (t * 26.0).sin());
+    let sits = hold(t, 0.45, 5.05, 0.3) + hold(t, 5.35, 6.5, 0.25);
+    act.crouch += 7.0 * sits;
+    let looks = hold(t, 0.55, 4.6, 0.25);
+    act.look.y += 3.0 * looks;
+    // Its face down to the slit.
+    let peers = hold(t, 1.9, 2.75, 0.2);
+    act.crouch += 2.0 * peers;
+    act.sq -= 0.03 * peers;
+    act.look.x += 4.0 * peers * (t * 8.0).sin();
+    // Both hands under the front edge.
+    let holds = hold(t, 0.6, 5.1, 0.35);
+    let grip = 213.0 - gap(t);
+    act.touch(0, Vec2::new(LEFT - 2.0, grip), holds);
+    act.touch(1, Vec2::new(RIGHT + 2.0, grip), holds);
+    // One goes in, and comes up with paper.
+    let dips = hold(t, 2.35, 2.95, 0.25);
+    act.touch(1, Vec2::new(160.0, 213.0), dips);
+    let pulls = go(t, 2.85, 3.65) * (1.0 - go(t, 4.2, 4.7));
+    act.touch(1, Vec2::new(172.0, 154.0), pulls);
+    act.look.x += 6.0 * pulls;
+    act.look.y -= 9.0 * pulls;
+    let stuffs = hold(t, 4.2, 4.75, 0.1);
     act.sq += 0.05 * stuffs * (t * 26.0).sin();
-    act.hop(&[(3.5, 3.78, 7.0)]);
-    let amazed = hold(t, 1.3, 2.0, 0.12) + hold(t, 3.45, 4.0, 0.08);
+    act.hop(&[(3.75, 4.02, 7.0)]);
+    let amazed = hold(t, 1.4, 2.0, 0.12) + hold(t, 3.7, 4.2, 0.08);
     act.open += 0.35 * amazed;
     // Nothing happened here.
     let innocent = hold(t, 5.35, 6.4, 0.2);
@@ -139,81 +152,98 @@ fn peeps(t: f64) -> Pose {
     act.lean += 0.06 * innocent * (t * 6.0).sin();
     act.up[0] -= 5.0 * innocent;
     act.mood = [match t {
-        _ if (4.05..4.65).contains(&t) => Squeeze,
+        _ if (4.25..4.75).contains(&t) => Squeeze,
         _ if (5.5..6.35).contains(&t) => Happy,
         _ => Dot,
     }; 2];
     act.pose()
 }
 
-fn flap_hinge(t: f64) -> Vec2 {
-    Vec2::new(mix(176.0, 156.0, go(t, 4.85, 5.35)), 213.0)
+/// The front edge of the lid, `gap` over the rim.
+fn front_edge(stage: &mut Stage<'_, '_>, gap: f64, wide: f64) {
+    let w = (wide / 2.0) as i32 * 2;
+    if w < 4 {
+        return;
+    }
+    let x = CX - f64::from(w);
+    let top = FLOOR - 6.0 - gap;
+    let b = &mut *stage.brush;
+    // Its upper side shows as it tips.
+    let back = f64::from((gap / 8.0) as i32 * 2);
+    b.bar(x + 2.0, top - back, 2 * w - 4, back as i32, CARD_DARK);
+    b.bar(x, top, 2 * w, 6, CARD);
+    b.bar(x, top, 2 * w, 2, CARD_LIGHT);
 }
 
-fn flap_angle(t: f64) -> f64 {
-    let open = go(t, 1.0, 1.45) * (1.0 - In.at(part(t, 4.55, 4.75)));
-    1.05 * open + 0.03 * (t * 7.0).sin() * open
+fn lid_wide(t: f64) -> f64 {
+    (RIGHT - LEFT) / 2.0 * pop(t, 0.3, 6.85).min(1.0)
 }
 
-fn flap_long(t: f64) -> f64 {
-    mix(30.0, 44.0, go(t, 4.85, 5.35)) * pop(t, 0.35, 6.75).min(1.0)
-}
-
-fn flap_end(t: f64) -> Vec2 {
-    let (hinge, angle) = (flap_hinge(t), flap_angle(t));
-    Vec2::new(hinge.x - 30.0 * angle.cos(), hinge.y - 30.0 * angle.sin())
+fn peeped_behind(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    if gap(t) < 2.0 {
+        front_edge(stage, 0.0, lid_wide(t));
+    }
 }
 
 fn peeped(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    let hinge = flap_hinge(t);
-    let open = flap_angle(t) / 1.05;
-    if open > 0.05 {
-        // The mouth, and warm light in it.
-        stage.brush.bar(134.0, FLOOR - 6.0, 42, 6, DARK);
-        let w = (34.0 * open) as i32 / 2 * 2;
-        stage
-            .brush
-            .bar(154.0 - f64::from(w / 2), FLOOR - 4.0, w, 4, GLOW);
-        let shine = open * (1.0 - go(t, 3.9, 4.4));
-        for i in 0..5 {
-            let k = f64::from(i);
-            let flicker = 0.75 + 0.25 * (t * 9.0 + 2.1 * k).sin();
-            let angle = PI * (0.66 - 0.085 * k);
-            let long = (26.0 + 16.0 * chance(i as usize, 3)) * shine * flicker;
-            if long > 8.0 {
-                let on = |r: f64| {
-                    let x = 146.0 + 4.0 * k + r * angle.cos();
-                    Vec2::new(x, FLOOR - 7.0 - r * angle.sin())
-                };
-                let color = if i % 2 == 0 { GLOW } else { GLARE };
-                stage.brush.line(on(6.0), on(long), 2, color);
-            }
+    let open = gap(t);
+    let shine = (open / 14.0) * (1.0 - go(t, 4.3, 4.7));
+    if open >= 2.0 {
+        // Warm light on its face, in two soft steps.
+        let body = stage.body;
+        let low = (FLOOR - 6.0 - open) as i32;
+        let eyes = body.top + 23;
+        if shine > 0.4 && low > eyes {
+            let (x0, x1) = (body.left + 6, body.right() - 6);
+            body.band(stage.brush, x0, x1, eyes, low - eyes, 0xFFEA9560);
+            let from = (low - 4).max(eyes);
+            body.band(stage.brush, x0 + 4, x1 - 4, from, low - from, 0xFFF7B266);
         }
-        // It shines on the side of its face.
-        if shine > 0.5 {
-            let body = stage.body;
-            let x = body.right() - 4;
-            body.band(stage.brush, x, x + 4, body.top + 6, 28, 0xFFF2A35E);
+        // The slit: dark, with light from the bottom.
+        let h = (open / 2.0) as i32 * 2;
+        let top = FLOOR - f64::from(h);
+        let b = &mut *stage.brush;
+        b.bar(LEFT, top, 48, h, DARK);
+        b.bar(
+            LEFT + 4.0,
+            FLOOR - f64::from(h * 2 / 3 / 2 * 2),
+            40,
+            h * 2 / 3 / 2 * 2,
+            0xC9761F,
+        );
+        b.bar(
+            LEFT + 10.0,
+            FLOOR - f64::from(h / 3 / 2 * 2),
+            28,
+            h / 3 / 2 * 2,
+            GLOW,
+        );
+        front_edge(stage, open, lid_wide(t));
+        stage.arm(0);
+        if !(2.4..4.7).contains(&t) {
+            stage.arm(1);
         }
     }
-    lid(stage, hinge, flap_long(t), flap_angle(t));
-    // A chain of paper on its hand: what is still down there is not seen.
-    if (2.3..4.6).contains(&t) {
+    // A chain of paper on its hand, out to the front and up.
+    if (2.8..4.7).contains(&t) {
         let palm = stage.palm(1);
-        let sway = (t * 8.0).sin() * go(t, 2.6, 3.2);
-        for i in (0..3).rev() {
-            let k = f64::from(i);
-            let x = palm.x + 10.0 + 9.0 * (k % 2.0) + 2.0 * sway * k;
-            let y = palm.y + 8.0 + 19.0 * k;
-            let turn = -0.13 + 0.26 * (k % 2.0);
-            sheet(stage, x, y, turn, 1.0);
+        let out = go(t, 2.85, 3.3) * (1.0 - go(t, 4.35, 4.7));
+        let mouth = Vec2::new(146.0, FLOOR + 10.0);
+        let from = Vec2::new(palm.x - 8.0, palm.y + 14.0 * (1.0 - out));
+        for i in (0..4).rev() {
+            let u = f64::from(i) / 3.0;
+            let sway = 4.0 * (t * 8.0 + 2.0 * f64::from(i)).sin() * u * (1.0 - u) * 2.0;
+            let x = mix(from.x, mouth.x, u) + sway;
+            let y = mix(from.y, mouth.y, u);
+            sheet(stage, x, y, 0.0, 1.0);
         }
         stage.arm(1);
     }
     let head = stage.head();
-    let bang = pop(t, 3.5, 4.05);
-    stage.brush.bang(head.x - 6.0, head.y - 8.0, bang, ALARM);
+    let bang = pop(t, 3.75, 4.3);
+    stage.brush.bang(head.x - 12.0, head.y - 8.0, bang, ALARM);
     const NOTE: [&str; 7] = [
         "..XXX", "..X.X", "..X..", "..X..", "XXX..", "XXX..", ".....",
     ];
@@ -575,6 +605,258 @@ fn hides_front(stage: &mut Stage<'_, '_>) {
             let color = [GOLD, 0x5AA9F0, 0xF0718A][i as usize % 3];
             let (x, y) = (CX + r * angle.cos(), FLOOR - 20.0 - r * angle.sin());
             stage.brush.star(x, y, size, color);
+        }
+    }
+}
+
+// ------------------------------------------- no room above: in through the front
+
+/// The pet hangs before the picture of the folder. Its front folds down like
+/// the door of an oven, round its lower edge.
+const SILL: f64 = 212.0;
+const TALL: f64 = 36.0;
+/// How far the door swings.
+const DOWN: f64 = 2.16;
+/// From this moment to that one the pet is painted here.
+const IN: f64 = 1.5;
+const BACK: f64 = 6.1;
+
+fn crawls(t: f64) -> Pose {
+    let mut act = at(t);
+    let ready = hold(t, 0.8, IN, 0.2);
+    act.up[0] += 8.0 * ready;
+    act.up[1] += 8.0 * ready;
+    act.hidden = (IN..BACK).contains(&t);
+    // Sits down, and pats it shut.
+    let sits = hold(t, BACK, 6.9, 0.16);
+    act.crouch += 9.0 * sits;
+    let pats = hold(t, 6.15, 6.85, 0.14);
+    let tap = bump(t, 6.52, 6.62) + bump(t, 6.64, 6.74);
+    let lift = go(t, 6.25, 6.5);
+    act.touch(
+        1,
+        Vec2::new(168.0, mix(212.0, 190.0, lift) + 6.0 * tap),
+        pats,
+    );
+    act.look.x += 5.0 * pats;
+    act.look.y += 4.0 * pats;
+    act.mood = [if (6.5..6.9).contains(&t) { Happy } else { Dot }; 2];
+    let mut pose = act.pose();
+    let turned = go(t, 0.15, 0.75) * if t < BACK { 1.0 } else { 0.0 };
+    whirl(&mut pose, PI * turned);
+    pose
+}
+
+/// How far the door is open, and how much of it there is.
+fn door(t: f64) -> (f64, f64) {
+    let first = go(t, 0.95, 1.4) * (1.0 - In.at(part(t, 4.2, 4.45)));
+    let second = go(t, 5.45, 5.75) * (1.0 - go(t, 6.25, 6.5));
+    (DOWN * first.max(second), pop(t, 0.6, 6.9).min(1.0))
+}
+
+fn oven(stage: &mut Stage<'_, '_>) {
+    let (angle, size) = door(stage.t);
+    if size < 0.1 {
+        return;
+    }
+    let half = (24.0 * size / 2.0) as i32 * 2;
+    let tall = (TALL * size / 2.0) as i32 * 2;
+    let x = CX - f64::from(half);
+    let b = &mut *stage.brush;
+    if angle > 0.05 {
+        // The inside: dark, and warm further in.
+        let top = SILL - f64::from(tall);
+        b.bar(x - 2.0, top - 2.0, 2 * half + 4, tall + 2, CARD_DARK);
+        b.bar(x, top, 2 * half, tall, DARK);
+        if tall > 24 {
+            b.bar(x + 6.0, SILL - 22.0, 2 * half - 12, 22, 0x8A4F14);
+            b.bar(x + 12.0, SILL - 12.0, 2 * half - 24, 12, 0xC9761F);
+            b.bar(x + 16.0, SILL - 4.0, 2 * half - 32, 4, GLOW);
+        }
+    }
+    // The door itself, wider as it comes nearer.
+    let reach = f64::from(tall) * angle.cos();
+    let (from, to) = (SILL - reach.max(0.0), SILL - reach.min(0.0));
+    let rows = (((to - from) / 2.0) as i32).max(2);
+    let inner = angle > PI / 2.0;
+    for row in 0..rows {
+        let y = from + 2.0 * f64::from(row);
+        // 0 at the hinge, 1 at the free edge.
+        let u = if inner {
+            f64::from(row + 1) / f64::from(rows)
+        } else {
+            f64::from(rows - row) / f64::from(rows)
+        };
+        let wide = half + (8.0 * angle.sin() * u / 2.0) as i32 * 2;
+        let color = if u > 0.94 || (inner && u < 0.1) {
+            CARD_DARK
+        } else if inner {
+            CARD_LIGHT
+        } else {
+            CARD
+        };
+        b.bar(CX - f64::from(wide), y, 2 * wide, 2, color);
+    }
+    if angle <= 0.05 && tall > 20 {
+        b.bar(x, SILL - f64::from(tall) + 6.0, 2 * half, 2, CARD_LIGHT);
+    }
+}
+
+/// The pet on its way in or out: the block of its body and its legs.
+#[derive(Clone, Copy)]
+struct Shape {
+    half: f64,
+    top: f64,
+    bottom: f64,
+    legs: f64,
+}
+
+/// As it stands, as it sticks out of the oven, and gone.
+const STANDS: Shape = Shape {
+    half: 30.0,
+    top: 161.0,
+    bottom: 201.0,
+    legs: 15.0,
+};
+const STICKS: Shape = Shape {
+    half: 20.0,
+    top: 190.0,
+    bottom: 214.0,
+    legs: 15.0,
+};
+const GONE: Shape = Shape {
+    half: 8.0,
+    top: 194.0,
+    bottom: 198.0,
+    legs: 0.0,
+};
+
+fn between(a: Shape, b: Shape, u: f64) -> Shape {
+    Shape {
+        half: mix(a.half, b.half, u),
+        top: mix(a.top, b.top, u),
+        bottom: mix(a.bottom, b.bottom, u),
+        legs: mix(a.legs, b.legs, u),
+    }
+}
+
+fn climber(stage: &mut Stage<'_, '_>, shape: Shape, x: f64, kick: f64, face: bool) {
+    let t = stage.t;
+    let palette = *stage.palette;
+    let b = &mut *stage.brush;
+    let half = (shape.half / 2.0) as i32 * 2;
+    let top = (shape.top / 2.0) as i32 * 2;
+    let h = ((shape.bottom - shape.top) / 2.0) as i32 * 2;
+    let (left, top) = (x - f64::from(half), f64::from(top));
+    let bottom = top + f64::from(h);
+    let scale = shape.half / 30.0;
+    for (i, toe) in [-25.0, -15.0, 10.0, 20.0].into_iter().enumerate() {
+        let swing = (t * 17.0 + 2.1 * i as f64).sin();
+        let long = (shape.legs + 7.0 * kick * swing) as i32;
+        let aside = 4.0 * kick * (t * 13.0 + 1.6 * i as f64).cos();
+        if long > 1 {
+            let at = x + toe * scale;
+            b.bar(at, bottom - 1.0, 5, long / 2, palette.shadow);
+            b.bar(
+                at + aside,
+                bottom - 1.0 + f64::from(long / 2),
+                5,
+                long - long / 2,
+                palette.shadow,
+            );
+        }
+    }
+    // Stumps of arms, while there is room for them.
+    let arm = (10.0 * ((shape.half - 20.0) / 10.0).clamp(0.0, 1.0)) as i32;
+    if arm > 0 {
+        b.bar(left - f64::from(arm), top + 15.0, arm, 10, palette.body);
+        b.bar(x + f64::from(half), top + 15.0, arm, 10, palette.body);
+    }
+    b.bar(left, top, 2 * half, h, palette.body);
+    if h > 10 {
+        b.bar(left, bottom - 5.0, 2 * half, 5, palette.shadow);
+        b.bar(
+            x - 5.0 * scale,
+            top,
+            (15.0 * scale) as i32,
+            5,
+            palette.highlight,
+        );
+    }
+    if face && h > 16 {
+        for side in [-20.0, 15.0] {
+            b.bar(x + side * scale, top + h as f64 / 4.0, 5, 10, palette.eyes);
+        }
+    }
+}
+
+fn crawled(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    // In head first: the bottom and the legs stay out for a while.
+    if (IN..4.2).contains(&t) {
+        let enters = go(t, IN, 2.45);
+        let goes = In.at(part(t, 3.7, 4.2));
+        let mut shape = between(between(STANDS, STICKS, enters), GONE, goes);
+        shape.top -= 8.0 * bump(t, IN, 1.85);
+        shape.bottom -= 8.0 * bump(t, IN, 1.85);
+        let wriggles = hold(t, 2.35, 3.8, 0.15);
+        let x = CX + 5.0 * wriggles * (t * 14.0).sin();
+        climber(stage, shape, x, wriggles, false);
+    }
+    // Out again, looking at us.
+    if (5.65..BACK).contains(&t) {
+        let u = part(t, 5.65, BACK);
+        let shape = if u < 0.45 {
+            between(GONE, STICKS, Out.at(u / 0.45))
+        } else {
+            between(STICKS, STANDS, Both.at((u - 0.45) / 0.55))
+        };
+        climber(stage, shape, CX, 0.0, true);
+    }
+    // What it pushes aside in there.
+    for i in 0..4 {
+        if let Some(u) = life(t, 2.55 + 0.3 * f64::from(i), 0.8) {
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let x = CX + side * (22.0 + 34.0 * Out.at(u));
+            let y = 190.0 - 22.0 * (u * PI).sin() + 34.0 * u * u;
+            let size = 1.0 - In.at(part(u, 0.75, 1.0));
+            sheet(stage, x, y, side * 3.0 * u, size);
+        }
+    }
+    // Somebody looks out of the closed front.
+    let slit = pop(t, 4.45, 5.5);
+    if slit > 0.1 {
+        let half = (18.0 * slit / 2.0) as i32 * 2;
+        stage
+            .brush
+            .bar(CX - f64::from(half), 182.0, 2 * half, 12, DARK);
+        if slit > 0.9 {
+            let way = go(t, 4.75, 4.9) - 2.0 * go(t, 5.05, 5.2) + go(t, 5.3, 5.4);
+            let tall = if bump(t, 4.98, 5.1) > 0.4 { 2 } else { 8 };
+            for side in [-9.0, 5.0] {
+                let x = CX + side + 6.0 * way;
+                stage
+                    .brush
+                    .bar(x, 188.0 - f64::from(tall / 2), 6, tall, GLARE);
+                if tall > 4 {
+                    stage
+                        .brush
+                        .bar(x + 2.0 + 2.0 * way.signum(), 186.0, 2, 4, DARK);
+                }
+            }
+        }
+    }
+    // A small cloud where the door bangs.
+    for from in [4.42, 6.5] {
+        if let Some(u) = life(t, from, 0.35) {
+            for side in [-1.0, 1.0] {
+                let puff = Puff {
+                    r: 7.0,
+                    rise: 5.0,
+                    ..Puff::SMOKE
+                };
+                stage.brush.puff(CX + side * 28.0, 204.0, u, &puff);
+            }
         }
     }
 }
