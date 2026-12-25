@@ -43,7 +43,16 @@ fn ready(p: &Pet, leader: Option<u64>, world: &World) -> bool {
     jury::free(p, world)
 }
 
+fn counting(p: &Pet) -> bool {
+    p.state == State::Watch && matches!(p.watch, Some((_, Answer::Count(_))))
+}
+
 impl SocialCoordinator {
+    /// The pets are out of sight: nobody sees it, and later it would be late.
+    pub fn cancel_fireworks(&mut self) {
+        self.fireworks = None;
+    }
+
     /// Fireworks, please. The pet with this id shall count down from three.
     pub fn request_fireworks(&mut self, leader: u64) {
         self.light(Some(leader), 3, false);
@@ -55,8 +64,10 @@ impl SocialCoordinator {
     }
 
     fn light(&mut self, leader: Option<u64>, from: u8, new_year: bool) {
-        // The New Year does not wait, and nothing else takes its place.
-        if self.fireworks.is_some_and(|show| show.new_year) {
+        // The New Year does not wait, and nothing else takes its place. Nor does
+        // anybody begin to count while a friend does.
+        let busy = |show: Show| show.new_year || show.counts.is_some() && self.age < show.zero;
+        if !new_year && self.fireworks.is_some_and(busy) {
             return;
         }
         self.fireworks = Some(Show {
@@ -83,6 +94,13 @@ impl SocialCoordinator {
         n: usize,
         world: &World,
     ) {
+        // Cards for a show that is no more.
+        let counts = self.fireworks.and_then(|show| show.counts);
+        for p in refs[..n].iter_mut().flatten() {
+            if counting(p) && counts != Some(p.id) {
+                p.end_watch();
+            }
+        }
         let Some(mut show) = self.fireworks else {
             return;
         };
@@ -110,16 +128,22 @@ impl SocialCoordinator {
             return;
         }
         let first = show.leader.or(show.counts);
-        if now - show.last >= NEXT {
+        if now - show.last >= NEXT && show.len < CAP {
             let next = (0..n)
                 .map(|i| pet_at(refs, i))
                 .filter(|p| !show.lit[..show.len].contains(&p.id))
-                .filter(|p| !self.plays(p.id) && ready(p, first, world))
+                .filter(|p| {
+                    // The last card may still be up for a moment.
+                    counting(p) || !self.plays(p.id) && ready(p, show.leader, world)
+                })
                 .min_by_key(|p| (first != Some(p.id), p.id))
                 .map(|p| p.id);
             if let Some(i) = next.and_then(|id| find(refs, n, id)) {
                 let way = ((self.shows + show.len as u64) % u64::from(WAYS)) as u8;
                 let p = refs[i].as_deref_mut().unwrap();
+                if counting(p) {
+                    p.end_watch();
+                }
                 p.answer_by_itself(Answer::Firework(way));
                 if way == SPARKLERS && !show.wished {
                     show.wished = true;
@@ -136,7 +160,7 @@ impl SocialCoordinator {
                 wish(refs[i].as_deref_mut().unwrap(), show.new_year);
             }
         }
-        if show.len == n && show.wished {
+        if show.len >= n && show.wished {
             // The next time everybody has something else.
             self.fireworks = None;
             self.shows += 1;
@@ -154,8 +178,6 @@ impl SocialCoordinator {
         n: usize,
         world: &World,
     ) {
-        let counting =
-            |p: &Pet| p.state == State::Watch && matches!(p.watch, Some((_, Answer::Count(_))));
         let counter = show.counts.and_then(|id| find(refs, n, id));
         if counter.is_some_and(|i| counting(pet_at(refs, i))) {
             return;

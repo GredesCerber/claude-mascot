@@ -2107,6 +2107,7 @@ mod native {
             year_ended = Some(ends);
             if !here {
                 accumulator = 0.0;
+                social.cancel_fireworks();
             } else {
                 while accumulator >= 1.0 / claude_mascot::timing::SIMULATION_HZ as f64 {
                     physics_steps += 1;

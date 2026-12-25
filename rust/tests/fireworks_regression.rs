@@ -2,6 +2,7 @@
 //! and nobody else is disturbed.
 use claude_mascot::{
     activities::{ActivityId, Answer},
+    dialogue::SpeechEvent,
     engine::{Command, Pet, Skin, State},
     social::SocialCoordinator,
     Rect, Vec2, World,
@@ -147,7 +148,33 @@ fn a_pet_that_cannot_count_says_so() {
     let mut desk = Desk::new(2);
     desk.pets[0].command(Command::Sleep, &desk.world);
     desk.social.request_fireworks(1);
-    desk.run(16.0);
+    desk.run(3.5);
+    let busy = |(id, text, _): &(u64, String, f64)| {
+        *id == 1 && SpeechEvent::SocialSelfBusy.lines().contains(&text.as_str())
+    };
+    assert!(desk.said.iter().any(busy), "{:?}", desk.said);
+    desk.run(12.0);
+    assert!(desk.lit.is_empty(), "{:?}", desk.lit);
+}
+
+#[test]
+fn only_one_counts_and_nobody_goes_on_when_the_pets_are_hidden() {
+    let mut desk = Desk::new(3);
+    desk.social.request_fireworks(1);
+    desk.run(1.0);
+    desk.social.request_fireworks(2);
+    desk.run(1.0);
+    let cards = |desk: &Desk| {
+        let count = |p: &&Pet| matches!(answer(p), Some(Answer::Count(_)));
+        desk.pets.iter().filter(count).count()
+    };
+    assert_eq!(cards(&desk), 1);
+    assert_eq!(desk.counter().map(|c| c.0), Some(1));
+    // The host hides them.
+    desk.social.cancel_fireworks();
+    desk.social.update(0.0, desk.pets.iter_mut(), &desk.world);
+    assert_eq!(cards(&desk), 0);
+    desk.run(15.0);
     assert!(desk.lit.is_empty(), "{:?}", desk.lit);
 }
 
