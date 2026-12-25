@@ -95,6 +95,26 @@ Snowballs can be asked for at any time; with their hats on pets also start them 
 themselves. Three ways, see the table below. Both windows paint a ball that flies, each as
 far as it reaches; hand and face are the same points seen from either side.
 
+**Presents.** One brings out a box, pushes it over and the other one opens it. The box
+belongs to the friend and has its size: up to the middle of the way the giver paints it,
+from there on the one who gets it, never both. They do it all year,
+a little more often with hats on. `rig/social/gift.rs`.
+
+## Fireworks
+
+"Fireworks" in "What to do": the pet counts down from three with a card for every second,
+then it and every friend who has time light something, one after the other: rockets,
+sparklers or a cracker. One pet is enough, and the social setting does not matter. While it
+lasts nobody begins a game. `social_fireworks.rs`, drawn as answers by
+`rig/scenes/firework.rs`.
+
+Ten seconds before midnight on 31 December, by the clock of the computer, somebody counts
+down from ten, if "Winter hats" is on and the pets are not hidden. If the user takes the
+one who counts away, a friend goes on at the right figure. Whoever sleeps or plays a scene is
+left alone, and so is everybody with reactions off or in quiet mode; if that is all of them,
+there is no show. The host tells `SocialCoordinator::new_year` in every pass how much is left,
+so pets that were hidden for a moment go on at the right figure.
+
 ## Leapfrog
 
 Two friends alternate between crouching and jumping across one another, changing
@@ -135,6 +155,7 @@ tower the whole stack.
 | Tag | giggling; as an airplane; teasing |
 | Leapfrog | legs apart; a roll; on the belly |
 | Snowballs | one each, then two that meet; ducks, shows off and gets the next one; a ball too large for its maker |
+| Present | a rubber duck; a boxing glove on a spring; a box in a box in a box |
 | Tower | a wave of arms; a wobble; a sneeze |
 | Rough play | boxing; bull and matador; out of the blue |
 

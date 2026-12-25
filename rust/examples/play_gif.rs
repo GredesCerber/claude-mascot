@@ -33,6 +33,8 @@ enum Act {
     Tell(usize, Command),
     /// The first one shall play this.
     Play(SocialKind),
+    /// The first one counts down to fireworks.
+    Light,
 }
 use Act::*;
 
@@ -87,6 +89,8 @@ fn clip(name: &str) -> Option<(Vec<f64>, Vec<Act>)> {
             vec![-150.0, -40.0, 80.0, 200.0],
             vec![Wait(0.3), Play(SocialKind::Train), Wait(17.5)],
         ),
+        "fireworks" => (vec![0.0], vec![Wait(0.4), Light, Wait(10.0)]),
+        "salute" => (vec![-240.0, 0.0, 240.0], vec![Wait(0.4), Light, Wait(11.0)]),
         "strike" => (
             vec![-60.0, 60.0, 150.0, 270.0],
             vec![
@@ -238,6 +242,7 @@ fn play(name: &str, rate: usize) -> Result<Vec<Canvas>> {
             }
             Drop(who) => stage.pets[who].release_from_pointer(Vec2::default()),
             Throw(who, x, y) => stage.pets[who].release_from_pointer(Vec2::new(x, y)),
+            Light => stage.social.request_fireworks(1),
             Play(kind) => stage.social.request_for(1, Some(kind)),
             Tell(who, command) => stage.pets[who].command(command, &stage.world),
         }

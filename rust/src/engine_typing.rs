@@ -336,6 +336,14 @@ impl Pet {
         self.watch = Some((friend, answer));
     }
 
+    /// The same for something that is not about a friend. It looks where it
+    /// looked, and remembers no friend for it.
+    pub(crate) fn answer_by_itself(&mut self, answer: Answer) {
+        self.vel = Vec2::default();
+        self.set_state(State::Watch, answer.duration());
+        self.watch = Some((self.id, answer));
+    }
+
     /// The scene broke off, and with it the reason to watch.
     pub(crate) fn end_watch(&mut self) {
         self.set_state(State::Idle, 1.0);

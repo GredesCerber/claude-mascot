@@ -149,6 +149,12 @@ pub struct Settings {
 pub fn is_winter(month: u16, day: u16) -> bool {
     month == 12 && day >= 15 || month == 1 && day <= 14
 }
+/// The last ten seconds of the year: how many are left, by the date and the
+/// seconds since midnight for the user.
+pub fn year_ends_in(today: (u16, u16), seconds: f64) -> Option<f64> {
+    let left = 24.0 * 60.0 * 60.0 - seconds;
+    (today == (12, 31) && left > 0.0 && left <= 10.0).then_some(left)
+}
 impl Default for Settings {
     fn default() -> Self {
         Self {

@@ -67,8 +67,12 @@ pub enum SpeechEvent {
     Snowballs,
     SnowballsReply,
     Train,
+    Present,
+    PresentReply,
+    Fireworks,
+    NewYear,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::Train as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::NewYear as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -133,6 +137,10 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Snowballs,
     SpeechEvent::SnowballsReply,
     SpeechEvent::Train,
+    SpeechEvent::Present,
+    SpeechEvent::PresentReply,
+    SpeechEvent::Fireworks,
+    SpeechEvent::NewYear,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -495,6 +503,25 @@ impl SpeechEvent {
                 "All claws accounted for",
                 "Back in action",
                 "Phew, I landed",
+            ],
+            Self::Present => &[
+                "For you!",
+                "A little something!",
+                "Guess what's inside!",
+                "Open it, open it!",
+            ],
+            Self::PresentReply => &[
+                "What a surprise!",
+                "You shouldn't have!",
+                "Oh wow, for me?",
+                "I did not expect that!",
+            ],
+            Self::Fireworks => &["Hooray!", "So pretty!", "Ooooh! Aaaah!", "Again, again!"],
+            Self::NewYear => &[
+                "Happy New Year!",
+                "Happy New Year, everyone!",
+                "Hooray, it's New Year!",
+                "Best wishes from us all!",
             ],
             Self::Train => &[
                 "Choo-choo!",
@@ -883,6 +910,25 @@ impl SpeechEvent {
                 "Лапки на месте",
                 "Снова в строю",
                 "Фух, приземлился",
+            ],
+            Self::Present => &[
+                "Это тебе!",
+                "У меня подарок!",
+                "Угадай, что внутри!",
+                "Открывай скорее!",
+            ],
+            Self::PresentReply => &[
+                "Вот это сюрприз!",
+                "Ого, это мне?",
+                "Такого я не ждал!",
+                "Ну ты даёшь!",
+            ],
+            Self::Fireworks => &["Ура-а!", "Красота!", "Ого! Вот это да!", "Ещё, ещё!"],
+            Self::NewYear => &[
+                "С Новым годом!",
+                "С Новым годом всех!",
+                "Ура, Новый год!",
+                "С праздником!",
             ],
             Self::Train => &[
                 "Ту-ту-у!",

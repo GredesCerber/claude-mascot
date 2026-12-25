@@ -570,6 +570,7 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
         SocialKind::ShareLaptop,
         SocialKind::Comfort,
         SocialKind::Snowballs,
+        SocialKind::Present,
     ] {
         for phase in [0.4, 1.2, 2.0] {
             let mut pair = claude_mascot::render::Canvas::new(WIDTH + 90, HEIGHT);
@@ -1798,7 +1799,11 @@ mod native {
                     cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
                     cmd::STRETCH => e.pet.command(Command::Stretch, &world),
                     cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
-                    cmd::PLAY_TRAIN..=cmd::PLAY_FIGHT => {
+                    cmd::FIREWORKS => {
+                        e.pet.command(Command::Wander, &world);
+                        social.request_fireworks(e.pet.id);
+                    }
+                    cmd::PLAY_PRESENT | cmd::PLAY_TRAIN..=cmd::PLAY_FIGHT => {
                         use claude_mascot::social::SocialKind;
                         let kind = match c {
                             cmd::PLAY_GREETING => Some(SocialKind::Greeting),
@@ -1812,6 +1817,7 @@ mod native {
                             cmd::PLAY_FIGHT => Some(SocialKind::RoughPlay),
                             cmd::PLAY_TRAIN => Some(SocialKind::Train),
                             cmd::PLAY_SNOWBALLS => Some(SocialKind::Snowballs),
+                            cmd::PLAY_PRESENT => Some(SocialKind::Present),
                             _ => None,
                         };
                         e.pet.command(Command::Wander, &world);
@@ -2087,8 +2093,21 @@ mod native {
             // The commands above may have sent the pets away or called them back.
             // The next pass does what a change needs; this one only draws it.
             let here = presence_of(&settings, &world).here();
+            if here && winter {
+                let since = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
+                let unix = since.as_secs();
+                let seconds = platform::local_seconds(unix) as f64
+                    + f64::from(since.subsec_millis()) / 1000.0;
+                // Told in every pass: pets that were hidden for a moment go on.
+                if let Some(left) = settings::year_ends_in(platform::local_date(unix), seconds) {
+                    social.new_year(left);
+                }
+            }
             if !here {
                 accumulator = 0.0;
+                social.cancel_fireworks();
             } else {
                 while accumulator >= 1.0 / claude_mascot::timing::SIMULATION_HZ as f64 {
                     physics_steps += 1;

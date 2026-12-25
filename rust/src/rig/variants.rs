@@ -38,8 +38,10 @@ pub(crate) enum Action {
     Snow,
     /// A ride in a row.
     Train,
+    /// A present.
+    Give,
 }
-const ACTIONS: usize = Action::Train as usize + 1;
+const ACTIONS: usize = Action::Give as usize + 1;
 
 /// What this pet does now, and how often it has done it.
 #[derive(Clone, Copy, Debug, Default)]

@@ -188,7 +188,7 @@ fn scoop(act: &mut Act, t: f64) {
 }
 
 /// Right in the face. It is shaken off again. `t` counts from the hit.
-fn hit(act: &mut Act, t: f64) {
+pub(super) fn hit(act: &mut Act, t: f64) {
     let push = sample(t, &[(0.0, 0.0, Out), (0.07, 1.0, Out), (0.5, 0.0, Both)]);
     act.lean -= 0.22 * push;
     act.sq -= 0.13 * push;
@@ -203,7 +203,7 @@ fn hit(act: &mut Act, t: f64) {
 }
 
 /// Two small hops with the arms up.
-fn glee(act: &mut Act, t: f64, from: f64) {
+pub(super) fn glee(act: &mut Act, t: f64, from: f64) {
     let up = hold(t, from, from + 0.56, 0.12);
     act.up[0] += 19.0 * up;
     act.up[1] += 19.0 * up;

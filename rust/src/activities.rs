@@ -114,10 +114,14 @@ pub enum Answer {
     Hush,
     /// A card with a mark, 3 to 10, for a throw of the user's.
     Mark(u8),
+    /// Counts down from 1 to 10, a card a second.
+    Count(u8),
+    /// Rockets, sparklers or a cracker.
+    Firework(u8),
 }
 
 impl Answer {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 15] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -128,6 +132,11 @@ impl Answer {
         Self::Mark(3),
         Self::Mark(7),
         Self::Mark(10),
+        Self::Count(3),
+        Self::Count(10),
+        Self::Firework(0),
+        Self::Firework(1),
+        Self::Firework(2),
     ];
 
     /// To a scene that asks for one. The others are only looked at.
@@ -177,6 +186,8 @@ impl Answer {
             Self::Sniff => 3.9,
             Self::Hush => 3.4,
             Self::Mark(_) => 2.8,
+            Self::Count(from) => from as f64,
+            Self::Firework(_) => 6.0,
         }
     }
 }

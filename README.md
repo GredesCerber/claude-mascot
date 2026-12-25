@@ -50,9 +50,11 @@ several lineups and switch between them.
   Now and then they chase the cursor for one to three short runs, then rest.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
   window edges, and hop back down.
-- **Play together.** Eleven kinds of social play: greetings, high-fives, dancing,
-  sharing a laptop, tag, a train, snowballs, leapfrog for 2–10 jumps, towers of 2–8 pets
+- **Play together.** Twelve kinds of social play: greetings, high-fives, dancing,
+  sharing a laptop, tag, a train, snowballs, presents, leapfrog for 2–10 jumps, towers of 2–8 pets
   and more. You can stack a tower by hand, and friends catch a pet that you throw.
+- **Celebrate.** Ask for fireworks at any time. Around New Year they wear hats, and at
+  midnight on 31 December they count down and light rockets and sparklers.
 - **Bounce around.** Bump into each other, pass on momentum, and bounce off walls
   or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
 - **Tell you why they can't play.** If the ceiling is too low, space is tight, or

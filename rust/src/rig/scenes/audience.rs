@@ -24,6 +24,8 @@ pub(super) fn drawing(answer: Answer) -> &'static Scene {
         Answer::Sniff => &SNIFF,
         Answer::Hush => &HUSH,
         Answer::Mark(mark) => super::marks::drawing(mark),
+        Answer::Count(from) => super::marks::countdown(from),
+        Answer::Firework(way) => super::firework::drawing(way),
     }
 }
 

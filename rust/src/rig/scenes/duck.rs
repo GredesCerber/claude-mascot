@@ -84,7 +84,7 @@ const INK: u32 = 0x1B1B1B;
 const GREEN: u32 = 0x4DB56A;
 const SYNTAX: [u32; 6] = [0xE98A6A, 0x8FD3A5, 0xE8C56A, 0x8FB4F0, 0xC79BF0, 0xC3CEDC];
 
-const HEAD: [&str; 8] = [
+pub(super) const HEAD: [&str; 8] = [
     "......YYYYYY..........",
     ".....YYYYYYYY.........",
     "....YYEEYYYYYY........",
@@ -94,7 +94,7 @@ const HEAD: [&str; 8] = [
     "....YYYYYYYYY......YY.",
     ".....YYYYYYY......YYY.",
 ];
-const TRUNK: [&str; 8] = [
+pub(super) const TRUNK: [&str; 8] = [
     "....YYYYYYYYYYYYYYYYY.",
     "...YYYYYYYYLLLLLLYYYYY",
     "..YYYYYYYYLYYYYYYLYYYY",
@@ -103,6 +103,12 @@ const TRUNK: [&str; 8] = [
     "..YYYYYYYYYYYYYYYYYYY.",
     "...YYYYYYYYYYYYYYYYY..",
     "....LLLLLLLLLLLLLLL...",
+];
+pub(super) const RUBBER: [(u8, u32); 4] = [
+    (b'Y', 0xFFCF3F),
+    (b'L', 0xE0A020),
+    (b'O', 0xF0803C),
+    (b'E', INK),
 ];
 const TICK: [&str; 4] = ["...X", "X.XX", "XXX.", ".X.."];
 

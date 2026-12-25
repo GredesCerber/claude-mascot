@@ -10,13 +10,14 @@ use crate::{Rect, World};
 
 const FLOOR: f64 = 1040.0;
 const STEP: f64 = 1.0 / 240.0;
-const TIMED: [SocialKind; 6] = [
+const TIMED: [SocialKind; 7] = [
     SocialKind::Greeting,
     SocialKind::HighFive,
     SocialKind::DanceTogether,
     SocialKind::ShareLaptop,
     SocialKind::Comfort,
     SocialKind::Snowballs,
+    SocialKind::Present,
 ];
 
 /// Usual distance of a kind, in sprites of the larger one.
@@ -363,7 +364,7 @@ impl Company {
     }
 }
 
-const ALL: [SocialKind; 10] = [
+const ALL: [SocialKind; 11] = [
     SocialKind::Greeting,
     SocialKind::HighFive,
     SocialKind::DanceTogether,
@@ -374,6 +375,7 @@ const ALL: [SocialKind; 10] = [
     SocialKind::Leapfrog,
     SocialKind::RoughPlay,
     SocialKind::Snowballs,
+    SocialKind::Present,
 ];
 
 fn places(kind: SocialKind) -> [(f64, f64); 2] {
@@ -687,6 +689,63 @@ fn nothing_that_is_thrown_over_breaks_between_two_windows() {
                         format!("{kind:?} {scales:?} {far} at {t:.2}: {most:?} pixels")
                     });
                 }
+            }
+        }
+    }
+}
+
+/// On its way over the floor the box is in one window or in the other, and it
+/// slides on where the other one left it.
+#[test]
+fn a_present_is_handed_over_from_window_to_window() {
+    let mut renderer = Renderer::new().unwrap();
+    let mut faults = Faults::default();
+    for scale in [0.75, 1.0, 2.0] {
+        for gap in [96.0, 118.0, 140.0, 170.0] {
+            for side in [1.0, -1.0] {
+                let gap = gap * scale;
+                let mut pets = pair(SocialKind::Present, 0, gap, [scale; 2], side);
+                let (mut last, mut owners) = (None, Vec::new());
+                for n in 0..=100 {
+                    let t = 0.7 + f64::from(n) / 60.0;
+                    let mut seen = Vec::new();
+                    for (i, p) in pets.iter_mut().enumerate() {
+                        at(p, t);
+                        let feet = p.pos.x;
+                        let frame = renderer.frame(p, false);
+                        let shade = frame.pixels.iter().enumerate();
+                        let xs: Vec<_> = shade
+                            .filter(|(_, &v)| v == 0xFF2B_7344)
+                            .map(|(i, _)| (i % WIDTH) as f64)
+                            .collect();
+                        if !xs.is_empty() {
+                            let low = xs.iter().copied().fold(f64::MAX, f64::min);
+                            let high = xs.iter().copied().fold(f64::MIN, f64::max);
+                            faults.check(high - low > 36.0, || {
+                                format!("{scale} {gap} {side} at {t:.2}: cut off")
+                            });
+                            let middle = (low + high + 1.0) / 2.0 - FEET_X;
+                            seen.push((i, feet + middle * scale));
+                        }
+                    }
+                    faults.check(seen.len() == 1, || {
+                        format!("{scale} {gap} {side} at {t:.2}: {} boxes", seen.len())
+                    });
+                    let Some(&(owner, x)) = seen.first() else {
+                        continue;
+                    };
+                    if owners.last() != Some(&owner) {
+                        owners.push(owner);
+                    }
+                    if let Some(last) = last {
+                        let way: f64 = x - last;
+                        faults.check(way.abs() <= 5.0 * scale, || {
+                            format!("{scale} {gap} {side} at {t:.2}: jumps by {way:.1}")
+                        });
+                    }
+                    last = Some(x);
+                }
+                assert_eq!(owners, [0, 1], "{scale} {gap} {side}");
             }
         }
     }
