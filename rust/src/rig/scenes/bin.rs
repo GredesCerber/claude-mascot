@@ -21,7 +21,7 @@ const PEEK: f64 = 31.0;
 /// The middle of the body when the pet leaves the ground for the dive.
 const TAKEOFF: f64 = 154.0;
 /// And while it is head down in the bin.
-const HEAD_DOWN: f64 = 221.0;
+const HEAD_DOWN: f64 = 217.0;
 
 pub(super) static BIN: [Scene; 3] = [
     Scene {
@@ -83,7 +83,7 @@ struct Visit {
 /// Looking down, a happy hop, the dive, the eyes over the rim and out again.
 fn visit(act: &mut Act, t: f64, v: Visit) -> f64 {
     let looks = hold(t, 0.08, v.dive - 0.55, 0.16);
-    act.look.y += 5.0 * looks;
+    act.look.y += 7.0 * looks;
     act.lean += 0.10 * looks;
     act.sq -= 0.03 * looks;
     // Oh, look at all that!
@@ -279,16 +279,17 @@ const CORE: [&str; 10] = [
     "....K..", "...KG..", ".RRRRR.", "RRRRRRR", "..CCC..", "..CKC..", "..CCC..", "RRRRRRR",
     ".RRRRR.", "..R.R..",
 ];
-const PEEL: [&str; 9] = [
-    ".....KK.....",
-    ".....YY.....",
-    "....DYYD....",
-    "...DYLLYD...",
-    "..DYYDDYYD..",
-    ".DYYD..DYYD.",
-    "DYYD....DYYD",
-    "DYD......DYD",
-    "KK........KK",
+const PEEL: [&str; 10] = [
+    ".....KK......",
+    ".....YY......",
+    "....DYYD.....",
+    "...DYYYYD....",
+    "..DYYLLYYD...",
+    ".DYYLDDLYYD..",
+    "DYYLDYYDLYYD.",
+    "DYYD.DYD.DYYD",
+    "DKD..DYD..DKD",
+    "......K......",
 ];
 const BONE: [&str; 7] = [
     ".OOO..O..O..O....",
@@ -337,7 +338,7 @@ fn flung(stage: &mut Stage<'_, '_>, from: f64, what: usize, far: f64, high: f64)
     let size = (0.5 + 4.0 * u).min(1.0) * (1.0 - In.at(part(u, 0.8, 1.0)));
     let (rows, colors) = RUBBISH[what];
     let art = Art::new(rows, colors)
-        .size(1.15 * size, 1.15 * size)
+        .size(1.4 * size, 1.4 * size)
         .turn(-side * (TAU * u * 0.9));
     stage.brush.art(x, y, &art);
 }
@@ -403,23 +404,25 @@ fn full_props(stage: &mut Stage<'_, '_>) {
     lip(stage, rim_full(t));
     paws(stage, FULL.up + 0.2, FULL.out + 0.12);
     // The skin it brought up with it.
-    if t >= FULL.up && t < SHAKEN + 0.55 {
+    if (FULL.up..SHAKEN + 0.55).contains(&t) {
         let head = stage.head();
         let off = part(t, SHAKEN, SHAKEN + 0.55);
         let swing = 0.06 * (t * 7.0).sin() * (1.0 - off);
         let x = head.x + 76.0 * off;
         let y = head.y + 2.0 - 90.0 * off * (1.0 - off) + 30.0 * off * off;
         let size = 1.0 - In.at(part(off, 0.6, 1.0));
-        const HAT: [&str; 10] = [
+        const HAT: [&str; 12] = [
             "............KKK............",
-            "............DYD............",
-            "..........DDYYYDD..........",
-            ".......DDYYYYLYYYYDD.......",
-            "....DDYYYYYYYLYYYYYYYDD....",
-            "..DYYYYDDDDDYLYDDDDDYYYYD..",
-            ".DYYYD......DYD......DYYYD.",
-            ".DYYD........D........DYYD.",
-            "DYYD...................DYYD",
+            "............KKD............",
+            "...........DYYYD...........",
+            ".......DDDDYYYYYDDDD.......",
+            "....DDYYYYYYYYYYYYYYYDD....",
+            "..DYYYYYLLLLYYYLLLLYYYYYD..",
+            ".DYYYLLLDDDDYYYDDDDLLLYYYD.",
+            ".DYYLDD....DYLYD....DDLYYD.",
+            "DYYLD......DYLYD......DLYYD",
+            "DYYD........DYD........DYYD",
+            "DYYD.........K.........DYYD",
             "DKKD...................DKKD",
         ];
         let art = Art::new(&HAT, BANANA)
@@ -534,7 +537,7 @@ fn moth(stage: &mut Stage<'_, '_>) {
         &SHUT
     };
     let colors = [(b'O', 0x5A5046), (b'W', 0xD6C7A8), (b'K', 0x3A322A)];
-    let art = Art::new(rows, &colors).size(1.2 * size, 1.2 * size);
+    let art = Art::new(rows, &colors).size(1.6 * size, 1.6 * size);
     stage.brush.art(x, y, &art);
 }
 
@@ -545,9 +548,9 @@ fn cobweb(stage: &mut Stage<'_, '_>) {
         return;
     }
     let off = part(t, SNEEZE, SNEEZE + 0.5);
-    let size = 1.0 - In.at(part(off, 0.5, 1.0));
+    let size = 0.85 * (1.0 - In.at(part(off, 0.5, 1.0)));
     let head = stage.head();
-    let c = Vec2::new(head.x + 10.0 + 52.0 * off, head.y - 2.0 - 40.0 * off);
+    let c = Vec2::new(head.x + 14.0 + 52.0 * off, head.y - 2.0 - 40.0 * off);
     let spoke = |i: usize, r: f64| {
         let a = -0.5 + 0.68 * i as f64;
         let long = [30.0, 26.0, 28.0, 24.0, 30.0, 34.0, 26.0][i];
@@ -636,8 +639,8 @@ fn thrown(t: f64) -> Pose {
     let holds = hold(t, UNFOLD - 0.15, FOLD + 0.2, 0.18);
     act.over[0] += 17.0 * holds;
     act.over[1] += 17.0 * holds;
-    act.up[0] -= 9.0 * holds;
-    act.up[1] -= 9.0 * holds;
+    act.up[0] -= 15.0 * holds;
+    act.up[1] -= 15.0 * holds;
     // From the sheet to you, and back, and to you.
     let reads = hold(t, UNFOLD, 2.55, 0.1) + hold(t, 2.95, 3.25, 0.08);
     act.look.y += 7.0 * reads;
@@ -645,8 +648,8 @@ fn thrown(t: f64) -> Pose {
     act.sq += 0.04 * hold(t, 2.55, 2.95, 0.1);
     // Phew.
     let wipe = hold(t, 3.95, 4.65, 0.16);
-    act.up[1] += 27.0 * wipe;
-    act.over[1] += wipe * (20.0 + 16.0 * ((t - 3.95) * 11.0).sin());
+    act.up[1] += 13.0 * wipe;
+    act.over[1] += wipe * (30.0 + 18.0 * ((t - 3.95) * 11.0).sin());
     act.lean -= 0.07 * wipe;
     let down = hold(t, 3.55, 3.95, 0.14);
     act.look.y += 5.0 * down;
@@ -656,7 +659,10 @@ fn thrown(t: f64) -> Pose {
         _ if (4.05..4.8).contains(&t) => Happy,
         _ => Dot,
     }; 2];
-    act.pose()
+    let mut pose = act.pose();
+    // Over the rim, half into the bin.
+    sink(&mut pose, 9.0 * over);
+    pose
 }
 
 /// The front arm, down into the bin up to the shoulder and out again.
@@ -676,8 +682,8 @@ fn reach(stage: &mut Stage<'_, '_>) {
         rest.y + (deep.y - rest.y) * k,
     );
     let elbow = Vec2::new(
-        (shoulder.x + hand.x) / 2.0 + 16.0 * k,
-        (shoulder.y + hand.y) / 2.0 - 6.0 * k,
+        (shoulder.x + hand.x) / 2.0 + 10.0 * k,
+        (shoulder.y + hand.y) / 2.0 - 4.0 * k,
     );
     let (fill, edge) = (stage.palette.body, stage.palette.shadow);
     for (w, rgb) in [(12, edge), (8, fill)] {
@@ -688,8 +694,8 @@ fn reach(stage: &mut Stage<'_, '_>) {
 
 fn thrown_props(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
-    lip(stage, rim_thrown(t));
     reach(stage);
+    lip(stage, rim_thrown(t));
     // Ripples in the rubbish while it digs.
     for from in [0.9, 1.1, 1.3] {
         if let Some(u) = life(t, from, 0.4) {
@@ -700,13 +706,13 @@ fn thrown_props(stage: &mut Stage<'_, '_>) {
         }
     }
     let head = stage.head();
-    for (from, side) in [(0.35, -1.0), (1.0, 1.0), (2.6, -1.0), (4.6, 1.0)] {
+    for (from, side) in [(0.35, -1.0), (1.0, 1.0), (2.6, -1.0), (4.35, 1.0)] {
         if let Some(u) = life(t, from, 0.6) {
             let x = head.x + side * (34.0 + 12.0 * u);
             stage.brush.drop(x, head.y + 4.0 + 18.0 * u * u);
         }
     }
-    let held = Vec2::new(head.x, head.y + 30.0);
+    let held = Vec2::new(head.x, head.y + 38.0);
     let (rows, colors) = RUBBISH[0];
     // Up out of the bin, and later back.
     let ball = |stage: &mut Stage<'_, '_>, x: f64, y: f64, turn: f64| {
