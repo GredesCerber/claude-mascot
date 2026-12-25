@@ -36,7 +36,7 @@ function Installed([string]$from) {
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $expected) { throw "The installed program is not the one in $from" }
 }
 function Remove-Installed {
-    $code = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+    $code = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
         Where-Object { $_.GetValue('DisplayName') -eq 'Claude Mascot Rust' } | ForEach-Object PSChildName | Select-Object -Unique
     if (@($code).Count -ne 1) { throw "Expected one installed product, found: $code" }
     $p = Start-Process msiexec.exe -ArgumentList "/x $code /qn /norestart" -Wait -PassThru
