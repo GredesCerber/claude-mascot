@@ -98,6 +98,7 @@ fn needs_head(p: &Pet) -> bool {
                 | Answer::Cuckoo(_)
                 | Answer::Listen(0 | 1)
                 | Answer::Charged
+                | Answer::Hide(_)
         )
     )
 }
@@ -205,6 +206,7 @@ mod tests {
         for (answer, worn) in [
             (Answer::Bin(0), false),
             (Answer::Flap(2), false),
+            (Answer::Hide(0), false),
             (Answer::Knock, true),
         ] {
             p.watch = Some((1, answer));
