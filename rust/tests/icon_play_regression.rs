@@ -678,8 +678,7 @@ fn it_takes_on_the_size_of_the_icon_and_then_its_own_again() {
 
 /// A real desktop at 200 %: programs down the left side, the bin and the only
 /// folder far away at the right, near the floor.
-#[test]
-fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
+fn real_desktop() -> World {
     let place = |id: usize, x: f64, y: f64| WindowInfo {
         id,
         rect: Rect::new(x, y, 150.0, 135.0),
@@ -711,6 +710,12 @@ fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
     w.icons.bin_items = Some(1);
     w.icons.folders = vec![2];
     w.icons.picture = Some(96.0);
+    w
+}
+
+#[test]
+fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
+    let w = real_desktop();
     for own in [0.75, 1.5, 3.0] {
         // Asked four times it shows more than one thing.
         let mut p = pet(1, 700.0, own);
@@ -855,4 +860,27 @@ fn a_game_begins_when_the_pet_is_itself_again() {
         p.update(STEP, &w);
     }
     assert_eq!((p.fit(), p.display_scale), (1.0, 1.0));
+}
+
+#[test]
+fn it_goes_somewhere_else_after_every_play() {
+    let w = real_desktop();
+    let (mut all, mut again) = (0, 0);
+    for id in 1..=4 {
+        let mut p = pet(id, 1600.0, 1.5);
+        p.pos.y = 1620.0;
+        let (mut last, mut place) = (None, Vec2::default());
+        for _ in 0..(400.0 / STEP) as usize {
+            p.update(STEP, &w);
+            let now = idea(&p).filter(|&a| on_icons(a));
+            if now.is_some() && last.is_none() {
+                all += 1;
+                again += usize::from((p.pos.x - place.x).hypot(p.pos.y - place.y) < 40.0);
+                place = p.pos;
+            }
+            last = now;
+        }
+    }
+    assert!(all >= 16, "{all}");
+    assert_eq!(again, 0, "of {all}");
 }
