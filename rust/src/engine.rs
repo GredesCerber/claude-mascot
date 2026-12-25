@@ -18,6 +18,8 @@ mod impact_runtime;
 pub use impact_runtime::Knock;
 pub(crate) use impact_runtime::MAX_SPIN;
 
+#[path = "engine_icons.rs"]
+mod icons_runtime;
 #[path = "engine_typing.rs"]
 mod typing_runtime;
 #[path = "engine_windows.rs"]
@@ -197,6 +199,7 @@ pub struct Pet {
     pub activity_intensity: u8,
     pub(crate) quiet_mode: bool,
     window_play: windows_runtime::WindowPlay,
+    icon_play: icons_runtime::IconPlay,
     /// Hats are on, and there is snow to play with.
     pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
@@ -427,6 +430,7 @@ impl Pet {
             activity_intensity: 50,
             quiet_mode: false,
             window_play: windows_runtime::WindowPlay::NEW,
+            icon_play: icons_runtime::IconPlay::NEW,
             winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
@@ -762,6 +766,7 @@ impl Pet {
 
         self.update_reactions(dt, world);
         self.follow_window_play(dt, world);
+        self.follow_icon_play(dt, world);
 
         self.update_ui_surface(world);
         self.update_window_motion(world);
@@ -2916,7 +2921,7 @@ impl Pet {
         {
             return;
         }
-        if self.plays_with_window(dt, world) {
+        if self.plays_with_icon(dt, world) || self.plays_with_window(dt, world) {
             return;
         }
         if self.auto_activity_cooldown <= 0.0

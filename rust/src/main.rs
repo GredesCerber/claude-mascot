@@ -1799,6 +1799,11 @@ mod native {
                     cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
                     cmd::STRETCH => e.pet.command(Command::Stretch, &world),
                     cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
+                    cmd::ICON => {
+                        if !e.pet.play_with_icon(&world) {
+                            e.pet.play_with_window(&world);
+                        }
+                    }
                     cmd::WINDOW => e.pet.play_with_window(&world),
                     cmd::FIREWORKS => {
                         e.pet.command(Command::Wander, &world);

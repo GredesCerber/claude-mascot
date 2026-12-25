@@ -26,6 +26,7 @@ pub mod command {
     pub const BRING_BACK: u16 = 40;
     pub const SETTINGS: u16 = 49;
     pub const CHECK_UPDATES: u16 = 60;
+    pub const ICON: u16 = 68;
     pub const WINDOW: u16 = 69;
     pub const JUMP: u16 = 70;
     pub const PET: u16 = 71;
@@ -86,7 +87,7 @@ pub mod command {
             WALK..=CHASE
                 | ADD_PET
                 | RETURN_ALL
-                | WINDOW..=PLAY_PRESENT
+                | ICON..=PLAY_PRESENT
                 | PLAY_TRAIN..=PLAY_FIGHT
         ) || scene_of(command).is_some()
     }
@@ -291,7 +292,7 @@ fn quit() -> Item {
 }
 
 /// What one pet can be asked to do, in the words of the menu and the window.
-pub fn action_names() -> [(u16, &'static str); 13] {
+pub fn action_names() -> [(u16, &'static str); 14] {
     [
         (command::DANCE, text("Dance", "Потанцевать")),
         (command::WAVE, text("Wave", "Помахать")),
@@ -300,6 +301,10 @@ pub fn action_names() -> [(u16, &'static str); 13] {
         (command::SIT, text("Sit", "Сесть")),
         (command::SLEEP, text("Sleep", "Поспать")),
         (command::CLIMB, text("Climb a window", "Залезть на окно")),
+        (
+            command::ICON,
+            text("Rummage on the desktop", "Пошарить на рабочем столе"),
+        ),
         (
             command::WINDOW,
             text("Play with a window", "Поиграть с окном"),
@@ -446,6 +451,7 @@ What to do >
   2 Sit
   3 Sleep
   4 Climb a window
+  68 Rummage on the desktop
   69 Play with a window
   5 [x] Chase the mouse
   74 Use the laptop

@@ -111,6 +111,19 @@ pub struct WindowInfo {
     pub is_desktop_icon: bool,
 }
 
+/// What kind of thing some desktop icons are, by `WindowInfo::id`. Kinds and a
+/// number only: nobody reads names, paths or contents.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IconFacts {
+    /// The recycle bin, if it lies on the desktop.
+    pub bin: Option<usize>,
+    /// How many things are in it. None: nobody knows.
+    pub bin_items: Option<u64>,
+    pub folders: Vec<usize>,
+    /// Programs and shortcuts to them.
+    pub programs: Vec<usize>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiSurface {
     pub owner: usize,
@@ -132,6 +145,7 @@ pub struct World {
     pub video_window: Option<usize>,
     /// Where the user types right now, if the pets should keep clear of it.
     pub typing: Option<Rect>,
+    pub icons: IconFacts,
 }
 impl Default for World {
     fn default() -> Self {
@@ -144,6 +158,7 @@ impl Default for World {
             idle_seconds: 0.0,
             video_window: None,
             typing: None,
+            icons: IconFacts::default(),
         }
     }
 }

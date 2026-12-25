@@ -38,6 +38,14 @@ impl<'a> Brush<'a> {
     }
 
     /// Lets everything fade out near the edge of the canvas.
+    /// Nothing is left from this row down.
+    pub(super) fn clear_below(&mut self, y: i32) {
+        let from = y.max(0) as usize * self.canvas.width;
+        if let Some(rest) = self.canvas.pixels.get_mut(from..) {
+            rest.fill(0);
+        }
+    }
+
     pub fn melting(canvas: &'a mut Canvas, flip: bool) -> Self {
         Self {
             melt: true,
@@ -560,6 +568,9 @@ pub(crate) fn draw(canvas: &mut Canvas, p: &Pet, snap: Vec2) {
             t,
             palette: &palette,
         });
+        if (scene.inside)(t) {
+            b.clear_below(GROUND);
+        }
     }
 }
 

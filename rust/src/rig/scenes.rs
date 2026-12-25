@@ -10,6 +10,7 @@ use crate::palette::Palette;
 mod audience;
 mod banner;
 mod barbell;
+mod bin;
 mod blocks;
 mod book;
 mod bulb;
@@ -30,11 +31,13 @@ mod error;
 mod fire;
 mod firework;
 mod flag;
+mod flap;
 mod game;
 mod globe;
 mod headphones;
 mod heart;
 mod hourglass;
+mod icons;
 mod lab;
 mod laptop;
 mod leaf;
@@ -94,6 +97,9 @@ pub(super) struct Scene {
     pub loose: fn(&Body, &Pose, f64) -> Option<(i32, i32)>,
     /// That prop on its own: top left corner, tipped over, opacity.
     pub fallen: fn(&mut Brush<'_>, (i32, i32), bool, f64),
+    /// The pet is inside of what it stands on: nothing is seen below its rim,
+    /// which is where the feet stand otherwise.
+    pub inside: fn(f64) -> bool,
 }
 
 impl Scene {
@@ -109,6 +115,7 @@ impl Scene {
         front: |_| {},
         loose: |_, _, _| None,
         fallen: |_, _, _, _| {},
+        inside: |_| false,
     };
 }
 
