@@ -406,7 +406,7 @@ fn something_thrown_away_is_looked_at_but_not_every_time() {
     // Whatever it has taken up since, it stands about again.
     let rested = |p: &mut Pet, w: &World| {
         p.command(Command::Wander, w);
-        watch_for(p, w, 3.5);
+        watch_for(p, w, 3.05);
         assert_eq!(p.state, State::Idle);
     };
     watch_for(&mut p, &w, 5.0);
