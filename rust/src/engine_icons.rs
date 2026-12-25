@@ -1,29 +1,677 @@
 //! What a pet does on icons of the desktop: it rummages in the recycle bin,
 //! looks into folders, knocks at programs. It knows what kind of thing an icon
 //! is (`World::icons`), and neither its name nor what is in it.
-use super::Pet;
-use crate::World;
+use super::{covered, valid_rect, Pet, State, BODY_HALF_WIDTH, GRAVITY, WALK_SPEED};
+use crate::activities::Answer;
+use crate::dialogue::SpeechEvent;
+use crate::{Rect, Vec2, World};
+
+/// Seconds of standing on an icon, on average, until it has an idea.
+const WAITS: f64 = 2.0;
+/// From one play to the next at the usual intensity, and up to so much more.
+const REST: (f64, f64) = (25.0, 20.0);
+/// From one trip to an icon to the next, likewise.
+const TRIP: (f64, f64) = (60.0, 60.0);
+/// Nothing within reach: it looks again after so long.
+const RETRY: f64 = 10.0;
+/// So far it walks to get below an icon.
+const WALK: f64 = 420.0;
+/// Hops in a row on one trip.
+const HOPS: u8 = 3;
+/// How often it looks over the icons.
+const GLANCE: f64 = 0.2;
+/// So long a new icon has to stay.
+const SETTLES: f64 = 1.0;
+/// From one look into a filled bin to the next.
+const THROWN: f64 = 20.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Bin,
+    Folder,
+    Program,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Leg {
+    /// About to choose the way from where it stands.
+    Ready,
+    /// On its way to this place on its support.
+    Walk(f64),
+    Fly,
+}
+
+/// On its way to an icon, to play there.
+#[derive(Clone, Copy, Debug)]
+struct Errand {
+    icon: usize,
+    /// None: what suits the kind of the icon.
+    answer: Option<Answer>,
+    leg: Leg,
+    hops: u8,
+    /// Later than that nobody remembers what for.
+    until: f64,
+    /// The user wants to see it, whatever the settings say.
+    asked: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Way {
+    Walk(f64),
+    Jump(usize),
+}
 
 /// What it remembers about icons.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct IconPlay {}
+#[derive(Clone, Debug)]
+pub(crate) struct IconPlay {
+    rest: f64,
+    trip: f64,
+    thrown_rest: f64,
+    look: f64,
+    errand: Option<Errand>,
+    /// The icon it is busy with, where that was, and with what.
+    at: Option<(usize, Rect, Answer)>,
+    /// What it will say, and when.
+    line: Option<(SpeechEvent, f64)>,
+    last_flap: Option<u8>,
+    /// The icons at the last glance, the screens then, and the bin.
+    known: Vec<(usize, Rect)>,
+    screens: Vec<Rect>,
+    items: Option<u64>,
+    /// A new icon, and since when.
+    new: Option<(usize, f64)>,
+}
 
 impl IconPlay {
-    pub const NEW: Self = Self {};
+    pub const NEW: Self = Self {
+        rest: 0.0,
+        trip: 40.0,
+        thrown_rest: 0.0,
+        look: 0.0,
+        errand: None,
+        at: None,
+        line: None,
+        last_flap: None,
+        known: Vec::new(),
+        screens: Vec::new(),
+        items: None,
+        new: None,
+    };
+}
+
+fn kind_of(world: &World, id: usize) -> Option<Kind> {
+    let facts = &world.icons;
+    if facts.bin == Some(id) {
+        Some(Kind::Bin)
+    } else if facts.folders.contains(&id) {
+        Some(Kind::Folder)
+    } else if facts.programs.contains(&id) {
+        Some(Kind::Program)
+    } else {
+        None
+    }
+}
+
+fn index_of(world: &World, id: usize) -> Option<usize> {
+    world
+        .windows
+        .iter()
+        .position(|w| w.id == id && w.is_desktop_icon && valid_rect(w.rect))
+}
+
+fn middle(rect: Rect) -> f64 {
+    rect.x + rect.w * 0.5
 }
 
 impl Pet {
+    fn size_on_icons(&self) -> f64 {
+        self.display_scale.clamp(0.5, 3.0)
+    }
+
+    /// The icon it stands on.
+    fn icon_underfoot(&self, world: &World) -> Option<usize> {
+        if self.ui_surface.is_some() {
+            return None;
+        }
+        let w = &world.windows[self.current_surface_index(world)?];
+        (w.is_desktop_icon && self.has_support(world)).then_some(w.id)
+    }
+
+    /// May it think of icons without being asked?
+    fn in_icon_mood(&self, world: &World) -> bool {
+        self.auto_reactions
+            && self.auto_activities
+            && !self.quiet_mode
+            && self.activity_intensity > 0
+            && !world.fullscreen_active()
+    }
+
+    fn free_for_icons(&self, world: &World) -> bool {
+        self.state == State::Idle
+            && self.icon_play.errand.is_none()
+            && !self.dragging
+            && !self.chase
+            && self.social.is_none()
+            && self.social_motion.is_none()
+            && self.behavior_manual_lock <= 0.0
+            && !self.has_exploration_route()
+            && self.cursor_play_runs_left == 0
+            && !self.keeping_clear(world)
+            && self.has_support(world)
+    }
+
+    fn calm_on_icons(&self) -> f64 {
+        50.0 / f64::from(self.activity_intensity.clamp(25, 100))
+    }
+
+    /// Which icon it would come down on if it hopped at this one from `from`.
+    /// The same flight as `start_icon_jump`, followed down to the first top.
+    fn hop_lands(&self, from: Vec2, aim: usize, world: &World) -> Option<usize> {
+        let rect = world.windows[aim].rect;
+        let target = Vec2::new(middle(rect), rect.y);
+        let area = world.area_at(from);
+        let head = self.head_clearance();
+        let rise = from.y - target.y + head;
+        let available = (from.y - area.y - head).clamp(0.0, 900.0);
+        if !area.contains(target)
+            || rise <= head
+            || rise > available
+            || covered(world, Vec2::new(target.x, target.y - 1.0), aim)
+        {
+            return None;
+        }
+        let launch = (2.0 * GRAVITY * rise).sqrt().min(2_050.0);
+        let flight = |y: f64| {
+            let disc = launch * launch + 2.0 * GRAVITY * (y - from.y);
+            (disc >= 0.0).then(|| (launch + disc.sqrt()) / GRAVITY)
+        };
+        let vx = (target.x - from.x) / flight(target.y)?;
+        if !vx.is_finite() || vx.abs() > 360.0 {
+            return None;
+        }
+        let half = BODY_HALF_WIDTH * self.size_on_icons();
+        let mut best: Option<(f64, usize)> = None;
+        for (i, w) in world.windows.iter().enumerate() {
+            let y = w.rect.y;
+            let wide = w.is_desktop_icon && w.rect.w >= 10.0 && w.rect.h >= 10.0;
+            if !valid_rect(w.rect)
+                || !wide && (w.rect.w < 40.0 || w.rect.h < 30.0)
+                || y > target.y
+                || best.is_some_and(|b| b.0 <= y)
+            {
+                continue;
+            }
+            let Some(time) = flight(y) else { continue };
+            let x = (from.x + vx * time).max(area.x + half.min(area.w * 0.5));
+            if x + half > w.rect.x
+                && x - half < w.rect.right()
+                && !covered(world, Vec2::new(x, y - 1.0), i)
+            {
+                best = Some((y, i));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// What to hop at to come down on `goal`: itself, or, for a large pet that
+    /// flies past the next top, one a little below it.
+    fn aim_for(&self, from: Vec2, goal: usize, world: &World) -> Option<usize> {
+        let rect = world.windows[goal].rect;
+        // It is to be seen up there.
+        if rect.y - 55.0 * self.size_on_icons() < world.area_at(from).y {
+            return None;
+        }
+        let lands = |aim| self.hop_lands(from, aim, world) == Some(goal);
+        if lands(goal) {
+            return Some(goal);
+        }
+        let reach = 130.0 * self.size_on_icons();
+        (0..world.windows.len()).find(|&i| {
+            let w = &world.windows[i];
+            w.is_desktop_icon
+                && valid_rect(w.rect)
+                && w.rect.y > rect.y
+                && w.rect.y - rect.y <= reach
+                && (middle(w.rect) - middle(rect)).abs() < rect.w * 0.5
+                && lands(i)
+        })
+    }
+
+    /// From where it stands: a hop at once, or a walk to get below first.
+    fn way_to(&self, goal: usize, far: bool, world: &World) -> Option<Way> {
+        let rect = world.windows[goal].rect;
+        let s = self.size_on_icons();
+        let hop = |aim: usize| {
+            let top = world.windows[aim].rect;
+            !self.sweeps_typing(world, Vec2::new(middle(top), top.y), 100.0 * s)
+        };
+        if let Some(aim) = self.aim_for(self.pos, goal, world).filter(|&a| hop(a)) {
+            return Some(Way::Jump(aim));
+        }
+        let (left, right) = self.surface_span(world);
+        if left > right {
+            return None;
+        }
+        let x = middle(rect).clamp(left, right);
+        let distance = (x - self.pos.x).abs();
+        let to = Vec2::new(x, self.pos.y);
+        (distance > 1.0
+            && (far || distance <= WALK * s)
+            && !self.sweeps_typing(world, to, 0.0)
+            && self.aim_for(to, goal, world).is_some())
+        .then_some(Way::Walk(x))
+    }
+
+    /// The next move towards `goal`, over another icon if it is too high.
+    fn route_to(&self, goal: usize, far: bool, world: &World) -> Option<Way> {
+        if !self.has_support(world) {
+            return None;
+        }
+        if let Some(way) = self.way_to(goal, far, world) {
+            return Some(way);
+        }
+        let s = self.size_on_icons();
+        (0..world.windows.len()).find_map(|i| {
+            let w = &world.windows[i];
+            if i == goal || !w.is_desktop_icon || !valid_rect(w.rect) || w.rect.y >= self.pos.y {
+                return None;
+            }
+            let top = Vec2::new(middle(w.rect).max(BODY_HALF_WIDTH * s + w.rect.x), w.rect.y);
+            self.aim_for(top, goal, world)?;
+            self.way_to(i, far, world)
+        })
+    }
+
+    /// Makes the next move of an errand. False if there is none.
+    fn sets_off(&mut self, mut errand: Errand, world: &World) -> bool {
+        let Some(goal) = index_of(world, errand.icon) else {
+            return false;
+        };
+        let Some(way) = self.route_to(goal, errand.asked, world) else {
+            return false;
+        };
+        match way {
+            Way::Walk(x) => {
+                errand.leg = Leg::Walk(x);
+                errand.until = self.time + (x - self.pos.x).abs() / WALK_SPEED + 4.0;
+                self.walk_aside(x);
+            }
+            Way::Jump(aim) => {
+                if errand.hops >= HOPS || !self.start_icon_jump(aim, world) {
+                    return false;
+                }
+                errand.hops += 1;
+                errand.leg = Leg::Fly;
+                errand.until = self.time + 6.0;
+            }
+        }
+        self.icon_play.errand = Some(errand);
+        true
+    }
+
+    /// It stands on the icon: into the middle of it, then play.
+    fn begin_on_icon(&mut self, mut errand: Errand, world: &World) {
+        self.icon_play.errand = None;
+        let Some(index) = index_of(world, errand.icon) else {
+            return;
+        };
+        let rect = world.windows[index].rect;
+        let s = self.size_on_icons();
+        let area = world.area_at(self.pos);
+        let half = (BODY_HALF_WIDTH * s).min(area.w * 0.5);
+        let x = middle(rect).clamp(area.x + half, area.right() - half);
+        if (x - self.pos.x).abs() > 4.0 * s {
+            errand.leg = Leg::Walk(x);
+            errand.until = self.time + (x - self.pos.x).abs() / WALK_SPEED + 4.0;
+            self.walk_aside(x);
+            self.icon_play.errand = Some(errand);
+            return;
+        }
+        let Some(answer) = errand.answer.or_else(|| self.icon_idea(errand.icon, world)) else {
+            return;
+        };
+        self.pos.x = x;
+        let line = match answer {
+            Answer::Bin(0) => Some((SpeechEvent::BinFull, 5.0)),
+            Answer::Bin(1) => Some((SpeechEvent::BinEmpty, 3.4)),
+            Answer::Bin(_) => Some((SpeechEvent::BinThrown, 0.6)),
+            Answer::Flap(0) => Some((SpeechEvent::FolderPeek, 1.0)),
+            Answer::Flap(1) => Some((SpeechEvent::FolderStuck, 2.5)),
+            Answer::Flap(_) => Some((SpeechEvent::FolderHide, 5.2)),
+            Answer::Door => Some((SpeechEvent::ProgramDoor, 0.8)),
+            Answer::Nudge => Some((SpeechEvent::IconPush, 1.0)),
+            Answer::Measure => Some((SpeechEvent::IconNew, 0.6)),
+            _ => None,
+        };
+        self.cancel_auto_pursuit();
+        self.attention_time = 0.0;
+        self.attention_target = None;
+        self.hush();
+        self.answer_by_itself(answer);
+        if let Answer::Flap(way) = answer {
+            self.icon_play.last_flap = Some(way);
+        }
+        self.icon_play.at = Some((errand.icon, rect, answer));
+        self.icon_play.line = line;
+        self.icon_play.rest = (REST.0 + REST.1 * self.random()) * self.calm_on_icons();
+    }
+
+    /// Something that suits the kind of the icon.
+    fn icon_idea(&mut self, id: usize, world: &World) -> Option<Answer> {
+        Some(match kind_of(world, id)? {
+            Kind::Bin => Answer::Bin(match world.icons.bin_items {
+                Some(0) => 1,
+                Some(_) => 0,
+                None => u8::from(self.random_chance(0.5)),
+            }),
+            Kind::Folder => Answer::Flap(match self.icon_play.last_flap {
+                Some(last) => (last + 1 + u8::from(self.random_chance(0.5))) % 3,
+                None => (self.random() * 3.0) as u8 % 3,
+            }),
+            Kind::Program if self.random_chance(0.5) => Answer::Door,
+            Kind::Program => Answer::Nudge,
+        })
+    }
+
+    fn new_errand(&self, icon: usize, answer: Option<Answer>, asked: bool) -> Errand {
+        Errand {
+            icon,
+            answer,
+            leg: Leg::Ready,
+            hops: 0,
+            until: self.time + 6.0,
+            asked,
+        }
+    }
+
+    /// Off to an icon for this, or at once if it stands on it.
+    fn goes_to(&mut self, icon: usize, answer: Option<Answer>, world: &World) -> bool {
+        let errand = self.new_errand(icon, answer, false);
+        if self.icon_underfoot(world) == Some(icon) {
+            self.begin_on_icon(errand, world);
+            true
+        } else {
+            self.sets_off(errand, world)
+        }
+    }
+
+    /// On the way: has something come up, or is it there?
+    fn follow_errand(&mut self, world: &World) {
+        let Some(mut errand) = self.icon_play.errand else {
+            return;
+        };
+        let over = self.social.is_some()
+            || self.social_motion.is_some()
+            || self.dragging
+            || self.chase
+            || self.behavior_manual_lock > 0.0
+            || self.time > errand.until
+            || index_of(world, errand.icon).is_none()
+            || !errand.asked && !self.in_icon_mood(world);
+        let under_way = match errand.leg {
+            Leg::Ready => false,
+            Leg::Walk(x) => self.state == State::Walk && self.aside == Some(x),
+            Leg::Fly => matches!(self.state, State::Jump | State::Fall | State::Land),
+        };
+        if over || !under_way && (self.state != State::Idle || !self.has_support(world)) {
+            self.icon_play.errand = None;
+            return;
+        }
+        if under_way {
+            return;
+        }
+        // Stopped short: somebody or something was in the way.
+        if let Leg::Walk(x) = errand.leg {
+            if (x - self.pos.x).abs() > 1.0 {
+                self.icon_play.errand = None;
+                return;
+            }
+        }
+        errand.leg = Leg::Ready;
+        if self.icon_underfoot(world) == Some(errand.icon) {
+            self.begin_on_icon(errand, world);
+        } else if !self.sets_off(errand, world) {
+            self.icon_play.errand = None;
+        }
+    }
+
+    /// While it is busy with an icon: its line, and the end if that moves.
+    fn follow_icon_scene(&mut self, world: &World) {
+        let Some((id, rect, answer)) = self.icon_play.at else {
+            return;
+        };
+        if self.state != State::Watch || self.watch.is_none_or(|w| w.1 != answer) {
+            self.icon_play.at = None;
+            self.icon_play.line = None;
+            return;
+        }
+        if index_of(world, id).is_none_or(|i| world.windows[i].rect != rect) {
+            self.icon_play.at = None;
+            self.icon_play.line = None;
+            self.hush();
+            self.end_watch();
+            return;
+        }
+        if let Some((event, _)) = self.icon_play.line.filter(|(_, at)| self.state_time >= *at) {
+            self.icon_play.line = None;
+            self.speak(event, 2.4);
+        }
+    }
+
+    /// What has changed on the desktop since the last glance.
+    fn looks_over_icons(&mut self, world: &World) {
+        let icons = || {
+            world
+                .windows
+                .iter()
+                .filter(|w| w.is_desktop_icon && valid_rect(w.rect))
+                .map(|w| (w.id, w.rect))
+        };
+        // Hidden, or a stale snapshot: it remembers what there was.
+        if icons().next().is_none() {
+            return;
+        }
+        let memory = &mut self.icon_play;
+        let same_screens = memory.screens == world.work_areas;
+        let first = memory.known.is_empty() || !same_screens;
+        if !same_screens {
+            memory.screens.clone_from(&world.work_areas);
+            memory.new = None;
+        }
+        let items = world.icons.bin_items;
+        let before = memory.items;
+        memory.items = items.or(before);
+
+        let (mut added, mut removed) = (0, 0);
+        let (mut newest, mut gone) = (None, None);
+        if !icons().eq(memory.known.iter().copied()) {
+            if !first {
+                for (id, _) in icons() {
+                    if !memory.known.iter().any(|k| k.0 == id) {
+                        added += 1;
+                        newest = Some(id);
+                    }
+                }
+                for &(id, rect) in &memory.known {
+                    if !icons().any(|i| i.0 == id) {
+                        removed += 1;
+                        gone = Some(rect);
+                    }
+                }
+            }
+            memory.known.clear();
+            memory.known.extend(icons());
+        }
+        if added + removed > 0 {
+            memory.new = newest
+                .filter(|_| added == 1 && removed == 0)
+                .map(|id| (id, self.time));
+        }
+        if first {
+            return;
+        }
+        if added == 0 && removed == 1 {
+            self.misses_icon(gone, world);
+        }
+        if let (Some(before), Some(now)) = (before, items) {
+            if now > before {
+                self.hears_the_bin(world);
+            } else if now == 0 && before > 0 {
+                self.sees_the_bin_emptied(world);
+            }
+        }
+        if let Some((id, since)) = self.icon_play.new {
+            if self.time - since >= SETTLES {
+                self.icon_play.new = None;
+                if self.willing(world) {
+                    self.goes_to(id, Some(Answer::Measure), world);
+                }
+            }
+        }
+    }
+
+    /// Would it go and see about something that has happened? Of several pets
+    /// not all go.
+    fn willing(&mut self, world: &World) -> bool {
+        self.in_icon_mood(world)
+            && self.free_for_icons(world)
+            && (!self.company || self.random_chance(0.5))
+    }
+
+    fn misses_icon(&mut self, gone: Option<Rect>, world: &World) {
+        let Some(gone) = gone else { return };
+        let near = self.pos.y > gone.y
+            && (self.pos.x - middle(gone)).hypot(self.pos.y - gone.y)
+                <= 200.0 * self.size_on_icons();
+        if (near || self.icon_underfoot(world).is_some())
+            && self.in_icon_mood(world)
+            && self.free_for_icons(world)
+        {
+            self.answer_by_itself(Answer::Startle);
+            self.speak(SpeechEvent::IconGone, 2.4);
+        }
+    }
+
+    fn hears_the_bin(&mut self, world: &World) {
+        let Some(bin) = world.icons.bin else { return };
+        let Some(index) = index_of(world, bin) else {
+            return;
+        };
+        let rect = world.windows[index].rect;
+        let seen = !covered(world, Vec2::new(middle(rect), rect.y + rect.h * 0.5), index);
+        if seen
+            && self.icon_play.thrown_rest <= 0.0
+            && self.willing(world)
+            && self.goes_to(bin, Some(Answer::Bin(2)), world)
+        {
+            self.icon_play.thrown_rest = THROWN;
+        }
+    }
+
+    fn sees_the_bin_emptied(&mut self, world: &World) {
+        let there = self
+            .icon_underfoot(world)
+            .and_then(|id| kind_of(world, id))
+            .is_some_and(|kind| kind != Kind::Program);
+        if there && self.in_icon_mood(world) && self.free_for_icons(world) {
+            self.speak(SpeechEvent::IconGone, 2.4);
+        }
+    }
+
     /// In every step, whatever it does.
-    pub(super) fn follow_icon_play(&mut self, _dt: f64, _world: &World) {}
+    pub(super) fn follow_icon_play(&mut self, dt: f64, world: &World) {
+        let memory = &mut self.icon_play;
+        memory.rest = (memory.rest - dt).max(0.0);
+        memory.trip = (memory.trip - dt).max(0.0);
+        memory.thrown_rest = (memory.thrown_rest - dt).max(0.0);
+        memory.look -= dt;
+        self.follow_icon_scene(world);
+        self.follow_errand(world);
+        if self.icon_play.look <= 0.0 {
+            self.icon_play.look = GLANCE;
+            self.looks_over_icons(world);
+        }
+    }
 
     /// An idle moment. True if it has begun something. Without icons nothing
     /// happens here, not even a random number is drawn.
-    pub(super) fn plays_with_icon(&mut self, _dt: f64, _world: &World) -> bool {
-        false
+    pub(super) fn plays_with_icon(&mut self, dt: f64, world: &World) -> bool {
+        if self.icon_play.errand.is_some() {
+            return true;
+        }
+        if !world.windows.first().is_some_and(|w| w.is_desktop_icon) || !self.in_icon_mood(world) {
+            return false;
+        }
+        let here = self.icon_underfoot(world);
+        let kind = here.and_then(|id| kind_of(world, id));
+        if let (Some(id), Some(_)) = (here, kind) {
+            let eager = f64::from(self.activity_intensity.min(100)) / 50.0;
+            if self.icon_play.rest <= 0.0 && self.random_chance(dt / WAITS * eager) {
+                let errand = self.new_errand(id, None, false);
+                self.begin_on_icon(errand, world);
+                return true;
+            }
+        }
+        if self.icon_play.trip > 0.0 || matches!(kind, Some(Kind::Bin | Kind::Folder)) {
+            return false;
+        }
+        // The bin counts twice.
+        let mut goals = Vec::new();
+        let folders = world.icons.folders.iter().copied();
+        for (id, weight) in world
+            .icons
+            .bin
+            .map(|id| (id, 2))
+            .into_iter()
+            .chain(folders.map(|id| (id, 1)))
+        {
+            if index_of(world, id).is_some_and(|i| self.route_to(i, false, world).is_some()) {
+                goals.extend(std::iter::repeat_n(id, weight));
+            }
+        }
+        if goals.is_empty() {
+            self.icon_play.trip = RETRY;
+            return false;
+        }
+        self.icon_play.trip = (TRIP.0 + TRIP.1 * self.random()) * self.calm_on_icons();
+        let id = goals[(self.random() * goals.len() as f64) as usize % goals.len()];
+        // There it plays at once.
+        self.icon_play.rest = 0.0;
+        self.goes_to(id, None, world)
     }
 
     /// The user wants to see that. False if there is no icon it could get to.
-    pub fn play_with_icon(&mut self, _world: &World) -> bool {
-        false
+    pub fn play_with_icon(&mut self, world: &World) -> bool {
+        if !world.windows.iter().any(|w| w.is_desktop_icon) {
+            return false;
+        }
+        self.command(super::Command::Wander, world);
+        self.behavior_manual_lock = 0.0;
+        self.icon_play.errand = None;
+        if self.state != State::Idle {
+            return false;
+        }
+        self.hush();
+        if let Some(id) = self.icon_underfoot(world) {
+            if kind_of(world, id).is_some() {
+                let errand = self.new_errand(id, None, true);
+                self.begin_on_icon(errand, world);
+                return true;
+            }
+        }
+        let mut near: Vec<_> = world
+            .windows
+            .iter()
+            .filter(|w| w.is_desktop_icon && kind_of(world, w.id).is_some())
+            .map(|w| {
+                let far = (middle(w.rect) - self.pos.x).hypot(w.rect.y - self.pos.y);
+                (far, w.id)
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        near.into_iter().any(|(_, id)| {
+            let errand = self.new_errand(id, None, true);
+            self.sets_off(errand, world)
+        })
     }
 }
