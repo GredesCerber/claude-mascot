@@ -33,21 +33,20 @@ the design and what is missing.
 
 - Done: the pets on the desktop (PR 57); installer, updates and removal, with a release job.
 - First released with 0.21.0, for trying out.
-- After 0.21.0 (owner, 2026-12-24: "yes, do it"): the settings window and the tray icon. With the next
-  release: say so in both READMEs, which still tell that there is no settings window.
+- With 0.22.0: the settings window and the tray icon.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
-## Play with windows (2026-12-25, not released)
+## Play with windows: released as 0.22.0
 
 The owner asked for reactions to things on the desktop, often: a look into a folder, chin-ups on
 a window, reading what is there, little gags. See `rust/docs/behavior-model.md`, "Play with
 windows". Looked at in pictures of the real renderer, not on a real desktop.
 
-## Presents and fireworks (2026-12-25, not released)
+## Presents and fireworks: released as 0.22.0
 
 The owner asked to go on. Presents between two pets, fireworks from the menu and at midnight on
-31 December (only of use if a release comes before that day). See `rust/docs/social-play.md`.
+31 December. The owner wants no more work on things that only few will see. See `rust/docs/social-play.md`.
 Looked at in pictures of the real renderer, not on a real desktop.
 
 ## Windows with one line (2026-12-25)
@@ -208,6 +207,8 @@ has no API for it).
 
 ## Releases
 
+- 0.22.0 (2026-12-25, owner's yes): PRs #60 to #63, play with windows, presents, fireworks, settings window
+  and tray icon on Linux, one line to install on Windows. MSI gate on `main` before the tag.
 - 0.21.0 (2026-12-24, owner's yes): PRs #54 to #58, towers by hand, a train, snowballs, marks,
   winter hats, cheaper walking, the first version for Linux. MSI gate on `main` before the tag.
 - 0.20.2 (2026-12-24, owner's yes): PRs #50 to #52, no more flashes, speech at its moment, half
