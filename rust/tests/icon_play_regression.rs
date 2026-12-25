@@ -502,7 +502,7 @@ fn an_order_on_the_way_is_the_end_of_it() {
     let w = bin_in_row(6);
     let mut p = pet(1, 450.0, 1.0);
     let mut steps = 0;
-    while p.state != State::Walk {
+    while !matches!(p.state, State::Walk | State::Run) {
         p.update(STEP, &w);
         steps += 1;
         assert!(steps < (200.0 / STEP) as usize);

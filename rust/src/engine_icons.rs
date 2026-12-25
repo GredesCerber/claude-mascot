@@ -19,7 +19,7 @@ const RETRY: f64 = 10.0;
 const WALK: f64 = 1_400.0;
 const RUNS: f64 = 140.0;
 /// Hops in a row on one trip.
-const HOPS: u8 = 6;
+const HOPS: u8 = 8;
 /// The fastest leap to an icon at the top of the screen, and how near to its
 /// place the pet takes hold.
 const LEAP: f64 = 2_600.0;
@@ -448,8 +448,30 @@ impl Pet {
         .then_some(Way::Walk(x))
     }
 
-    /// Off an icon to the side, so far that the next one of the column is
-    /// missed. It goes where the goal is, if there is room.
+    /// How deep it comes down with this speed: on another top or the floor.
+    fn falls_to(&self, vel: Vec2, world: &World) -> f64 {
+        let half = BODY_HALF_WIDTH * self.size_on_icons();
+        let area = world.area_at(self.pos);
+        let mut best = self.floor_y(world);
+        for (i, w) in world.windows.iter().enumerate() {
+            let y = w.rect.y;
+            let disc = vel.y * vel.y + 2.0 * GRAVITY * (y - self.pos.y);
+            if !valid_rect(w.rect) || disc < 0.0 || y >= best {
+                continue;
+            }
+            let time = (-vel.y + disc.sqrt()) / GRAVITY;
+            let x = (self.pos.x + vel.x * time).clamp(area.x + half, area.right() - half);
+            if x + half > w.rect.x
+                && x - half < w.rect.right()
+                && !covered(world, Vec2::new(x, y - 1.0), i)
+            {
+                best = y;
+            }
+        }
+        best
+    }
+
+    /// Off an icon to the side where it comes down deepest.
     fn way_down(&self, goal: usize, far: bool, world: &World) -> Option<Vec2> {
         let here = world.windows.get(self.current_surface_index(world)?)?;
         let floor = self.floor_y(world);
@@ -469,17 +491,18 @@ impl Pet {
         {
             return None;
         }
-        // Past the edge of the next one before it is that deep.
-        let deep = here.rect.h.max(40.0);
-        let up = 300.0;
-        let time = (up + (up * up + 2.0 * GRAVITY * deep).sqrt()) / GRAVITY;
         let side = if x < self.pos.x { -1.0 } else { 1.0 };
-        [side, -side].into_iter().find_map(|side| {
-            let edge = middle(here.rect) + side * (here.rect.w * 0.5 + half + 8.0);
-            let speed = (edge - self.pos.x) / time;
-            let inside = edge >= area.x + half && edge <= area.right() - half;
-            (inside && speed.abs() <= 520.0).then_some(Vec2::new(speed, -up))
-        })
+        let mut best: Option<(f64, Vec2)> = None;
+        for speed in [160.0, 230.0, 300.0, 380.0, 460.0, 540.0, 620.0] {
+            for side in [side, -side] {
+                let vel = Vec2::new(side * speed, -300.0);
+                let deep = self.falls_to(vel, world);
+                if deep > self.pos.y + 40.0 && best.is_none_or(|b| deep > b.0 + 1.0) {
+                    best = Some((deep, vel));
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// The next move towards `goal`, over another icon if it is too high.
