@@ -62,6 +62,15 @@ fn run(p: &mut Pet, w: &World, seconds: f64) -> (Vec<Answer>, Vec<String>) {
     (seen, said)
 }
 
+/// As the settings turn it on: no reactions of its own, no speech.
+fn hush(p: &mut Pet) {
+    let settings = claude_mascot::settings::Settings {
+        quiet_mode: true,
+        ..Default::default()
+    };
+    settings.apply_behavior(p);
+}
+
 fn says(said: &[String], event: SpeechEvent) -> bool {
     said.iter()
         .any(|text| event.lines().contains(&text.as_str()))
@@ -212,7 +221,7 @@ fn a_charger_that_is_out_again_is_nothing_to_be_glad_about() {
 fn reactions_off_ends_it_at_once() {
     let off: [fn(&mut Pet); 3] = [
         |p| p.auto_reactions = false,
-        |p| p.quiet_mode = true,
+        hush,
         |p| p.activity_intensity = 0,
     ];
     for (n, off) in off.into_iter().enumerate() {
@@ -242,7 +251,7 @@ fn it_obeys_the_switches_and_the_user() {
     p.activity_intensity = 0;
     assert!(run(&mut p, &w, 60.0).0.is_empty());
     let mut p = pet(1);
-    p.quiet_mode = true;
+    hush(&mut p);
     assert!(run(&mut p, &w, 60.0).0.is_empty());
     // Called away from the music.
     let mut p = pet(1);
