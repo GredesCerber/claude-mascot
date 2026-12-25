@@ -23,7 +23,7 @@ pub(super) const DUET: Duet = Duet {
     ..Duet::BARE
 };
 
-/// The middle of the box, ahead of whoever has it.
+/// The middle of the box, ahead of whoever has it, if there is room.
 const PLACE: f64 = 58.0;
 /// It is brought out, pushed over, opened and gone.
 const OUT: f64 = 0.45;
@@ -270,13 +270,20 @@ struct Spot {
     size: f64,
 }
 
+/// Close friends have it between them. The same share of the gap for both, by
+/// their sizes.
+fn place(cue: &Cue) -> f64 {
+    PLACE.min(0.97 * cue.gap / (1.0 + cue.peer))
+}
+
 fn spot(cue: &Cue) -> Option<Spot> {
     let t = cue.t;
     let u = rise(t, PUSH.0, PUSH.1);
     if !(OUT - 0.1..GONE.1).contains(&t) || cue.lead != (u < 0.5) {
         return None;
     }
-    let there = cue.gap - PLACE * cue.peer;
+    let place = place(cue);
+    let there = cue.gap - place * cue.peer;
     let (own, over, size) = if cue.lead {
         (1.0 - u, u, cue.peer)
     } else {
@@ -284,7 +291,7 @@ fn spot(cue: &Cue) -> Option<Spot> {
     };
     let grown = Over.at(part(t, OUT - 0.1, OUT + 0.12)) * (1.0 - In.at(part(t, GONE.0, GONE.1)));
     Some(Spot {
-        x: CX + PLACE * own + there * over,
+        x: CX + place * own + there * over,
         up: cue.rise * over,
         size: size * grown,
     })
@@ -348,7 +355,7 @@ fn puff(stage: &mut Stage<'_, '_>, cue: &Cue) {
             r: 13.0,
             ..Puff::SMOKE
         };
-        stage.brush.puff(CX + PLACE, GROUND - 14.0, u, &cloud);
+        stage.brush.puff(CX + place(cue), GROUND - 14.0, u, &cloud);
     }
 }
 

@@ -2747,7 +2747,7 @@ fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
         SocialKind::RoughPlay => (100.0 * scale, 240.0 * scale),
         SocialKind::Snowballs => (68.0 * scale, 220.0 * scale),
         // Two bodies and the box between them; both windows reach the middle.
-        SocialKind::Present => (118.0 * scale, 170.0 * scale),
+        SocialKind::Present => (96.0 * scale, 170.0 * scale),
     }
 }
 
