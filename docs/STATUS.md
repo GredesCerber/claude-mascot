@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-24
+Updated: 2026-12-25
 
 ## Reforge: merged, released as 0.18.0
 
@@ -37,6 +37,12 @@ the design and what is missing.
   release: say so in both READMEs, which still tell that there is no settings window.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
+
+## Presents and fireworks (2026-12-25, not released)
+
+The owner asked to go on. Presents between two pets, fireworks from the menu and at midnight on
+31 December (only of use if a release comes before that day). See `rust/docs/social-play.md`.
+Looked at in pictures of the real renderer, not on a real desktop.
 
 ## Windows with one line (2026-12-25)
 
