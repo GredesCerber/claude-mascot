@@ -14,7 +14,7 @@ use Mood::{Flat, Happy};
 
 const DUCK: usize = 0;
 const GLOVE: usize = 1;
-const NESTED: usize = 2;
+// The third way: a box in a box in a box.
 
 pub(super) const DUET: Duet = Duet {
     kind: SocialKind::Present,
@@ -209,7 +209,7 @@ fn pull(act: &mut Act, t: f64, at: f64) {
 fn opens(act: &mut Act, t: f64, way: usize) {
     match way {
         DUCK => {
-            act.open += 0.35 * hold(t, OPEN + 0.06, 3.14, 0.1);
+            act.open += 0.35 * hold(t, OPEN + 0.06, 3.15, 0.1);
             glee(act, t, 3.2);
             // It gets a pat, and another one.
             let near = hold(t, 4.15, 5.95, 0.25);
