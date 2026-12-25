@@ -254,10 +254,10 @@ fn a_far_pet_goes_only_when_asked() {
 #[test]
 fn a_high_bin_is_reached_over_another_icon_or_honestly_not_at_all() {
     // Row, and whether the three sizes get there: the head has to fit under
-    // the top of the screen.
+    // the top of the screen, also of one that hangs before the icon.
     let cases = [
-        (0, [false, false, false]),
-        (1, [true, false, false]),
+        (0, [true, true, false]),
+        (1, [true, true, true]),
         (2, [true, true, true]),
     ];
     for (row, can) in cases {
@@ -268,7 +268,11 @@ fn a_high_bin_is_reached_over_another_icon_or_honestly_not_at_all() {
             let answer = until_play(&mut p, &w, 30.0);
             assert_eq!(answer.is_some(), can, "{row} {scale}: {:?}", p.pos);
             if can {
-                assert_eq!(p.pos.y, 100.0 * row as f64, "{row} {scale}");
+                // On it, or before it.
+                let below = p.pos.y - 100.0 * row as f64;
+                let hangs = matches!(answer, Some(Answer::Bin(3 | 4)));
+                assert_eq!(below > 1.0, hangs, "{row} {scale}: {below}");
+                assert!(below < 100.0, "{row} {scale}: {below}");
             }
         }
     }
@@ -527,4 +531,91 @@ fn a_covered_moved_or_removed_icon_ends_the_play() {
         }
         assert!(!idea(&p).is_some_and(on_icons), "{what}: {:?}", idea(&p));
     }
+}
+
+/// Where nearly everybody has the bin: in the corner, with no room above it.
+#[test]
+fn it_hangs_before_the_bin_in_the_corner_and_comes_down_again() {
+    for (items, wanted) in [(Some(5), 3), (Some(0), 4)] {
+        for scale in [0.75, 1.0, 1.5] {
+            let mut w = bin_in_row(0);
+            w.icons.bin_items = items;
+            let mut p = pet(1, 200.0, scale);
+            assert!(p.play_with_icon(&w));
+            let answer = until_play(&mut p, &w, 30.0);
+            assert_eq!(answer, Some(Answer::Bin(wanted)), "{scale}");
+            for _ in 0..30 {
+                p.update(STEP, &w);
+            }
+            let at = p.pos;
+            assert!((30.0..80.0).contains(&at.y), "{scale}: {at:?}");
+            let long = Answer::Bin(wanted).duration();
+            while p.state_time < long - 0.1 {
+                p.update(STEP, &w);
+                assert_eq!(p.state, State::Watch, "{scale} {}", p.state_time);
+                assert!((p.pos.y - at.y).abs() < 0.5 && (p.pos.x - at.x).abs() < 0.5);
+            }
+            for _ in 0..180 {
+                p.update(STEP, &w);
+            }
+            assert!(p.pos.y >= 100.0, "{scale}: still up there");
+            assert!(!matches!(p.state, State::Fall | State::Watch), "{scale}");
+        }
+    }
+}
+
+#[test]
+fn whoever_hangs_before_an_icon_lets_go_when_something_happens() {
+    for what in ["covered", "gone", "drag", "order"] {
+        let mut w = bin_in_row(0);
+        let mut p = pet(1, 200.0, 1.0);
+        assert!(p.play_with_icon(&w));
+        assert!(until_play(&mut p, &w, 30.0).is_some());
+        for _ in 0..60 {
+            p.update(STEP, &w);
+        }
+        match what {
+            "covered" => w.windows.push(WindowInfo {
+                id: 9,
+                rect: Rect::new(0.0, 0.0, 800.0, 600.0),
+                is_desktop_icon: false,
+                ..icon(0)
+            }),
+            "gone" => {
+                w.windows.remove(0);
+            }
+            "drag" => {
+                p.drag_to(Vec2::new(500.0, 400.0));
+                p.update(STEP, &w);
+                p.release_from_pointer(Vec2::default());
+            }
+            _ => p.command(Command::Wander, &w),
+        }
+        for _ in 0..240 {
+            p.update(STEP, &w);
+        }
+        assert!(idea(&p).is_none_or(|a| !on_icons(a)), "{what}");
+        assert!(p.pos.y >= 100.0, "{what}: {:?} at {:?}", p.state, p.pos);
+        assert!(!matches!(p.state, State::Fall | State::Jump), "{what}");
+    }
+}
+
+#[test]
+fn something_thrown_into_the_bin_in_the_corner_is_looked_at_too() {
+    let mut seen = 0;
+    for id in 1..=4 {
+        let mut w = bin_in_row(0);
+        let mut p = pet(id, 200.0, 1.0);
+        for _ in 0..60 {
+            p.update(STEP, &w);
+        }
+        w.icons.bin_items = Some(5);
+        let mut said = false;
+        for _ in 0..(12.0 / STEP) as usize {
+            p.update(STEP, &w);
+            said |= says(&p, SpeechEvent::BinThrown) && idea(&p) == Some(Answer::Bin(3));
+        }
+        seen += usize::from(said);
+    }
+    assert!(seen >= 3, "{seen} of 4");
 }

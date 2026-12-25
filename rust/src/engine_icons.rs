@@ -18,6 +18,10 @@ const RETRY: f64 = 10.0;
 const WALK: f64 = 420.0;
 /// Hops in a row on one trip.
 const HOPS: u8 = 3;
+/// The fastest leap to an icon at the top of the screen, and how near to its
+/// place the pet takes hold.
+const LEAP: f64 = 2_600.0;
+const GRASP: f64 = 34.0;
 /// How often it looks over the icons.
 const GLANCE: f64 = 0.2;
 /// So long a new icon has to stay.
@@ -39,6 +43,8 @@ enum Leg {
     /// On its way to this place on its support.
     Walk(f64),
     Fly,
+    /// Up to an icon with no room above it, to hang before it.
+    Leap,
 }
 
 /// On its way to an icon, to play there.
@@ -59,6 +65,8 @@ struct Errand {
 enum Way {
     Walk(f64),
     Jump(usize),
+    /// With this speed.
+    Leap(Vec2),
 }
 
 /// What it remembers about icons.
@@ -71,6 +79,8 @@ pub(crate) struct IconPlay {
     errand: Option<Errand>,
     /// The icon it is busy with, where that was, and with what.
     at: Option<(usize, Rect, Answer)>,
+    /// Hanging before an icon instead of standing on it: where the feet are.
+    hangs: Option<Vec2>,
     /// What it will say, and when.
     line: Option<(SpeechEvent, f64)>,
     last_flap: Option<u8>,
@@ -90,6 +100,7 @@ impl IconPlay {
         look: 0.0,
         errand: None,
         at: None,
+        hangs: None,
         line: None,
         last_flap: None,
         known: Vec::new(),
@@ -158,6 +169,48 @@ impl Pet {
             && self.cursor_play_runs_left == 0
             && !self.keeping_clear(world)
             && self.has_support(world)
+    }
+
+    /// Where the feet are when it hangs before an icon: at the words under the
+    /// picture, which is about as high as two thirds of the cell are wide.
+    fn hold_before(&self, rect: Rect, world: &World) -> Option<Vec2> {
+        let y = rect.y + (0.7 * rect.w).min(0.8 * rect.h);
+        let s = self.size_on_icons();
+        let area = world.area_at(Vec2::new(middle(rect), y));
+        let half = (BODY_HALF_WIDTH * s).min(area.w * 0.5);
+        let x = middle(rect).clamp(area.x + half, area.right() - half);
+        // A little of a large pet may be cut off, not its face.
+        (y - 55.0 * s >= area.y - 24.0 * s).then_some(Vec2::new(x, y))
+    }
+
+    /// The speed for a leap from `from` that has its top right there.
+    fn leap_to(&self, from: Vec2, goal: usize, world: &World) -> Option<Vec2> {
+        let w = &world.windows[goal];
+        let hold = self.hold_before(w.rect, world)?;
+        let rise = from.y - hold.y;
+        let up = (2.0 * GRAVITY * rise.max(0.0)).sqrt();
+        let across = (hold.x - from.x) * GRAVITY / up;
+        let same_screen = world.area_at(from) == world.area_at(hold);
+        (rise >= 30.0
+            && up <= LEAP
+            && across.abs() <= 360.0
+            && same_screen
+            && !covered(world, Vec2::new(middle(w.rect), hold.y - 10.0), goal))
+        .then_some(Vec2::new(across, -up))
+    }
+
+    /// The same for something it can play with from there: programs have
+    /// nothing to show.
+    fn leaps_before(&self, from: Vec2, goal: usize, world: &World) -> Option<Vec2> {
+        let kind = kind_of(world, world.windows[goal].id);
+        matches!(kind, Some(Kind::Bin | Kind::Folder))
+            .then(|| self.leap_to(from, goal, world))
+            .flatten()
+    }
+
+    /// Whether one move from `from` brings it to `goal`.
+    fn gets_there(&self, from: Vec2, goal: usize, world: &World) -> bool {
+        self.aim_for(from, goal, world).is_some() || self.leaps_before(from, goal, world).is_some()
     }
 
     fn calm_on_icons(&self) -> f64 {
@@ -248,6 +301,11 @@ impl Pet {
         if let Some(aim) = self.aim_for(self.pos, goal, world).filter(|&a| hop(a)) {
             return Some(Way::Jump(aim));
         }
+        // No standing up there: it hangs before it.
+        let clear = !self.sweeps_typing(world, Vec2::new(middle(rect), rect.y), 0.0);
+        if let Some(vel) = self.leaps_before(self.pos, goal, world).filter(|_| clear) {
+            return Some(Way::Leap(vel));
+        }
         let (left, right) = self.surface_span(world);
         if left > right {
             return None;
@@ -258,7 +316,7 @@ impl Pet {
         (distance > 1.0
             && (far || distance <= WALK * s)
             && !self.sweeps_typing(world, to, 0.0)
-            && self.aim_for(to, goal, world).is_some())
+            && self.gets_there(to, goal, world))
         .then_some(Way::Walk(x))
     }
 
@@ -277,7 +335,9 @@ impl Pet {
                 return None;
             }
             let top = Vec2::new(middle(w.rect).max(BODY_HALF_WIDTH * s + w.rect.x), w.rect.y);
-            self.aim_for(top, goal, world)?;
+            if !self.gets_there(top, goal, world) {
+                return None;
+            }
             self.way_to(i, far, world)
         })
     }
@@ -302,6 +362,20 @@ impl Pet {
                 }
                 errand.hops += 1;
                 errand.leg = Leg::Fly;
+                errand.until = self.time + 6.0;
+            }
+            Way::Leap(vel) => {
+                if errand.hops >= HOPS {
+                    return false;
+                }
+                self.facing = if vel.x < 0.0 { -1.0 } else { 1.0 };
+                self.vel = vel;
+                self.surface = None;
+                self.surface_id = None;
+                self.surface_prev = None;
+                self.set_state(State::Jump, 0.0);
+                errand.hops += 1;
+                errand.leg = Leg::Leap;
                 errand.until = self.time + 6.0;
             }
         }
@@ -331,9 +405,61 @@ impl Pet {
             return;
         };
         self.pos.x = x;
+        self.starts_on_icon(errand.icon, rect, answer);
+    }
+
+    /// At the top of a leap: takes hold before the icon and plays there.
+    fn takes_hold(&mut self, errand: Errand, world: &World) {
+        let Some(index) = index_of(world, errand.icon) else {
+            return;
+        };
+        let rect = world.windows[index].rect;
+        let Some(hold) = self.hold_before(rect, world) else {
+            return;
+        };
+        let near = GRASP * self.size_on_icons();
+        if self.vel.y < -400.0
+            || (self.pos.x - hold.x).abs() > near
+            || (self.pos.y - hold.y).abs() > near
+        {
+            return;
+        }
+        let thrown = errand.answer == Some(Answer::Bin(2));
+        let answer = match kind_of(world, errand.icon) {
+            Some(Kind::Bin) if thrown => Answer::Bin(3),
+            Some(Kind::Bin) => match self.icon_idea(errand.icon, world) {
+                Some(Answer::Bin(1)) => Answer::Bin(4),
+                _ => Answer::Bin(3),
+            },
+            Some(Kind::Folder) => Answer::Flap(3),
+            _ => return,
+        };
+        self.icon_play.errand = None;
+        self.starts_on_icon(errand.icon, rect, answer);
+        if thrown {
+            self.icon_play.line = Some((SpeechEvent::BinThrown, 0.6));
+        }
+        self.icon_play.hangs = Some(hold);
+    }
+
+    /// It holds on before an icon and does not fall. The last bit of the leap
+    /// is a pull with the arms.
+    pub(super) fn hangs_on_icon(&mut self, dt: f64) -> bool {
+        let Some(hold) = self.icon_play.hangs.filter(|_| self.icon_play.at.is_some()) else {
+            return false;
+        };
+        let share = 1.0 - (-dt * 18.0).exp();
+        self.pos.x += (hold.x - self.pos.x) * share;
+        self.pos.y += (hold.y - self.pos.y) * share;
+        self.vel = Vec2::default();
+        true
+    }
+
+    fn starts_on_icon(&mut self, icon: usize, rect: Rect, answer: Answer) {
         let line = match answer {
             Answer::Bin(0) => Some((SpeechEvent::BinFull, 5.0)),
-            Answer::Bin(1) => Some((SpeechEvent::BinEmpty, 3.4)),
+            Answer::Bin(3) => Some((SpeechEvent::BinFull, 5.4)),
+            Answer::Bin(1 | 4) => Some((SpeechEvent::BinEmpty, 3.4)),
             Answer::Bin(_) => Some((SpeechEvent::BinThrown, 0.6)),
             Answer::Flap(0) => Some((SpeechEvent::FolderPeek, 1.0)),
             Answer::Flap(1) => Some((SpeechEvent::FolderStuck, 2.5)),
@@ -351,7 +477,8 @@ impl Pet {
         if let Answer::Flap(way) = answer {
             self.icon_play.last_flap = Some(way);
         }
-        self.icon_play.at = Some((errand.icon, rect, answer));
+        self.icon_play.hangs = None;
+        self.icon_play.at = Some((icon, rect, answer));
         self.icon_play.line = line;
         self.icon_play.rest = (REST.0 + REST.1 * self.random()) * self.calm_on_icons();
     }
@@ -411,13 +538,16 @@ impl Pet {
         let under_way = match errand.leg {
             Leg::Ready => false,
             Leg::Walk(x) => self.state == State::Walk && self.aside == Some(x),
-            Leg::Fly => matches!(self.state, State::Jump | State::Fall | State::Land),
+            Leg::Fly | Leg::Leap => matches!(self.state, State::Jump | State::Fall | State::Land),
         };
         if over || !under_way && (self.state != State::Idle || !self.has_support(world)) {
             self.icon_play.errand = None;
             return;
         }
         if under_way {
+            if matches!(errand.leg, Leg::Leap) {
+                self.takes_hold(errand, world);
+            }
             return;
         }
         // Stopped short: somebody or something was in the way.
@@ -442,11 +572,16 @@ impl Pet {
         };
         if self.state != State::Watch || self.watch.is_none_or(|w| w.1 != answer) {
             self.icon_play.at = None;
+            self.icon_play.hangs = None;
             self.icon_play.line = None;
             return;
         }
-        if index_of(world, id).is_none_or(|i| world.windows[i].rect != rect) {
+        let hold = self.icon_play.hangs;
+        let hidden =
+            |i: usize| hold.is_some_and(|at| covered(world, Vec2::new(at.x, at.y - 10.0), i));
+        if index_of(world, id).is_none_or(|i| world.windows[i].rect != rect || hidden(i)) {
             self.icon_play.at = None;
+            self.icon_play.hangs = None;
             self.icon_play.line = None;
             self.hush();
             self.end_watch();

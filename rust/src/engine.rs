@@ -1474,6 +1474,8 @@ impl Pet {
                 self.set_state(State::Idle, 0.0);
             } else if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
+            } else if self.hangs_on_icon(dt) {
+                // Before an icon at the top of the screen.
             } else {
                 let floor = self.floor_y(world);
                 if self.pos.y < floor - 2.0 {
