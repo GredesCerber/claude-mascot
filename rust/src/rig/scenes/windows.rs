@@ -314,11 +314,13 @@ const LINES: (f64, f64) = (0.7, 4.0);
 pub(super) static READ: [Scene; 3] = [
     Scene {
         pose: |t| reads(t, 0),
+        behind: line,
         front: |stage| question(stage, 4.5, 5.9),
         ..Scene::BARE
     },
     Scene {
         pose: |t| reads(t, 1),
+        behind: line,
         front: |stage| {
             let head = stage.head();
             for (from, side) in [(4.6, -1.0), (4.95, 1.0), (5.3, -1.0)] {
@@ -336,6 +338,7 @@ pub(super) static READ: [Scene; 3] = [
     },
     Scene {
         pose: |t| reads(t, 2),
+        behind: line,
         front: |stage| {
             const ZED: [&str; 5] = ["XXXXX", "...X.", "..X..", ".X...", "XXXXX"];
             for i in 0..3 {
@@ -355,12 +358,29 @@ pub(super) static READ: [Scene; 3] = [
     },
 ];
 
+/// Seconds for one line, the way back to the next one included.
+const LINE: f64 = 0.82;
+
+/// Where it is: a marker runs along over its head, line by line.
+fn line(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    if !(LINES.0..LINES.1 - 0.7).contains(&t) {
+        return;
+    }
+    let at = (t - LINES.0) / LINE;
+    let (row, u) = (at.floor(), at.fract());
+    let long = px(54.0 * Both.at((u / 0.82).min(1.0))) * 2;
+    let y = FLOOR - 92.0 + 9.0 * row;
+    // The same way as the body goes.
+    stage.brush.bar(CX - 54.0, y, long, 4, 0xE9C65B);
+}
+
 /// With the back to the user, from line to line. In the end it does not get
 /// it, laughs about it, or has fallen asleep over it.
 fn reads(t: f64, way: usize) -> Pose {
     let mut act = at(t, READ_END);
     let on = hold(t, LINES.0, LINES.1, 0.15);
-    let line = (t - LINES.0) / 0.82;
+    let line = (t - LINES.0) / LINE;
     let u = line.fract();
     let across = sample(
         u,
@@ -386,7 +406,8 @@ fn reads(t: f64, way: usize) -> Pose {
             act.sq += 0.05 * laughs * (t * 31.0).sin();
             act.lift += 2.0 * laughs * (t * 31.0).sin().max(0.0);
             act.lean -= 0.07 * laughs;
-            act.over[1] += 16.0 * laughs;
+            act.over[1] += 18.0 * laughs;
+            act.up[1] -= 9.0 * laughs;
             act.mood = [if (4.4..6.0).contains(&t) { Happy } else { Dot }; 2];
         }
         _ => {
@@ -430,8 +451,9 @@ fn searches(t: f64) -> Pose {
     act.look.y += 2.0 * on * (t * 4.0).sin();
     // Over the eye with it.
     let stare = hold(t, STARE.0, STARE.1, 0.18);
-    act.over[1] += 14.0 * stare;
-    act.up[1] -= 8.0 * stare;
+    // The hand stays under the glass.
+    act.over[1] += 6.0 * stare;
+    act.up[1] -= 24.0 * stare;
     act.lean += 0.05 * stare * (t * 3.0).sin();
     act.open -= 0.25 * hold(t, 0.8, 3.1, 0.2);
     let eureka = hold(t, 4.85, 5.75, 0.12);
@@ -487,8 +509,8 @@ fn lens(stage: &mut Stage<'_, '_>) {
                 .brush
                 .bar(at.x - 6.0, y, px(f64::from(long) * size), 2, INK);
         }
+        stage.arm(1);
     }
-    stage.arm(1);
 }
 
 // ------------------------------------------------------------- knock, knock
@@ -584,7 +606,7 @@ fn cloth(stage: &mut Stage<'_, '_>) {
         let colors = [(b'C', 0x6DB9E4), (b'L', 0xA9DBF5), (b'D', 0x4A92BF)];
         let art = Art::new(&RAG, &colors)
             .turn(0.4 * round(t).x)
-            .size(size, size);
+            .size(1.5 * size, 1.5 * size);
         stage.brush.art(palm.x + 4.0, palm.y - 2.0, &art);
         stage.arm(1);
     }

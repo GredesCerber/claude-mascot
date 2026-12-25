@@ -495,6 +495,7 @@ fn chins(t: f64) -> Act {
     act.pose.lean = -0.10 - 0.002 * up;
     act.pose.skew = act.pose.lean;
     act.pose.sq = 1.04;
+    act.pose.hands = [Vec2::new(1.0, -8.0); 2];
     let high = ease((up - 16.0) / 10.0);
     act.pose.look = Vec2::new(-4.0 + 5.0 * high, -3.0 + 2.0 * high);
     act.pose.eyes_both(|eye| {

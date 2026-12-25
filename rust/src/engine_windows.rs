@@ -128,6 +128,10 @@ impl Pet {
         self.cancel_auto_pursuit();
         self.attention_time = 0.0;
         self.attention_target = None;
+        if matches!(idea, Answer::Read(_)) {
+            // Lines go from the left to the right.
+            self.facing = 1.0;
+        }
         self.answer_by_itself(idea);
         let play = &mut self.window_play;
         play.times += 1;
