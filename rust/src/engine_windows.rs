@@ -5,7 +5,7 @@
 use super::{Pet, State, WALK_SPEED};
 use crate::activities::Answer;
 use crate::dialogue::SpeechEvent;
-use crate::{Vec2, WindowInfo, World};
+use crate::{Rect, Vec2, WindowInfo, World};
 
 /// Seconds of standing about, on average, until it has such an idea.
 const WAITS: f64 = 5.0;
@@ -243,7 +243,10 @@ impl Pet {
         let top = self.current_surface_index(world);
         let rect = top.map(|i| world.windows[i].rect);
         let room = (ROOM + 4.0) * self.display_scale.clamp(0.5, 3.0);
-        match rect.filter(|rect| errand.window.is_none() && rect.w >= 2.0 * room) {
+        let wide = |rect: &Rect| errand.window.is_none() && rect.w >= 2.0 * room;
+        // It has tried that walk already, and something is in the way.
+        let barred = self.aside_rest > 0.0;
+        match rect.filter(|rect| wide(rect) && !barred) {
             Some(rect) => {
                 self.behavior_manual_lock = 0.0;
                 self.walk_aside(self.pos.x.clamp(rect.x + room, rect.right() - room));
