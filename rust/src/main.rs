@@ -373,16 +373,41 @@ fn check_updates(o: &Options, msi_mode: bool) -> Result<(), String> {
     }
     Err("Update check timed out".into())
 }
+/// What the computer does, into a fresh picture of the desktop. The media
+/// monitor also says there which window plays a video.
+#[cfg(any(windows, target_os = "linux"))]
+fn fill_computer(world: &mut World, media: &claude_mascot::media::MediaMonitor) {
+    media.apply(world);
+    world.computer.battery = claude_mascot::platform::battery();
+    world.computer.hour = full_hour_now();
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn full_hour_now() -> Option<u8> {
+    let now = claude_mascot::settings::unix_now();
+    claude_mascot::settings::full_hour(claude_mascot::platform::local_seconds(now) as f64)
+}
+
 #[cfg(windows)]
 fn platform_probe(o: &Options) -> Result<(), String> {
     claude_mascot::platform::initialize()?;
     let monitor = claude_mascot::desktop::DesktopMonitor::new();
+    // Music counts after two polls: they fit into the wait for the icons.
+    let media = claude_mascot::media::MediaMonitor::new();
     std::thread::sleep(std::time::Duration::from_millis(3000));
     let icons = monitor.snapshot();
     let (kinds, unmatched) = monitor.kinds_report();
     let (windows, build, revision) = claude_mascot::platform::windows_version();
     let monitors = claude_mascot::platform::monitors();
+    let mut world = World::default();
+    fill_computer(&mut world, &media);
+    let computer = world.computer;
     let result = serde_json::json!({
+        "computer":{
+            "music":computer.music,
+            "battery":computer.battery.map(|b|serde_json::json!({"percent":b.percent,"charging":b.charging})),
+            "hour":computer.hour
+        },
         "displays":{
             "windows":{"version":windows,"build":build,"revision":revision},
             "dpi_awareness":claude_mascot::platform::dpi_awareness(),
@@ -1067,11 +1092,17 @@ mod native {
         let ui_perches = claude_mascot::ui_perches::UiPerchMonitor::new();
         ui_perches.set_enabled(settings.ui_perches);
         let typing = claude_mascot::typing::TypingMonitor::new();
-        let mut world = platform::snapshot();
-        desktop.apply(&mut world);
-        world.ui_surfaces = ui_perches.snapshot(&world);
-        let area = world.area_at(world.cursor);
         let media = claude_mascot::media::MediaMonitor::new();
+        // The only way to a new picture of the desktop: nothing is left out.
+        let look = || {
+            let mut world = platform::snapshot();
+            desktop.apply(&mut world);
+            world.ui_surfaces = ui_perches.snapshot(&world);
+            fill_computer(&mut world, &media);
+            world
+        };
+        let mut world = look();
+        let area = world.area_at(world.cursor);
         // A copy that an administrator has installed is none of ours to replace.
         let may_update = claude_mascot::update_apply::possible().is_ok();
         // An MSI and the one file on Linux need no hands; an EXE asks first.
@@ -1233,10 +1264,7 @@ mod native {
                 Presence::Resting => Duration::from_secs(1),
             };
             if returned || now.duration_since(world_at) >= interval {
-                world = platform::snapshot();
-                desktop.apply(&mut world);
-                world.ui_surfaces = ui_perches.snapshot(&world);
-                media.apply(&mut world);
+                world = look();
                 world_at = now;
                 snapshots += 1;
             }
@@ -1247,6 +1275,8 @@ mod native {
                 world.cursor = cursor;
                 cursor_samples += 1;
             }
+            // The first seconds of an hour must not wait for the next picture.
+            world.computer.hour = full_hour_now();
             let mut update_events = updates.poll();
             if presence.here() {
                 update_events.extend(waiting_offer.take());
@@ -1613,9 +1643,7 @@ mod native {
                         ToggleDesktop(value) => {
                             settings.desktop_perches = value;
                             desktop.set_enabled(value && presence != Presence::Resting);
-                            world = platform::snapshot();
-                            desktop.apply(&mut world);
-                            world.ui_surfaces = ui_perches.snapshot(&world);
+                            world = look();
                             save = true;
                         }
                         ChooseColor => commands.push((selected, cmd::CHOOSE_COLOR)),
@@ -1786,9 +1814,7 @@ mod native {
                         desktop
                             .set_enabled(settings.desktop_perches && presence != Presence::Resting);
                         // Refresh immediately so removed icon supports disappear on the next step.
-                        world = platform::snapshot();
-                        desktop.apply(&mut world);
-                        world.ui_surfaces = ui_perches.snapshot(&world);
+                        world = look();
                         save = true;
                     }
                     cmd::SPACING_CLOSE..=cmd::SPACING_WIDE => {
