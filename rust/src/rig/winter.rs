@@ -89,7 +89,17 @@ fn wears(p: &Pet) -> bool {
 /// Ideas that put something else on the head, or the head into something.
 fn needs_head(p: &Pet) -> bool {
     let idea = p.watch.filter(|_| p.state == State::Watch).map(|w| w.1);
-    matches!(idea, Some(Answer::Dive | Answer::Bin(_) | Answer::Flap(_)))
+    matches!(
+        idea,
+        Some(
+            Answer::Dive
+                | Answer::Bin(_)
+                | Answer::Flap(_)
+                | Answer::Cuckoo(_)
+                | Answer::Listen(0 | 1)
+                | Answer::Charged
+        )
+    )
 }
 
 /// Whether it is on, and since when. None: nobody has looked yet.
