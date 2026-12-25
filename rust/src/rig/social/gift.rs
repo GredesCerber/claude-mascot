@@ -370,7 +370,7 @@ fn bath(stage: &mut Stage<'_, '_>, at: Spot) {
         .into_iter()
         .map(|from| crate::rig::keys::bump(t, from, from + 0.24))
         .sum();
-    let y = GROUND - at.up - (32.0 * out - 14.0) * at.size;
+    let y = GROUND - at.up - 18.0 * out * at.size;
     let k = 0.86 * at.size;
     for rows in [&duck::TRUNK, &duck::HEAD] {
         let base = if rows == &duck::HEAD { 16.0 } else { 8.0 };
