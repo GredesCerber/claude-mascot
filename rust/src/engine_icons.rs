@@ -1,7 +1,7 @@
 //! What a pet does on icons of the desktop: it rummages in the recycle bin,
 //! looks into folders, knocks at programs. It knows what kind of thing an icon
 //! is (`World::icons`), and neither its name nor what is in it.
-use super::{covered, valid_rect, Pet, State, BODY_HALF_WIDTH, GRAVITY, WALK_SPEED};
+use super::{covered, valid_rect, Pet, State, BODY_HALF_WIDTH, GRAVITY, RUN_SPEED, WALK_SPEED};
 use crate::activities::Answer;
 use crate::dialogue::SpeechEvent;
 use crate::{Rect, Vec2, World};
@@ -11,11 +11,13 @@ const WAITS: f64 = 2.0;
 /// From one play to the next at the usual intensity, and up to so much more.
 const REST: (f64, f64) = (25.0, 20.0);
 /// From one trip to an icon to the next, likewise.
-const TRIP: (f64, f64) = (60.0, 60.0);
+const TRIP: (f64, f64) = (35.0, 40.0);
 /// Nothing within reach: it looks again after so long.
 const RETRY: f64 = 10.0;
-/// So far it walks to get below an icon.
-const WALK: f64 = 420.0;
+/// So far it goes to get below an icon, on a screen with pictures of 48 px,
+/// and farther than that it runs.
+const WALK: f64 = 1_000.0;
+const RUNS: f64 = 140.0;
 /// Hops in a row on one trip.
 const HOPS: u8 = 3;
 /// The fastest leap to an icon at the top of the screen, and how near to its
@@ -104,6 +106,8 @@ pub(crate) struct IconPlay {
     /// What it will say, and when.
     line: Option<(SpeechEvent, f64)>,
     last_flap: Option<u8>,
+    /// The icon it was at the last time.
+    last: Option<usize>,
     /// The icons at the last glance, the screens then, and the bin.
     known: Vec<(usize, Rect)>,
     screens: Vec<Rect>,
@@ -124,6 +128,7 @@ impl IconPlay {
         fit: None,
         line: None,
         last_flap: None,
+        last: None,
         known: Vec::new(),
         screens: Vec::new(),
         items: None,
@@ -401,7 +406,7 @@ impl Pet {
         let distance = (x - self.pos.x).abs();
         let to = Vec2::new(x, self.pos.y);
         (distance > 1.0
-            && (far || distance <= WALK * s)
+            && (far || distance <= WALK * picture_in(rect, world) / PICTURE)
             && !self.sweeps_typing(world, to, 0.0)
             && self.gets_there(to, goal, world))
         .then_some(Way::Walk(x))
@@ -440,8 +445,14 @@ impl Pet {
         match way {
             Way::Walk(x) => {
                 errand.leg = Leg::Walk(x);
-                errand.until = self.time + (x - self.pos.x).abs() / WALK_SPEED + 4.0;
-                self.walk_aside(x);
+                let far = (x - self.pos.x).abs();
+                if far > RUNS * self.size_on_icons() {
+                    errand.until = self.time + far / RUN_SPEED + 4.0;
+                    self.run_aside(x);
+                } else {
+                    errand.until = self.time + far / WALK_SPEED + 4.0;
+                    self.walk_aside(x);
+                }
             }
             Way::Jump(aim) => {
                 if errand.hops >= HOPS || !self.start_icon_jump(aim, world) {
@@ -566,6 +577,7 @@ impl Pet {
         }
         self.icon_play.hangs = None;
         self.icon_play.at = Some((icon, rect, answer));
+        self.icon_play.last = Some(icon);
         self.icon_play.line = line;
         self.icon_play.rest = (REST.0 + REST.1 * self.random()) * self.calm_on_icons();
     }
@@ -624,7 +636,7 @@ impl Pet {
             || !errand.asked && !self.in_icon_mood(world);
         let under_way = match errand.leg {
             Leg::Ready => false,
-            Leg::Walk(x) => self.state == State::Walk && self.aside == Some(x),
+            Leg::Walk(x) => matches!(self.state, State::Walk | State::Run) && self.aside == Some(x),
             Leg::Fly | Leg::Land | Leg::Leap => {
                 matches!(self.state, State::Jump | State::Fall | State::Land)
             }
@@ -840,29 +852,74 @@ impl Pet {
         if self.icon_play.trip > 0.0 || matches!(kind, Some(Kind::Bin | Kind::Folder)) {
             return false;
         }
-        // The bin counts twice.
-        let mut goals = Vec::new();
-        let folders = world.icons.folders.iter().copied();
-        for (id, weight) in world
-            .icons
-            .bin
-            .map(|id| (id, 2))
-            .into_iter()
-            .chain(folders.map(|id| (id, 1)))
-        {
-            if index_of(world, id).is_some_and(|i| self.route_to(i, false, world).is_some()) {
-                goals.extend(std::iter::repeat_n(id, weight));
-            }
-        }
-        if goals.is_empty() {
+        let Some(id) = self.where_to(false, world) else {
             self.icon_play.trip = RETRY;
             return false;
-        }
+        };
         self.icon_play.trip = (TRIP.0 + TRIP.1 * self.random()) * self.calm_on_icons();
-        let id = goals[(self.random() * goals.len() as f64) as usize % goals.len()];
         // There it plays at once.
         self.icon_play.rest = 0.0;
         self.goes_to(id, None, world)
+    }
+
+    /// An icon to go to, not the one of the last time: the bin more often than
+    /// the folders all together, and now and then the nearest program.
+    fn where_to(&mut self, far: bool, world: &World) -> Option<usize> {
+        let here = self.icon_underfoot(world);
+        let open = |id: usize| {
+            Some(id) != here
+                && Some(id) != self.icon_play.last
+                && index_of(world, id).is_some_and(|i| self.route_to(i, far, world).is_some())
+        };
+        let near = |id: &usize| {
+            index_of(world, *id).map_or(f64::MAX, |i| {
+                let rect = world.windows[i].rect;
+                (middle(rect) - self.pos.x).hypot(rect.y - self.pos.y)
+            })
+        };
+        let bin = world.icons.bin.filter(|&id| open(id));
+        let folders: Vec<_> = world
+            .icons
+            .folders
+            .iter()
+            .copied()
+            .filter(|&id| open(id))
+            .collect();
+        // A look at each of them costs time: only the near ones.
+        let mut programs = world.icons.programs.clone();
+        programs.sort_by(|a, b| near(a).total_cmp(&near(b)));
+        let program = programs.into_iter().take(6).find(|&id| open(id));
+        let weights = [
+            if bin.is_some() { 4.0 } else { 0.0 },
+            if folders.is_empty() { 0.0 } else { 3.0 },
+            if program.is_some() { 1.0 } else { 0.0 },
+        ];
+        let all: f64 = weights.iter().sum();
+        if all == 0.0 {
+            // Only the one of the last time is left.
+            let last = self.icon_play.last.filter(|&id| Some(id) != here)?;
+            let there = index_of(world, last)?;
+            return self.route_to(there, far, world).map(|_| last);
+        }
+        let mut roll = self.random() * all;
+        let mut pick = 0;
+        for (i, weight) in weights.into_iter().enumerate() {
+            if weight > 0.0 {
+                pick = i;
+                if roll < weight {
+                    break;
+                }
+                roll -= weight;
+            }
+        }
+        match pick {
+            0 => bin,
+            1 => {
+                let which = (self.random() * folders.len() as f64) as usize;
+                folders.get(which % folders.len()).copied()
+            }
+            _ => program,
+        }
     }
 
     /// The user wants to see that. False if there is no icon it could get to.
@@ -877,26 +934,28 @@ impl Pet {
             return false;
         }
         self.hush();
-        if let Some(id) = self.icon_underfoot(world) {
-            if kind_of(world, id).is_some() {
+        // Where it stands, if it has not just been playing there.
+        let here = self
+            .icon_underfoot(world)
+            .filter(|&id| kind_of(world, id).is_some());
+        let again = here.is_some() && here == self.icon_play.last;
+        if !again {
+            if let Some(id) = here {
                 let errand = self.new_errand(id, None, true);
                 self.begin_on_icon(errand, world);
                 return true;
             }
         }
-        let mut near: Vec<_> = world
-            .windows
-            .iter()
-            .filter(|w| w.is_desktop_icon && kind_of(world, w.id).is_some())
-            .map(|w| {
-                let far = (middle(w.rect) - self.pos.x).hypot(w.rect.y - self.pos.y);
-                (far, w.id)
-            })
-            .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        near.into_iter().any(|(_, id)| {
+        if let Some(id) = self.where_to(true, world) {
             let errand = self.new_errand(id, None, true);
-            self.sets_off(errand, world)
-        })
+            if self.sets_off(errand, world) {
+                return true;
+            }
+        }
+        if let Some(id) = here {
+            let errand = self.new_errand(id, None, true);
+            self.begin_on_icon(errand, world);
+        }
+        here.is_some()
     }
 }

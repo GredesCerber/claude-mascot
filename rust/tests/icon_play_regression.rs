@@ -247,7 +247,8 @@ fn a_far_pet_goes_only_when_asked() {
     assert_eq!(until_play(&mut p, &w, 300.0), None);
     assert_eq!(p.pos, Vec2::new(1500.0, FLOOR));
     assert!(p.play_with_icon(&w));
-    assert_eq!(until_play(&mut p, &w, 45.0), Some(Answer::Bin(0)));
+    // It runs: a walk would take half a minute.
+    assert_eq!(until_play(&mut p, &w, 14.0), Some(Answer::Bin(0)));
     assert_eq!(p.pos.y, 600.0);
 }
 
@@ -309,7 +310,7 @@ fn nothing_loops_for_ten_minutes() {
                 assert!(p.pos.x.is_finite() && p.pos.y <= FLOOR + 1.0);
             }
             assert!(jumps <= 80, "{id} {scale}: {jumps}");
-            assert!(plays <= 30, "{id} {scale}: {plays}");
+            assert!((6..=40).contains(&plays), "{id} {scale}: {plays}");
         }
     }
 }
@@ -347,12 +348,15 @@ fn a_new_icon_is_measured_and_only_a_single_lasting_one() {
         }
         assert!(said);
     }
-    // Too high, two at once, gone again, and another screen.
-    for missing in [&[0][..], &[6, 7]] {
-        let mut p = pet(1, 300.0, 1.0);
-        watch_for(&mut p, &without(missing), 2.0);
-        assert!(watch_for(&mut p, &full, 8.0).is_empty(), "{missing:?}");
-    }
+    // A new one in the corner is looked at from below.
+    let mut p = pet(1, 300.0, 1.0);
+    watch_for(&mut p, &without(&[0]), 2.0);
+    let seen = until_play(&mut p, &full, 10.0);
+    assert!(matches!(seen, Some(Answer::Bin(3 | 4))), "{seen:?}");
+    // Two at once, gone again, and another screen.
+    let mut p = pet(1, 300.0, 1.0);
+    watch_for(&mut p, &without(&[6, 7]), 2.0);
+    assert!(watch_for(&mut p, &full, 8.0).is_empty());
     let mut p = pet(1, 300.0, 1.0);
     watch_for(&mut p, &without(&[6]), 2.0);
     watch_for(&mut p, &full, 0.5);
@@ -665,5 +669,64 @@ fn it_takes_on_the_size_of_the_icon_and_then_its_own_again() {
         }
         assert_eq!(p.display_scale, own, "{row}");
         assert_eq!(p.fit(), 1.0);
+    }
+}
+
+/// A real desktop at 200 %: programs down the left side, the bin and the only
+/// folder far away at the right, near the floor.
+#[test]
+fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
+    let place = |id: usize, x: f64, y: f64| WindowInfo {
+        id,
+        rect: Rect::new(x, y, 150.0, 135.0),
+        ..icon(0)
+    };
+    let mut w = World {
+        work_areas: vec![Rect::new(0.0, 0.0, 2880.0, 1620.0)],
+        cursor: Vec2::new(-5000.0, -5000.0),
+        ..World::default()
+    };
+    for row in 0..8 {
+        w.windows
+            .push(place(10 + row, 0.0, 5.0 + 196.0 * row as f64));
+        w.icons.programs.push(10 + row);
+    }
+    w.windows.push(place(1, 2700.0, 1181.0));
+    w.windows.push(place(2, 2400.0, 1181.0));
+    w.icons.bin = Some(1);
+    w.icons.bin_items = Some(1);
+    w.icons.folders = vec![2];
+    w.icons.picture = Some(96.0);
+    for own in [0.75, 1.5, 3.0] {
+        // Asked four times it shows more than one thing.
+        let mut p = pet(1, 700.0, own);
+        p.pos.y = 1620.0;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            assert!(p.play_with_icon(&w), "{own}");
+            seen.extend(until_play(&mut p, &w, 40.0));
+            while p.state == State::Watch {
+                p.update(STEP, &w);
+            }
+        }
+        assert_eq!(seen.len(), 4, "{own}: {seen:?}");
+        assert!(
+            seen.iter().any(|a| matches!(a, Answer::Bin(_))),
+            "{own}: {seen:?}"
+        );
+        assert!(
+            seen.iter().any(|a| matches!(a, Answer::Flap(_))),
+            "{own}: {seen:?}"
+        );
+        // And by itself it is at the bin or the folder within five minutes.
+        let mut found = 0;
+        for id in 1..=4 {
+            let mut p = pet(id, 1600.0, own);
+            p.pos.y = 1620.0;
+            let all = watch_for(&mut p, &w, 300.0);
+            let there = |a: &Answer| matches!(a, Answer::Bin(_) | Answer::Flap(_));
+            found += usize::from(all.iter().any(there));
+        }
+        assert_eq!(found, 4, "{own}");
     }
 }

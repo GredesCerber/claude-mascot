@@ -89,23 +89,30 @@ It reads no names and opens, moves and deletes nothing.
 
 - A pet that stands on an icon steps into its middle, plays within a few seconds and then rests
   25 to 45 seconds at the usual intensity.
-- Every one to two minutes an idle pet elsewhere sets off for the bin (twice as likely) or a
-  folder, if it can hop there from where it is or after a walk of up to 420 px.
+- Every 35 to 75 seconds an idle pet elsewhere sets off: for the bin (most often), a folder or,
+  now and then, the nearest program, never the one of the last time while there is another. It
+  goes up to 1000 px at 100% to get below it, a longer way at a run.
 - When something is thrown into a visible bin, half of the idle pets (a lone one always) go and
   look, at most every 20 seconds. An emptied bin only gets a word from a pet that sits there.
 - One new icon that stays for a second is measured. One that vanishes startles a pet on another
   icon or close below it. Several changes at once, an empty list or another screen layout mean
   nothing.
 - A covered, moved or removed icon ends the play.
-- "Rummage on the desktop" in "What to do" asks for one: here or on the nearest icon it can get
-  to, however far the walk; if there is none, the pet plays with a window instead.
+- "Rummage on the desktop" in "What to do" asks for one, chosen in the same way, however far it
+  is; if there is none within reach, the pet plays with a window instead.
 - Everything else is as for windows: the switches, quiet mode, intensity 0, the typing zone,
   friends' scenes, orders and full screen.
 
 A hop goes upwards only, at most about 830 px at 100%, and the pet has to fit on the screen
-above the icon. A higher icon is reached over another one of the same column. The topmost rows
-stay out of reach (at 100% an icon needs its top about 130 px below the top of the screen), so a
-recycle bin in the top left corner is left alone until it lies lower.
+above the icon. A higher icon is reached over another one of the same column. Before a bin or a
+folder with no room above it, as in the top left corner, the pet leaps up from below, takes hold
+of it (`hangs`) and plays in front of it: through a door in the front of the bin, or under the
+cover of the folder. Then it lets go.
+
+**Size.** Icons have their size and the user has chosen one for the pets. On the last leap the pet
+takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; Windows tells the size
+of the pictures), plays, and is itself again afterwards. The host calls `set_size` and paints with
+`repaint_fit`: the window keeps its size, and the feet their place in it.
 
 ## Physical contact
 

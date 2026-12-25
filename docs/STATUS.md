@@ -38,6 +38,15 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
+## Play on the desktop icons (2026-12-26, branch `feat/desktop-icons`)
+
+The owner asked for real interaction: jump into the recycle bin and rummage, look into the folder
+it sits on, many animations. See `rust/docs/behavior-model.md`, "Play on icons". 12 scenes; kinds
+of icons from Explorer without names; pets take on the size of the icon (owner: "yes, do that").
+Tried with the layout of a real desktop at 200 % (`--desktop-probe` + `examples/icon_day.rs`).
+Next, the owner's plan: the computer (music, full hour, battery, back from a break), then windows
+and mouse.
+
 ## Play with windows (2026-12-25, not released)
 
 The owner asked for reactions to things on the desktop, often: a look into a folder, chin-ups on

@@ -252,6 +252,12 @@ impl Pet {
         self.aside = Some(x);
     }
 
+    /// The same at a run, for a longer way to something it looks forward to.
+    pub(super) fn run_aside(&mut self, x: f64) {
+        self.walk_aside(x);
+        self.set_state(State::Run, 0.0);
+    }
+
     /// Nothing to do but wait.
     pub(crate) fn no_way_aside(&mut self) {
         self.aside_rest = RETRY;
@@ -384,7 +390,7 @@ impl Pet {
     /// Walks a step aside. True while it owns this tick.
     pub(super) fn advance_aside(&mut self, dt: f64, world: &World) -> bool {
         let Some(x) = self.aside else { return false };
-        if self.state != State::Walk || self.stays_put_on_the_way() {
+        if !matches!(self.state, State::Walk | State::Run) || self.stays_put_on_the_way() {
             self.aside = None;
             self.aside_rest = REST;
             return false;
@@ -402,7 +408,7 @@ impl Pet {
                 }
                 self.pos.y = floor;
             }
-            if self.state != State::Walk {
+            if !matches!(self.state, State::Walk | State::Run) {
                 self.aside = None;
                 return true;
             }
