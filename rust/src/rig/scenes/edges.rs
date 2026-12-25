@@ -121,9 +121,9 @@ fn surfs(t: f64) -> Pose {
     arms(&mut a, 0, ride * 5.0, ride * (10.0 + 12.0 * wave));
     arms(&mut a, 1, ride * 5.0, ride * (10.0 - 12.0 * wave));
     // One arm points ahead, the other one is thrown back and up.
-    arms(&mut a, 1, proud, -proud * 7.0);
-    arms(&mut a, 0, -proud * 2.0, proud * 12.0);
-    a.arm[1] += proud * 0.45;
+    arms(&mut a, 1, 5.0 * proud, -proud * 4.0);
+    arms(&mut a, 0, -proud * 3.0, proud * 22.0);
+    a.arm[1] += proud * 0.5;
     arms(&mut a, 0, 0.0, leap * 10.0);
     arms(&mut a, 1, 0.0, leap * 10.0);
     a.look = Vec2::new(ride * 3.0, -2.0 * proud);
@@ -215,7 +215,11 @@ fn surfed(stage: &mut Stage<'_, '_>) {
         stage.brush.kick(CX, FLOOR, u, 52.0, 6);
     }
     if let Some(u) = life(t, 7.5, 0.4) {
-        stage.brush.puff(CX, FLOOR - 8.0, u, &Puff::SMOKE);
+        let puff = Puff {
+            r: 9.0,
+            ..Puff::SMOKE
+        };
+        stage.brush.puff(CX, FLOOR - 4.0, u, &puff);
     }
 }
 
@@ -299,20 +303,20 @@ fn lying(stage: &mut Stage<'_, '_>) {
     let x = CX - back - 6.0 * low;
     let bottom = FLOOR - 15.0 + 12.0 * low;
     let middle = bottom - 15.0 * h;
-    // Legs: down at first, then streaming behind like ribbons.
+    // Legs: down at first, then streaming behind like two ribbons.
     for (i, toe) in [-25.0, -15.0, 10.0, 20.0].into_iter().enumerate() {
         let stand = x + toe + 2.5;
-        let row = [-13.0, -5.0, -9.0, -1.0][i];
+        let row = [-20.0, -4.0][i % 2];
         let hip = Vec2::new(
             stand + (x - 30.0 * w + 6.0 - stand) * low,
             bottom + row * low,
         );
-        let long = 15.0 + 17.0 * low;
+        let long = 15.0 + 19.0 * low;
         let mut last = hip;
         for n in 1..=8 {
             let u = f64::from(n) / 8.0;
-            let flap = flutter * 7.0 * u * (t * 23.0 - u * 6.0 + i as f64 * 1.7).sin();
-            let y = hip.y + 15.0 * u * (1.0 - low) - 8.0 * u * flutter + flap;
+            let flap = flutter * 6.0 * u * (t * 23.0 - u * 6.0 + (i % 2) as f64 * 1.4).sin();
+            let y = hip.y + 15.0 * u * (1.0 - low) - 6.0 * u * flutter + flap;
             let next = Vec2::new(hip.x - long * u * low, y.min(FLOOR - 3.0));
             stage.brush.line(last, next, 6, shadow);
             last = next;
@@ -339,20 +343,26 @@ fn lying(stage: &mut Stage<'_, '_>) {
     for side in [0, 1] {
         let near = side as f64;
         let rest = if side == 0 { -35.0 } else { 35.0 };
-        let shoulder = Vec2::new(
-            x + rest * (1.0 - low) + low * (30.0 * w - 14.0 + 6.0 * near),
-            middle - 5.0 * (1.0 - low) + low * (2.0 - 4.0 * near),
-        );
+        let stand = Vec2::new(x + rest, middle - 5.0);
+        let mix = |a: Vec2, b: Vec2| Vec2::new(a.x + (b.x - a.x) * low, a.y + (b.y - a.y) * low);
+        let front = x + 30.0 * w;
+        let high = middle - 1.0 - 7.0 * near;
         let lifted = if (t * 2.5) as usize % 2 == side {
             9.0 * grab
         } else {
             0.0
         };
-        let palm = Vec2::new(
-            x + rest * (1.0 - low) + low * (30.0 * w + 12.0 + 9.0 * near),
-            (middle - 5.0) * (1.0 - low) + (FLOOR - 5.0 - lifted) * low,
+        let shoulder = mix(stand, Vec2::new(front - 12.0, high));
+        let elbow = mix(stand, Vec2::new(front + 8.0 + 12.0 * near, high - lifted));
+        let palm = mix(
+            stand,
+            Vec2::new(front + 14.0 + 14.0 * near, FLOOR - 5.0 - lifted),
         );
-        stage.brush.line(shoulder, palm, 8, skin);
+        // A dark underside sets the arm off the body.
+        let under = |v: Vec2| Vec2::new(v.x, v.y + 2.0);
+        stage.brush.line(under(shoulder), under(elbow), 8, shadow);
+        stage.brush.line(shoulder, elbow, 8, skin);
+        stage.brush.line(elbow, palm, 8, skin);
         stage.brush.bar(palm.x - 4.0, palm.y - 3.0, 10, 8, skin);
         if low > 0.9 {
             stage.brush.bar(palm.x - 4.0, palm.y + 3.0, 10, 2, shadow);
@@ -360,7 +370,7 @@ fn lying(stage: &mut Stage<'_, '_>) {
     }
     // Scratches where the hands slid.
     if back > 2.0 && t < 5.6 {
-        let from = CX - 6.0 + 30.0 * w + 16.0;
+        let from = CX - 6.0 + 30.0 * w + 32.0;
         for (dx, dy) in [(0.0, 4.0), (9.0, 2.0)] {
             stage.brush.bar(
                 from - back + dx + 8.0,
@@ -479,12 +489,12 @@ fn walk(a: &mut Act, t: f64, way: &[Key], walks: &[(f64, f64)]) {
 fn pokes(t: f64) -> Pose {
     const WAY: &[Key] = &[
         (0.35, 0.0, Both),
-        (0.95, -24.0, Both),
-        (3.75, -24.0, Both),
-        (4.15, -46.0, Out),
-        (4.9, -46.0, Both),
-        (5.35, -22.0, Both),
-        (6.55, -22.0, Both),
+        (0.95, -36.0, Both),
+        (3.75, -36.0, Both),
+        (4.15, -54.0, Out),
+        (4.9, -54.0, Both),
+        (5.35, -24.0, Both),
+        (6.55, -24.0, Both),
         (6.95, 0.0, Both),
     ];
     let mut a = act(t, POINTER_END);
@@ -496,12 +506,12 @@ fn pokes(t: f64) -> Pose {
     a.lean = -0.2 * tilt + 0.1 * hold(t, 2.2, 3.7, 0.2) - 0.14 * hold(t, 4.15, 4.85, 0.15);
     // The arm with the stick.
     let armed = hold(t, 1.9, 3.85, 0.2);
-    arms(&mut a, 1, 3.0 * armed, armed);
+    arms(&mut a, 1, 2.0 * armed, 5.0 * armed);
     a.sq = 1.0 - 0.1 * bump(t, 4.1, 4.4) + 0.08 * bump(t, 3.75, 3.95);
     // A hand waved before the arrow.
     let wave = hold(t, 5.3, 6.1, 0.15);
     if wave > 0.0 {
-        let y = FLOOR - 30.0 + 13.0 * (t * 17.0).sin();
+        let y = FLOOR - 36.0 + 17.0 * (t * 17.0).sin();
         a.touch(1, Vec2::new(mouse().x - 7.0, y), wave);
     }
     let shrug = hold(t, 6.1, 6.6, 0.15);
@@ -560,6 +570,9 @@ fn poked(stage: &mut Stage<'_, '_>) {
             hand.y + (aim.y - hand.y) * size,
         );
         stage.brush.line(hand, tip, 4, WOOD);
+        stage
+            .brush
+            .line(hand, Vec2::new(tip.x, tip.y - 2.0), 2, 0xD9A066);
         stage.brush.bar(tip.x - 2.0, tip.y - 2.0, 4, 4, WOOD_DARK);
         stage.arm(1);
     }
@@ -643,7 +656,7 @@ fn leans(t: f64) -> Pose {
     let mut pose = a.pose();
     if t > 0.0 && t < POINTER_END {
         // The head goes towards the arm; the legs cross.
-        pose.skew = 0.2 * lean + 0.42 * fall;
+        pose.skew = 0.3 * lean + 0.42 * fall;
         pose.lean += 0.06 * lean + 0.2 * fall;
         pose.feet[0].x += 13.0 * lean;
         pose.feet[1].x -= 5.0 * lean;
@@ -931,8 +944,8 @@ fn peeped(stage: &mut Stage<'_, '_>) {
             ghost.whole(stage);
         }
     }
-    if t > BACK {
-        giggles(stage, Vec2::new(head.x - 30.0, head.y + 2.0), 6.95);
+    if t > 7.5 {
+        giggles(stage, Vec2::new(head.x - 30.0, head.y + 2.0), 7.5);
     }
 }
 
@@ -1013,10 +1026,11 @@ fn limbs_out(stage: &mut Stage<'_, '_>) {
     if reach > 0.0 {
         let wiggle = (t * 19.0).sin();
         let long = px(28.0 * reach);
-        let y = px(FLOOR) - 22 + px(3.0 * wiggle);
-        slab(stage, e - long, y, long, 8, shadow);
-        let tip = px(4.0 * wiggle);
-        slab(stage, e - long - 7, y - 8 + tip, 9, 18, shadow);
+        let y = px(FLOOR) - 26 + px(3.0 * wiggle);
+        slab(stage, e - long, y, long, 11, shadow);
+        let tip = px(5.0 * wiggle);
+        slab(stage, e - long - 10, y - 9 + tip, 12, 22, shadow);
+        slab(stage, e - long - 10, y - 9 + tip, 12, 3, skin);
     }
 }
 
@@ -1037,9 +1051,28 @@ fn teased(stage: &mut Stage<'_, '_>) {
     if (BOO..UP).contains(&t) {
         boo(stage);
     }
+    dusts(stage);
 }
 
-/// Leans out, falls, lies and gets up.
+/// Pats the dust off, left and right.
+fn dusts(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    for (k, from) in [7.9, 8.1, 8.3, 8.5].into_iter().enumerate() {
+        if let Some(u) = life(t, from, 0.35) {
+            let side = if k % 2 == 0 { -1.0 } else { 1.0 };
+            let puff = Puff {
+                r: 7.0,
+                n: 4,
+                seed: k,
+                ..Puff::SMOKE
+            };
+            let x = CX + side * (38.0 + 8.0 * u);
+            stage.brush.puff(x, FLOOR - 30.0, u, &puff);
+        }
+    }
+}
+
+/// Leans out, falls flat on its face and gets up.
 fn boo(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
     let shadow = stage.palette.shadow & 0xFF_FFFF;
@@ -1055,40 +1088,70 @@ fn boo(stage: &mut Stage<'_, '_>) {
             (UP, 0.0, Both),
         ],
     );
-    let turn = sample(
+    ghost.turn = sample(
         t,
         &[
             (BOO, 0.2, Both),
             (BOO + 0.3, 0.6, Over),
             (FALLS, 0.55, Both),
             (FALLS + 0.12, 0.42, Both),
-            (LANDS, PI / 2.0, In),
-            (LANDS + 0.12, PI / 2.0 - 0.22, Out),
-            (LANDS + 0.24, PI / 2.0, In),
-            (RISES, PI / 2.0, Both),
-            (UP, 0.0, Both),
+            (LANDS, 1.2, In),
+            (LANDS + 0.06, 0.0, Out),
         ],
     );
-    ghost.turn = turn;
-    ghost.at = Vec2::new(CX + x, FLOOR - 30.0);
+    let tall = sample(
+        t,
+        &[
+            (FALLS + 0.12, 1.0, Both),
+            (LANDS, 1.0, Both),
+            (LANDS + 0.08, 0.42, Out),
+            (LANDS + 0.2, 0.58, Out),
+            (LANDS + 0.3, 0.5, In),
+            (RISES, 0.5, Both),
+            (RISES + 0.3, 1.12, Out),
+            (UP, 1.0, Both),
+        ],
+    );
+    ghost.size = (1.0 + (1.0 - tall).max(0.0) * 0.6, tall);
+    // How far the feet are under the body again: 0 lies on the floor.
+    let stands = sample(
+        t,
+        &[
+            (FALLS, 1.0, Both),
+            (LANDS, 0.0, In),
+            (RISES, 0.0, Both),
+            (RISES + 0.3, 1.0, Out),
+        ],
+    );
+    let bottom = FLOOR - 15.0 * stands;
+    ghost.at = Vec2::new(CX + x, bottom - 15.0 * tall);
     ghost.mood = match () {
         () if t < FALLS => Happy,
         () if t < RISES => Squeeze,
         () => Dot,
     };
-    ghost.arms = [if t < RISES { 1.0 } else { 0.0 }; 2];
-    // The legs stay at the hips, whichever way they point.
-    let (sin, cos) = turn.sin_cos();
-    let kicks = hold(t, LANDS + 0.1, RISES, 0.05);
+    ghost.arms = [if t < LANDS { 1.0 } else { 0.0 }; 2];
+    let lies = (LANDS..RISES + 0.1).contains(&t);
+    let (sin, cos) = ghost.turn.sin_cos();
     for (i, toe) in [-22.5, -12.5, 12.5, 22.5].into_iter().enumerate() {
-        let flail = 4.0 * kicks * (t * 24.0 + i as f64 * 2.0).sin();
-        for n in 0..6 {
-            let down = 15.0 + 2.8 * f64::from(n);
-            let side = toe + flail * f64::from(n) / 5.0;
-            let x = ghost.at.x + side * cos + down * sin;
-            let y = ghost.at.y - side * sin + down * cos;
-            let y = (px(y) - 2).min(px(FLOOR) - 5);
-            slab(stage, px(x) - 2, y, 5, 5, shadow);
+        if lies {
+            // Up in the air behind it.
+            let kick = (t * 20.0 + i as f64 * 2.0).sin();
+            let top = px(bottom - 40.0 * tall);
+            for n in 0..4 {
+                let x = ghost.at.x + toe + 2.5 * kick * f64::from(n);
+                slab(stage, px(x) - 2, top - 5 * n - 3, 5, 6, shadow);
+            }
+            let x = ghost.at.x + toe + 7.5 * kick;
+            slab(stage, px(x) - 4, top - 21, 9, 5, shadow);
+        } else {
+            for n in 0..6 {
+                let down = 15.0 + 2.8 * f64::from(n);
+                let x = ghost.at.x + toe * cos + down * sin;
+                let y = ghost.at.y - toe * sin + down * cos;
+                let y = (px(y) - 2).min(px(FLOOR) - 5);
+                slab(stage, px(x) - 2, y, 5, 5, shadow);
+            }
         }
     }
     ghost.body(stage);
@@ -1107,7 +1170,7 @@ fn boo(stage: &mut Stage<'_, '_>) {
         for k in 0..3 {
             let angle = t * 8.0 + k as f64 * TAU / 3.0;
             let x = ghost.at.x - 14.0 + 18.0 * angle.cos();
-            let y = FLOOR - 70.0 + 5.0 * angle.sin();
+            let y = FLOOR - 56.0 + 5.0 * angle.sin();
             stage.brush.star(x, y, 3, GOLD);
         }
     }
