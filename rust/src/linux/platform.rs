@@ -687,20 +687,24 @@ pub fn local_seconds(unix: u64) -> u64 {
     })
 }
 
-/// The battery of the computer, read at most every few seconds.
+/// The battery of the computer. A slow one may take its time to answer, so a
+/// thread of its own reads it every few seconds.
 pub fn battery() -> Option<crate::Battery> {
-    thread_local! {
-        static LAST: std::cell::Cell<Option<(Instant, Option<crate::Battery>)>> =
-            const { std::cell::Cell::new(None) };
-    }
-    if let Some((at, battery)) = LAST.get() {
-        if at.elapsed() < std::time::Duration::from_secs(5) {
-            return battery;
-        }
-    }
-    let battery = battery_of(&supplies(std::path::Path::new("/sys/class/power_supply")));
-    LAST.set(Some((Instant::now(), battery)));
-    battery
+    use std::sync::{Mutex, Once};
+    static START: Once = Once::new();
+    static LAST: Mutex<Option<crate::Battery>> = Mutex::new(None);
+    START.call_once(|| {
+        let read = || loop {
+            let battery = battery_of(&supplies(std::path::Path::new("/sys/class/power_supply")));
+            *LAST.lock().unwrap_or_else(|e| e.into_inner()) = battery;
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        };
+        // Without the thread there is no battery, and that is all.
+        let _ = std::thread::Builder::new()
+            .name("battery".into())
+            .spawn(read);
+    });
+    *LAST.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// What the kernel says of one power supply. An empty text: it says nothing.
@@ -724,9 +728,17 @@ fn supplies(root: &std::path::Path) -> Vec<Supply> {
                 std::fs::read_to_string(entry.path().join(name))
                     .map_or_else(|_| String::new(), |text| text.trim().to_string())
             };
+            let scope = read("scope");
+            if scope == "Device" {
+                // A mouse that sleeps would have to wake up for the rest.
+                return Supply {
+                    scope,
+                    ..Supply::default()
+                };
+            }
             Supply {
                 kind: read("type"),
-                scope: read("scope"),
+                scope,
                 capacity: read("capacity"),
                 status: read("status"),
                 online: read("online"),
