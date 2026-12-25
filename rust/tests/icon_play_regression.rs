@@ -697,6 +697,16 @@ fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
     }
     w.windows.push(place(1, 2700.0, 1181.0));
     w.windows.push(place(2, 2400.0, 1181.0));
+    // Two more columns close together, over the bin and beside it.
+    for (column, x) in [2550.0, 2700.0].into_iter().enumerate() {
+        for row in 0..4 {
+            let id = 30 + 10 * column + row;
+            w.windows.push(place(id, x, 5.0 + 196.0 * row as f64));
+            w.icons.programs.push(id);
+        }
+    }
+    w.windows.push(place(50, 2550.0, 1181.0));
+    w.icons.programs.push(50);
     w.icons.bin = Some(1);
     w.icons.bin_items = Some(1);
     w.icons.folders = vec![2];
@@ -722,24 +732,27 @@ fn on_a_real_desktop_it_gets_to_the_bin_and_the_folder_on_the_other_side() {
             seen.iter().any(|a| matches!(a, Answer::Flap(_))),
             "{own}: {seen:?}"
         );
-        // From the top of the column on the other side as well.
-        let mut p = pet(2, 75.0, own);
-        p.pos.y = 5.0 + 196.0 * 5.0 - 3.0;
-        p.state = State::Fall;
-        for _ in 0..90 {
-            p.update(STEP, &w);
-        }
-        assert!(p.pos.y < 1100.0, "{own}: {:?}", p.pos);
-        let mut found = false;
-        for _ in 0..6 {
-            assert!(p.play_with_icon(&w), "{own}");
-            let seen = until_play(&mut p, &w, 45.0);
-            found |= matches!(seen, Some(Answer::Bin(_) | Answer::Flap(_)));
-            while p.state == State::Watch {
+        // From the top of a column as well: on the other side, and between
+        // others at the edge of the screen.
+        for (x, row) in [(75.0, 5.0), (2775.0, 1.0), (2625.0, 2.0)] {
+            let mut p = pet(2, x, own);
+            p.pos.y = 5.0 + 196.0 * row - 3.0;
+            p.state = State::Fall;
+            for _ in 0..90 {
                 p.update(STEP, &w);
             }
+            assert!(p.pos.y < 1100.0, "{own}: {:?}", p.pos);
+            let mut found = false;
+            for _ in 0..6 {
+                assert!(p.play_with_icon(&w), "{own}");
+                let seen = until_play(&mut p, &w, 45.0);
+                found |= matches!(seen, Some(Answer::Bin(_) | Answer::Flap(_)));
+                while p.state == State::Watch {
+                    p.update(STEP, &w);
+                }
+            }
+            assert!(found, "{own}: never came down from {x}, {row}");
         }
-        assert!(found, "{own}: never came down");
         // And by itself it is at the bin or the folder within five minutes.
         let mut found = 0;
         for id in 1..=4 {

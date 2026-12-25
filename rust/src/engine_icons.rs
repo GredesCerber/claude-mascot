@@ -449,14 +449,16 @@ impl Pet {
     }
 
     /// How deep it comes down with this speed: on another top or the floor.
-    fn falls_to(&self, vel: Vec2, world: &World) -> f64 {
+    /// None: on the same icon again.
+    fn falls_to(&self, vel: Vec2, world: &World) -> Option<f64> {
         let half = BODY_HALF_WIDTH * self.size_on_icons();
         let area = world.area_at(self.pos);
-        let mut best = self.floor_y(world);
+        let here = self.current_surface_index(world);
+        let mut best = (self.floor_y(world), None);
         for (i, w) in world.windows.iter().enumerate() {
             let y = w.rect.y;
             let disc = vel.y * vel.y + 2.0 * GRAVITY * (y - self.pos.y);
-            if !valid_rect(w.rect) || disc < 0.0 || y >= best {
+            if !valid_rect(w.rect) || disc < 0.0 || y >= best.0 {
                 continue;
             }
             let time = (-vel.y + disc.sqrt()) / GRAVITY;
@@ -465,13 +467,15 @@ impl Pet {
                 && x - half < w.rect.right()
                 && !covered(world, Vec2::new(x, y - 1.0), i)
             {
-                best = y;
+                best = (y, Some(i));
             }
         }
-        best
+        (best.1.is_none() || best.1 != here).then_some(best.0)
     }
 
-    /// Off an icon to the side where it comes down deepest.
+    /// Off an icon to the side where it comes down deepest. Among columns that
+    /// stand close together it may first have to go on to the next one: then it
+    /// keeps to one direction.
     fn way_down(&self, goal: usize, far: bool, world: &World) -> Option<Vec2> {
         let here = world.windows.get(self.current_surface_index(world)?)?;
         let floor = self.floor_y(world);
@@ -491,13 +495,15 @@ impl Pet {
         {
             return None;
         }
-        let side = if x < self.pos.x { -1.0 } else { 1.0 };
+        let side = if self.facing < 0.0 { -1.0 } else { 1.0 };
         let mut best: Option<(f64, Vec2)> = None;
         for speed in [160.0, 230.0, 300.0, 380.0, 460.0, 540.0, 620.0] {
             for side in [side, -side] {
                 let vel = Vec2::new(side * speed, -300.0);
-                let deep = self.falls_to(vel, world);
-                if deep > self.pos.y + 40.0 && best.is_none_or(|b| deep > b.0 + 1.0) {
+                let Some(deep) = self.falls_to(vel, world) else {
+                    continue;
+                };
+                if deep > self.pos.y - 1.0 && best.is_none_or(|b| deep > b.0 + 1.0) {
                     best = Some((deep, vel));
                 }
             }
@@ -505,9 +511,26 @@ impl Pet {
         best.map(|b| b.1)
     }
 
+    /// Whether the user types where the pet would be on this icon or before it.
+    fn types_there(&self, rect: Rect, world: &World) -> bool {
+        let s = self.size_at(rect, world);
+        let top = rect.y - 58.0 * s;
+        let bottom = self
+            .hold_before(rect, world)
+            .filter(|_| rect.y - 55.0 * s < world.area_at(self.pos).y)
+            .map_or(rect.y, |hold| hold.y);
+        let left = middle(rect) - 38.0 * s;
+        world.typing.is_some_and(|zone| {
+            zone.x < left + 76.0 * s
+                && left < zone.right()
+                && zone.y < bottom
+                && top < zone.bottom()
+        })
+    }
+
     /// The next move towards `goal`, over another icon if it is too high.
     fn route_to(&self, goal: usize, far: bool, world: &World) -> Option<Way> {
-        if !self.has_support(world) {
+        if !self.has_support(world) || self.types_there(world.windows[goal].rect, world) {
             return None;
         }
         if let Some(way) = self.way_to(goal, far, world) {
