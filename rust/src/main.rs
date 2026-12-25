@@ -570,6 +570,7 @@ fn preview(dir: &std::path::Path) -> Result<(), String> {
         SocialKind::ShareLaptop,
         SocialKind::Comfort,
         SocialKind::Snowballs,
+        SocialKind::Present,
     ] {
         for phase in [0.4, 1.2, 2.0] {
             let mut pair = claude_mascot::render::Canvas::new(WIDTH + 90, HEIGHT);
@@ -1166,6 +1167,8 @@ mod native {
         // As if they were here: the first pass then stops the workers of pets
         // that go on resting.
         let mut presence = Presence::Here;
+        // Whether it was a moment before midnight in the last pass.
+        let mut year_ended = None;
         // Pets that come back may find another desktop than they left.
         let mut look_for_lost = false;
         let mut pacer = claude_mascot::timing::FramePacer::new(start, settings.target_fps);
@@ -1798,7 +1801,11 @@ mod native {
                     cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
                     cmd::STRETCH => e.pet.command(Command::Stretch, &world),
                     cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
-                    cmd::PLAY_TRAIN..=cmd::PLAY_FIGHT => {
+                    cmd::FIREWORKS => {
+                        e.pet.command(Command::Wander, &world);
+                        social.request_fireworks(e.pet.id);
+                    }
+                    cmd::PLAY_PRESENT | cmd::PLAY_TRAIN..=cmd::PLAY_FIGHT => {
                         use claude_mascot::social::SocialKind;
                         let kind = match c {
                             cmd::PLAY_GREETING => Some(SocialKind::Greeting),
@@ -1812,6 +1819,7 @@ mod native {
                             cmd::PLAY_FIGHT => Some(SocialKind::RoughPlay),
                             cmd::PLAY_TRAIN => Some(SocialKind::Train),
                             cmd::PLAY_SNOWBALLS => Some(SocialKind::Snowballs),
+                            cmd::PLAY_PRESENT => Some(SocialKind::Present),
                             _ => None,
                         };
                         e.pet.command(Command::Wander, &world);
@@ -2087,6 +2095,16 @@ mod native {
             // The commands above may have sent the pets away or called them back.
             // The next pass does what a change needs; this one only draws it.
             let here = presence_of(&settings, &world).here();
+            let now_unix = settings::unix_now();
+            let ends = settings::year_ends(
+                platform::local_date(now_unix),
+                platform::local_date(now_unix + 10),
+            );
+            // Not if the program starts in the middle of it: the figure would be wrong.
+            if ends && year_ended == Some(false) && here && winter {
+                social.new_year();
+            }
+            year_ended = Some(ends);
             if !here {
                 accumulator = 0.0;
             } else {

@@ -57,6 +57,7 @@ fn all_kinds_start_and_complete_with_owned_states() {
         SocialKind::ShareLaptop,
         SocialKind::Comfort,
         SocialKind::Snowballs,
+        SocialKind::Present,
     ]
     .into_iter()
     .enumerate()

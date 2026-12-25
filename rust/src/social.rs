@@ -4,6 +4,8 @@ use crate::{
     Rect, Vec2, World,
 };
 
+#[path = "social_fireworks.rs"]
+mod fireworks;
 #[path = "social_hands.rs"]
 mod hands;
 #[path = "social_jury.rs"]
@@ -27,6 +29,8 @@ pub(crate) const REPLY_DELAY: f64 = 0.55;
 const PALMS_MEET: f64 = 8.0 / 12.0;
 /// The cloud is gone, the heart has arrived, the clown has fallen.
 const COMFORTED: f64 = 2.2;
+/// The box is open: `rig::social::gift`.
+const UNWRAPPED: f64 = 3.0;
 const GREETING_DISTANCE: f64 = 300.0;
 const NEARBY_APPROACH_DISTANCE: f64 = 440.0;
 
@@ -46,6 +50,8 @@ pub enum SocialKind {
     Snowballs,
     /// Two or more in a row that ride along the floor.
     Train,
+    /// One brings a box, the other opens it. Of their own accord only in winter.
+    Present,
 }
 
 /// Distance at which the rough-play charge stops just short of body contact.
@@ -336,6 +342,9 @@ pub struct SocialCoordinator {
     show: Option<jury::Show>,
     train: Option<train::Train>,
     train_at: f64,
+    fireworks: Option<fireworks::Show>,
+    /// How many there have been.
+    shows: u64,
     jury: u64,
     approach: Option<Approach>,
     tower_invitation_at: f64,
@@ -368,6 +377,8 @@ impl SocialCoordinator {
             show: None,
             train: None,
             train_at: 60.0,
+            fireworks: None,
+            shows: 0,
             jury: 0,
             approach: None,
             tower_invitation_at: 20.0,
@@ -432,6 +443,8 @@ impl SocialCoordinator {
         for c in &mut self.cooldowns {
             c.remaining = (c.remaining - step).max(0.0);
         }
+        // Not a game of theirs, so it does not need the setting for those.
+        self.advance_fireworks(&mut refs, count, world);
         if !self.enabled {
             self.cancel_all(&mut refs, count, world);
             for pet in refs.iter_mut().flatten() {
@@ -852,6 +865,7 @@ impl SocialCoordinator {
             let reply_at = match pair.kind {
                 SocialKind::HighFive => PALMS_MEET,
                 SocialKind::Comfort => COMFORTED,
+                SocialKind::Present => UNWRAPPED,
                 _ => REPLY_DELAY,
             };
             let reply_now = pair.elapsed < reply_at && pair.elapsed + dt >= reply_at;
@@ -2414,7 +2428,8 @@ impl SocialCoordinator {
                             }
                             SocialKind::DanceTogether
                             | SocialKind::RoughPlay
-                            | SocialKind::Snowballs => {
+                            | SocialKind::Snowballs
+                            | SocialKind::Present => {
                                 pet.satisfaction = (pet.satisfaction + 2.0).min(100.0)
                             }
                             _ => {}
@@ -2545,7 +2560,10 @@ fn cooling(c: &[Cooldown; CAP], id: u64) -> bool {
 /// The two speak one after the other and are never cut off by
 /// `render::speech_visible`.
 pub(crate) fn in_turn(kind: SocialKind) -> bool {
-    matches!(kind, SocialKind::HighFive | SocialKind::Comfort)
+    matches!(
+        kind,
+        SocialKind::HighFive | SocialKind::Comfort | SocialKind::Present
+    )
 }
 
 fn has_delayed_reply(kind: SocialKind) -> bool {
@@ -2557,6 +2575,7 @@ fn has_delayed_reply(kind: SocialKind) -> bool {
             | SocialKind::ShareLaptop
             | SocialKind::Comfort
             | SocialKind::Snowballs
+            | SocialKind::Present
     )
 }
 
@@ -2663,12 +2682,20 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
         && (a.id.wrapping_mul(0xC2B3) ^ b.id.wrapping_mul(0x27D5))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(4);
+    let present = playful
+        && a.winter
+        && b.winter
+        && (a.id.wrapping_mul(0x6A09) ^ b.id.wrapping_mul(0xE667))
+            .wrapping_add(age as u64 / 4)
+            .is_multiple_of(6);
     let preferred = if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
         SocialKind::Comfort
     } else if rough_play {
         SocialKind::RoughPlay
     } else if snow {
         SocialKind::Snowballs
+    } else if present {
+        SocialKind::Present
     } else {
         match ((a.id ^ b.id).wrapping_add(age as u64)) % 23 {
             0 => SocialKind::Tag,
@@ -2715,6 +2742,8 @@ fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {
         SocialKind::Leapfrog => (60.0 * scale, 260.0 * scale),
         SocialKind::RoughPlay => (100.0 * scale, 240.0 * scale),
         SocialKind::Snowballs => (68.0 * scale, 220.0 * scale),
+        // Two bodies and the box between them; both windows reach the middle.
+        SocialKind::Present => (118.0 * scale, 170.0 * scale),
     }
 }
 
@@ -2738,6 +2767,7 @@ pub(crate) fn duration(k: SocialKind) -> f64 {
         SocialKind::RoughPlay => 3.5,
         SocialKind::Snowballs => 6.0,
         SocialKind::Train => 14.0,
+        SocialKind::Present => 7.0,
     }
 }
 fn same_support(a: &Pet, b: &Pet, w: &World) -> bool {
@@ -3062,6 +3092,13 @@ impl Pet {
                     E::Snowballs
                 } else {
                     E::SnowballsReply
+                }
+            }
+            SocialKind::Present => {
+                if initiator {
+                    E::Present
+                } else {
+                    E::PresentReply
                 }
             }
         };

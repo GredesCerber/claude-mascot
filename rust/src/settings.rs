@@ -149,6 +149,10 @@ pub struct Settings {
 pub fn is_winter(month: u16, day: u16) -> bool {
     month == 12 && day >= 15 || month == 1 && day <= 14
 }
+/// Whether the year is over in a moment: the date of today and that of then.
+pub fn year_ends(today: (u16, u16), soon: (u16, u16)) -> bool {
+    today == (12, 31) && soon == (1, 1)
+}
 impl Default for Settings {
     fn default() -> Self {
         Self {

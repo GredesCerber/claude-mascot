@@ -28,6 +28,7 @@ mod doll;
 mod duck;
 mod error;
 mod fire;
+mod firework;
 mod flag;
 mod game;
 mod globe;

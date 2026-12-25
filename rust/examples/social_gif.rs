@@ -228,6 +228,12 @@ fn clips() -> Vec<Clip> {
         pets: near(75.0, 0, color),
         ..clip(name, title, Snowballs, way)
     };
+    let gift = |name, title, way, color| Clip {
+        seconds: 7.6,
+        size: (330, 170),
+        pets: near(72.0, 0, color),
+        ..clip(name, title, Present, way)
+    };
     let tower = |name, title, way, n: usize| Clip {
         seconds: 5.0 + 1.25 * n as f64,
         size: (720, 190 + 55 * n),
@@ -296,6 +302,9 @@ fn clips() -> Vec<Clip> {
         snow("snow-volley", "Снежки: перестрелка", 0, 3),
         snow("snow-duck", "Снежки: увернулся", 1, 4),
         snow("snow-large", "Снежки: слишком большой", 2, 5),
+        gift("gift-duck", "Подарок: то, что надо", 0, 3),
+        gift("gift-glove", "Подарок: сюрприз", 1, 4),
+        gift("gift-boxes", "Подарок: коробка в коробке", 2, 5),
         tower("tower-ola", "Башня: волна", 0, 4),
         tower("tower-wobble", "Башня: еле устояли", 1, 5),
         tower("tower-sneeze", "Башня: апчхи", 2, 3),
@@ -404,7 +413,9 @@ fn friends(clip: &Clip) -> Vec<Pet> {
     for (i, &(x, color, scale)) in clip.pets.iter().enumerate() {
         let at = Vec2::new(MIDDLE + x, FLOOR);
         let mut p = Pet::new(i as u64 + 1, Skin::Claude, at);
-        p.winter = clip.name.starts_with("snow");
+        p.winter = ["snow", "gift"]
+            .iter()
+            .any(|name| clip.name.starts_with(name));
         p.state = State::Idle;
         p.auto_activities = false;
         p.auto_reactions = false;

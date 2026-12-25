@@ -34,6 +34,9 @@ pub mod command {
     pub const STRETCH: u16 = 75;
     pub const LOOK_AROUND: u16 = 76;
     pub const ANY_SCENE: u16 = 77;
+    /// Not a game: one pet is enough, and friends join in.
+    pub const FIREWORKS: u16 = 78;
+    pub const PLAY_PRESENT: u16 = 79;
     pub const PLAY_TRAIN: u16 = 88;
     pub const PLAY_SNOWBALLS: u16 = 89;
     pub const PLAY_ANY: u16 = 90;
@@ -82,7 +85,7 @@ pub mod command {
             WALK..=CHASE
                 | ADD_PET
                 | RETURN_ALL
-                | JUMP..=ANY_SCENE
+                | JUMP..=PLAY_PRESENT
                 | PLAY_TRAIN..=PLAY_FIGHT
         ) || scene_of(command).is_some()
     }
@@ -287,7 +290,7 @@ fn quit() -> Item {
 }
 
 /// What one pet can be asked to do, in the words of the menu and the window.
-pub fn action_names() -> [(u16, &'static str); 11] {
+pub fn action_names() -> [(u16, &'static str); 12] {
     [
         (command::DANCE, text("Dance", "Потанцевать")),
         (command::WAVE, text("Wave", "Помахать")),
@@ -300,11 +303,12 @@ pub fn action_names() -> [(u16, &'static str); 11] {
         (command::LAPTOP, text("Use the laptop", "Сесть за ноутбук")),
         (command::STRETCH, text("Stretch", "Потянуться")),
         (command::LOOK_AROUND, text("Look around", "Осмотреться")),
+        (command::FIREWORKS, text("Fireworks", "Устроить салют")),
     ]
 }
 
 /// What pets can be asked to do together.
-pub fn game_names() -> [(u16, &'static str); 11] {
+pub fn game_names() -> [(u16, &'static str); 12] {
     [
         (
             command::PLAY_TOWER,
@@ -325,6 +329,10 @@ pub fn game_names() -> [(u16, &'static str); 11] {
         ),
         (command::PLAY_FIGHT, text("Play fight", "Повозиться")),
         (command::PLAY_SNOWBALLS, text("Snowballs", "Снежки")),
+        (
+            command::PLAY_PRESENT,
+            text("Give a present", "Подарить подарок"),
+        ),
         (command::PLAY_GREETING, text("Say hello", "Поздороваться")),
     ]
 }
@@ -437,6 +445,7 @@ What to do >
   74 Use the laptop
   75 Stretch
   76 Look around
+  78 Fireworks
   ---
   All scenes >
     Work and coding >
@@ -460,6 +469,7 @@ Play together >
   95 Cheer up a friend
   99 Play fight
   89 Snowballs
+  79 Give a present
   91 Say hello
   ---
   90 Let them choose

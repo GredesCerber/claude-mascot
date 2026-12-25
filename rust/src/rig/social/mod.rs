@@ -22,6 +22,7 @@ use crate::Vec2;
 mod comfort;
 mod dance;
 mod five;
+mod gift;
 mod greet;
 mod laptop;
 mod leap;
@@ -98,6 +99,7 @@ const DUETS: &[Duet] = &[
     leap::DUET,
     rough::DUET,
     snow::DUET,
+    gift::DUET,
     train::DUET,
 ];
 
@@ -203,6 +205,7 @@ fn action(kind: SocialKind) -> Action {
         SocialKind::RoughPlay => Action::Shove,
         SocialKind::Snowballs => Action::Snow,
         SocialKind::Train => Action::Train,
+        SocialKind::Present => Action::Give,
     }
 }
 

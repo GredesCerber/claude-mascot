@@ -36,7 +36,7 @@ fn mark(far: f64, high: f64, time: f64) -> f64 {
     3.0 + 3.0 * part(far, 900.0) + 2.0 * part(high, 700.0) + 2.0 * part(time - LEAST, 1.0)
 }
 
-fn free(p: &Pet, world: &World) -> bool {
+pub(super) fn free(p: &Pet, world: &World) -> bool {
     available_on_support(p, world)
         && matches!(
             p.state,
