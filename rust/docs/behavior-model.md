@@ -115,6 +115,22 @@ takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; Win
 of the pictures), plays, and is itself again afterwards. The host calls `set_size` and paints with
 `repaint_fit`: the window keeps its size, and the feet their place in it.
 
+## The computer
+
+`engine_computer.rs`, `rig/scenes/computer.rs`. The host tells facts (`World::computer`), no
+titles, no names:
+
+| What | The pet |
+| --- | --- |
+| Music plays | headphones, conductor, guitar, two or three in a row and then a pause; stops with it |
+| A full hour | is a cuckoo clock and calls as often as the hour; of several pets about half |
+| 15 % or less in the battery, no charger | is worn out and holds up a plug, every four to six minutes |
+| The charger goes in | a jolt, and full of energy |
+| The user is back after five minutes or more | is very glad |
+
+All of it only from an idle pet with reactions on, no quiet mode and an intensity over 0. While
+the computer does nothing special nothing changes, not even the random numbers.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including
