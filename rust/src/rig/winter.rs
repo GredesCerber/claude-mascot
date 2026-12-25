@@ -4,6 +4,7 @@ use super::draw::{px, Body, Brush};
 use super::keys::{part, Ease};
 use super::scenes::Stage;
 use super::Pose;
+use crate::activities::Answer;
 use crate::engine::{Pet, State};
 use crate::palette::Palette;
 use crate::social::SocialKind;
@@ -82,7 +83,13 @@ fn wears(p: &Pet) -> bool {
             .play
             .stack()
             .is_none_or(|stack| stack.level + 1 < stack.len);
-    p.winter && p.state != State::Activity && !carries
+    p.winter && p.state != State::Activity && !carries && !needs_head(p)
+}
+
+/// Ideas that put something else on the head, or the head into something.
+fn needs_head(p: &Pet) -> bool {
+    let idea = p.watch.filter(|_| p.state == State::Watch).map(|w| w.1);
+    matches!(idea, Some(Answer::Dive | Answer::Bin(_) | Answer::Flap(_)))
 }
 
 /// Whether it is on, and since when. None: nobody has looked yet.
@@ -177,6 +184,21 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn nobody_wears_a_hat_in_the_recycle_bin() {
+        let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+        p.winter = true;
+        p.state = State::Watch;
+        for (answer, worn) in [
+            (Answer::Bin(0), false),
+            (Answer::Flap(2), false),
+            (Answer::Knock, true),
+        ] {
+            p.watch = Some((1, answer));
+            assert_eq!(wears(&p), worn, "{answer:?}");
         }
     }
 
