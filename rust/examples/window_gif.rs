@@ -100,7 +100,6 @@ fn play(name: &str) -> Result<Vec<Canvas>> {
         let answer = IDEAS.iter().find(|idea| idea.0 == name);
         let answer = answer.ok_or("no such idea")?.1;
         p.state = State::Watch;
-        p.state_duration = answer.duration();
         p.watch = Some((1, answer));
         long = answer.duration() + 0.3;
     }
@@ -110,7 +109,12 @@ fn play(name: &str) -> Result<Vec<Canvas>> {
             let bottom = if climbs { FLOOR - 80.0 } else { FLOOR + 14.0 };
             pictures.push(view(&mut renderer, &p, window, at.x, bottom));
         }
-        p.update(STEP, &world);
+        if climbs {
+            p.update(STEP, &world);
+        } else {
+            p.time += STEP;
+            p.state_time = p.time;
+        }
     }
     Ok(pictures)
 }
