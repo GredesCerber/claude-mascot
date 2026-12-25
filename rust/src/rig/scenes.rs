@@ -20,6 +20,7 @@ pub(super) mod calm;
 mod cast;
 mod check;
 mod code;
+mod computer;
 mod confetti;
 mod costume;
 mod dash;

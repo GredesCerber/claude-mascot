@@ -144,10 +144,21 @@ pub enum Answer {
     Nudge,
     /// Measures something new.
     Measure,
+    // What the computer does, see `rig::scenes::computer`.
+    /// To music: with headphones, as a conductor, on an air guitar.
+    Listen(u8),
+    /// A cuckoo that calls so many times, 1 to 12.
+    Cuckoo(u8),
+    /// The battery is nearly empty.
+    Drained,
+    /// The charger is in.
+    Charged,
+    /// The user is back.
+    Welcome,
 }
 
 impl Answer {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 45] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -184,6 +195,15 @@ impl Answer {
         Self::Door,
         Self::Nudge,
         Self::Measure,
+        Self::Listen(0),
+        Self::Listen(1),
+        Self::Listen(2),
+        Self::Cuckoo(1),
+        Self::Cuckoo(3),
+        Self::Cuckoo(12),
+        Self::Drained,
+        Self::Charged,
+        Self::Welcome,
     ];
 
     /// To a scene that asks for one. The others are only looked at.
@@ -249,6 +269,11 @@ impl Answer {
             Self::Door => 6.0,
             Self::Nudge => 5.0,
             Self::Measure => 6.0,
+            Self::Listen(_) => 8.0,
+            Self::Cuckoo(calls) => 2.4 + 0.8 * calls as f64,
+            Self::Drained => 7.0,
+            Self::Charged => 5.0,
+            Self::Welcome => 4.0,
         }
     }
 }

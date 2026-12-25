@@ -128,6 +128,24 @@ pub struct IconFacts {
     pub picture: Option<f64>,
 }
 
+/// What the computer itself is doing. Facts only: no titles, no names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Computer {
+    /// Music plays: a session that says of itself that it is music.
+    pub music: bool,
+    /// None: it has no battery, or nobody knows.
+    pub battery: Option<Battery>,
+    /// The full hour, 1 to 12, in the first seconds of it.
+    pub hour: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    /// The charger is in.
+    pub charging: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiSurface {
     pub owner: usize,
@@ -150,6 +168,7 @@ pub struct World {
     /// Where the user types right now, if the pets should keep clear of it.
     pub typing: Option<Rect>,
     pub icons: IconFacts,
+    pub computer: Computer,
 }
 impl Default for World {
     fn default() -> Self {
@@ -163,6 +182,7 @@ impl Default for World {
             video_window: None,
             typing: None,
             icons: IconFacts::default(),
+            computer: Computer::default(),
         }
     }
 }
