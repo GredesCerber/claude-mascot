@@ -21,7 +21,11 @@ fn window(id: usize, rect: Rect) -> WindowInfo {
     WindowInfo {
         id,
         rect,
-        ..WindowInfo::default()
+        title: String::new(),
+        active: false,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
     }
 }
 
