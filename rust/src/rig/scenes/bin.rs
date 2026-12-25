@@ -23,7 +23,8 @@ const TAKEOFF: f64 = 154.0;
 /// And while it is head down in the bin.
 const HEAD_DOWN: f64 = 217.0;
 
-pub(super) static BIN: [Scene; 3] = [
+pub(super) static BIN: [Scene; 5] = [
+    // The last two are stubs: see below.
     Scene {
         pose: full,
         behind: |stage| mouth(stage, rim_full(stage.t)),
@@ -46,6 +47,8 @@ pub(super) static BIN: [Scene; 3] = [
         inside: |_| true,
         ..Scene::BARE
     },
+    Scene::BARE,
+    Scene::BARE,
 ];
 
 /// 1 between two moments, with soft ends of `edge` seconds.

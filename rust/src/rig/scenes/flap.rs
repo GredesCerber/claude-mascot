@@ -26,7 +26,7 @@ const GLOW: u32 = 0xFFE07A;
 const GLARE: u32 = 0xFFF6CF;
 const GOLD: u32 = 0xF6C343;
 
-pub(super) static FLAP: [Scene; 3] = [
+pub(super) static FLAP: [Scene; 4] = [
     Scene {
         pose: peeps,
         front: peeped,
@@ -47,6 +47,7 @@ pub(super) static FLAP: [Scene; 3] = [
         inside: |_| true,
         ..Scene::BARE
     },
+    Scene::BARE,
 ];
 
 fn at(t: f64) -> Act {
