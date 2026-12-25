@@ -100,7 +100,8 @@ const NOTE: [&str; 7] = [
 fn note(stage: &mut Stage<'_, '_>, from: f64, at: Vec2, drift: f64, color: u32) {
     if let Some(u) = life(stage.t, from, 1.1) {
         let size = (u * 6.0).min(1.0) * ((1.0 - u) * 5.0).min(1.0);
-        let art = Art::new(&NOTE, &[(b'X', color)]).size(size, size).sign();
+        let colors = [(b'X', color)];
+        let art = Art::new(&NOTE, &colors).size(size, size).sign();
         let x = at.x + drift * u + 4.0 * (u * 8.0).sin();
         stage.brush.art(x, at.y - 36.0 * u, &art);
     }
@@ -1099,11 +1100,12 @@ fn welcome_props(stage: &mut Stage<'_, '_>) {
     let size = pop(t, 1.95, 3.75).min(1.2);
     if size > 0.1 {
         let beat = 1.0 + 0.18 * bump((t * 2.4).fract(), 0.0, 0.5);
-        let art = Art::new(&HEART, &[(b'X', ALARM), (b'L', 0xFFB3C0)])
-            .size(2.0 * size * beat, 2.0 * size * beat);
+        let colors = [(b'X', ALARM), (b'L', 0xFFB3C0)];
+        let art = Art::new(&HEART, &colors).size(2.0 * size * beat, 2.0 * size * beat);
         stage.brush.art(head.x, head.y - 34.0, &art);
     }
-    let little = Art::new(&TINY_HEART, &[(b'X', 0xF0718A)]).size(1.3, 1.3);
+    let colors = [(b'X', 0xF0718A)];
+    let little = Art::new(&TINY_HEART, &colors).size(1.3, 1.3);
     for (from, side) in [(2.1, 1.0), (2.5, -1.0), (2.9, 1.0)] {
         if let Some(u) = life(t, from, 0.9) {
             let x = head.x + side * (28.0 + 14.0 * u);
