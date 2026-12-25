@@ -701,7 +701,7 @@ fn a_present_is_handed_over_from_window_to_window() {
     let mut renderer = Renderer::new().unwrap();
     let mut faults = Faults::default();
     for scale in [0.75, 1.0, 2.0] {
-        for gap in [118.0, 140.0, 170.0] {
+        for gap in [96.0, 118.0, 140.0, 170.0] {
             for side in [1.0, -1.0] {
                 let gap = gap * scale;
                 let mut pets = pair(SocialKind::Present, 0, gap, [scale; 2], side);
