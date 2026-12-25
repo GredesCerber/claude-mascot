@@ -511,7 +511,7 @@ fn pokes(t: f64) -> Pose {
     // A hand waved before the arrow.
     let wave = hold(t, 5.3, 6.1, 0.15);
     if wave > 0.0 {
-        let y = FLOOR - 36.0 + 17.0 * (t * 17.0).sin();
+        let y = FLOOR - 42.0 + 16.0 * (t * 12.0).sin();
         a.touch(1, Vec2::new(mouse().x - 7.0, y), wave);
     }
     let shrug = hold(t, 6.1, 6.6, 0.15);
@@ -1066,8 +1066,10 @@ fn dusts(stage: &mut Stage<'_, '_>) {
                 seed: k,
                 ..Puff::SMOKE
             };
-            let x = CX + side * (38.0 + 8.0 * u);
-            stage.brush.puff(x, FLOOR - 30.0, u, &puff);
+            let x = CX - 24.0 + side * (18.0 + 8.0 * u);
+            // Never to the front: the window is there.
+            let y = FLOOR - if k % 2 == 0 { 26.0 } else { 58.0 };
+            stage.brush.puff(x, y, u, &puff);
         }
     }
 }
