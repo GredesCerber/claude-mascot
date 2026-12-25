@@ -117,8 +117,11 @@ fn until_play(p: &mut Pet, w: &World, seconds: f64) -> Option<Answer> {
 }
 
 #[test]
-fn a_folder_is_looked_into_soon_then_after_a_rest_and_never_the_same_way_twice() {
-    let w = column();
+fn the_only_folder_is_looked_into_after_a_rest_and_never_the_same_way_twice() {
+    // Nowhere else to go.
+    let mut w = column();
+    w.icons = Default::default();
+    w.icons.folders = vec![104];
     for scale in SCALES {
         for id in 1..=4 {
             let mut p = on_icon(id, scale, &w, 4, 0.0);
