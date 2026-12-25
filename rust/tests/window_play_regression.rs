@@ -2,6 +2,8 @@
 //! window, and never while the user or a friend wants something else.
 use claude_mascot::{
     activities::Answer,
+    behavior::{BehaviorCoordinator, BehaviorSettings},
+    contacts::ContactCoordinator,
     engine::{Command, Pet, Skin, State},
     Rect, Vec2, WindowInfo, World,
 };
@@ -211,7 +213,7 @@ fn asked_for_it_the_pet_goes_to_a_window_or_climbs_one() {
     let mut p = pet(1, 300.0);
     p.play_with_window(&w);
     let mut seen = false;
-    for _ in 0..(10.0 / STEP) as usize {
+    for _ in 0..(20.0 / STEP) as usize {
         p.update(STEP, &w);
         seen |= idea(&p).is_some();
     }
@@ -222,10 +224,112 @@ fn asked_for_it_the_pet_goes_to_a_window_or_climbs_one() {
     let w = world(vec![window(1, high, false)]);
     let mut p = pet(1, 700.0);
     p.play_with_window(&w);
-    let mut climbed = false;
-    for _ in 0..(20.0 / STEP) as usize {
+    // Not even one that has other ideas of its own switched off.
+    p.auto_activities = false;
+    p.auto_reactions = false;
+    let (mut climbed, mut played) = (false, None);
+    for _ in 0..(40.0 / STEP) as usize {
         p.update(STEP, &w);
         climbed |= p.state == State::Climb;
+        played = played.or(idea(&p));
     }
     assert!(climbed);
+    assert!(played.is_some(), "{:?} at {:?}", p.state, p.pos);
+}
+
+#[test]
+fn a_large_pet_gets_there_in_time() {
+    let w = world(vec![window(1, PAGE, false)]);
+    let mut p = pet(1, 60.0);
+    p.display_scale = 2.0;
+    p.pos.x = 1900.0;
+    p.play_with_window(&w);
+    let mut seen = false;
+    for _ in 0..(30.0 / STEP) as usize {
+        p.update(STEP, &w);
+        seen |= idea(&p).is_some();
+    }
+    assert!(seen, "{:?} at {:?}", p.state, p.pos);
+}
+
+#[test]
+fn an_order_on_the_way_is_the_end_of_it() {
+    let w = world(vec![window(1, PAGE, false)]);
+    let mut p = pet(1, 250.0);
+    p.auto_reactions = false;
+    p.auto_activities = false;
+    p.play_with_window(&w);
+    for _ in 0..60 {
+        p.update(STEP, &w);
+    }
+    assert_eq!(p.state, State::Walk);
+    p.command(Command::Sit, &w);
+    p.update(STEP, &w);
+    // Later it stands right there, and has forgotten about it.
+    p.command(Command::Wander, &w);
+    p.pos.x = 900.0;
+    for _ in 0..(12.0 / STEP) as usize {
+        p.update(STEP, &w);
+        assert_eq!(idea(&p), None);
+    }
+}
+
+#[test]
+fn a_window_that_is_dragged_away_or_covered_is_let_go() {
+    for covered in [false, true] {
+        let mut w = world(vec![window(1, PAGE, false)]);
+        let mut p = pet(1, 900.0);
+        p.auto_reactions = false;
+        p.auto_activities = false;
+        p.play_with_window(&w);
+        for _ in 0..30 {
+            p.update(STEP, &w);
+        }
+        assert!(idea(&p).is_some());
+        if covered {
+            w.windows.push(window(2, PAGE, false));
+        } else {
+            w.windows[0].rect.x += 1100.0;
+        }
+        for _ in 0..3 {
+            p.update(STEP, &w);
+        }
+        assert_eq!(idea(&p), None, "covered: {covered}");
+    }
+}
+
+#[test]
+fn friends_do_not_all_run_to_one_place() {
+    let mut most = 0;
+    for seed in 0..12 {
+        let mut w = world(vec![]);
+        let mut pets: Vec<_> = (0..4)
+            .map(|i| pet(seed * 10 + i + 1, 40.0 + 80.0 * i as f64))
+            .collect();
+        let mut contacts = ContactCoordinator::new();
+        let mut behavior = BehaviorCoordinator::new(BehaviorSettings::default());
+        let mut at = Vec::new();
+        for n in 0..(16.0 / STEP) as usize {
+            if n == 60 {
+                let mut folder = window(1, PAGE, true);
+                folder.active = true;
+                w.windows.push(folder);
+            }
+            for p in &mut pets {
+                p.update(STEP, &w);
+            }
+            contacts.update(STEP, pets.iter_mut(), &w);
+            behavior.update(STEP, pets.iter_mut(), &w);
+            let busy: Vec<_> = pets.iter().filter(|p| idea(p).is_some()).collect();
+            if busy.len() > at.len() {
+                at = busy.iter().map(|p| p.pos.x).collect();
+            }
+        }
+        most = most.max(at.len());
+        at.sort_by(f64::total_cmp);
+        for two in at.windows(2) {
+            assert!(two[1] - two[0] > 60.0, "{seed}: {at:?}");
+        }
+    }
+    assert!(most >= 1, "nobody went there");
 }

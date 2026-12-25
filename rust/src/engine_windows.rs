@@ -2,7 +2,7 @@
 //! folder, reads along, knocks, polishes the pane. It knows where a window is,
 //! whether it is one of the file manager and whether it is still there, and
 //! nothing about what is in it.
-use super::{Pet, State};
+use super::{Pet, State, WALK_SPEED};
 use crate::activities::Answer;
 use crate::dialogue::SpeechEvent;
 use crate::{Vec2, WindowInfo, World};
@@ -16,14 +16,24 @@ const ROOM: f64 = 62.0;
 /// So far it walks for a folder that has just been opened.
 const ERRAND: f64 = 420.0;
 
+/// On its way to a window, to play there.
+#[derive(Clone, Copy, Debug)]
+struct Errand {
+    /// None: any it gets onto, since it climbs.
+    window: Option<usize>,
+    /// Later than that nobody remembers what for.
+    until: f64,
+    /// The user wants to see it, whatever the settings say.
+    asked: bool,
+}
+
 /// What it remembers about windows.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WindowPlay {
     rest: f64,
     /// The window it is busy with.
     at: Option<usize>,
-    /// On its way to one, and until when that makes sense.
-    errand: Option<(usize, f64)>,
+    errand: Option<Errand>,
     last: Option<Answer>,
     /// What it will say, and when.
     line: Option<(SpeechEvent, f64)>,
@@ -55,17 +65,22 @@ fn is_gag(answer: Answer) -> bool {
 }
 
 impl Pet {
-    /// The window whose face is behind a pet at `x` on this support: the
-    /// topmost one there, if there is enough of it.
-    fn window_behind<'a>(&self, x: f64, world: &'a World) -> Option<&'a WindowInfo> {
+    /// The topmost window behind the chest of a pet at `x` on this support.
+    fn face_behind<'a>(&self, x: f64, world: &'a World) -> Option<&'a WindowInfo> {
         let scale = self.display_scale.clamp(0.5, 3.0);
         let chest = Vec2::new(x, self.pos.y - 34.0 * scale);
-        let front = world
+        world
             .windows
             .iter()
             .rev()
             .filter(|w| !w.is_desktop_icon)
-            .find(|w| w.rect.is_valid() && w.rect.contains(chest))?;
+            .find(|w| w.rect.is_valid() && w.rect.contains(chest))
+    }
+
+    /// The same, if there is enough of it to play with.
+    fn window_behind<'a>(&self, x: f64, world: &'a World) -> Option<&'a WindowInfo> {
+        let scale = self.display_scale.clamp(0.5, 3.0);
+        let front = self.face_behind(x, world)?;
         let room = ROOM * scale;
         let fits = x - room >= front.rect.x
             && x + room <= front.rect.right()
@@ -164,7 +179,16 @@ impl Pet {
             self.window_play.line = None;
             self.speak(event, 2.4);
         }
-        if !world.windows.iter().any(|w| w.id == id) && self.has_support(world) {
+        let there = world.windows.iter().any(|w| w.id == id);
+        if there && self.surface.is_none() {
+            // Dragged away, or another one is in front of it.
+            let face = self.face_behind(self.pos.x, world);
+            if face.is_none_or(|w| w.id != id) {
+                self.window_play.at = None;
+                self.window_play.line = None;
+                self.end_watch();
+            }
+        } else if !there && self.has_support(world) {
             self.window_play.at = None;
             self.window_play.line = None;
             self.hush();
@@ -174,18 +198,65 @@ impl Pet {
         }
     }
 
+    /// It has arrived where it wanted to play, or something else has come up.
+    /// True if it plays now.
+    pub(super) fn ends_errand(&mut self, world: &World) -> bool {
+        let Some(errand) = self.window_play.errand else {
+            return false;
+        };
+        let busy = self.social.is_some()
+            || self.dragging
+            || self.chase
+            || self.time > errand.until
+            || !errand.asked
+                && (!self.auto_reactions || self.quiet_mode || self.activity_intensity == 0);
+        let on_its_way = match errand.window {
+            Some(_) => self.aside.is_some(),
+            None => {
+                self.aside.is_some()
+                    || matches!(
+                        self.state,
+                        State::Walk
+                            | State::Run
+                            | State::Approach
+                            | State::Crouch
+                            | State::Jump
+                            | State::Land
+                            | State::Climb
+                            | State::Ledge
+                    )
+            }
+        };
+        if busy || self.state != State::Idle && !on_its_way {
+            self.window_play.errand = None;
+            return false;
+        }
+        if self.state != State::Idle || on_its_way {
+            return false;
+        }
+        let wanted = |w: &WindowInfo| errand.window.is_none_or(|id| id == w.id);
+        if let Some((w, on_top)) = self.window_at_hand(world).filter(|(w, _)| wanted(w)) {
+            self.play_at(w.id, w.is_file_manager, on_top);
+            return true;
+        }
+        // Up there, but still at the edge: a few steps in.
+        let top = self.current_surface_index(world);
+        let rect = top.map(|i| world.windows[i].rect);
+        let room = (ROOM + 4.0) * self.display_scale.clamp(0.5, 3.0);
+        match rect.filter(|rect| errand.window.is_none() && rect.w >= 2.0 * room) {
+            Some(rect) => {
+                self.behavior_manual_lock = 0.0;
+                self.walk_aside(self.pos.x.clamp(rect.x + room, rect.right() - room));
+            }
+            None if errand.window.is_none() && self.surface.is_none() => {}
+            None => self.window_play.errand = None,
+        }
+        false
+    }
+
     /// An idle moment. True if it has begun something. Without a window near
     /// it nothing happens here, not even a random number is drawn.
     pub(super) fn plays_with_window(&mut self, dt: f64, world: &World) -> bool {
-        if let Some((id, until)) = self.window_play.errand {
-            if self.time > until {
-                self.window_play.errand = None;
-            } else if let Some((w, on_top)) = self.window_at_hand(world).filter(|(w, _)| w.id == id)
-            {
-                self.play_at(id, w.is_file_manager, on_top);
-                return true;
-            }
-        }
         if self.window_play.rest > 0.0
             || !self.auto_reactions
             || self.quiet_mode
@@ -204,10 +275,13 @@ impl Pet {
         true
     }
 
-    /// The user has opened a folder. If it is at hand the pet has a look at
-    /// once, and if it is not far it goes there first.
-    pub(super) fn looks_into_folder(&mut self, id: usize, world: &World) -> bool {
-        if !self.auto_activities
+    /// The user has opened a folder, or gone on to another one in the same
+    /// window. If it is at hand the pet has a look, and if it is not far it
+    /// goes there first. A new window is always of interest; for the next
+    /// folder in it the pet takes its usual rest.
+    pub(super) fn looks_into_folder(&mut self, id: usize, new: bool, world: &World) -> bool {
+        if !new && self.window_play.rest > 0.0
+            || !self.auto_activities
             || self.quiet_mode
             || self.activity_intensity == 0
             || self.behavior_manual_lock > 0.0
@@ -220,11 +294,15 @@ impl Pet {
             self.play_at(id, w.is_file_manager, on_top);
             return true;
         }
-        self.walk_to_window(id, world)
+        // Not everybody at once.
+        if self.company && !self.random_chance(0.5) {
+            return false;
+        }
+        self.walk_to_window(id, false, world)
     }
 
     /// Off to a place before this window, on the floor it stands on.
-    fn walk_to_window(&mut self, id: usize, world: &World) -> bool {
+    fn walk_to_window(&mut self, id: usize, asked: bool, world: &World) -> bool {
         if self.surface.is_some() || self.ui_surface.is_some() {
             return false;
         }
@@ -239,16 +317,33 @@ impl Pet {
         if left > right {
             return false;
         }
-        let x = self.pos.x.clamp(left, right);
+        // Friends who come as well stand side by side.
+        let aside = if self.company {
+            92.0 * scale * (self.id % 4) as f64
+        } else {
+            0.0
+        };
+        let x = if self.pos.x < left {
+            (left + aside).min(right)
+        } else if self.pos.x > right {
+            (right - aside).max(left)
+        } else {
+            self.pos.x
+        };
+        let far = (x - self.pos.x).abs();
         let to = Vec2::new(x, self.pos.y);
-        if (x - self.pos.x).abs() > ERRAND * scale
+        if !asked && (self.pos.x.clamp(left, right) - self.pos.x).abs() > ERRAND * scale
             || world.area_at(to) != world.area_at(self.pos)
             || self.window_behind(x, world).is_none_or(|w| w.id != id)
             || self.sweeps_typing(world, to, 0.0)
         {
             return false;
         }
-        self.window_play.errand = Some((id, self.time + 14.0));
+        self.window_play.errand = Some(Errand {
+            window: Some(id),
+            until: self.time + far / WALK_SPEED + 3.0,
+            asked,
+        });
         self.walk_aside(x);
         true
     }
@@ -277,10 +372,21 @@ impl Pet {
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         for (_, id) in near {
-            if self.walk_to_window(id, world) {
+            if self.walk_to_window(id, true, world) {
                 return;
             }
         }
+        let before = self.state;
         self.command(super::Command::Climb, world);
+        if self.state == before && !self.climbs_on_request() {
+            // It is up there already, and there is no room to play.
+            self.speak(SpeechEvent::SocialNoRoom, 2.5);
+            return;
+        }
+        self.window_play.errand = Some(Errand {
+            window: None,
+            until: self.time + 60.0,
+            asked: true,
+        });
     }
 }

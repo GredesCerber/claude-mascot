@@ -56,10 +56,13 @@ every 24 to 42 seconds at the usual intensity, plus the few seconds until it has
 | Before any other window | reads along with its back to the user (shrugs, laughs or falls asleep); a magnifying glass; knocks and listens; polishes the pane |
 | On top of any other window | the magnifying glass; knocks |
 
-- A folder that the user opens is looked into at once, also after a walk of up to 420 px.
-- A window that is closed while a pet is busy with it is missed.
+- A folder that the user opens is looked into at once, also after a walk of up to 420 px;
+  of several pets not all go, and they stand side by side. The next folder in the same window
+  counts only after the usual rest.
+- A window that is closed while a pet is busy with it is missed. One that is dragged away or
+  covered is simply let go.
 - "Play with a window" in "What to do" asks for one: the pet goes to the nearest window
-  that reaches down to its floor, or climbs one if there is none.
+  that reaches down to its floor, or climbs one if there is none and plays up there.
 - On the way up a window, one of five ways over the rim begins with three chin-ups.
 - It needs reactions and scenes of its own to be on, and stops for everything the user or
   a friend wants. A pet without a window near it behaves as before, down to the random numbers.

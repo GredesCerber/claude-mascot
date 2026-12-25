@@ -2899,6 +2899,9 @@ impl Pet {
     }
 
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
+        if self.ends_errand(world) {
+            return;
+        }
         if self.state != State::Idle
             || !self.auto_activities
             || self.behavior_manual_lock > 0.0
@@ -3490,6 +3493,10 @@ impl Pet {
                             self.attention_target =
                                 Some(Vec2::new(w.rect.x + w.rect.w * 0.5, w.rect.y + 30.0));
                             self.attention_time = 1.5;
+                            let new = !self
+                                .prior_reaction_windows
+                                .iter()
+                                .any(|(old, ..)| *old == id);
                             let opened_or_navigated = self
                                 .prior_reaction_windows
                                 .iter()
@@ -3497,7 +3504,7 @@ impl Pet {
                                 .is_none_or(|(_, _, _, old_title)| {
                                     *old_title != title_hash(&w.title)
                                 });
-                            if opened_or_navigated && self.looks_into_folder(id, world) {
+                            if opened_or_navigated && self.looks_into_folder(id, new, world) {
                                 self.reaction_cooldown = 12.0;
                                 std::mem::swap(
                                     &mut self.prior_reaction_windows,
