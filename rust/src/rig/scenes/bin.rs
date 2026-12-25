@@ -2,7 +2,7 @@
 //! the bin: whatever goes below it is inside. Head first the rig cannot go, so
 //! for that the pet is painted here, turning over.
 use super::cast::{Act, Mood, Tracks};
-use super::paint::{life, pop, Art, Colors, Puff, TINY_HEART};
+use super::paint::{grid, life, pop, Art, Colors, Puff, TINY_HEART};
 use super::{Scene, Stage};
 use crate::rig::keys::{bump, part, sample, Ease};
 use crate::rig::Pose;
@@ -831,8 +831,8 @@ const CORNER_FULL: Corner = Corner {
     out: 4.6,
     front: 5.2,
     close: 6.75,
-    size: 0.88,
-    low: 200.0,
+    size: 0.86,
+    low: 195.0,
     deep: 0.42,
 };
 const CORNER_EMPTY: Corner = Corner {
@@ -843,7 +843,7 @@ const CORNER_EMPTY: Corner = Corner {
     front: 3.6,
     close: 4.95,
     size: 0.9,
-    low: 200.0,
+    low: 195.0,
     deep: 0.36,
 };
 /// How far it steps aside.
@@ -916,21 +916,24 @@ fn rear(stage: &mut Stage<'_, '_>, at: Vec2, size: f64, cut: f64, kick: f64) {
         if (-5.0..5.0).contains(&v) && u.abs() <= 40.0 {
             return Some(body);
         }
-        if v >= -20.0 {
-            return None;
-        }
-        let down = -20.0 - v;
-        for (i, toe) in [-25.0, -15.0, 10.0, 20.0].into_iter().enumerate() {
-            let wave = (t * 17.0 + [0.0, 2.6, 1.3, 3.9][i]).sin();
-            // Out of the hole there is more to see of them.
-            let long = 15.0 + 16.0 * cut + kick * (5.0 + 7.0 * wave);
-            let bend = kick * wave * down * 0.6;
-            if down <= long && (toe..toe + 6.0).contains(&(u - bend)) {
-                return Some(shadow);
-            }
-        }
         None
     });
+    // The legs hang out over the words, lower than the pet's own floor: a
+    // figure would be cut off there.
+    for (i, toe) in [-25.0, -15.0, 10.0, 20.0].into_iter().enumerate() {
+        let wave = (t * 17.0 + [0.0, 2.6, 1.3, 3.9][i]).sin();
+        let long = (15.0 + 6.0 * cut + kick * (3.0 + 4.0 * wave)) * size;
+        let bend = kick * wave * long * 0.6;
+        let wide = if size > 0.93 { 6 } else { 4 };
+        let rows = (long / 2.0) as i32;
+        for j in 0..rows {
+            let x = at.x + toe * size + bend * f64::from(j) / f64::from(rows);
+            let y = at.y + 20.0 * size + 2.0 * f64::from(j);
+            stage
+                .brush
+                .bar(grid(x), grid(y), wide, 2, shadow & 0xFF_FFFF);
+        }
+    }
 }
 
 /// The way in and out. Says where the top of the head is and how much of it is
