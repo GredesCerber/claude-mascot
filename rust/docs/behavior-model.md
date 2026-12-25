@@ -136,6 +136,21 @@ browsers call everything they play music. For up to a quarter of an hour without
 the pets awake, and whoever listens or watches is not away. A loose plug is worth one jolt in a
 minute and a half. Of several pets all play, but only about a third of them says something.
 
+## Windows that move, their edges, and the mouse
+
+`engine_edges.rs`, `rig/scenes/edges.rs`. The pet knows where windows and the mouse are and touches
+neither.
+
+- **Dragged window:** after 240 px (at 100 %) in one go a pet on top of it surfs, on a board or flat on
+  its tummy, until the window stands still for 0.6 s. Four strokes to and fro in quick succession
+  make it dizzy.
+- **Still mouse:** one that has been lying for 6 s at the height of a pet is poked with a stick or
+  leaned on. When it moves the pet jumps.
+- **Edge:** a pet beside a window that reaches down to the floor goes behind its edge, peeps out and
+  comes back. If the window goes away or moves it is found out.
+
+One pet to a mouse or a window, about once a minute, with the same switches as the rest.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including

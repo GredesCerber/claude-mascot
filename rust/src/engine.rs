@@ -20,6 +20,8 @@ pub(crate) use impact_runtime::MAX_SPIN;
 
 #[path = "engine_computer.rs"]
 mod computer_runtime;
+#[path = "engine_edges.rs"]
+mod edges_runtime;
 #[path = "engine_icons.rs"]
 mod icons_runtime;
 #[path = "engine_typing.rs"]
@@ -208,6 +210,7 @@ pub struct Pet {
     window_play: windows_runtime::WindowPlay,
     icon_play: icons_runtime::IconPlay,
     computer_play: computer_runtime::ComputerPlay,
+    edge_play: edges_runtime::EdgePlay,
     /// Hats are on, and there is snow to play with.
     pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
@@ -440,6 +443,7 @@ impl Pet {
             window_play: windows_runtime::WindowPlay::NEW,
             icon_play: icons_runtime::IconPlay::NEW,
             computer_play: computer_runtime::ComputerPlay::NEW,
+            edge_play: edges_runtime::EdgePlay::NEW,
             winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
@@ -778,6 +782,7 @@ impl Pet {
         self.follow_window_play(dt, world);
         self.follow_icon_play(dt, world);
         self.follow_computer(dt, world);
+        self.follow_edge_play(dt, world);
 
         self.update_ui_surface(world);
         self.update_window_motion(world);
@@ -2917,7 +2922,7 @@ impl Pet {
     }
 
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
-        if self.ends_errand(world) {
+        if self.ends_errand(world) || self.ends_edge_errand(world) {
             return;
         }
         if self.state != State::Idle
@@ -2936,6 +2941,7 @@ impl Pet {
         }
         if self.plays_with_computer(dt, world)
             || self.plays_with_icon(dt, world)
+            || self.plays_with_edge(dt, world)
             || self.plays_with_window(dt, world)
         {
             return;

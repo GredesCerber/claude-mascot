@@ -220,10 +220,12 @@ impl Pet {
         self.icon_play.hangs.is_some() && self.icon_play.at.is_some()
     }
 
-    /// The icon it plays on or is on its way to.
+    /// The icon it plays on or is on its way to, or what it has to itself at the
+    /// edge of a window.
     pub(crate) fn icon_claim(&self) -> Option<usize> {
         let at = self.icon_play.at.map(|(id, ..)| id);
         at.or(self.icon_play.errand.map(|errand| errand.icon))
+            .or(self.edge_claim())
     }
 
     /// The icons of its friends.
@@ -231,7 +233,7 @@ impl Pet {
         self.icon_play.taken = taken;
     }
 
-    fn is_taken(&self, icon: usize) -> bool {
+    pub(super) fn is_taken(&self, icon: usize) -> bool {
         self.icon_play.taken.contains(&Some(icon))
     }
 
