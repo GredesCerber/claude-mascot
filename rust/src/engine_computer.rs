@@ -93,7 +93,7 @@ impl Pet {
         play.charging = charging.or(play.charging);
         if world.idle_seconds.is_finite() {
             // Whoever watches or listens is there.
-            let there = now.music || world.video_window.is_some();
+            let there = now.playing || now.music || world.video_window.is_some();
             if world.idle_seconds >= AWAY && !there {
                 play.away = true;
             } else if play.away && world.idle_seconds < 2.0 {
@@ -123,10 +123,10 @@ impl Pet {
         }
     }
 
-    /// A video or music: no time to sleep.
+    /// A video, music or anything else that plays: no time to sleep.
     pub(super) fn has_something_on(&self, world: &World) -> bool {
         world.video_window.is_some()
-            || world.computer.music
+            || (world.computer.playing || world.computer.music)
                 && world.idle_seconds < LISTENS
                 && self.auto_reactions
                 && !self.quiet_mode

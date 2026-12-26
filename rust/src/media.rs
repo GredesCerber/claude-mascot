@@ -1,8 +1,7 @@
 //! Best-effort Windows media-session bridge. WinRT calls run away from the UI
 //! thread; `World::video_window` is set only for a playing session typed as video,
-//! `World::computer.music` only for one that is music. Read: the playback state,
-//! the playback type, the length and the id of the app. Never titles, artists or
-//! pictures.
+//! `World::computer.music` only for one of a music app. Read: the playback state,
+//! the playback type and the id of the app. Never titles, artists or pictures.
 use crate::World;
 use std::collections::HashMap;
 use std::sync::{
@@ -33,6 +32,8 @@ struct State {
     app_keys: Vec<String>,
     /// Music has played in two polls in a row.
     music: bool,
+    /// Anything plays.
+    playing: bool,
     /// Cache process names for HWNDs currently present in the latest world snapshot.
     hwnd_apps: HashMap<usize, (u32, Option<String>)>,
 }
@@ -70,6 +71,7 @@ impl MediaMonitor {
         let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         let live: std::collections::HashSet<usize> = world.windows.iter().map(|w| w.id).collect();
         world.computer.music = state.music;
+        world.computer.playing = state.playing;
         state.hwnd_apps.retain(|hwnd, _| live.contains(hwnd));
         for window in &world.windows {
             let pid = window_process_id(window.id);
@@ -136,6 +138,7 @@ fn media_worker(shared: Arc<Mutex<State>>, stop: Receiver<()>) {
         {
             let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
             state.music = heard && playing.music;
+            state.playing = playing.any;
             if state.app_keys != playing.video_apps {
                 state.app_keys = playing.video_apps;
             }
@@ -165,6 +168,7 @@ struct Playing {
     /// Canonical executable keys of the sessions that play video.
     video_apps: Vec<String>,
     music: bool,
+    any: bool,
 }
 
 fn query_playing() -> windows::core::Result<Playing> {
@@ -185,15 +189,13 @@ fn query_playing() -> windows::core::Result<Playing> {
             continue;
         }
         let kind = info.PlaybackType().and_then(|kind| kind.Value()).ok();
-        let key = session
+        let id = session
             .SourceAppUserModelId()
-            .map(|id| canonical_app_id(&id.to_string()))
+            .map(|id| id.to_string())
             .unwrap_or_default();
-        let length = session
-            .GetTimelineProperties()
-            .and_then(|line| Ok(line.EndTime()?.Duration - line.StartTime()?.Duration))
-            .unwrap_or(0);
-        playing.music |= is_music(kind, &key, length / 10_000_000);
+        let key = canonical_app_id(&id);
+        playing.any = true;
+        playing.music |= is_music(kind, &id);
         // Audio-only sessions do not identify a video window. Require explicit
         // playback type metadata; missing/unknown metadata is not treated as video.
         if kind == Some(MediaPlaybackType::Video)
@@ -206,19 +208,29 @@ fn query_playing() -> windows::core::Result<Playing> {
     Ok(playing)
 }
 
-/// Seconds a song lasts.
-const SONG: std::ops::RangeInclusive<i64> = 30..=12 * 60;
+/// Apps that are there for music and do not say so in their id.
+const MUSIC_APPS: [&str; 10] = [
+    "spotify",
+    "aimp",
+    "foobar2000",
+    "winamp",
+    "itunes",
+    "tidal",
+    "deezer",
+    "qobuz",
+    "audacious",
+    "strawberry",
+];
 
-/// Something as long as a song that calls itself music. Chromium and Firefox say
-/// so of everything they play, a film and a lecture too: those are longer. Of a
-/// music player anything counts that is no video.
-fn is_music(kind: Option<MediaPlaybackType>, app: &str, seconds: i64) -> bool {
-    match kind {
-        Some(MediaPlaybackType::Video) => false,
-        _ if app == "spotify" => true,
-        Some(MediaPlaybackType::Music) => SONG.contains(&seconds),
-        _ => false,
-    }
+/// Whether a music app plays. Browsers call everything they play music, a talk
+/// and a film too, and nothing tells them apart: they never count. Yandex Music,
+/// Apple Music, MusicBee and the Windows player have "music" in their ids.
+fn is_music(kind: Option<MediaPlaybackType>, app_id: &str) -> bool {
+    // An app without an id of its own is known by its file; its folder says nothing.
+    let id = app_id.to_ascii_lowercase();
+    let name = id.rsplit(['\\', '/']).next().unwrap_or(&id);
+    kind != Some(MediaPlaybackType::Video)
+        && (name.contains("music") || MUSIC_APPS.iter().any(|app| name.contains(app)))
 }
 
 fn canonical_app_id(app_id: &str) -> String {
@@ -301,21 +313,35 @@ mod tests {
     use windows::Media::MediaPlaybackType;
 
     #[test]
-    fn only_songs_and_music_players_count_as_music() {
+    fn only_music_apps_count_as_music() {
         let music = Some(MediaPlaybackType::Music);
         let video = Some(MediaPlaybackType::Video);
-        for app in ["spotify", "firefox", "edge", "chrome", ""] {
-            assert!(is_music(music, app, 200));
-            assert!(!is_music(video, app, 200));
+        for app in [
+            "Spotify.exe",
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+            "ru.yandex.desktop.music",
+            "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+            "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+            "AIMP.exe",
+        ] {
+            assert!(is_music(music, app), "{app}");
+            assert!(is_music(None, app), "{app}");
+            assert!(!is_music(video, app), "{app}");
         }
-        // A film, a sound of a page, and something without an end.
-        for seconds in [5400, 3, 0] {
-            assert!(!is_music(music, "chrome", seconds));
-            assert!(is_music(music, "spotify", seconds));
+        // A browser says "music" of any video.
+        for app in [
+            "Chrome",
+            "MSEdge",
+            "Firefox",
+            "308046B0AF4A39CB",
+            "vlc.exe",
+            r"C:\Music\player.exe",
+            "",
+        ] {
+            for kind in [music, video, None] {
+                assert!(!is_music(kind, app), "{app}");
+            }
         }
-        assert!(is_music(None, "spotify", 0));
-        assert!(!is_music(None, "firefox", 200));
-        assert!(!is_music(Some(MediaPlaybackType::Image), "edge", 200));
     }
 
     #[test]

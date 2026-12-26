@@ -46,7 +46,8 @@ The owner wanted a larger batch. His order: loose ends first, then play.
   programs are windows for the pets (filmed on a Windows runner); towers compare their height and fall
   like dominoes; a throw against the side of a window; arms that stretch out while a pet is carried.
   See `rust/docs/social-play.md` and `rust/docs/behavior-model.md`.
-- Still to do: music with a real player. Only the owner can try that.
+- Music: the pets danced to any YouTube video (owner, 2026-12-26). After 0.24.0 only music apps count,
+  never a browser (`is_music` in media.rs). Not tried yet: a real music app.
 - PR #73: load and frequency before the release. Load on a Windows runner, 4 pets: 1.5
   to 4 % of a core and 11 to 16 MB from 0.20.2 to now, no clear rise. A day at the desk was counted
   (`examples/life_report.rs`): fewer comforts, music with pauses, trains and towers more often, new
@@ -68,8 +69,7 @@ with an icon.
 
 Music, the full hour, the battery, a welcome after a break. See `rust/docs/behavior-model.md`, "The
 computer". On a real laptop `--desktop-probe` told the battery and the hour rightly; not tried there:
-music, since nothing played. Chromium and Firefox call everything they play music, so only what is as
-long as a song counts. Linux has no music yet.
+music, since nothing played. Browsers call everything they play music; see the section above. Linux has no music yet.
 
 ## Edges of windows and of the screen: released as 0.23.0
 
