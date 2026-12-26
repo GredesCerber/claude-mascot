@@ -21,6 +21,8 @@ const HEADROOM: f64 = 63.0;
 const OFF_THE_FLOOR: f64 = 16.0;
 /// Feet below the lower edge of a window that the hands hold.
 const BELOW: f64 = GRIP_REACH - 4.0;
+/// So near above something to stand on it lands there.
+const LANDS: f64 = 18.0;
 
 /// A place at the edge of a window.
 #[derive(Clone, Copy, Debug)]
@@ -164,12 +166,24 @@ impl Pet {
         rect.y - area.y >= HEADROOM * self.display_scale.clamp(0.5, 3.0)
     }
 
+    fn about_to_land(&self, world: &World) -> bool {
+        let near = 0.0..=LANDS * self.display_scale.clamp(0.5, 3.0);
+        near.contains(&(self.floor_y(world) - self.pos.y))
+            || world.windows.iter().enumerate().any(|(i, w)| {
+                valid_rect(w.rect)
+                    && self.overlaps_x(w.rect)
+                    && near.contains(&(w.rect.y - self.pos.y))
+                    && !covered(world, Vec2::new(self.pos.x, w.rect.y + 1.0), i)
+            })
+    }
+
     /// The nearest edge that the hands can get hold of.
     fn edge_in_reach(&self, world: &World) -> Option<Hold> {
         if !self.auto_reactions
             || self.quiet_mode
             || world.fullscreen_active()
             || self.covers_typing(world)
+            || self.about_to_land(world)
         {
             return None;
         }
@@ -204,7 +218,11 @@ impl Pet {
                 let seen = to.x - half >= area.x - 0.5
                     && to.x + half <= area.right() + 0.5
                     && to.y <= area.bottom() - OFF_THE_FLOOR * s;
-                if far > REACH * s || !seen || best.is_some_and(|b| b.0 <= far) {
+                if far > REACH * s
+                    || !seen
+                    || best.is_some_and(|b| b.0 <= far)
+                    || self.sweeps_typing(world, to, 0.0)
+                {
                     continue;
                 }
                 // What the hands hold on to, and nothing lies over that.

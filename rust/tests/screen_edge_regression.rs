@@ -56,6 +56,15 @@ fn run(p: &mut Pet, w: &World, seconds: f64) {
     }
 }
 
+/// As the settings turn it on.
+fn hush(p: &mut Pet) {
+    let settings = claude_mascot::settings::Settings {
+        quiet_mode: true,
+        ..Default::default()
+    };
+    settings.apply_behavior(p);
+}
+
 const WINDOW: Rect = Rect::new(600.0, 300.0, 700.0, 500.0);
 
 #[test]
@@ -121,13 +130,35 @@ fn it_only_falls_where_there_is_no_edge_for_it() {
     falls(Vec2::new(WINDOW.x - 120.0, 600.0), still, &one, nothing);
     falls(beside, Vec2::new(-900.0, -300.0), &one, nothing);
     falls(beside, still, &one, |p| p.auto_reactions = false);
-    falls(beside, still, &one, |p| p.quiet_mode = true);
+    falls(beside, still, &one, hush);
     // Another window lies over the edge.
     let over = world(&[WINDOW, Rect::new(500.0, 400.0, 200.0, 400.0)]);
     falls(Vec2::new(WINDOW.x - 10.0, 600.0), still, &over, nothing);
+    // It would be drawn into the line where the user types.
+    let mut typing = world(&[WINDOW]);
+    typing.typing = Some(Rect::new(WINDOW.x - 22.0, 560.0, 300.0, 40.0));
+    falls(
+        Vec2::new(WINDOW.x - 24.0 - 42.0, 600.0),
+        still,
+        &typing,
+        |p| p.facing = 1.0,
+    );
     // A window as large as the screen has no edge to be seen.
     let large = world(&[Rect::new(-8.0, -8.0, 1936.0, FLOOR + 16.0)]);
     falls(Vec2::new(30.0, 600.0), still, &large, nothing);
+}
+
+/// A little above a place to stand on, beside the edge of another window.
+#[test]
+fn it_lands_on_what_is_right_below() {
+    let low = Rect::new(300.0, 610.0, 280.0, 200.0);
+    let w = world(&[WINDOW, low]);
+    let mut p = let_go(Vec2::new(565.0, 600.0), 1.0, Vec2::default(), &w);
+    for _ in 0..60 {
+        p.update(STEP, &w);
+        assert_ne!(p.state, State::Climb);
+    }
+    assert_eq!(p.pos.y, low.y);
 }
 
 /// Half of the screen: an edge in the middle, and no room above.
@@ -199,6 +230,25 @@ fn ideas_and_orders_are_played_where_all_can_be_seen() {
             }
         }
     }
+}
+
+/// The way inwards is cut off: then it plays where it stands.
+#[test]
+fn an_order_is_not_lost_on_the_way() {
+    let mut w = world(&[]);
+    let wide = CATALOG.iter().find(|spec| {
+        let (behind, ahead) = activities::reach(spec.id);
+        behind > 100.0 && ahead > 100.0
+    });
+    let id = wide.unwrap().id;
+    let mut p = pet(Vec2::new(40.0, FLOOR), 2.0);
+    p.update(STEP, &w);
+    p.command(Command::Activity(id), &w);
+    run(&mut p, &w, 0.2);
+    assert_eq!(p.state, State::Run);
+    w.typing = Some(Rect::new(240.0, FLOOR - 60.0, 200.0, 30.0));
+    run(&mut p, &w, 0.2);
+    assert_eq!((p.state, p.activity), (State::Activity, Some(id)));
 }
 
 #[test]

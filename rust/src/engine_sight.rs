@@ -169,14 +169,15 @@ impl Pet {
     }
 
     /// The walk is over, at its goal or not.
-    pub(super) fn ends_scene_walk(&mut self) {
+    pub(super) fn ends_scene_walk(&mut self, world: &World) {
         let Some(walk) = self.scene_walk.filter(|walk| self.aside != Some(walk.x)) else {
             return;
         };
         self.scene_walk = None;
         let there = self.pos.x == walk.x && self.state == State::Idle && !self.dragging;
         if walk.ordered {
-            if there {
+            // Something has come in the way: then here.
+            if there || self.state == State::Idle && !self.dragging && self.has_support(world) {
                 self.facing = walk.facing;
                 self.begin_activity(walk.scene);
                 self.ordered = Some(State::Activity);

@@ -811,7 +811,7 @@ impl Pet {
             return;
         }
         let walks = self.advance_aside(dt, world);
-        self.ends_scene_walk();
+        self.ends_scene_walk(world);
         if walks {
             self.snapshot_windows(world);
             self.last_cursor = world.cursor;
