@@ -414,3 +414,37 @@ fn every_answer_starts_and_ends_at_rest_and_stays_in_the_picture() {
         assert!(seen.len() > 60, "{answer:?} moves");
     }
 }
+
+/// The table that keeps scenes away from the edges of the screen.
+#[test]
+fn every_scene_is_as_large_as_it_says() {
+    let mut renderer = crate::render::Renderer::new().unwrap();
+    for spec in crate::activities::visible() {
+        let mut sizes = [Vec::new(), Vec::new(), Vec::new()];
+        for frame in 0..(spec.duration * 12.0) as usize {
+            let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+            p.state = State::Activity;
+            p.activity = Some(spec.id);
+            p.time = frame as f64 / 12.0;
+            p.state_time = p.time;
+            let picture = renderer.frame(&p, false);
+            let there = |x: usize, y: usize| picture.pixels[y * WIDTH + x] >> 24 != 0;
+            // More than a stray spark.
+            let column = |x: &usize| (0..HEIGHT).filter(|&y| there(*x, y)).count() >= 6;
+            let row = |y: &usize| (0..WIDTH).filter(|&x| there(x, *y)).count() >= 6;
+            sizes[0].push(140.0 - (0..WIDTH).find(column).unwrap_or(140) as f64);
+            sizes[1].push((0..WIDTH).rev().find(column).unwrap_or(140) as f64 - 140.0);
+            sizes[2].push(216.0 - (0..HEIGHT).find(row).unwrap_or(216) as f64);
+        }
+        let (behind, ahead, high) = crate::activities::extent(spec.id);
+        for (sizes, says) in sizes.iter_mut().zip([behind, ahead, high]) {
+            sizes.sort_by(f64::total_cmp);
+            let seen = sizes[(sizes.len() - 1) * 19 / 20].max(38.0);
+            assert!(
+                (seen - 1.0..seen + 8.0).contains(&says),
+                "{} takes {seen}, the table says {says}",
+                spec.slug
+            );
+        }
+    }
+}

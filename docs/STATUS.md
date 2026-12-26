@@ -56,6 +56,13 @@ computer". On a real laptop `--desktop-probe` told the battery and the hour righ
 music, since nothing played. Chromium and Firefox call everything they play music, so only what is as
 long as a song counts. Linux has no music yet.
 
+## Edges of windows and of the screen (2026-12-26, branch `feat/edges`, on top of the next one)
+
+The owner's words: let go of near the edge of a window a pet shall hold on to it, and no animations
+at the edges of the screen, where not all of them can be seen. `engine_grab.rs`, `engine_sight.rs`;
+see `rust/docs/behavior-model.md`, "Let go of beside a window" and "Room for scenes".
+Not covered: games of two near the edge of the screen.
+
 ## Windows and mouse (2026-12-26, branch `feat/window-mouse`, on top of the computer)
 
 Surfing on a dragged window, dizzy when it is shaken, play with a mouse that lies still, hiding behind
@@ -148,8 +155,6 @@ The owner approved the merge and the release (2026-12-24).
   Windows 10, a power cut during an update.
 - Rules on GitHub since 2026-12-24 (owner's yes): `rust-v*` tags cannot be moved or deleted,
   the history of `main` cannot be rewritten. Still open: immutable releases; signing (#18).
-- Next, waiting for the owner: when a pet takes hold of a window edge, while it is
-  held or after it is let go.
 
 ## New controls and room for scenes: released as 0.19.0
 
@@ -181,8 +186,7 @@ runs of a pet alone are identical to `feat/menu`.
 
 Next: pets that play with parts of other windows (sit on them, bring props of their own, grab
 an edge when they are carried to it and decide what to do there). They never click or move
-anything in other programs. Ask the owner whether a carried pet grabs the edge while the
-button is still held or after it is released.
+anything in other programs. The owner decided: it takes hold when it is let go (2026-12-26).
 
 ## Portfolio batch (done except the open issues)
 

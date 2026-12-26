@@ -112,6 +112,7 @@ pub(super) fn climb(p: &Pet) -> Pose {
             *foot = Vec2::new([-3.0, 0.0, 0.0, 3.0][i], h + 1.5 * off);
         }
         pose.hands = [Vec2::new(0.0, 12.0); 2];
+        swing(p, &mut pose);
         attend(p, &mut pose);
         return pose;
     }
@@ -150,7 +151,8 @@ pub(super) fn climb(p: &Pet) -> Pose {
         let h = h.max(floor).min(w.rim - 9.0);
         *foot = at(i, w.edge + 3.0 + 6.0 * off, h);
     }
-    dangle(&mut pose, f);
+    dangle(&mut pose, f + p.hanging().unwrap_or(0.0));
+    swing(p, &mut pose);
     let (h, _, _) = palms(p, &w)[0];
     pose.hands[0] = Vec2::new(2.0, h - 40.0);
     pose.look = Vec2::new(-4.0, -3.0 + 2.0 * press);
@@ -158,6 +160,15 @@ pub(super) fn climb(p: &Pet) -> Pose {
     pose.eyes_both(|eye| eye.squeeze = strain);
     attend(p, &mut pose);
     pose
+}
+
+/// It has just caught the edge and swings to and fro on its hands.
+fn swing(p: &Pet, pose: &mut Pose) {
+    let Some(t) = p.hanging() else { return };
+    let away = (-2.2 * t).exp() * (7.0 * t).sin();
+    pose.lean += 0.22 * away;
+    pose.x += 3.0 * away;
+    pose.sq += 0.10 * (-5.0 * t).exp() * (9.0 * t).cos();
 }
 
 /// The outer pair finds no hold and paddles in the air.

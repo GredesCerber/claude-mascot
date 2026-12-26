@@ -306,6 +306,9 @@ fn begin_scenes(facts: &mut Facts, slots: &mut [Option<&mut Pet>], world: &World
         for id in p.scenes_like(wish) {
             // Either way round is as good.
             for facing in [p.facing, -p.facing] {
+                if !p.in_sight(id, facing, world) {
+                    continue;
+                }
                 let stage = stage_of(p, id, facing);
                 if let Some(goals) = plan(facts, i, stage, world, feet) {
                     found = Some((id, facing, stage, goals));
