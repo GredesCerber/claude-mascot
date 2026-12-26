@@ -28,6 +28,7 @@ mod detective;
 mod dizzy;
 mod doll;
 mod duck;
+mod edges;
 mod error;
 mod fire;
 mod firework;

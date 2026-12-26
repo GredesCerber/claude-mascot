@@ -4,7 +4,7 @@
 //! `cargo run --release --example icon_gif -- OUTPUT [NAME ...]`
 use claude_mascot::{
     activities::Answer,
-    engine::{Pet, Skin, State},
+    engine::{Pet, Skin, State, EDGE_AT, POINTER_AT},
     render::{Canvas, Renderer, FEET_X, FEET_Y, HEIGHT, WIDTH},
     Vec2,
 };
@@ -17,7 +17,7 @@ const SIZE: (usize, usize) = (300, 300);
 /// Where the feet are in the picture: the top of the icon.
 const FEET: (i32, i32) = (150, 212);
 
-const IDEAS: [(&str, Answer, Icon); 20] = [
+const IDEAS: [(&str, Answer, Icon); 27] = [
     ("bin-full", Answer::Bin(0), Icon::Bin),
     ("bin-empty", Answer::Bin(1), Icon::Bin),
     ("bin-thrown", Answer::Bin(2), Icon::Bin),
@@ -38,6 +38,13 @@ const IDEAS: [(&str, Answer, Icon); 20] = [
     ("drained", Answer::Drained, Icon::Floor),
     ("charged", Answer::Charged, Icon::Floor),
     ("welcome", Answer::Welcome, Icon::Floor),
+    ("surf", Answer::Surf(0), Icon::Floor),
+    ("surf-flat", Answer::Surf(1), Icon::Floor),
+    ("dizzy", Answer::Dizzy, Icon::Floor),
+    ("pointer-poke", Answer::Pointer(0), Icon::Pointer),
+    ("pointer-lean", Answer::Pointer(1), Icon::Pointer),
+    ("hide-peep", Answer::Hide(0), Icon::Edge),
+    ("hide-wave", Answer::Hide(1), Icon::Edge),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +57,9 @@ enum Icon {
     FolderBehind,
     /// No icon: the taskbar under its feet.
     Floor,
+    /// The same with the mouse lying there, or with a window.
+    Pointer,
+    Edge,
 }
 
 fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
@@ -62,10 +72,16 @@ fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
 
 /// As large as what there is to see of an icon after the pet has taken on the
 /// size of that: measured on the pictures of Windows 11.
-fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
+fn sketch(stage: &mut Canvas, icon: Icon, up: i32, facing: f64) {
     let bar = |stage: &mut Canvas, x, y, w, h, color| bar(stage, x, y - up, w, h, color);
-    if icon == Icon::Floor {
+    if matches!(icon, Icon::Floor | Icon::Pointer | Icon::Edge) {
         bar(stage, -150, 0, 300, 40, 0x14202B);
+        if icon == Icon::Edge {
+            let edge = EDGE_AT as i32;
+            let x = if facing > 0.0 { edge } else { -edge - 200 };
+            bar(stage, x, -170, 200, 170, 0xE9EDF0);
+            bar(stage, x, -170, 200, 22, 0xC4CDD4);
+        }
         return;
     }
     match icon {
@@ -85,7 +101,7 @@ fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
             bar(stage, -28, 0, 56, 37, 0xF2BC4B);
             bar(stage, -28, 0, 56, 2, 0xF9DB8E);
         }
-        Icon::Program | Icon::Floor => {
+        Icon::Program | Icon::Floor | Icon::Pointer | Icon::Edge => {
             bar(stage, -22, 4, 44, 44, 0x5B6CD9);
             bar(stage, -12, 14, 24, 24, 0xFFFFFF);
         }
@@ -113,7 +129,7 @@ fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
             Icon::FolderBehind => 43,
             _ => 0,
         };
-        sketch(&mut stage, icon, up);
+        sketch(&mut stage, icon, up, facing);
         let frame = renderer.frame(&p, false);
         for y in 0..HEIGHT as i32 {
             for x in 0..WIDTH as i32 {
@@ -122,6 +138,15 @@ fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
                     let (dx, dy) = (x - FEET_X as i32, y - FEET_Y as i32);
                     stage.pixel(FEET.0 + dx, FEET.1 + dy, from);
                 }
+            }
+        }
+        if icon == Icon::Pointer {
+            // An arrow like that of Windows, over everything as there.
+            let (x, y) = ((POINTER_AT.0 * facing) as i32, POINTER_AT.1 as i32);
+            for j in 0..17 {
+                let w = if j < 12 { j + 1 } else { 17 - j };
+                bar(&mut stage, x, y + j, w, 1, 0x101010);
+                bar(&mut stage, x + 1, y + j, (w - 2).max(0), 1, 0xFFFFFF);
             }
         }
         pictures.push(stage);
@@ -156,7 +181,12 @@ fn main() -> Result<()> {
     }
     for name in names {
         let path = Path::new(&dir).join(&name).with_extension("gif");
-        save(&path, &play(&name, 1.0)?)?;
+        // `surf-left`: the same, turned round.
+        let (idea, facing) = match name.strip_suffix("-left") {
+            Some(idea) => (idea, -1.0),
+            None => (name.as_str(), 1.0),
+        };
+        save(&path, &play(idea, facing)?)?;
         println!("{name}");
     }
     Ok(())

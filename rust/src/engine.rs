@@ -20,6 +20,8 @@ pub(crate) use impact_runtime::MAX_SPIN;
 
 #[path = "engine_computer.rs"]
 mod computer_runtime;
+#[path = "engine_edges.rs"]
+mod edges_runtime;
 #[path = "engine_icons.rs"]
 mod icons_runtime;
 #[path = "engine_typing.rs"]
@@ -53,6 +55,11 @@ impl ManualClimb {
 }
 
 const BODY_HALF_WIDTH: f64 = 24.0;
+/// Where the point of a mouse is, from the feet, for a pet that plays with it,
+/// and how far before them the edge of a window it hides behind. In px of a pet
+/// at 100 %, the first towards the side it faces.
+pub const POINTER_AT: (f64, f64) = (36.0, -30.0);
+pub const EDGE_AT: f64 = 42.0;
 // Distance to the top at which a side-climber can hook a raised paw.
 const CORNER_REACH: f64 = 79.0;
 const CORNER_ROLLOVER_TIME: f64 = 0.52;
@@ -203,6 +210,7 @@ pub struct Pet {
     window_play: windows_runtime::WindowPlay,
     icon_play: icons_runtime::IconPlay,
     computer_play: computer_runtime::ComputerPlay,
+    edge_play: edges_runtime::EdgePlay,
     /// Hats are on, and there is snow to play with.
     pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
@@ -351,6 +359,8 @@ pub struct Pet {
     /// and the nearest running scene of a friend on each side.
     pub(crate) company: bool,
     pub(crate) stages: [Option<Rect>; 2],
+    /// Where its friends on the same support stand: the middle, and half a body.
+    pub(crate) friends: [Option<(f64, f64)>; 8],
     /// A scene that waits for the coordinator to find room for it.
     pub(crate) wish: Option<ActivityId>,
     /// While it watches: the friend's id and the answer to the scene.
@@ -435,6 +445,7 @@ impl Pet {
             window_play: windows_runtime::WindowPlay::NEW,
             icon_play: icons_runtime::IconPlay::NEW,
             computer_play: computer_runtime::ComputerPlay::NEW,
+            edge_play: edges_runtime::EdgePlay::NEW,
             winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
@@ -552,6 +563,7 @@ impl Pet {
             aside_rest: 0.0,
             company: false,
             stages: [None; 2],
+            friends: [None; 8],
             wish: None,
             watch: None,
             watch_cooldown: 0.0,
@@ -773,6 +785,7 @@ impl Pet {
         self.follow_window_play(dt, world);
         self.follow_icon_play(dt, world);
         self.follow_computer(dt, world);
+        self.follow_edge_play(dt, world);
 
         self.update_ui_surface(world);
         self.update_window_motion(world);
@@ -2925,7 +2938,7 @@ impl Pet {
     }
 
     fn update_idle_animation(&mut self, dt: f64, world: &World) {
-        if self.ends_errand(world) {
+        if self.ends_errand(world) || self.ends_edge_errand(world) {
             return;
         }
         if self.state != State::Idle
@@ -2944,6 +2957,7 @@ impl Pet {
         }
         if self.plays_with_computer(dt, world)
             || self.plays_with_icon(dt, world)
+            || self.plays_with_edge(dt, world)
             || self.plays_with_window(dt, world)
         {
             return;

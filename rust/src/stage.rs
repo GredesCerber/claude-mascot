@@ -219,13 +219,14 @@ pub(crate) fn direct(slots: &mut [Option<&mut Pet>], world: &World) {
         *fact = slot.as_deref().and_then(|p| Fact::new(p, world));
     }
     for i in 0..slots.len().min(CAP) {
-        let company = facts[i].is_some_and(|me| {
-            let near =
-                |(j, o): (usize, &Option<Fact>)| j != i && o.is_some_and(|o| o.shares_support(&me));
-            facts.iter().enumerate().any(near)
+        let friends = std::array::from_fn(|j| {
+            let friend = facts[j].filter(|_| j != i)?;
+            let near = facts[i].is_some_and(|me| friend.shares_support(&me));
+            near.then_some((friend.x, friend.half))
         });
         if let Some(p) = slots[i].as_deref_mut() {
-            p.company = company;
+            p.company = friends.iter().any(Option::is_some);
+            p.friends = friends;
         }
     }
     end_collisions(&mut facts, slots);

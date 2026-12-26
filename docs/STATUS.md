@@ -56,6 +56,13 @@ computer". On a real laptop `--desktop-probe` told the battery and the hour righ
 music, since nothing played. Chromium and Firefox call everything they play music, so only what is as
 long as a song counts. Linux has no music yet.
 
+## Windows and mouse (2026-12-26, branch `feat/window-mouse`, on top of the computer)
+
+Surfing on a dragged window, dizzy when it is shaken, play with a mouse that lies still, hiding behind
+the edge of a window. See `rust/docs/behavior-model.md`, "Windows that move, their edges, and the
+mouse". Tried in tests and pictures only, not on a real desktop. Edges count only for windows that
+reach down to the floor, such as snapped ones.
+
 ## Play with windows: released as 0.22.0
 
 The owner asked for reactions to things on the desktop, often: a look into a folder, chin-ups on
