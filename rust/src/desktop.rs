@@ -143,7 +143,8 @@ impl DesktopMonitor {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .read(Instant::now());
-        let unmatched = spots.len().saturating_sub(matched);
+        let known = spots.iter().filter(|spot| spot.kind.is_some()).count();
+        let unmatched = known.saturating_sub(matched);
         (icons, facts, unmatched)
     }
 
