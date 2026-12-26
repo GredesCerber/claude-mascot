@@ -75,6 +75,56 @@ It knows where a window is, whether it is on top there, whether the file manager
 (by its class) and whether it still exists. What is written in it or lies in the folder it
 does not know: the papers and the letters are drawn. It clicks and moves nothing.
 
+## Play on icons
+
+`engine_icons.rs` decides. It knows which icon is the recycle bin and whether that holds
+anything, which icons are folders and which are programs (`World::icons`), and where they are.
+It reads no names and opens, moves and deletes nothing.
+
+| On | Ideas |
+| --- | --- |
+| The recycle bin | rummages in it; finds it empty; looks what has just been thrown away |
+| A folder | peeps in and pulls something out; gets stuck; hides (never the same twice in a row) |
+| A program | knocks; pushes it with its shoulder |
+
+- A pet that stands on an icon steps into its middle, plays within a few seconds and then rests
+  25 to 45 seconds at the usual intensity.
+- Every 35 to 75 seconds an idle pet elsewhere sets off: for the bin (most often), a folder or,
+  now and then, the nearest program, never the one of the last time while there is another. It
+  goes up to 1400 px at 100% to get below it, a longer way at a run, and jumps off the icon it
+  stands on if the way begins on the floor.
+- When something is thrown into a visible bin, half of the idle pets (a lone one always) go and
+  look, at most every 20 seconds. An emptied bin only gets a word from a pet that sits there.
+- One new icon that stays for a second is measured. One that vanishes startles a pet on another
+  icon or close below it. Several changes at once, an empty list or another screen layout mean
+  nothing.
+- A covered, moved or removed icon ends the play.
+- Explorer moves an icon at once when the user lets go of it. Nobody rides along: the pet falls
+  where it stands, wonders, and after about three seconds goes after its icon, however far
+  (`loses_icon`, `goes_after_icon`).
+- "Rummage on the desktop" in "What to do" asks for one, chosen in the same way, however far it
+  is; if there is none within reach, the pet plays with a window instead.
+- Everything else is as for windows: the switches, quiet mode, intensity 0, the typing zone,
+  friends' scenes, orders and full screen.
+
+A hop goes upwards only, at most about 830 px at 100%, and the pet has to fit on the screen
+above the icon. A higher icon is reached over another one of the same column. Before a bin or a
+folder with no room above it, as in the top left corner, the pet leaps up from below, takes hold
+of it (`hangs`) and plays in front of it: through a door in the front of the bin, or under the
+cover of the folder. Then it lets go.
+
+**Size.** Icons have their size and the user has chosen one for the pets. On the last leap the pet
+takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; the width of the bin
+or folder that is to be seen, else the size of the pictures), plays, and is itself again afterwards. The host calls `set_size` and paints with
+`repaint_fit`: the window keeps its size, and the feet their place in it.
+
+**Edge.** The cell of an icon begins well above the thing in its picture. For every icon the
+host finds in the opacity of the picture where to stand (`desktop_kinds::outline`): the first row
+that is wide enough, for the bin and the folders their rim or front. The rectangle of the icon
+begins there. The pictures come from the cache of Explorer, one after the other on a thread of
+their own, about ten minutes apart. An edge stays until the icon moves or another item lies there.
+If the picture tells nothing, the cell counts. Photos lie at the lower end of their square.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including

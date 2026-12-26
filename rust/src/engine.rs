@@ -18,6 +18,8 @@ mod impact_runtime;
 pub use impact_runtime::Knock;
 pub(crate) use impact_runtime::MAX_SPIN;
 
+#[path = "engine_icons.rs"]
+mod icons_runtime;
 #[path = "engine_typing.rs"]
 mod typing_runtime;
 #[path = "engine_windows.rs"]
@@ -197,6 +199,7 @@ pub struct Pet {
     pub activity_intensity: u8,
     pub(crate) quiet_mode: bool,
     window_play: windows_runtime::WindowPlay,
+    icon_play: icons_runtime::IconPlay,
     /// Hats are on, and there is snow to play with.
     pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
@@ -427,6 +430,7 @@ impl Pet {
             activity_intensity: 50,
             quiet_mode: false,
             window_play: windows_runtime::WindowPlay::NEW,
+            icon_play: icons_runtime::IconPlay::NEW,
             winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
@@ -696,6 +700,7 @@ impl Pet {
             return;
         }
         self.update_floor_motion(dt, world);
+        self.keeps_size(dt, world);
 
         if (self.social.is_some() || self.social_motion.is_some())
             && self.exploration_route.is_some()
@@ -762,6 +767,7 @@ impl Pet {
 
         self.update_reactions(dt, world);
         self.follow_window_play(dt, world);
+        self.follow_icon_play(dt, world);
 
         self.update_ui_surface(world);
         self.update_window_motion(world);
@@ -1342,7 +1348,7 @@ impl Pet {
     }
 
     pub fn pet(&mut self) {
-        if self.stacked {
+        if self.stacked || self.hangs_before_icon() {
             // It enjoys that where it stands.
             self.satisfaction = (self.satisfaction + 12.0).min(100.0);
             self.hearts = 1.5;
@@ -1469,6 +1475,8 @@ impl Pet {
                 self.set_state(State::Idle, 0.0);
             } else if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
+            } else if self.hangs_on_icon(dt) {
+                // Before an icon at the top of the screen.
             } else {
                 let floor = self.floor_y(world);
                 if self.pos.y < floor - 2.0 {
@@ -2306,6 +2314,19 @@ impl Pet {
         if let Some(old) = self.surface_prev {
             let dx = current.x - old.x;
             let dy = current.y - old.y;
+            if world.windows[i].is_desktop_icon && current != old {
+                if icons_runtime::same_place(old, current) {
+                    self.pos.y += dy;
+                    self.rig_carry(0.0, dy);
+                    self.surface_prev = Some(current);
+                } else {
+                    // Explorer moves an icon when the user lets go of it: at
+                    // once, to anywhere. Nobody rides along with that.
+                    self.loses_icon(world.windows[i].id);
+                    self.detach_lost_support();
+                }
+                return;
+            }
             if (self.state == State::Climb && !self.climb_front
                 || (self.state == State::Ledge && self.corner_rollover))
                 && !world.windows[i].is_desktop_icon
@@ -2916,7 +2937,7 @@ impl Pet {
         {
             return;
         }
-        if self.plays_with_window(dt, world) {
+        if self.plays_with_icon(dt, world) || self.plays_with_window(dt, world) {
             return;
         }
         if self.auto_activity_cooldown <= 0.0
@@ -5050,7 +5071,9 @@ mod responsive_engine_tests {
             }
             for step in 0..131 {
                 pet.update(1. / 240., &world);
-                assert_eq!(pet.pos, Vec2::new(512., 200.));
+                // Windows carry it. An icon goes away from under it.
+                let x = if icon { 500. } else { 512. };
+                assert_eq!(pet.pos, Vec2::new(x, 200.));
                 if icon || resize || step >= 122 {
                     assert_eq!(pet.balance_offset(), 0.);
                 } else if step < 119 {

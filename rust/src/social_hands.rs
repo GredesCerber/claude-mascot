@@ -72,6 +72,7 @@ impl Pet {
             && !self.chase
             && self.social.is_none()
             && self.social_motion.is_none()
+            && self.fit() == 1.0
             && self.socially_supported(world)
             && matches!(
                 self.state,

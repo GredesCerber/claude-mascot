@@ -377,8 +377,8 @@ fn check_updates(o: &Options, msi_mode: bool) -> Result<(), String> {
 fn platform_probe(o: &Options) -> Result<(), String> {
     claude_mascot::platform::initialize()?;
     let monitor = claude_mascot::desktop::DesktopMonitor::new();
-    std::thread::sleep(std::time::Duration::from_millis(1800));
-    let icons = monitor.snapshot();
+    std::thread::sleep(std::time::Duration::from_millis(3000));
+    let (icons, kinds, unmatched) = monitor.kinds_report();
     let (windows, build, revision) = claude_mascot::platform::windows_version();
     let monitors = claude_mascot::platform::monitors();
     let result = serde_json::json!({
@@ -397,7 +397,20 @@ fn platform_probe(o: &Options) -> Result<(), String> {
         "placement_checks":placement_checks(&monitors),
         "version":env!("CARGO_PKG_VERSION"),
         "icon_count":icons.len(),
-        "rectangles":icons.iter().map(|icon|rect_json(icon.rect)).collect::<Vec<_>>()
+        "icon_kinds":{
+            "bin":usize::from(kinds.bin.is_some()),"bin_items":kinds.bin_items,
+            "picture":kinds.picture,"folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched,
+            "outlines":kinds.outlines.iter().map(|o|[o.wide,o.tall]).collect::<Vec<_>>()
+        },
+        "rectangles":icons.iter().map(|icon|{
+            let mut rect=rect_json(icon.rect);
+            // The kind of thing it is, never its name.
+            rect["kind"]=if kinds.bin==Some(icon.id) {"bin"}
+                else if kinds.folders.contains(&icon.id) {"folder"}
+                else if kinds.programs.contains(&icon.id) {"program"}
+                else {"other"}.into();
+            rect
+        }).collect::<Vec<_>>()
     });
     let bytes = serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?;
     if let Some(path) = &o.trace {
@@ -1119,7 +1132,7 @@ mod native {
             settings.save(&o.config)?;
         }
         for entry in &mut entries {
-            entry.pet.display_scale = settings.scale;
+            entry.pet.set_size(settings.scale);
             if let Some(activity) = o.activity {
                 entry.pet.command(Command::Activity(activity), &world);
             }
@@ -1799,6 +1812,11 @@ mod native {
                     cmd::LAPTOP => e.pet.command(Command::Laptop, &world),
                     cmd::STRETCH => e.pet.command(Command::Stretch, &world),
                     cmd::LOOK_AROUND => e.pet.command(Command::LookAround, &world),
+                    cmd::ICON => {
+                        if !e.pet.play_with_icon(&world) {
+                            e.pet.play_with_window(&world);
+                        }
+                    }
                     cmd::WINDOW => e.pet.play_with_window(&world),
                     cmd::FIREWORKS => {
                         e.pet.command(Command::Wander, &world);
@@ -2085,7 +2103,7 @@ mod native {
             };
             for entry in &mut entries {
                 settings.apply_behavior(&mut entry.pet);
-                entry.pet.display_scale = settings.scale;
+                entry.pet.set_size(settings.scale);
                 entry.pet.winter = winter;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
@@ -2155,11 +2173,12 @@ mod native {
                 if !here {
                     e.pet.note_desktop_hidden();
                 } else if render_due {
-                    let changed = renderer.repaint(
+                    let changed = renderer.repaint_fit(
                         &mut e.picture,
                         &e.pet,
                         settings.show_bubbles,
                         settings.scale,
+                        e.pet.fit(),
                     );
                     let x = (e.pet.pos.x - FEET_X * settings.scale).round() as i32;
                     let y = (e.pet.pos.y - FEET_Y * settings.scale).round() as i32;

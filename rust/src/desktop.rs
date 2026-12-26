@@ -3,7 +3,8 @@
 //! UI Automation can stall while Explorer is busy, so all COM work happens on a
 //! detached MTA worker. The game loop only clones a small, last-known snapshot.
 
-use crate::{Rect, WindowInfo, World};
+use crate::desktop_kinds::{self, Seen};
+use crate::{IconFacts, Rect, WindowInfo, World};
 use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -57,6 +58,7 @@ pub struct DesktopMonitor {
     enabled: Arc<AtomicBool>,
     stopped: Arc<AtomicBool>,
     cache: Arc<Mutex<CachedIcons>>,
+    kinds: Arc<Mutex<Seen>>,
     _worker: Option<JoinHandle<()>>,
 }
 
@@ -72,10 +74,17 @@ impl DesktopMonitor {
             .name("claude-desktop-icons".into())
             .spawn(move || worker_loop(worker_enabled, worker_stopped, worker_cache))
             .ok();
+        let kinds = Arc::new(Mutex::new(Seen::default()));
+        desktop_kinds::spawn(
+            Arc::clone(&enabled),
+            Arc::clone(&stopped),
+            Arc::clone(&kinds),
+        );
         Self {
             enabled,
             stopped,
             cache,
+            kinds,
             _worker: worker,
         }
     }
@@ -84,6 +93,7 @@ impl DesktopMonitor {
         self.enabled.store(enabled, Ordering::Release);
         if !enabled {
             self.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            *self.kinds.lock().unwrap_or_else(|e| e.into_inner()) = Seen::default();
         }
     }
 
@@ -97,14 +107,45 @@ impl DesktopMonitor {
 
     /// Append icons below ordinary windows in the world's bottom-to-top order.
     pub fn apply(&self, world: &mut World) {
-        let icons = if self.enabled.load(Ordering::Acquire) {
+        let mut icons = if self.enabled.load(Ordering::Acquire) {
             clip_icons_to_work_areas(self.snapshot(), &world.work_areas)
         } else {
             Vec::new()
         };
+        // Stale kinds find no icon; disabled leaves nothing to match.
+        world.icons = self.facts(&mut icons);
         let mut windows = icons;
         windows.extend(world.windows.drain(..).filter(|w| !w.is_desktop_icon));
         world.windows = windows;
+    }
+
+    /// Also lets the icons begin at their visible edge.
+    fn facts(&self, icons: &mut [WindowInfo]) -> IconFacts {
+        let mut kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let (spots, bin_items) = kinds.read(Instant::now());
+        // Before the rectangles change: the spots suit the whole cells.
+        let facts = desktop_kinds::facts(icons, &spots, bin_items);
+        IconFacts {
+            picture: kinds.picture(icons),
+            outlines: kinds.settle(icons),
+            ..facts
+        }
+    }
+
+    /// For QA: the current icons, their kinds, and how many items of the shell
+    /// view with a known kind matched no rectangle.
+    pub fn kinds_report(&self) -> (Vec<WindowInfo>, IconFacts, usize) {
+        let mut icons = self.snapshot();
+        let facts = self.facts(&mut icons);
+        let matched = usize::from(facts.bin.is_some()) + facts.folders.len() + facts.programs.len();
+        let (spots, _) = self
+            .kinds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .read(Instant::now());
+        let known = spots.iter().filter(|spot| spot.kind.is_some()).count();
+        let unmatched = known.saturating_sub(matched);
+        (icons, facts, unmatched)
     }
 
     /// Privacy-safe inspection data for QA: only rectangles, never icon names.
@@ -217,14 +258,9 @@ unsafe fn create_automation() -> Option<windows::Win32::UI::Accessibility::IUIAu
         .map(|a: IUIAutomation| a)
 }
 
+/// The list view of the desktop icons, if Explorer shows one.
 #[cfg(windows)]
-unsafe fn collect_icons(
-    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
-) -> windows::core::Result<Vec<WindowInfo>> {
-    use windows::Win32::System::Ole::SafeArrayDestroy;
-    use windows::Win32::UI::Accessibility::{
-        TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_ListItemControlTypeId,
-    };
+pub(crate) unsafe fn find_list_view() -> Option<windows_sys::Win32::Foundation::HWND> {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, GetClassNameW, IsWindowVisible,
@@ -266,9 +302,20 @@ unsafe fn collect_icons(
             }
         }
     }
-    if list_view.is_null() || IsWindowVisible(list_view) == 0 {
+    (!list_view.is_null() && IsWindowVisible(list_view) != 0).then_some(list_view)
+}
+
+#[cfg(windows)]
+unsafe fn collect_icons(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+) -> windows::core::Result<Vec<WindowInfo>> {
+    use windows::Win32::System::Ole::SafeArrayDestroy;
+    use windows::Win32::UI::Accessibility::{
+        TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_ListItemControlTypeId,
+    };
+    let Some(list_view) = find_list_view() else {
         return Ok(Vec::new());
-    }
+    };
 
     let root = automation.ElementFromHandle(windows::Win32::Foundation::HWND(list_view))?;
     let list_item_type = windows::core::VARIANT::from(UIA_ListItemControlTypeId.0);
@@ -408,6 +455,7 @@ mod tests {
                 icons: vec![icon(usize::MAX, Rect::new(0.0, 0.0, 64.0, 64.0))],
                 updated: Some(Instant::now()),
             })),
+            kinds: Arc::default(),
             _worker: None,
         };
         let mut world = World {

@@ -123,6 +123,7 @@ pub struct Shown {
     small: Vec<u32>,
     speech: Option<String>,
     scale: f64,
+    fit: f64,
     canvas: Canvas,
 }
 impl Shown {
@@ -254,6 +255,32 @@ impl Canvas {
             }
         }
         to
+    }
+    /// Onto a canvas `scale` times as large, everything on it `fit` times that,
+    /// around the feet. What does not fit is cut off.
+    fn zoom_into(&self, out: &mut Self, scale: f64, fit: f64) {
+        let size = |v: usize| (v as f64 * scale).round() as usize;
+        if (out.width, out.height) != (size(self.width), size(self.height)) {
+            *out = Self::new(size(self.width), size(self.height));
+        }
+        let from = |at: usize, feet: f64, end: usize| {
+            let v = feet + (at as f64 + 0.5 - feet * scale) / (scale * fit);
+            (v >= 0.0 && v < end as f64).then_some(v as usize)
+        };
+        let columns: Vec<_> = (0..out.width)
+            .map(|x| from(x, FEET_X, self.width))
+            .collect();
+        for y in 0..out.height {
+            let row = &mut out.pixels[y * out.width..][..out.width];
+            let Some(sy) = from(y, FEET_Y, self.height) else {
+                row.fill(0);
+                continue;
+            };
+            let source = &self.pixels[sy * self.width..][..self.width];
+            for (pixel, column) in row.iter_mut().zip(&columns) {
+                *pixel = column.map_or(0, |x| source[x]);
+            }
+        }
     }
     pub fn save_png(&self, path: &Path) -> Result<(), String> {
         let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
@@ -416,7 +443,8 @@ impl Renderer {
             .bubble
             .as_deref()
             .filter(|_| enlarged && show_bubbles && pet.bubble_time > 0.0 && speech_visible(pet));
-        let fresh = picture.scale != scale || picture.small.len() != self.canvas.pixels.len();
+        let fresh = (picture.scale, picture.fit) != (scale, 1.0)
+            || picture.small.len() != self.canvas.pixels.len();
         let mut changed = if fresh || picture.speech.as_deref() != speech {
             Some(Area::of(&self.canvas))
         } else {
@@ -426,7 +454,7 @@ impl Renderer {
             // It lies over the pet: both anew.
             changed = Area::of(&self.canvas);
         }
-        picture.scale = scale;
+        (picture.scale, picture.fit) = (scale, 1.0);
         picture.small.clone_from(&self.canvas.pixels);
         if picture.speech.as_deref() != speech {
             picture.speech = speech.map(String::from);
@@ -436,6 +464,41 @@ impl Renderer {
             draw_bubble(&mut picture.canvas, &mut self.letters, text, false, scale);
         }
         Some(changed)
+    }
+    /// The same for a pet that is `fit` times as large as usual for a while. The
+    /// window keeps its size and the feet their place in it.
+    pub fn repaint_fit(
+        &mut self,
+        picture: &mut Shown,
+        pet: &Pet,
+        show_bubbles: bool,
+        scale: f64,
+        fit: f64,
+    ) -> Option<Area> {
+        if (fit - 1.0).abs() < 1e-6 || !fit.is_finite() || fit <= 0.0 {
+            return self.repaint(picture, pet, show_bubbles, scale);
+        }
+        let scale = valid_scale(scale);
+        self.letters.prepare(&[SNORE_SIZE, speech_size(scale)]);
+        self.frame(pet, false);
+        let speech = pet
+            .bubble
+            .as_deref()
+            .filter(|_| show_bubbles && pet.bubble_time > 0.0 && speech_visible(pet));
+        if (picture.scale, picture.fit) == (scale, fit)
+            && picture.speech.as_deref() == speech
+            && picture.small == self.canvas.pixels
+        {
+            return None;
+        }
+        self.canvas.zoom_into(&mut picture.canvas, scale, fit);
+        if let Some(text) = speech {
+            draw_bubble(&mut picture.canvas, &mut self.letters, text, false, scale);
+        }
+        (picture.scale, picture.fit) = (scale, fit);
+        picture.small.clone_from(&self.canvas.pixels);
+        picture.speech = speech.map(String::from);
+        Some(Area::of(&picture.canvas))
     }
     fn text(&mut self, text: &str, x: f64, y: f64, size: f32, color: u32) {
         draw_text(

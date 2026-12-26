@@ -130,10 +130,24 @@ pub enum Answer {
     Polish,
     /// The window is gone.
     Startle,
+    // On an icon of the desktop, see `rig::scenes::{bin, flap, icons}`.
+    /// In the recycle bin: rummages; finds it empty; looks what has been
+    /// thrown away. 3 and 4 are the first two through a door in its front, for
+    /// a bin with no room above it.
+    Bin(u8),
+    /// On a folder: peeps in and pulls something out; gets stuck; hides. 3 is
+    /// before one that has no room above it.
+    Flap(u8),
+    /// Knocks at a program.
+    Door,
+    /// Pushes an icon with its shoulder.
+    Nudge,
+    /// Measures something new.
+    Measure,
 }
 
 impl Answer {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 36] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -158,6 +172,18 @@ impl Answer {
         Self::Knock,
         Self::Polish,
         Self::Startle,
+        Self::Bin(0),
+        Self::Bin(1),
+        Self::Bin(2),
+        Self::Bin(3),
+        Self::Bin(4),
+        Self::Flap(0),
+        Self::Flap(1),
+        Self::Flap(2),
+        Self::Flap(3),
+        Self::Door,
+        Self::Nudge,
+        Self::Measure,
     ];
 
     /// To a scene that asks for one. The others are only looked at.
@@ -216,6 +242,13 @@ impl Answer {
             Self::Knock => 5.0,
             Self::Polish => 5.8,
             Self::Startle => 2.8,
+            Self::Bin(0 | 3) => 8.0,
+            Self::Bin(1 | 4) => 6.0,
+            Self::Bin(_) => 5.0,
+            Self::Flap(_) => 7.0,
+            Self::Door => 6.0,
+            Self::Nudge => 5.0,
+            Self::Measure => 6.0,
         }
     }
 }

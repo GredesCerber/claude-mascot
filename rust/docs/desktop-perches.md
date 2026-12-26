@@ -2,7 +2,7 @@
 
 On Windows, `DesktopMonitor` uses the public Microsoft UI Automation (UIA) tree
 for Explorer's `SHELLDLL_DefView` / `SysListView32` desktop view. It reads list
-item bounding rectangles and runtime IDs only. It never reads desktop labels,
+item bounding rectangles and runtime IDs from it. It never reads desktop labels,
 file paths, shortcut contents, or remote process memory, and it does not send
 input or alter icon positions.
 
@@ -24,8 +24,28 @@ The upper bound accommodates high-DPI icons and their labels (a normal item
 was measured at 150 by 157 physical pixels at 200%). The item-count cap and
 desktop-host/list-item filters remain independent of this geometry allowance.
 
-QA may inspect `DesktopMonitor::icon_rectangles()` and report the count and
-rectangles only. Do not log UIA names, paths, or element properties.
+## Kinds of icons
+
+`World::icons` tells which icon is the recycle bin, which are folders, which are
+programs, and how many items the bin holds. A second detached worker
+(`desktop_kinds.rs`) asks Explorer's desktop folder view (`IShellWindows`,
+`IFolderView`) about every two seconds. Per item it reads:
+
+- its position in the view, to find the UIA rectangle that contains it;
+- the folder, link and stream attribute bits, and whether it is the recycle bin;
+- for an item that is no link and no folder, `System.PerceivedType` (a number),
+  to tell an application file.
+
+Every shortcut counts as a program: telling a shortcut to a folder or document
+apart would need its target. A zip file is not a folder. The number of items in
+the bin comes from `SHQueryRecycleBinW`, at most every five seconds and only
+while the bin lies on the desktop. Names, paths, shortcut targets and file
+contents are never read or logged. A failure, an old answer or a disabled
+provider means "unknown" (`IconFacts::default()`).
+
+QA: `claude-mascot --desktop-probe` prints the icon rectangles and, under
+`icon_kinds`, counts per kind, the number of bin items and how many classified
+items matched no rectangle. Do not log UIA names, paths, or element properties.
 
 Occupied icon supports are also checked against the current stacking order.
 Alt+Tab can leave the UIA rectangle cached while another window hides it: only

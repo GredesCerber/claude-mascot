@@ -20,6 +20,7 @@ fn world() -> World {
         idle_seconds: 0.0,
         video_window: None,
         typing: None,
+        icons: Default::default(),
         windows_sampled_at: None,
     }
 }

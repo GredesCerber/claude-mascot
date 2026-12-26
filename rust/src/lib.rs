@@ -7,6 +7,8 @@ pub mod company;
 pub mod contacts;
 #[cfg(windows)]
 pub mod desktop;
+#[cfg(windows)]
+mod desktop_kinds;
 pub mod dialogue;
 pub mod displays;
 pub mod engine;
@@ -111,6 +113,33 @@ pub struct WindowInfo {
     pub is_desktop_icon: bool,
 }
 
+/// What kind of thing some desktop icons are, by `WindowInfo::id`. Kinds and a
+/// number only: nobody reads names, paths or contents.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IconFacts {
+    /// The recycle bin, if it lies on the desktop.
+    pub bin: Option<usize>,
+    /// How many things are in it. None: nobody knows.
+    pub bin_items: Option<u64>,
+    pub folders: Vec<usize>,
+    /// Programs and shortcuts to them.
+    pub programs: Vec<usize>,
+    /// How large the pictures are, in desktop pixels. None: nobody knows.
+    pub picture: Option<f64>,
+    /// What there is to see of the bin and the folders. The rectangles of these
+    /// begin at the edge to stand on, not at the top of the cell.
+    pub outlines: Vec<IconOutline>,
+}
+
+/// The visible thing in the picture of an icon, in desktop pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconOutline {
+    pub id: usize,
+    pub wide: f64,
+    /// From the edge to stand on down to its lower end.
+    pub tall: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiSurface {
     pub owner: usize,
@@ -132,6 +161,7 @@ pub struct World {
     pub video_window: Option<usize>,
     /// Where the user types right now, if the pets should keep clear of it.
     pub typing: Option<Rect>,
+    pub icons: IconFacts,
 }
 impl Default for World {
     fn default() -> Self {
@@ -144,6 +174,7 @@ impl Default for World {
             idle_seconds: 0.0,
             video_window: None,
             typing: None,
+            icons: IconFacts::default(),
         }
     }
 }

@@ -131,3 +131,45 @@ fn enlarging_takes_the_nearest_pixel() {
         }
     }
 }
+
+/// A pet that has the size of an icon for a while: the window and the place of
+/// the feet stay, and the next picture of the ordinary size is a whole one.
+#[test]
+fn a_pet_of_another_size_keeps_its_feet_and_leaves_nothing_behind() {
+    use claude_mascot::render::{FEET_X, FEET_Y, WIDTH};
+    let mut renderer = Renderer::new().unwrap();
+    let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
+    pet.state = State::Idle;
+    for scale in [1.0, 1.5, 2.0] {
+        let mut picture = Shown::default();
+        renderer.repaint_fit(&mut picture, &pet, false, scale, 1.0);
+        let usual = picture.pixels().to_vec();
+        let wide = (WIDTH as f64 * scale).round() as usize;
+        let bounds = |pixels: &[u32]| {
+            let (mut left, mut right, mut low) = (wide, 0, 0);
+            for (i, _) in pixels.iter().enumerate().filter(|(_, &v)| v != 0) {
+                left = left.min(i % wide);
+                right = right.max(i % wide);
+                low = low.max(i / wide);
+            }
+            (left as f64, right as f64, low as f64)
+        };
+        let own = bounds(&usual);
+        for fit in [0.4, 0.75, 1.3, 1.6] {
+            renderer.repaint_fit(&mut picture, &pet, false, scale, fit);
+            assert_eq!(picture.pixels().len(), usual.len());
+            // Nothing has changed: nothing to do.
+            let again = renderer.repaint_fit(&mut picture, &pet, false, scale, fit);
+            assert!(again.is_none(), "{scale} {fit}");
+            let now = bounds(picture.pixels());
+            let width = (now.1 - now.0) / (own.1 - own.0);
+            assert!((width - fit).abs() < 0.08, "{scale} {fit}: {width}");
+            assert!((now.2 - FEET_Y * scale).abs() <= 2.5 * scale * fit.max(1.0));
+            let middle = (now.0 + now.1) / 2.0 - FEET_X * scale;
+            assert!(middle.abs() <= 3.0 * scale, "{scale} {fit}: {middle}");
+        }
+        let changed = renderer.repaint_fit(&mut picture, &pet, false, scale, 1.0);
+        assert!(changed.is_some());
+        assert!(picture.pixels() == usual, "{scale}: something is left");
+    }
+}

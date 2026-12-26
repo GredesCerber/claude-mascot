@@ -1,0 +1,149 @@
+//! What pets do on icons of the desktop. The icons are only sketched; the pet
+//! is the real one, painted over them as on the desktop.
+//!
+//! `cargo run --release --example icon_gif -- OUTPUT [NAME ...]`
+use claude_mascot::{
+    activities::Answer,
+    engine::{Pet, Skin, State},
+    render::{Canvas, Renderer, FEET_X, FEET_Y, HEIGHT, WIDTH},
+    Vec2,
+};
+use std::{fs, path::Path};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const RATE: usize = 15;
+const GROUND: u32 = 0xFF1F_4E6B;
+const SIZE: (usize, usize) = (300, 300);
+/// Where the feet are in the picture: the top of the icon.
+const FEET: (i32, i32) = (150, 212);
+
+const IDEAS: [(&str, Answer, Icon); 12] = [
+    ("bin-full", Answer::Bin(0), Icon::Bin),
+    ("bin-empty", Answer::Bin(1), Icon::Bin),
+    ("bin-thrown", Answer::Bin(2), Icon::Bin),
+    ("folder-peek", Answer::Flap(0), Icon::Folder),
+    ("folder-stuck", Answer::Flap(1), Icon::Folder),
+    ("folder-hide", Answer::Flap(2), Icon::Folder),
+    ("door", Answer::Door, Icon::Program),
+    ("nudge", Answer::Nudge, Icon::Program),
+    ("measure", Answer::Measure, Icon::Program),
+    ("corner-bin", Answer::Bin(3), Icon::BinBehind),
+    ("corner-empty", Answer::Bin(4), Icon::BinBehind),
+    ("corner-folder", Answer::Flap(3), Icon::FolderBehind),
+];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    Bin,
+    Folder,
+    Program,
+    /// The pet stands on the words, before the picture.
+    BinBehind,
+    FolderBehind,
+}
+
+fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
+    for yy in y..y + h {
+        for xx in x..x + w {
+            stage.pixel(FEET.0 + xx, FEET.1 + yy, 0xFF00_0000 | color);
+        }
+    }
+}
+
+/// As large as what there is to see of an icon after the pet has taken on the
+/// size of that: measured on the pictures of Windows 11.
+fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
+    let bar = |stage: &mut Canvas, x, y, w, h, color| bar(stage, x, y - up, w, h, color);
+    match icon {
+        Icon::Bin | Icon::BinBehind => {
+            for (x, high) in [(-23, 6), (-12, 9), (0, 7), (10, 8)] {
+                bar(stage, x, -high, 12, high, 0xEDF1F3);
+            }
+            for j in 0..60 {
+                let half = 28 - j / 9;
+                bar(stage, -half, j, 2 * half, 1, 0xC9D6DF);
+                bar(stage, -half + 3, j, 40, 1, 0xE9F1F6);
+            }
+            bar(stage, -10, 20, 20, 18, 0x4D8FD6);
+        }
+        Icon::Folder | Icon::FolderBehind => {
+            bar(stage, -28, -7, 20, 8, 0xC98F2B);
+            bar(stage, -28, 0, 56, 37, 0xF2BC4B);
+            bar(stage, -28, 0, 56, 2, 0xF9DB8E);
+        }
+        Icon::Program => {
+            bar(stage, -22, 4, 44, 44, 0x5B6CD9);
+            bar(stage, -12, 14, 24, 24, 0xFFFFFF);
+        }
+    }
+    bar(stage, -26, 70, 52, 3, 0xE6EEF3);
+    bar(stage, -18, 77, 36, 3, 0xE6EEF3);
+}
+
+fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
+    let idea = IDEAS.iter().find(|idea| idea.0 == name);
+    let (_, answer, icon) = *idea.ok_or("no such idea")?;
+    let mut renderer = Renderer::new()?;
+    let mut p = Pet::new(1, Skin::Claude, Vec2::default());
+    p.state = State::Watch;
+    p.watch = Some((1, answer));
+    p.facing = facing;
+    let mut pictures = Vec::new();
+    for n in 0..((answer.duration() + 0.4) * RATE as f64) as usize {
+        p.time = n as f64 / RATE as f64;
+        p.state_time = p.time.min(answer.duration());
+        let mut stage = Canvas::new(SIZE.0, SIZE.1);
+        stage.pixels.fill(GROUND);
+        let up = match icon {
+            Icon::BinBehind => 66,
+            Icon::FolderBehind => 43,
+            _ => 0,
+        };
+        sketch(&mut stage, icon, up);
+        let frame = renderer.frame(&p, false);
+        for y in 0..HEIGHT as i32 {
+            for x in 0..WIDTH as i32 {
+                let from = frame.pixels[(y * WIDTH as i32 + x) as usize];
+                if from >> 24 != 0 {
+                    let (dx, dy) = (x - FEET_X as i32, y - FEET_Y as i32);
+                    stage.pixel(FEET.0 + dx, FEET.1 + dy, from);
+                }
+            }
+        }
+        pictures.push(stage);
+    }
+    Ok(pictures)
+}
+
+fn save(path: &Path, pictures: &[Canvas]) -> Result<()> {
+    let (w, h) = (SIZE.0 as u16, SIZE.1 as u16);
+    let mut encoder = gif::Encoder::new(fs::File::create(path)?, w, h, &[])?;
+    encoder.set_repeat(gif::Repeat::Infinite)?;
+    for picture in pictures {
+        let mut rgba: Vec<u8> = picture
+            .pixels
+            .iter()
+            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 255])
+            .collect();
+        let mut frame = gif::Frame::from_rgba_speed(w, h, &mut rgba, 10);
+        frame.delay = 100 / RATE as u16;
+        encoder.write_frame(&frame)?;
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let dir = args.next().ok_or("where to?")?;
+    fs::create_dir_all(&dir)?;
+    let mut names: Vec<String> = args.collect();
+    if names.is_empty() {
+        names = IDEAS.iter().map(|idea| idea.0.into()).collect();
+    }
+    for name in names {
+        let path = Path::new(&dir).join(&name).with_extension("gif");
+        save(&path, &play(&name, 1.0)?)?;
+        println!("{name}");
+    }
+    Ok(())
+}
