@@ -1,13 +1,15 @@
 //! What kind of thing the desktop icons are, from Explorer's own desktop view.
 //!
-//! Kinds, positions, the outlines of the bin and the folders and the number of
-//! things in the recycle bin only: no names, paths, targets or contents are read. Every failure means "unknown". Runs on
-//! its own detached worker, because Explorer and the bin can be slow to answer.
+//! Kinds, positions, the outlines of the pictures and the number of things in
+//! the recycle bin only: no names, paths, targets or contents are read. Every
+//! failure means "unknown". Runs on two detached workers of its own, because
+//! Explorer and the bin can be slow to answer, and pictures slower still.
 
 use crate::{IconFacts, IconOutline, Rect, Vec2, WindowInfo};
+use std::hash::{BuildHasher, RandomState};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
 };
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,10 +22,11 @@ use windows::Win32::System::SystemServices::{SFGAO_FOLDER, SFGAO_LINK, SFGAO_STR
 use windows::Win32::UI::Shell::Common::{ITEMIDLIST, PERCEIVED_TYPE_APPLICATION};
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::UI::Shell::{
-    FOLDERID_RecycleBinFolder, IFolderView, IFolderView2, ILIsEqual, IShellBrowser, IShellFolder2,
-    IShellItemImageFactory, IShellWindows, SHCreateItemFromIDList, SHGetDesktopFolder,
-    SHGetKnownFolderIDList, SHQueryRecycleBinW, SID_STopLevelBrowser, ShellWindows, SHQUERYRBINFO,
-    SIIGBF_ICONONLY, SIIGBF_INCACHEONLY, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+    FOLDERID_RecycleBinFolder, IFolderView, IFolderView2, ILGetSize, ILIsEqual, IShellBrowser,
+    IShellFolder2, IShellItemImageFactory, IShellWindows, SHCreateItemFromIDList,
+    SHGetDesktopFolder, SHGetKnownFolderIDList, SHQueryRecycleBinW, SID_STopLevelBrowser,
+    ShellWindows, SHQUERYRBINFO, SIIGBF_ICONONLY, SIIGBF_INCACHEONLY, SVGIO_ALLVIEW, SWC_DESKTOP,
+    SWFO_NEEDDISPATCH,
 };
 
 const SPOT_PERIOD: Duration = Duration::from_secs(2);
@@ -45,14 +48,34 @@ pub(crate) enum Kind {
     Program,
 }
 
-/// One item of the desktop view: its kind and a screen point inside its icon.
+impl Kind {
+    /// A pet climbs into it.
+    fn has_rim(self) -> bool {
+        self != Self::Program
+    }
+}
+
+/// One item of the desktop view: its kind, if there is anything to do with it,
+/// and a screen point inside its icon.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Spot {
-    pub kind: Kind,
+    pub kind: Option<Kind>,
+    /// Tells the items apart, and nothing else about them.
+    pub key: u64,
     pub at: Vec2,
     /// The upper left corner of its picture, and what there is to see in it.
     pub corner: Vec2,
-    pub outline: Option<Outline>,
+    pub look: Look,
+}
+
+/// What is known about a picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Look {
+    /// Nobody has looked at it yet.
+    Due,
+    /// There is nothing to stand on, or it cannot be read.
+    Nothing,
+    Found(Outline),
 }
 
 /// The visible thing in a picture, in parts of the size of that: where its edge
@@ -64,28 +87,50 @@ pub(crate) struct Outline {
     pub wide: f64,
 }
 
-/// From the opacity of the pixels, row by row. The edge is the first row about
-/// as wide as the widest one: the rim of a bin below the paper that sticks out,
-/// the front of a folder below its tab. None if that looks like neither.
-fn outline(side: usize, alpha: impl Fn(usize, usize) -> u8) -> Option<Outline> {
+/// So much of the widest row it takes to stand on: more than the tab of a
+/// folder has, and little enough for the top of something round.
+const FOOTING: f64 = 0.6;
+/// The bin and the folders, where a pet climbs in: the rim below the paper that
+/// sticks out, the front below all that looks out of it.
+const RIM: f64 = 0.94;
+
+/// From the opacity of the pixels, row by row. The edge is the first row with
+/// this part of the widest one. None if there is nothing to stand on.
+fn outline(
+    (w, h): (usize, usize),
+    footing: f64,
+    alpha: impl Fn(usize, usize) -> u8,
+) -> Option<Outline> {
     let row = |y: usize| {
-        let mut seen = (0..side).filter(|&x| alpha(x, y) >= 128);
+        let mut seen = (0..w).filter(|&x| alpha(x, y) >= 128);
         let first = seen.next()?;
         Some(seen.next_back().unwrap_or(first) - first + 1)
     };
-    let rows: Vec<_> = (0..side).map(|y| row(y).unwrap_or(0)).collect();
+    let rows: Vec<_> = (0..h).map(|y| row(y).unwrap_or(0)).collect();
     let widest = *rows.iter().max()?;
     let edge = rows
         .iter()
-        .position(|&w| w > 0 && w as f64 >= 0.94 * widest as f64)?;
+        .position(|&w| w > 0 && w as f64 >= footing * widest as f64)?;
     let bottom = rows.iter().rposition(|&w| w > 0)? + 1;
-    let part = |n: usize| n as f64 / side as f64;
-    let found = Outline {
-        edge: part(edge),
-        bottom: part(bottom),
-        wide: part(widest),
+    let side = w.max(h) as f64;
+    // A photo is no square. Explorer draws it a little smaller, with a frame of
+    // a shadow, and lets it stand at the lower end of the square.
+    let (part, end) = if w == h {
+        (1.0 / side, 1.0)
+    } else {
+        (45.0 / 48.0 / side, 46.0 / 48.0)
     };
-    let fits = found.wide >= 0.35 && found.edge <= 0.5 && found.bottom - found.edge >= 0.25;
+    let found = Outline {
+        edge: end - (h - edge) as f64 * part,
+        bottom: end - (h - bottom) as f64 * part,
+        wide: widest as f64 * part,
+    };
+    let tall = found.bottom - found.edge;
+    let fits = if footing == RIM {
+        found.wide >= 0.35 && found.edge <= 0.5 && tall >= 0.25
+    } else {
+        found.wide >= 0.2 && found.edge <= 0.8 && tall >= 0.08
+    };
     fits.then_some(found)
 }
 
@@ -96,45 +141,61 @@ pub(crate) struct Seen {
     sizes: [f64; 2],
     spots_at: Option<Instant>,
     bin_items: Option<(u64, Instant)>,
-    /// The outlines found last, each with the cell it was found for.
-    edges: Vec<(Rect, f64, IconOutline)>,
+    edges: Vec<Edge>,
+}
+
+/// The visible edge of an icon, found last for this item in this cell.
+struct Edge {
+    cell: Rect,
+    y: f64,
+    key: u64,
+    kind: Option<Kind>,
+    outline: IconOutline,
 }
 
 impl Seen {
-    /// Lets the rectangles of the bin and the folders begin at their visible
-    /// edge. What has been found stays until the icon moves or goes, so nobody
-    /// on it is shaken when Explorer does not answer for a while.
+    /// Lets the rectangles of the icons begin at their visible edge. What has
+    /// been found stays until the icon moves or goes, so nobody on it is shaken
+    /// when Explorer does not answer for a while. Returns what there is to see
+    /// of the bin and the folders: a pet plays inside those.
     pub(crate) fn settle(&mut self, icons: &mut [WindowInfo]) -> Vec<IconOutline> {
+        let there: Vec<_> = self
+            .spots
+            .iter()
+            .filter_map(|spot| Some((*spot, icon_at(icons, spot.at)?.clone())))
+            .collect();
         if let Some(picture) = self.picture(icons) {
-            for (id, edge, outline) in edges(icons, &self.spots, picture) {
-                let Some(w) = icons.iter().find(|w| w.id == id) else {
-                    continue;
-                };
-                self.edges.retain(|known| known.2.id != id);
-                self.edges.push((w.rect, edge, outline));
+            for edge in edges(&there, picture) {
+                self.edges
+                    .retain(|known| known.outline.id != edge.outline.id);
+                self.edges.push(edge);
             }
         }
-        // After a sort something else can lie in the old cell of the bin before
-        // the view has told its kinds again: that gives the edge back.
-        if !self.spots.is_empty() {
-            let with_edge: Vec<_> = self
-                .spots
+        // After a sort another item can lie in the old cell, or a file has been
+        // saved. Until somebody has looked at that the old edge will do.
+        if !there.is_empty() {
+            self.edges.retain(|known| {
+                there.iter().any(|(spot, w)| {
+                    w.id == known.outline.id && (spot.key == known.key || spot.look == Look::Due)
+                })
+            });
+        }
+        self.edges.retain(|known| {
+            icons
                 .iter()
-                .filter(|spot| spot.kind != Kind::Program)
-                .filter_map(|spot| icon_at(icons, spot.at).map(|w| w.id))
-                .collect();
-            self.edges.retain(|known| with_edge.contains(&known.2.id));
-        }
-        self.edges.retain(|(cell, _, outline)| {
-            icons.iter().any(|w| w.id == outline.id && w.rect == *cell)
+                .any(|w| w.id == known.outline.id && w.rect == known.cell)
         });
-        for (cell, edge, outline) in &self.edges {
-            if let Some(w) = icons.iter_mut().find(|w| w.id == outline.id) {
-                w.rect.y = *edge;
-                w.rect.h = cell.bottom() - edge;
+        for known in &self.edges {
+            if let Some(w) = icons.iter_mut().find(|w| w.id == known.outline.id) {
+                w.rect.y = known.y;
+                w.rect.h = known.cell.bottom() - known.y;
             }
         }
-        self.edges.iter().map(|known| known.2).collect()
+        self.edges
+            .iter()
+            .filter(|known| known.kind.is_some_and(Kind::has_rim))
+            .map(|known| known.outline)
+            .collect()
     }
 
     pub(crate) fn picture(&self, icons: &[WindowInfo]) -> Option<f64> {
@@ -169,10 +230,10 @@ fn picture(icons: &[WindowInfo], sizes: [f64; 2]) -> Option<f64> {
 }
 
 /// Where the visible edges of the icons with an outline are on the screen.
-fn edges(icons: &[WindowInfo], spots: &[Spot], picture: f64) -> Vec<(usize, f64, IconOutline)> {
-    let mut found = Vec::new();
-    for spot in spots {
-        let (Some(outline), Some(w)) = (spot.outline, icon_at(icons, spot.at)) else {
+fn edges(there: &[(Spot, WindowInfo)], picture: f64) -> Vec<Edge> {
+    let mut found: Vec<Edge> = Vec::new();
+    for (spot, w) in there {
+        let Look::Found(outline) = spot.look else {
             continue;
         };
         // The picture begins a pixel (at 100 %) below the top of the cell. The
@@ -180,17 +241,21 @@ fn edges(icons: &[WindowInfo], spots: &[Spot], picture: f64) -> Vec<(usize, f64,
         // cell is whole and not cut off by the edge of the screen.
         let top = w.rect.y + picture / 48.0;
         let whole = (top - spot.corner.y).abs() <= 0.15 * picture;
-        let edge = (top + outline.edge * picture).round();
-        if whole
-            && edge < w.rect.bottom() - 10.0
-            && !found.iter().any(|f: &(usize, _, _)| f.0 == w.id)
+        let y = (top + outline.edge * picture).round();
+        if whole && y < w.rect.bottom() - 10.0 && !found.iter().any(|edge| edge.outline.id == w.id)
         {
             let outline = IconOutline {
                 id: w.id,
                 wide: outline.wide * picture,
                 tall: (outline.bottom - outline.edge) * picture,
             };
-            found.push((w.id, edge, outline));
+            found.push(Edge {
+                cell: w.rect,
+                y,
+                key: spot.key,
+                kind: spot.kind,
+                outline,
+            });
         }
     }
     found
@@ -215,14 +280,15 @@ pub(crate) fn facts(icons: &[WindowInfo], spots: &[Spot], bin_items: Option<u64>
     let mut facts = IconFacts::default();
     let mut taken = Vec::new();
     for spot in spots {
-        let Some(id) = icon_at(icons, spot.at).map(|w| w.id) else {
+        let (Some(kind), Some(w)) = (spot.kind, icon_at(icons, spot.at)) else {
             continue;
         };
+        let id = w.id;
         if taken.contains(&id) {
             continue;
         }
         taken.push(id);
-        match spot.kind {
+        match kind {
             Kind::Bin => facts.bin = Some(id),
             Kind::Folder => facts.folders.push(id),
             Kind::Program => facts.programs.push(id),
@@ -250,27 +316,66 @@ fn kind_of(is_bin: bool, attributes: u32, application: impl FnOnce() -> bool) ->
 }
 
 pub(crate) fn spawn(enabled: Arc<AtomicBool>, stopped: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
-    // Detached: a failure to start leaves the kinds unknown.
+    let outlines = Arc::new(Mutex::new(Outlines::default()));
+    // Detached: a failure to start leaves the kinds or the edges unknown.
+    let (pictures, ended, spots) = (outlines.clone(), stopped.clone(), seen.clone());
+    let _ = thread::Builder::new()
+        .name("claude-desktop-pictures".into())
+        .spawn(move || pictures_loop(&ended, &pictures, &spots));
     let _ = thread::Builder::new()
         .name("claude-desktop-kinds".into())
-        .spawn(move || worker_loop(&enabled, &stopped, &seen));
+        .spawn(move || worker_loop(&enabled, &stopped, &seen, &outlines));
 }
 
-fn worker_loop(enabled: &AtomicBool, stopped: &AtomicBool, seen: &Mutex<Seen>) {
+/// Looks at one picture after the other. That of a link to a computer that is
+/// switched off can take very long: nothing else waits for it.
+fn pictures_loop(stopped: &AtomicBool, outlines: &Mutex<Outlines>, seen: &Mutex<Seen>) {
     if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
         return;
     }
-    let lock = || seen.lock().unwrap_or_else(|e| e.into_inner());
+    while !stopped.load(Ordering::Acquire) {
+        let wanted = locked(outlines).wanted.first().cloned();
+        if let Some(wanted) = wanted {
+            let began = Instant::now();
+            let found = unsafe { picture_outline(&wanted) };
+            locked(outlines).looked_at(wanted.key, found, began.elapsed());
+            for spot in &mut locked(seen).spots {
+                if spot.key == wanted.key {
+                    spot.look = found.map_or(Look::Nothing, Look::Found);
+                }
+            }
+            thread::sleep(Duration::from_millis(20));
+        } else {
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+    unsafe { CoUninitialize() };
+}
+
+fn locked<T>(it: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    it.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn worker_loop(
+    enabled: &AtomicBool,
+    stopped: &AtomicBool,
+    seen: &Mutex<Seen>,
+    outlines: &Mutex<Outlines>,
+) {
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        return;
+    }
+    let lock = || locked(seen);
     let mut bin_asked: Option<Instant> = None;
-    let mut outlines = Outlines::default();
     let mut next = Instant::now();
     while !stopped.load(Ordering::Acquire) {
         if !enabled.load(Ordering::Acquire) {
             *lock() = Seen::default();
+            locked(outlines).wanted.clear();
             next = Instant::now();
         } else if Instant::now() >= next {
-            let (spots, sizes) = unsafe { collect_spots(&mut outlines) }.unwrap_or_default();
-            let has_bin = spots.iter().any(|s| s.kind == Kind::Bin);
+            let (spots, sizes) = unsafe { collect_spots(outlines) }.unwrap_or_default();
+            let has_bin = spots.iter().any(|s| s.kind == Some(Kind::Bin));
             {
                 let mut seen = lock();
                 seen.spots = spots;
@@ -322,7 +427,7 @@ unsafe fn desktop_view() -> windows::core::Result<IFolderView> {
     browser.QueryActiveShellView()?.cast()
 }
 
-unsafe fn collect_spots(outlines: &mut Outlines) -> Option<(Vec<Spot>, [f64; 2])> {
+unsafe fn collect_spots(outlines: &Mutex<Outlines>) -> Option<(Vec<Spot>, [f64; 2])> {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -349,7 +454,7 @@ unsafe fn collect_spots(outlines: &mut Outlines) -> Option<(Vec<Spot>, [f64; 2])
 
     let zoom = f64::from(GetDpiForWindow(list_view).max(96)) / 96.0;
     let side = ((f64::from(size.max(0)) * zoom) as i32).clamp(32, 256);
-    outlines.next_round();
+    locked(outlines).next_round();
 
     let count = view.ItemCount(SVGIO_ALLVIEW).ok()?.min(MAX_ITEMS);
     let mut spots = Vec::new();
@@ -376,9 +481,7 @@ unsafe fn collect_spots(outlines: &mut Outlines) -> Option<(Vec<Spot>, [f64; 2])
                 .and_then(|value| i32::try_from(&value).ok())
                 == Some(PERCEIVED_TYPE_APPLICATION.0)
         };
-        let Some(kind) = kind_of(is_bin, attributes, application) else {
-            continue;
-        };
+        let kind = kind_of(is_bin, attributes, application);
         let Ok(position) = view.GetItemPosition(child) else {
             continue;
         };
@@ -389,61 +492,110 @@ unsafe fn collect_spots(outlines: &mut Outlines) -> Option<(Vec<Spot>, [f64; 2])
         if ClientToScreen(list_view, &mut corner) == 0 {
             continue;
         }
-        let outline = match kind {
-            Kind::Program => None,
-            _ => outlines.of((is_bin, corner.x, corner.y), || {
-                picture_outline(child, side)
-            }),
-        };
+        let rim = kind.is_some_and(Kind::has_rim);
+        let wanted = Wanted::new(child, side, if rim { RIM } else { FOOTING });
+        let key = wanted.key;
+        let look = locked(outlines).of(wanted);
         let corner = Vec2::new(f64::from(corner.x), f64::from(corner.y));
         spots.push(Spot {
             kind,
+            key,
             at: Vec2::new(corner.x + f64::from(inside), corner.y + f64::from(inside)),
             corner,
-            outline,
+            look,
         });
     }
     let size = f64::from(size.max(0));
     Some((spots, [size, size * zoom]))
 }
 
-/// Outlines by the kind and place of the icon, so that a picture is looked at
-/// only now and then: a moved icon at once, any other once a minute.
-#[derive(Default)]
-struct Outlines {
-    known: Vec<(Place, Instant, Option<Outline>)>,
-    looks: usize,
+/// A picture to look at.
+#[derive(Clone)]
+struct Wanted {
+    /// Stands for the item and the size while the program runs, and tells
+    /// nothing about them.
+    key: u64,
+    item: Vec<u8>,
+    side: i32,
+    footing: f64,
 }
 
-type Place = (bool, i32, i32);
-const OUTLINE_TTL: Duration = Duration::from_secs(60);
-/// Pictures in one round.
-const OUTLINE_LOOKS: usize = 6;
+impl Wanted {
+    unsafe fn new(item: *const ITEMIDLIST, side: i32, footing: f64) -> Self {
+        static SEED: OnceLock<RandomState> = OnceLock::new();
+        let item =
+            std::slice::from_raw_parts(item.cast::<u8>(), ILGetSize(Some(item)) as usize).to_vec();
+        Self {
+            key: SEED.get_or_init(RandomState::new).hash_one((&item, side)),
+            item,
+            side,
+            footing,
+        }
+    }
+}
+
+struct Known {
+    key: u64,
+    outline: Option<Outline>,
+    /// Then somebody looks again.
+    again: Instant,
+    asked: Instant,
+}
+
+/// Outlines by the item, so that a picture is looked at only now and then.
+#[derive(Default)]
+struct Outlines {
+    known: Vec<Known>,
+    /// The first one is being looked at.
+    wanted: Vec<Wanted>,
+}
+
+const AGAIN: Duration = Duration::from_secs(600);
+/// Nothing found: perhaps Explorer has not made the picture yet.
+const RETRY: Duration = Duration::from_secs(60);
+/// Whatever takes longer than this is not asked for again so soon.
+const SLOW: Duration = Duration::from_secs(1);
 
 impl Outlines {
     fn next_round(&mut self) {
-        self.looks = OUTLINE_LOOKS;
-        // Of places where nothing has been for long nobody asks any more.
-        self.known.retain(|k| k.1.elapsed() < 2 * OUTLINE_TTL);
+        // Items that have gone are forgotten.
+        self.known.retain(|k| k.asked.elapsed() < RETRY);
     }
 
-    fn of(&mut self, place: Place, look: impl FnOnce() -> Option<Outline>) -> Option<Outline> {
-        let known = self.known.iter().position(|k| k.0 == place);
-        if let Some(k) = known.map(|i| &self.known[i]) {
-            if self.looks == 0 || k.1.elapsed() < OUTLINE_TTL {
-                return k.2;
-            }
+    fn of(&mut self, wanted: Wanted) -> Look {
+        let now = Instant::now();
+        let known = self.known.iter_mut().find(|k| k.key == wanted.key);
+        let (look, due) = known.map_or((Look::Due, true), |k| {
+            k.asked = now;
+            (k.outline.map_or(Look::Nothing, Look::Found), now >= k.again)
+        });
+        if due && !self.wanted.iter().any(|w| w.key == wanted.key) {
+            // The bin and the folders first: there is more to do there.
+            let at = if wanted.footing == RIM {
+                self.wanted.len().min(1)
+            } else {
+                self.wanted.len()
+            };
+            self.wanted.insert(at, wanted);
         }
-        if self.looks == 0 {
-            return None;
-        }
-        self.looks -= 1;
-        let found = look();
-        if let Some(i) = known {
-            self.known.swap_remove(i);
-        }
-        self.known.push((place, Instant::now(), found));
-        found
+        look
+    }
+
+    fn looked_at(&mut self, key: u64, outline: Option<Outline>, took: Duration) {
+        let now = Instant::now();
+        let pause = if outline.is_some() || took > SLOW {
+            AGAIN
+        } else {
+            RETRY
+        };
+        self.wanted.retain(|w| w.key != key);
+        self.known.retain(|k| k.key != key);
+        self.known.push(Known {
+            key,
+            outline,
+            again: now + pause,
+            asked: now,
+        });
     }
 }
 
@@ -458,48 +610,69 @@ impl Drop for Bitmap {
 }
 
 /// The outline in the picture that Explorer shows for an item. That comes from
-/// its cache, nothing is opened to make it, and only the opacity is looked at.
-unsafe fn picture_outline(item: *const ITEMIDLIST, side: i32) -> Option<Outline> {
+/// the cache of Explorer, or else it is the icon alone: no file is opened to
+/// make a picture of what is in it. Only the opacity is looked at.
+unsafe fn picture_outline(wanted: &Wanted) -> Option<Outline> {
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{
-        GetDC, GetDIBits, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
+        GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
+        DIB_RGB_COLORS,
     };
     // An item of the desktop has its whole path from the desktop.
-    let factory: IShellItemImageFactory = SHCreateItemFromIDList(item).ok()?;
+    let factory: IShellItemImageFactory =
+        SHCreateItemFromIDList(wanted.item.as_ptr().cast()).ok()?;
+    let side = wanted.side;
     let size = SIZE { cx: side, cy: side };
     let bitmap = factory
         .GetImage(size, SIIGBF_INCACHEONLY)
         .or_else(|_| factory.GetImage(size, SIIGBF_ICONONLY))
         .ok()
         .map(Bitmap)?;
+    let mut shape = BITMAP::default();
+    let room = std::mem::size_of::<BITMAP>() as i32;
+    if GetObjectW(bitmap.0, room, Some((&mut shape as *mut BITMAP).cast())) == 0 {
+        return None;
+    }
+    let (w, h) = (shape.bmWidth, shape.bmHeight.abs());
+    if !(1..=512).contains(&w) || !(1..=512).contains(&h) {
+        return None;
+    }
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: side,
-            biHeight: -side,
+            biWidth: w,
+            biHeight: -h,
             biPlanes: 1,
             biBitCount: 32,
             ..Default::default()
         },
         ..Default::default()
     };
-    let n = side as usize;
-    let mut pixels = vec![0u32; n * n];
+    let mut pixels = vec![0u32; (w * h) as usize];
     let screen = GetDC(None);
     let lines = GetDIBits(
         screen,
         bitmap.0,
         0,
-        side as u32,
+        h as u32,
         Some(pixels.as_mut_ptr().cast()),
         &mut info,
         DIB_RGB_COLORS,
     );
     ReleaseDC(None, screen);
-    if lines != side {
+    if lines != h {
         return None;
     }
-    outline(n, |x, y| (pixels[y * n + x] >> 24) as u8)
+    // A picture that knows no opacity has none left out.
+    let whole = pixels.iter().all(|pixel| pixel >> 24 == 0);
+    let (w, h) = (w as usize, h as usize);
+    outline((w, h), wanted.footing, |x, y| {
+        if whole {
+            255
+        } else {
+            (pixels[y * w + x] >> 24) as u8
+        }
+    })
 }
 
 #[cfg(test)]
@@ -518,12 +691,14 @@ mod tests {
         }
     }
 
+    /// Each kind is an item of its own.
     fn spot(kind: Kind, x: f64) -> Spot {
         Spot {
-            kind,
+            kind: Some(kind),
+            key: kind as u64,
             at: Vec2 { x, y: 30.0 },
             corner: Vec2::new(x - 24.0, 2.0),
-            outline: None,
+            look: Look::Due,
         }
     }
 
@@ -549,12 +724,12 @@ mod tests {
     }
 
     /// The bin of Windows 11 at 200 %, with paper that sticks out and without,
-    /// and a folder with a tab. A round thing and an empty picture have no edge.
+    /// and a folder with a tab. An empty picture has no edge.
     #[test]
     fn the_edge_is_the_rim_of_the_bin_and_the_front_of_the_folder() {
         let rows = |of: &dyn Fn(usize) -> (usize, usize)| {
             let of: Vec<_> = (0..96).map(of).collect();
-            outline(96, move |x, y| {
+            outline((96, 96), RIM, move |x, y| {
                 if (of[y].0..of[y].1).contains(&x) {
                     255
                 } else {
@@ -585,20 +760,58 @@ mod tests {
         assert_eq!(rows(&|y| if y > 70 { (10, 80) } else { (0, 0) }), None);
     }
 
+    /// Rows as wide as those of a shortcut to a folder, of something round, of a
+    /// photo in the cache of Explorer.
+    #[test]
+    fn everything_else_has_an_edge_too() {
+        let rows = |size: (usize, usize), of: &dyn Fn(usize) -> usize| {
+            let of: Vec<_> = (0..size.1).map(of).collect();
+            outline(size, FOOTING, move |x, y| if x < of[y] { 255 } else { 0 })
+        };
+        let folder = rows((96, 96), &|y| match y {
+            14..=22 => 14 + y,
+            23..=78 => 84,
+            _ => 0,
+        });
+        assert_eq!((folder.unwrap().edge * 96.0).round(), 23.0);
+        let round = |y: usize| {
+            let up = (y as f64 + 0.5 - 48.0) / 48.0;
+            (96.0 * (1.0 - up * up).sqrt()) as usize
+        };
+        let edge = rows((96, 96), &round).unwrap().edge * 96.0;
+        assert!((5.0..=11.0).contains(&edge), "{edge}");
+        // It lies at the lower end of its square: seen on a screen at 100 %, 45
+        // px wide and 20 px high above two of shadow.
+        let photo = rows((48, 21), &|_| 48).unwrap();
+        assert!((photo.edge * 48.0 - 26.3).abs() < 0.1, "{photo:?}");
+        assert!((photo.wide * 48.0 - 45.0).abs() < 0.1);
+        let upright = rows((21, 48), &|_| 21).unwrap();
+        assert!((upright.edge * 48.0 - 1.0).abs() < 0.1, "{upright:?}");
+        assert_eq!(rows((96, 96), &|_| 0), None);
+    }
+
+    fn found(edge: f64) -> Look {
+        Look::Found(Outline {
+            edge,
+            bottom: 0.9375,
+            wide: 0.75,
+        })
+    }
+
+    fn seen(spots: Vec<Spot>) -> Seen {
+        Seen {
+            spots,
+            sizes: [48.0; 2],
+            ..Seen::default()
+        }
+    }
+
     #[test]
     fn the_edge_stays_until_the_icon_moves() {
         let cells = [icon(1, 0.0), icon(2, 100.0)];
         let mut bin = spot(Kind::Bin, 37.0);
-        bin.outline = Some(Outline {
-            edge: 0.125,
-            bottom: 0.9375,
-            wide: 0.75,
-        });
-        let mut seen = Seen {
-            spots: vec![bin, spot(Kind::Folder, 137.0)],
-            sizes: [48.0; 2],
-            ..Seen::default()
-        };
+        bin.look = found(0.125);
+        let mut seen = seen(vec![bin, spot(Kind::Folder, 137.0)]);
         let mut icons = cells.clone();
         let outlines = seen.settle(&mut icons);
         let wanted = IconOutline {
@@ -614,27 +827,10 @@ mod tests {
         let mut icons = cells.clone();
         assert_eq!(seen.settle(&mut icons), [wanted]);
         assert_eq!(icons[0].rect.y, 7.0);
-        // A picture that cannot be read now changes nothing, another kind of
-        // thing in the same cell does.
-        seen.spots = vec![spot(Kind::Bin, 37.0)];
-        assert_eq!(seen.settle(&mut cells.clone()), [wanted]);
-        for other in [spot(Kind::Program, 37.0), spot(Kind::Folder, 137.0)] {
-            seen.spots = vec![bin];
-            assert_eq!(seen.settle(&mut cells.clone()), [wanted]);
-            seen.spots = vec![other];
-            assert!(seen.settle(&mut cells.clone()).is_empty());
-        }
-        seen.spots = vec![bin];
-        assert_eq!(seen.settle(&mut cells.clone()), [wanted]);
         // Half of the cell is above the screen.
         let mut cut = cells.clone();
         cut[0].rect = Rect::new(0.0, 20.0, 75.0, 60.0);
-        let mut other = Seen {
-            spots: vec![bin],
-            sizes: [48.0; 2],
-            ..Seen::default()
-        };
-        assert!(other.settle(&mut cut).is_empty());
+        assert!(self::seen(vec![bin]).settle(&mut cut).is_empty());
         // At another place it is looked at again.
         let mut icons = cells.clone();
         icons[0].rect.x += 300.0;
@@ -642,20 +838,71 @@ mod tests {
         assert_eq!(icons[0].rect.y, 0.0);
     }
 
+    /// A pet plays inside the bin and the folders only, and stands on all.
     #[test]
-    fn a_picture_is_looked_at_once_for_each_place() {
-        let mut known = Outlines::default();
-        let mut looks = 0;
-        for round in 0..3 {
-            known.next_round();
-            for x in 0..2 * OUTLINE_LOOKS as i32 {
-                known.of((false, x, 0), || {
-                    looks += 1;
-                    None
-                });
+    fn links_and_files_have_an_edge_and_no_inside() {
+        let mut link = spot(Kind::Program, 37.0);
+        link.look = found(0.25);
+        let file = Spot {
+            kind: None,
+            key: 77,
+            look: found(0.5),
+            ..spot(Kind::Program, 137.0)
+        };
+        let mut icons = [icon(1, 0.0), icon(2, 100.0)];
+        assert!(facts(&icons, &[file], None).programs.is_empty());
+        assert!(seen(vec![link, file]).settle(&mut icons).is_empty());
+        assert_eq!(icons.map(|w| w.rect.y), [13.0, 25.0]);
+    }
+
+    /// After a sort, or when a file has been saved.
+    #[test]
+    fn another_item_in_the_cell_has_an_edge_of_its_own() {
+        let cell = [icon(1, 0.0)];
+        let edge = |seen: &mut Seen| {
+            let mut icons = cell.clone();
+            seen.settle(&mut icons);
+            icons[0].rect.y
+        };
+        let mut old = spot(Kind::Folder, 37.0);
+        old.look = found(0.25);
+        let mut seen = seen(vec![old]);
+        assert_eq!(edge(&mut seen), 13.0);
+        // Its picture cannot be read any more: that changes nothing.
+        seen.spots[0].look = Look::Nothing;
+        assert_eq!(edge(&mut seen), 13.0);
+        // The old edge will do until somebody has looked.
+        seen.spots = vec![spot(Kind::Program, 37.0)];
+        assert_eq!(edge(&mut seen), 13.0);
+        seen.spots[0].look = found(0.125);
+        assert_eq!(edge(&mut seen), 7.0);
+        seen.spots = vec![spot(Kind::Bin, 37.0)];
+        seen.spots[0].look = Look::Nothing;
+        assert_eq!(edge(&mut seen), 0.0);
+    }
+
+    #[test]
+    fn a_picture_is_looked_at_once_and_a_folder_first() {
+        let wanted = |key, footing| Wanted {
+            key,
+            item: Vec::new(),
+            side: 48,
+            footing,
+        };
+        let mut outlines = Outlines::default();
+        for _ in 0..2 {
+            for (key, footing) in [(1, FOOTING), (2, FOOTING), (3, RIM)] {
+                assert_eq!(outlines.of(wanted(key, footing)), Look::Due);
             }
-            assert_eq!(looks, OUTLINE_LOOKS * (round + 1).min(2));
         }
+        let order: Vec<_> = outlines.wanted.iter().map(|w| w.key).collect();
+        assert_eq!(order, [1, 3, 2]);
+        outlines.looked_at(1, None, SLOW * 2);
+        outlines.looked_at(3, None, Duration::ZERO);
+        assert_eq!(outlines.of(wanted(1, FOOTING)), Look::Nothing);
+        assert_eq!(outlines.wanted.len(), 1);
+        // What was slow has to wait for longer.
+        assert!(outlines.known[0].again > outlines.known[1].again);
     }
 
     #[test]
