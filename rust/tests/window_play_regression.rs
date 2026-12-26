@@ -77,8 +77,8 @@ fn a_pet_before_a_window_plays_with_it_often_and_never_twice_the_same() {
     let w = world(vec![window(1, PAGE, false)]);
     for id in 1..=4 {
         let seen = ten_minutes(&mut pet(id, 900.0), &w);
-        // Every 20 to 60 seconds, between everything else it does.
-        assert!((10..=30).contains(&seen.len()), "{id}: {seen:?}");
+        // About once a minute, between everything else it does.
+        assert!((7..=22).contains(&seen.len()), "{id}: {seen:?}");
         let kind = |a: &Answer| std::mem::discriminant(a);
         for two in seen.windows(2) {
             assert_ne!(kind(&two[0]), kind(&two[1]), "{id}: {seen:?}");

@@ -48,7 +48,7 @@ pub(super) static DIZZY: Scene = Scene {
     ..Scene::BARE
 };
 /// The point of the mouse is `engine::POINTER_AT` from the feet.
-pub(super) static POINTER: [Scene; 2] = [
+pub(super) static POINTER: [Scene; 3] = [
     Scene {
         pose: pokes,
         front: poked,
@@ -57,6 +57,12 @@ pub(super) static POINTER: [Scene; 2] = [
     Scene {
         pose: leans,
         front: leaned,
+        ..Scene::BARE
+    },
+    // It lies high above.
+    Scene {
+        pose: stretches,
+        front: stretched,
         ..Scene::BARE
     },
 ];
@@ -663,6 +669,66 @@ fn leans(t: f64) -> Pose {
         pose.feet[0].y += 4.0 * lean;
     }
     pose
+}
+
+/// Three leaps, each one higher than the one before.
+const LEAPS: [(f64, f64, f64); 3] = [(1.0, 1.4, 22.0), (1.85, 2.3, 32.0), (2.85, 3.4, 48.0)];
+
+fn stretches(t: f64) -> Pose {
+    let mut a = act(t, POINTER_END);
+    let watch = hold(t, 0.1, 6.0, 0.25);
+    a.look = Vec2::new(0.0, -4.5 * watch);
+    a.hop(&LEAPS);
+    for (from, to, high) in LEAPS {
+        let up = hold(t, from - 0.08, to + 0.04, 0.1);
+        for side in [0, 1] {
+            arms(&mut a, side, 0.0, (12.0 + 0.14 * high) * up);
+        }
+        a.sq -= 0.13 * bump(t, from - 0.26, from) + 0.11 * bump(t, to - 0.02, to + 0.22);
+        a.sq += 0.08 * bump(t, from, to);
+    }
+    // Hands on the hips, so to speak. And then, nicely.
+    let thinks = hold(t, 3.7, 4.5, 0.15);
+    a.lean -= 0.1 * thinks;
+    let calls = hold(t, 4.55, 5.9, 0.15);
+    arms(
+        &mut a,
+        1,
+        calls * (1.0 + 2.5 * (t * 14.0).sin()),
+        calls * (17.0 + 3.0 * (t * 14.0).sin()),
+    );
+    let shrug = hold(t, 6.0, 6.6, 0.15);
+    for side in [0, 1] {
+        arms(&mut a, side, 4.0 * shrug, 12.0 * shrug);
+    }
+    a.mood = [match t {
+        _ if (2.85..3.4).contains(&t) => Squeeze,
+        _ if thinks > 0.4 || shrug > 0.4 => Flat,
+        _ if calls > 0.4 => Happy,
+        _ => Dot,
+    }; 2];
+    a.pose()
+}
+
+fn stretched(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    for (_, lands, high) in LEAPS {
+        if let Some(u) = life(t, lands, 0.4) {
+            stage.brush.kick(CX, FLOOR, u, 14.0 + 0.3 * high, 4);
+        }
+    }
+    let head = stage.head();
+    let asks = pop(t, 3.65, 4.5);
+    if asks > 0.0 {
+        let art = Art::new(&QUESTION, &[(b'X', GOLD)])
+            .sign()
+            .size(1.5 * asks, 1.5 * asks);
+        stage.brush.art(head.x + 6.0, head.y - 17.0, &art);
+    }
+    if (3.35..4.2).contains(&t) {
+        let y = head.y + 4.0 + 12.0 * part(t, 3.35, 4.2);
+        stage.brush.drop(head.x - 36.0, y);
+    }
 }
 
 const NOTE: [&str; 6] = ["..XXX", "..X.X", "..X..", "..X..", "XXX..", "XXX.."];

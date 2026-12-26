@@ -278,7 +278,7 @@ fn a_high_bin_is_reached_over_another_icon_or_honestly_not_at_all() {
             if can {
                 // On it, or before it.
                 let below = p.pos.y - 100.0 * row as f64;
-                let hangs = matches!(answer, Some(Answer::Bin(3 | 4)));
+                let hangs = matches!(answer, Some(Answer::Bin(3..=5)));
                 assert_eq!(below > 1.0, hangs, "{row} {scale}: {below}");
                 assert!(below < 100.0, "{row} {scale}: {below}");
             }
@@ -358,7 +358,7 @@ fn a_new_icon_is_measured_and_only_a_single_lasting_one() {
     let mut p = pet(1, 300.0, 1.0);
     watch_for(&mut p, &without(&[0]), 2.0);
     let seen = until_play(&mut p, &full, 10.0);
-    assert!(matches!(seen, Some(Answer::Bin(3 | 4))), "{seen:?}");
+    assert!(matches!(seen, Some(Answer::Bin(3..=5))), "{seen:?}");
     // Two at once, gone again, and another screen.
     let mut p = pet(1, 300.0, 1.0);
     watch_for(&mut p, &without(&[6, 7]), 2.0);

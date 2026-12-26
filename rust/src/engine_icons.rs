@@ -116,6 +116,9 @@ pub(crate) struct IconPlay {
     /// What it will say, and when.
     line: Option<(SpeechEvent, f64)>,
     last_flap: Option<u8>,
+    /// Plays before a full bin and before a folder with no room above them: one
+    /// way and the other.
+    before: [u8; 2],
     /// The icon it was at the last time.
     last: Option<usize>,
     /// Where friends play or go to.
@@ -143,6 +146,7 @@ impl IconPlay {
         fit: None,
         line: None,
         last_flap: None,
+        before: [0; 2],
         last: None,
         taken: [None; 8],
         known: Vec::new(),
@@ -684,9 +688,9 @@ impl Pet {
             Some(Kind::Bin) if thrown => Answer::Bin(3),
             Some(Kind::Bin) => match self.icon_idea(errand.icon, world) {
                 Some(Answer::Bin(1)) => Answer::Bin(4),
-                _ => Answer::Bin(3),
+                _ => Answer::Bin(3 + 2 * self.other_way(0)),
             },
-            Some(Kind::Folder) => Answer::Flap(3),
+            Some(Kind::Folder) => Answer::Flap(3 + self.other_way(1)),
             _ => return,
         };
         self.icon_play.errand = None;
@@ -695,6 +699,13 @@ impl Pet {
             self.icon_play.line = Some((SpeechEvent::BinThrown, 0.6));
         }
         self.icon_play.hangs = Some(hold);
+    }
+
+    /// 0 and 1 in turn, for each kind of icon.
+    fn other_way(&mut self, kind: usize) -> u8 {
+        let times = &mut self.icon_play.before[kind];
+        *times = times.wrapping_add(1);
+        1 - *times % 2
     }
 
     /// It holds on before an icon and does not fall. The last bit of the leap
@@ -714,9 +725,10 @@ impl Pet {
         let line = match answer {
             Answer::Bin(0) => Some((SpeechEvent::BinFull, 5.0)),
             Answer::Bin(3) => Some((SpeechEvent::BinFull, 5.4)),
+            Answer::Bin(5) => Some((SpeechEvent::BinFull, 3.4)),
             Answer::Bin(1 | 4) => Some((SpeechEvent::BinEmpty, 3.4)),
             Answer::Bin(_) => Some((SpeechEvent::BinThrown, 0.6)),
-            Answer::Flap(0) => Some((SpeechEvent::FolderPeek, 1.0)),
+            Answer::Flap(0 | 4) => Some((SpeechEvent::FolderPeek, 1.0)),
             Answer::Flap(1) => Some((SpeechEvent::FolderStuck, 2.5)),
             Answer::Flap(_) => Some((SpeechEvent::FolderHide, 5.2)),
             Answer::Door => Some((SpeechEvent::ProgramDoor, 0.8)),

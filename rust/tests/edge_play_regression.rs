@@ -207,10 +207,26 @@ fn it_plays_with_a_mouse_that_lies_still_and_jumps_when_it_moves() {
     }
 }
 
+/// One that lies high above is jumped for, from right below it.
+#[test]
+fn a_mouse_high_above_is_jumped_for() {
+    let mut w = world();
+    for (size, height) in [(1.0, 120.0), (1.0, 400.0), (2.0, 500.0)] {
+        w.cursor = Vec2::new(1000.0, FLOOR - height);
+        let mut p = pet(1, Vec2::new(850.0, FLOOR), size);
+        let seen = until(&mut p, &w, 120.0, at_mouse);
+        assert_eq!(seen, Some(Answer::Pointer(2)), "{size} {height}");
+        assert!((p.pos.x - 1000.0).abs() < 2.0, "{}", p.pos.x);
+        w.cursor.x += 30.0;
+        p.update(STEP, &w);
+        assert_eq!(idea(&p), Some(Answer::Startle));
+    }
+}
+
 #[test]
 fn a_mouse_out_of_reach_or_in_motion_is_left_alone() {
     let mut w = world();
-    for height in [4.0, 120.0, 700.0] {
+    for height in [4.0, 70.0, 700.0] {
         w.cursor = Vec2::new(1000.0, FLOOR - height);
         let mut p = pet(1, Vec2::new(900.0, FLOOR), 1.0);
         assert_eq!(until(&mut p, &w, 60.0, at_mouse), None, "{height}");

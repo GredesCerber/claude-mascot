@@ -20,6 +20,9 @@ const CALMS: f64 = 0.8;
 /// Seconds the mouse lies still until it looks asleep. It may tremble a little.
 const ASLEEP: f64 = 6.0;
 const TREMBLE: f64 = 3.0;
+/// So high over the feet the mouse is within reach, or worth a leap.
+const NEAR: std::ops::RangeInclusive<f64> = 12.0..=46.0;
+const HIGH: std::ops::RangeInclusive<f64> = 95.0..=420.0;
 /// Seconds of standing about, on average, until it has such an idea, and from
 /// one to the next at the usual intensity.
 const WAITS: f64 = 7.0;
@@ -337,7 +340,8 @@ impl Pet {
         if (self.pos.x - errand.x).abs() > 2.0 || !self.finds_room(errand.x, world) {
             return false;
         }
-        let way = self.edge_play.times % 2;
+        // Mouse and edge take turns, and so do the two ways of each.
+        let way = self.edge_play.times / 2 % 2;
         let calm = 50.0 / f64::from(self.activity_intensity.clamp(25, 100));
         self.edge_play.rest = REST * (1.0 + 0.6 * self.random()) * calm;
         self.behavior_manual_lock = 0.0;
@@ -347,7 +351,13 @@ impl Pet {
                 // To lean on it takes a mouse at the height of an elbow.
                 let scale = self.display_scale.clamp(0.5, 3.0);
                 let high = (self.pos.y - at.y) / scale + POINTER_AT.1;
-                let way = if high.abs() > 8.0 { 0 } else { way };
+                let way = if high + POINTER_AT.1.abs() > 60.0 {
+                    2
+                } else if high.abs() > 8.0 {
+                    0
+                } else {
+                    way
+                };
                 let line = (SpeechEvent::PointerRests, 1.0);
                 self.begins_at_edges(Answer::Pointer(way), Some(errand.spot), line);
             }
@@ -396,7 +406,16 @@ impl Pet {
         }
         let scale = self.display_scale.clamp(0.5, 3.0);
         let high = (self.pos.y - mouse.y) / scale;
-        if !(12.0..=46.0).contains(&high) || world.area_at(mouse) != world.area_at(self.pos) {
+        if world.area_at(mouse) != world.area_at(self.pos) {
+            return None;
+        }
+        if HIGH.contains(&high) {
+            // From right below.
+            return self
+                .finds_room(mouse.x, world)
+                .then_some((Spot::Mouse(mouse), mouse.x));
+        }
+        if !NEAR.contains(&high) {
             return None;
         }
         let side = if self.pos.x < mouse.x { -1.0 } else { 1.0 };
@@ -468,10 +487,16 @@ impl Pet {
             return false;
         }
         self.edge_play.look = GLANCE;
-        let Some((spot, x)) = self
-            .spot_at_mouse(world)
-            .or_else(|| self.spot_at_edge(world))
-        else {
+        // The one and the other in turn, if there is both.
+        let mouse_first = self.edge_play.times.is_multiple_of(2);
+        let spot = if mouse_first {
+            self.spot_at_mouse(world)
+                .or_else(|| self.spot_at_edge(world))
+        } else {
+            self.spot_at_edge(world)
+                .or_else(|| self.spot_at_mouse(world))
+        };
+        let Some((spot, x)) = spot else {
             return false;
         };
         let eager = f64::from(self.activity_intensity.min(100)) / 50.0;

@@ -23,7 +23,7 @@ const TAKEOFF: f64 = 154.0;
 /// And while it is head down in the bin.
 const HEAD_DOWN: f64 = 217.0;
 
-pub(super) static BIN: [Scene; 5] = [
+pub(super) static BIN: [Scene; 6] = [
     Scene {
         pose: full,
         behind: |stage| mouth(stage, rim_full(stage.t)),
@@ -57,6 +57,12 @@ pub(super) static BIN: [Scene; 5] = [
         pose: hatch_empty,
         behind: |stage| hatch(stage, &CORNER_EMPTY),
         front: hatch_empty_props,
+        ..Scene::BARE
+    },
+    // Bin(5): from outside, for the same place.
+    Scene {
+        pose: knocks,
+        front: knocks_props,
         ..Scene::BARE
     },
 ];
@@ -1180,4 +1186,117 @@ fn hatch_empty_props(stage: &mut Stage<'_, '_>) {
     };
     let u = (t - CORNER_SNEEZE) / 0.55;
     stage.brush.puff(head.x + 40.0, head.y + 30.0, u, &cloud);
+}
+
+// ------------------------------------------------------- knocks from outside
+
+const KNOCKS_END: f64 = 7.0;
+/// The rim of a bin that the pet stands before.
+const RIM: f64 = FLOOR - 66.0;
+const RAPS: [f64; 3] = [0.75, 1.05, 1.35];
+/// A ball of paper: up out of the bin, down on the head, back in.
+const POPS: f64 = 2.0;
+const BONKS: f64 = 2.85;
+const HELD: f64 = 3.3;
+const THROWS: f64 = 5.0;
+const HOME: f64 = 5.75;
+
+fn knocks(t: f64) -> Pose {
+    let mut act = act_at(t, KNOCKS_END);
+    // Up on its toes, and a paw at the bin.
+    let raps = hold(t, 0.35, 1.7, 0.18);
+    let rap: f64 = RAPS
+        .iter()
+        .map(|&at| bump(t, at - 0.12, at + 0.1))
+        .sum::<f64>();
+    act.up[1] += raps * (15.0 + 5.0 * rap);
+    act.look.y -= 4.0 * raps;
+    act.sq += 0.05 * raps;
+    // Is there somebody?
+    let waits = hold(t, 1.6, 2.9, 0.15);
+    act.look.y -= 4.0 * waits;
+    act.lean += 0.08 * hold(t, 1.65, 2.2, 0.15);
+    act.sq -= 0.2 * bump(t, BONKS - 0.02, BONKS + 0.34);
+    // It looks at what it has caught.
+    let holds = hold(t, HELD - 0.1, THROWS, 0.15);
+    act.up[1] += 9.0 * holds;
+    act.look.x += 5.0 * hold(t, HELD, 4.5, 0.15);
+    act.lean -= 0.1 * bump(t, THROWS - 0.4, THROWS);
+    act.sq -= 0.08 * bump(t, THROWS - 0.4, THROWS - 0.02);
+    let swing = hold(t, THROWS - 0.05, THROWS + 0.4, 0.1);
+    act.up[1] += 12.0 * swing;
+    act.lean += 0.08 * swing;
+    act.look.y -= 4.0 * hold(t, THROWS, HOME + 0.1, 0.12);
+    act.hop(&[(5.95, 6.25, 10.0)]);
+    let cheers = hold(t, 5.85, 6.55, 0.12);
+    for side in [0, 1] {
+        act.up[side] += 13.0 * cheers;
+    }
+    act.mood = [match t {
+        _ if (BONKS..BONKS + 0.4).contains(&t) => Squeeze,
+        _ if (3.6..4.4).contains(&t) => Flat,
+        _ if (5.85..6.6).contains(&t) => Happy,
+        _ => Dot,
+    }; 2];
+    act.pose()
+}
+
+fn knocks_props(stage: &mut Stage<'_, '_>) {
+    let t = stage.t;
+    for at in RAPS {
+        if let Some(u) = life(t, at, 0.25) {
+            let hand = stage.palm(1);
+            for (dx, dy) in [(-1.0, -0.6), (0.0, -1.1), (1.0, -0.6)] {
+                let far = 6.0 + 8.0 * u;
+                stage
+                    .brush
+                    .bar(hand.x + dx * far, hand.y + dy * far, 3, 3, 0xF6C343);
+            }
+        }
+    }
+    let head = stage.head();
+    let ball = |stage: &mut Stage<'_, '_>, at: Vec2, turn: f64, size: f64| {
+        let (rows, colors) = RUBBISH[0];
+        let art = Art::new(rows, colors)
+            .size(1.4 * size, 1.4 * size)
+            .turn(turn);
+        stage.brush.art(at.x, at.y, &art);
+    };
+    let arc = |from: Vec2, to: Vec2, high: f64, u: f64| {
+        Vec2::new(
+            from.x + (to.x - from.x) * u,
+            from.y + (to.y - from.y) * u - high * 4.0 * u * (1.0 - u),
+        )
+    };
+    let rim = Vec2::new(CX + 12.0, RIM);
+    let crown = Vec2::new(head.x, head.y - 6.0);
+    if (POPS..BONKS).contains(&t) {
+        let u = part(t, POPS, BONKS);
+        ball(stage, arc(rim, crown, 44.0, u), 7.0 * u, (5.0 * u).min(1.0));
+    } else if (BONKS..HELD).contains(&t) {
+        let u = part(t, BONKS, HELD);
+        let hand = stage.palm(1);
+        ball(stage, arc(crown, hand, 14.0, u), 7.0 + 3.0 * u, 1.0);
+    } else if (HELD..THROWS).contains(&t) {
+        let hand = stage.palm(1);
+        ball(stage, Vec2::new(hand.x + 2.0, hand.y - 5.0), 10.0, 1.0);
+    } else if (THROWS..HOME).contains(&t) {
+        let u = part(t, THROWS, HOME);
+        let hand = stage.palm(1);
+        let size = 1.0 - In.at(part(u, 0.85, 1.0));
+        ball(stage, arc(hand, rim, 46.0, u), 10.0 + 6.0 * u, size);
+    }
+    // Stars where it has hit the head.
+    if let Some(u) = life(t, BONKS, 0.5) {
+        for side in [-1.0, 1.0] {
+            let x = head.x + side * (16.0 + 16.0 * u);
+            stage.brush.star(x, head.y - 4.0 - 12.0 * u, 3, 0xF6C343);
+        }
+    }
+    if let Some(u) = life(t, HOME, 0.35) {
+        for side in [-1.0, 0.0, 1.0] {
+            let x = rim.x + side * (6.0 + 12.0 * u);
+            stage.brush.bar(x, rim.y - 6.0 - 10.0 * u, 3, 3, 0xFFFDF5);
+        }
+    }
 }

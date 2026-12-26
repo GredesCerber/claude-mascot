@@ -27,7 +27,7 @@ const GLOW: u32 = 0xFFE07A;
 const GLARE: u32 = 0xFFF6CF;
 const GOLD: u32 = 0xF6C343;
 
-pub(super) static FLAP: [Scene; 4] = [
+pub(super) static FLAP: [Scene; 5] = [
     Scene {
         pose: peeps,
         behind: peeped_behind,
@@ -53,6 +53,11 @@ pub(super) static FLAP: [Scene; 4] = [
         pose: crawls,
         behind: oven,
         front: crawled,
+        ..Scene::BARE
+    },
+    Scene {
+        pose: marvels,
+        front: flown,
         ..Scene::BARE
     },
 ];
@@ -856,6 +861,101 @@ fn crawled(stage: &mut Stage<'_, '_>) {
                     ..Puff::SMOKE
                 };
                 stage.brush.puff(CX + side * 28.0, 204.0, u, &puff);
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------- a paper plane
+
+/// It comes out of the folder, goes round the pet and flies back in.
+const FLIES: (f64, f64) = (1.45, 5.2);
+const CATCHES: f64 = 3.35;
+
+/// Where the plane is, and where it is heading (an angle, 0 to the right).
+fn plane(t: f64) -> Option<(Vec2, f64)> {
+    let place = |u: f64| {
+        // Twice round the head, out of the right side and into the left one.
+        let angle = 0.9 - (std::f64::consts::TAU * 2.0 - 1.3) * u;
+        let wide = (6.0 * u).min(1.0) * (6.0 * (1.0 - u)).min(1.0);
+        let round = Vec2::new(
+            CX + (30.0 + 32.0 * wide) * angle.cos(),
+            142.0 + (34.0 - 8.0 * wide) * angle.sin(),
+        );
+        let low = (1.0 - 5.0 * u).max(1.0 - 5.0 * (1.0 - u)).clamp(0.0, 1.0);
+        Vec2::new(round.x, round.y + (176.0 - round.y) * low)
+    };
+    if !(FLIES.0..FLIES.1).contains(&t) {
+        return None;
+    }
+    let u = part(t, FLIES.0, FLIES.1);
+    let (a, b) = (place(u), place((u + 0.01).min(1.0)));
+    Some((a, (b.y - a.y).atan2(b.x - a.x)))
+}
+
+fn marvels(t: f64) -> Pose {
+    let mut act = at(t);
+    // It drums on the folder with both paws.
+    let drums = hold(t, 0.3, 1.45, 0.15);
+    for side in [0, 1] {
+        let beat = (t * 17.0 + 3.1 * side as f64).sin();
+        act.up[side] += drums * (3.0 + 6.0 * beat);
+        act.out[side] += 2.0 * drums;
+    }
+    act.look.y += 3.0 * drums;
+    if let Some((at, _)) = plane(t) {
+        let soft = hold(t, FLIES.0, FLIES.1, 0.2);
+        act.look.x += soft * ((at.x - CX) / 9.0).clamp(-6.0, 6.0);
+        act.look.y += soft * ((at.y - 176.0) / 9.0).clamp(-4.5, 0.0);
+        act.lean += 0.05 * soft * ((at.x - CX) / 60.0).clamp(-1.0, 1.0);
+    }
+    // Nearly caught.
+    act.sq -= 0.1 * bump(t, CATCHES - 0.3, CATCHES);
+    act.hop(&[(CATCHES, CATCHES + 0.45, 20.0)]);
+    let grabs = hold(t, CATCHES - 0.05, CATCHES + 0.5, 0.12);
+    let shrugs = hold(t, 5.45, 6.4, 0.18);
+    for side in [0, 1] {
+        act.up[side] += 17.0 * grabs + 12.0 * shrugs;
+        act.out[side] += 3.0 * shrugs;
+    }
+    act.sq += 0.05 * shrugs;
+    act.mood = [match t {
+        _ if (CATCHES..CATCHES + 0.5).contains(&t) => Squeeze,
+        _ if (5.4..6.5).contains(&t) => Happy,
+        _ => Dot,
+    }; 2];
+    act.pose()
+}
+
+fn flown(stage: &mut Stage<'_, '_>) {
+    const PLANE: [&str; 7] = [
+        "WW.........",
+        "WWWWW......",
+        ".WWWWWWWW..",
+        "..DDDDDDWWW",
+        "..WWWWWWW..",
+        "..WWWW.....",
+        ".WW........",
+    ];
+    let t = stage.t;
+    let colors = [(b'W', PAPER), (b'D', INK)];
+    if let Some((at, turn)) = plane(t) {
+        let u = part(t, FLIES.0, FLIES.1);
+        let size = 1.7 * (12.0 * u).min(1.0).min(12.0 * (1.0 - u));
+        // A dotted line behind it.
+        for back in 1..=4 {
+            if let Some((was, _)) = plane(t - 0.09 * f64::from(back)) {
+                stage.brush.bar(was.x, was.y, 3, 3, PAPER_DARK);
+            }
+        }
+        let art = Art::new(&PLANE, &colors).turn(turn).size(size, size);
+        stage.brush.art(at.x, at.y, &art);
+    }
+    for (from, x) in [(FLIES.0, CX + 26.0), (FLIES.1 - 0.05, CX - 26.0)] {
+        if let Some(u) = life(t, from, 0.35) {
+            for side in [-1.0, 0.0, 1.0] {
+                let far = 5.0 + 11.0 * u;
+                stage.brush.bar(x + side * far, 172.0 - far, 3, 3, GOLD);
             }
         }
     }
