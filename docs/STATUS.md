@@ -47,6 +47,8 @@ The owner wants a larger batch before the next release. His order: loose ends fi
   like dominoes; a throw against the side of a window; arms that stretch out while a pet is carried.
   See `rust/docs/social-play.md` and `rust/docs/behavior-model.md`.
 - Still to do: music with a real player. Only the owner can try that.
+- Two monitors work (owner, 2026-12-26). Windows 10 and monitors with different scaling: not said.
+- Signing and winget (its CLA is his to sign): the owner put both off.
 
 ## Play on the desktop icons: released as 0.23.0
 
@@ -70,7 +72,7 @@ long as a song counts. Linux has no music yet.
 The owner's words: let go of near the edge of a window a pet shall hold on to it, and no animations
 at the edges of the screen, where not all of them can be seen. `engine_grab.rs`, `engine_sight.rs`;
 see `rust/docs/behavior-model.md`, "Let go of beside a window" and "Room for scenes".
-Holding on was filmed with a real mouse on the desktop of a Windows runner. 
+Holding on was filmed with a real mouse on the desktop of a Windows runner.
 
 ## Windows and mouse: released as 0.23.0
 

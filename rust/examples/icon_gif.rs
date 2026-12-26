@@ -1,7 +1,8 @@
 //! What pets do on icons of the desktop. The icons are only sketched; the pet
 //! is the real one, painted over them as on the desktop.
 //!
-//! `cargo run --release --example icon_gif -- OUTPUT [NAME ...]`
+//! `cargo run --release --example icon_gif -- OUTPUT [NAME ...]`, or `--readme` for
+//! the three of the README, larger and on its background.
 use claude_mascot::{
     activities::Answer,
     engine::{Pet, Skin, State, EDGE_AT, POINTER_AT},
@@ -14,6 +15,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const RATE: usize = 15;
 const GROUND: u32 = 0xFF1F_4E6B;
 const SIZE: (usize, usize) = (300, 300);
+/// For the README: names of the files there, and which idea each one shows.
+const README: [(&str, &str); 3] = [
+    ("claude-bin", "bin-full"),
+    ("claude-folder", "folder-stuck"),
+    ("claude-mouse", "pointer-poke"),
+];
+const README_GROUND: u32 = 0xFF25_2220;
+const README_SCALE: usize = 2;
+/// Left, top and side of the part that it shows.
+const README_PART: (usize, usize, usize) = (35, 66, 230);
 /// Where the feet are in the picture: the top of the icon.
 const FEET: (i32, i32) = (150, 212);
 
@@ -154,8 +165,25 @@ fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
     Ok(pictures)
 }
 
+/// The same picture on the background of the README.
+fn for_readme(picture: &Canvas) -> Canvas {
+    let (left, top, side) = README_PART;
+    let w = side * README_SCALE;
+    let mut large = Canvas::new(w, w);
+    for (i, pixel) in large.pixels.iter_mut().enumerate() {
+        let (x, y) = (left + i % w / README_SCALE, top + i / w / README_SCALE);
+        let color = picture.pixels[y * SIZE.0 + x];
+        *pixel = match color {
+            GROUND => README_GROUND,
+            0xFF14_202B => 0xFF5A_4940,
+            _ => color,
+        };
+    }
+    large
+}
+
 fn save(path: &Path, pictures: &[Canvas]) -> Result<()> {
-    let (w, h) = (SIZE.0 as u16, SIZE.1 as u16);
+    let (w, h) = (pictures[0].width as u16, pictures[0].height as u16);
     let mut encoder = gif::Encoder::new(fs::File::create(path)?, w, h, &[])?;
     encoder.set_repeat(gif::Repeat::Infinite)?;
     for picture in pictures {
@@ -176,6 +204,14 @@ fn main() -> Result<()> {
     let dir = args.next().ok_or("where to?")?;
     fs::create_dir_all(&dir)?;
     let mut names: Vec<String> = args.collect();
+    if names == ["--readme"] {
+        for (file, idea) in README {
+            let pictures: Vec<_> = play(idea, 1.0)?.iter().map(for_readme).collect();
+            save(&Path::new(&dir).join(file).with_extension("gif"), &pictures)?;
+            println!("{file}");
+        }
+        return Ok(());
+    }
     if names.is_empty() {
         names = IDEAS.iter().map(|idea| idea.0.into()).collect();
     }

@@ -24,16 +24,24 @@ and records 20 frames per second. The export fails instead of writing a file if:
 
 The output is deterministic: two runs on the same machine produce identical bytes.
 
-## Behavior demos (`claude-cursor.gif`, `claude-throw.gif`, `claude-climb.gif`)
+## Behavior demos (`claude-cursor.gif`, `claude-throw.gif`, `claude-climb.gif`, `claude-surf.gif`)
 
 ```powershell
 cargo run --release --manifest-path rust/Cargo.toml --example readme_demos -- docs/images
 ```
 
-Scripted input (a moving pointer, a drag, the Chase cursor and Climb commands) drives the real
+Scripted input (a moving pointer, a drag, a window that is dragged, the Chase cursor and Climb commands) drives the real
 simulation; chasing is switched off again once the pet is shaken off. Otherwise
 the pet's reactions are its own. The pointer and the sample window are drawn by the
 example. The export fails if the expected behavior does not happen.
+
+## On the desktop (`claude-bin.gif`, `claude-folder.gif`, `claude-mouse.gif`)
+
+```powershell
+cargo run --release --manifest-path rust/Cargo.toml --example icon_gif -- docs/images --readme
+```
+
+One play each, drawn by the renderer. The icons and the pointer are sketched by the example.
 
 ## Settings window and menus (`settings-pets.png`, `menu-pet.png`)
 
