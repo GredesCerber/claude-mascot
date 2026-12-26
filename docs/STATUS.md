@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-25
+Updated: 2026-12-26
 
 ## Reforge: merged, released as 0.18.0
 
@@ -48,6 +48,13 @@ Now the visible edge counts, for shortcuts, programs, files and photos too, and 
 with an icon.
 Next, the owner's plan: the computer (music, full hour, battery, back from a break), then windows
 and mouse.
+
+## The computer (2026-12-26, branch `feat/computer`, on top of the icons)
+
+Music, the full hour, the battery, a welcome after a break. See `rust/docs/behavior-model.md`, "The
+computer". On a real laptop `--desktop-probe` told the battery and the hour rightly; not tried there:
+music, since nothing played. Chromium and Firefox call everything they play music, so only what is as
+long as a song counts. Linux has no music yet.
 
 ## Play with windows: released as 0.22.0
 

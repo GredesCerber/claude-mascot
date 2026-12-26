@@ -17,7 +17,7 @@ const SIZE: (usize, usize) = (300, 300);
 /// Where the feet are in the picture: the top of the icon.
 const FEET: (i32, i32) = (150, 212);
 
-const IDEAS: [(&str, Answer, Icon); 12] = [
+const IDEAS: [(&str, Answer, Icon); 20] = [
     ("bin-full", Answer::Bin(0), Icon::Bin),
     ("bin-empty", Answer::Bin(1), Icon::Bin),
     ("bin-thrown", Answer::Bin(2), Icon::Bin),
@@ -30,6 +30,14 @@ const IDEAS: [(&str, Answer, Icon); 12] = [
     ("corner-bin", Answer::Bin(3), Icon::BinBehind),
     ("corner-empty", Answer::Bin(4), Icon::BinBehind),
     ("corner-folder", Answer::Flap(3), Icon::FolderBehind),
+    ("listen-headphones", Answer::Listen(0), Icon::Floor),
+    ("listen-conductor", Answer::Listen(1), Icon::Floor),
+    ("listen-guitar", Answer::Listen(2), Icon::Floor),
+    ("cuckoo", Answer::Cuckoo(3), Icon::Floor),
+    ("cuckoo-noon", Answer::Cuckoo(12), Icon::Floor),
+    ("drained", Answer::Drained, Icon::Floor),
+    ("charged", Answer::Charged, Icon::Floor),
+    ("welcome", Answer::Welcome, Icon::Floor),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,6 +48,8 @@ enum Icon {
     /// The pet stands on the words, before the picture.
     BinBehind,
     FolderBehind,
+    /// No icon: the taskbar under its feet.
+    Floor,
 }
 
 fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
@@ -54,6 +64,10 @@ fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
 /// size of that: measured on the pictures of Windows 11.
 fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
     let bar = |stage: &mut Canvas, x, y, w, h, color| bar(stage, x, y - up, w, h, color);
+    if icon == Icon::Floor {
+        bar(stage, -150, 0, 300, 40, 0x14202B);
+        return;
+    }
     match icon {
         Icon::Bin | Icon::BinBehind => {
             for (x, high) in [(-23, 6), (-12, 9), (0, 7), (10, 8)] {
@@ -71,7 +85,7 @@ fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
             bar(stage, -28, 0, 56, 37, 0xF2BC4B);
             bar(stage, -28, 0, 56, 2, 0xF9DB8E);
         }
-        Icon::Program => {
+        Icon::Program | Icon::Floor => {
             bar(stage, -22, 4, 44, 44, 0x5B6CD9);
             bar(stage, -12, 14, 24, 24, 0xFFFFFF);
         }

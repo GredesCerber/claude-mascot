@@ -11,6 +11,7 @@ fn world() -> World {
         video_window: None,
         typing: None,
         icons: Default::default(),
+        computer: Default::default(),
         windows_sampled_at: None,
     }
 }

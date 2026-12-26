@@ -33,7 +33,7 @@ and Claude-only. Tagilla, weapons, atlas decoding and crack overlays were remove
 | main.rs | Fixed-step simulation, frame deadlines, input routing, visibility and lifecycle |
 | timing.rs | FPS pacing and rolling drag velocity |
 | settings.rs | Versioned JSON and legacy character migration |
-| media.rs | Background best-effort playback monitoring |
+| media.rs | Background best-effort playback monitoring: the window of a video, and whether music plays |
 | update*.rs | Portable staging, digest checks, rollback and MSI ownership safeguards |
 | update_msi.rs | Read-only product inspection, per-user Windows Installer upgrade, installed digest verification and restart |
 
@@ -122,3 +122,20 @@ The installed MSI lifecycle (install, upgrade, uninstall) is checked by the
 `rust-msi-gate.yml` workflow. Physical mixed-DPI testing and a published updater
 cycle still need separate acceptance. Older reports are in the
 [archive](archive/README.md); they describe their named versions only.
+
+## What the computer does
+
+The host fills `World::computer` for the pets, in one place for every new snapshot
+(`fill_computer` in main.rs). `--desktop-probe` prints it.
+
+- `music`: from the Windows media sessions, on the worker that already looks for
+  videos. A session counts if it plays, says that it is music and is 30 seconds to
+  12 minutes long, or if it is Spotify and not a video. It must play in two polls in a row (1.5 s apart) and
+  is off at the first poll without it. Chromium and Firefox say "music" of
+  everything they play, hence the length. Read: the playback state and type, the
+  length and the id of the app. Never titles, artists, albums or thumbnails. Linux has no
+  media sessions yet: always false.
+- `battery`: percent and whether the charger is in, asked at most every 5 s
+  (`GetSystemPowerStatus`; on Linux `/sys/class/power_supply` on a thread of its
+  own, without the batteries of mice and headsets). None without a battery or when it is unknown.
+- `hour`: 1 to 12 in the first 20 s of a full local hour, told in every pass.

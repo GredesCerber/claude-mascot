@@ -96,6 +96,16 @@ pub const DEFAULT_UPDATE_REPOSITORY: &str = match option_env!("MASCOT_UPDATE_REP
     None => "GredesCerber/claude-mascot",
 };
 
+/// The full hour of the clock, 1 to 12, in its first 20 seconds.
+pub fn full_hour(seconds_since_midnight: f64) -> Option<u8> {
+    if !(0.0..86_400.0).contains(&seconds_since_midnight) || seconds_since_midnight % 3600.0 >= 20.0
+    {
+        return None;
+    }
+    let hour = (seconds_since_midnight / 3600.0) as u8;
+    Some((hour + 11) % 12 + 1)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -698,6 +708,20 @@ fn matches_own_autostart_value(value: &str, executable: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_full_hour_is_told_for_its_first_seconds() {
+        use super::full_hour;
+        let at = |h: u32, s: f64| full_hour(f64::from(h) * 3600.0 + s);
+        assert_eq!(at(0, 0.0), Some(12));
+        assert_eq!(at(12, 0.0), Some(12));
+        assert_eq!(at(13, 0.0), Some(1));
+        assert_eq!(at(23, 19.9), Some(11));
+        assert_eq!(at(9, 20.0), None);
+        assert_eq!(at(9, -0.1), None);
+        assert_eq!(at(24, 0.0), None);
+        assert_eq!(full_hour(f64::NAN), None);
+    }
+
     #[test]
     fn automatic_install_requires_opt_in_for_new_and_existing_users() {
         assert!(!super::Settings::default().auto_install_updates);

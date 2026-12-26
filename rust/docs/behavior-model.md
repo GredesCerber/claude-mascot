@@ -125,6 +125,27 @@ begins there. The pictures come from the cache of Explorer, one after the other 
 their own, about ten minutes apart. An edge stays until the icon moves or another item lies there.
 If the picture tells nothing, the cell counts. Photos lie at the lower end of their square.
 
+## The computer
+
+`engine_computer.rs`, `rig/scenes/computer.rs`. The host tells facts (`World::computer`), no
+titles, no names:
+
+| What | The pet |
+| --- | --- |
+| Music plays | headphones, conductor, guitar, two or three in a row and then a pause; stops with it |
+| A full hour | is a cuckoo clock and calls as often as the hour; of several pets about half |
+| 15 % or less in the battery, no charger | is worn out and holds up a plug, every four to six minutes |
+| The charger goes in | a jolt, and full of energy |
+| The user is back after five minutes or more | is very glad |
+
+All of it only from an idle pet with reactions on, no quiet mode and an intensity over 0. While
+the computer does nothing special nothing changes, not even the random numbers.
+
+Music counts from two polls on and only if it is as long as a song, 30 seconds to 12 minutes:
+browsers call everything they play music. For up to a quarter of an hour without the user it keeps
+the pets awake, and whoever listens or watches is not away. A loose plug is worth one jolt in a
+minute and a half. Of several pets all play, but only about a third of them says something.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including

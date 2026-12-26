@@ -88,8 +88,13 @@ pub enum SpeechEvent {
     IconNew,
     IconMoved,
     IconGone,
+    Music,
+    FullHour,
+    BatteryLow,
+    BatteryFed,
+    WelcomeBack,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::IconGone as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::WelcomeBack as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -175,6 +180,11 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::IconNew,
     SpeechEvent::IconMoved,
     SpeechEvent::IconGone,
+    SpeechEvent::Music,
+    SpeechEvent::FullHour,
+    SpeechEvent::BatteryLow,
+    SpeechEvent::BatteryFed,
+    SpeechEvent::WelcomeBack,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -660,6 +670,26 @@ impl SpeechEvent {
                 "Who took it?",
                 "Gone, just like that",
                 "I was used to it",
+            ],
+            Self::Music => &["My song!", "Turn it up!", "What a beat!", "One more time!"],
+            Self::FullHour => &["Cuckoo!", "That late already?", "On the dot!", "Time flies"],
+            Self::BatteryLow => &[
+                "I need a socket...",
+                "Running out of juice",
+                "Feed me, please",
+                "So... tired...",
+            ],
+            Self::BatteryFed => &[
+                "Oh, that's good!",
+                "I'm alive again!",
+                "What a jolt!",
+                "Full power!",
+            ],
+            Self::WelcomeBack => &[
+                "You're back!",
+                "There you are!",
+                "I missed you!",
+                "Where have you been?",
             ],
             Self::Train => &[
                 "Choo-choo!",
@@ -1162,6 +1192,21 @@ impl SpeechEvent {
                 "Раз, и нету",
                 "А я к нему привык",
             ],
+            Self::Music => &["Моя песня!", "Погромче!", "Вот это ритм!", "Ещё разок!"],
+            Self::FullHour => &["Ку-ку!", "Уже столько?", "Ровно!", "Как время летит"],
+            Self::BatteryLow => &[
+                "Мне бы розетку...",
+                "Силы на исходе",
+                "Покорми, а?",
+                "Что-то... устал...",
+            ],
+            Self::BatteryFed => &[
+                "О-о, хорошо!",
+                "Я снова жив!",
+                "Вот это заряд!",
+                "Полный вперёд!",
+            ],
+            Self::WelcomeBack => &["Ты вернулся!", "Наконец-то!", "Я скучал!", "Где пропадал?"],
             Self::Train => &[
                 "Ту-ту-у!",
                 "Поехали! Чух-чух!",

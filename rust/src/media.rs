@@ -1,5 +1,8 @@
 //! Best-effort Windows media-session bridge. WinRT calls run away from the UI
-//! thread; `World::video_window` is set only for a playing session typed as video.
+//! thread; `World::video_window` is set only for a playing session typed as video,
+//! `World::computer.music` only for one that is music. Read: the playback state,
+//! the playback type, the length and the id of the app. Never titles, artists or
+//! pictures.
 use crate::World;
 use std::collections::HashMap;
 use std::sync::{
@@ -28,6 +31,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(1500);
 struct State {
     /// Canonical executable keys reported by currently playing video sessions.
     app_keys: Vec<String>,
+    /// Music has played in two polls in a row.
+    music: bool,
     /// Cache process names for HWNDs currently present in the latest world snapshot.
     hwnd_apps: HashMap<usize, (u32, Option<String>)>,
 }
@@ -64,6 +69,7 @@ impl MediaMonitor {
     pub fn apply(&self, world: &mut World) {
         let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         let live: std::collections::HashSet<usize> = world.windows.iter().map(|w| w.id).collect();
+        world.computer.music = state.music;
         state.hwnd_apps.retain(|hwnd, _| live.contains(hwnd));
         for window in &world.windows {
             let pid = window_process_id(window.id);
@@ -120,17 +126,21 @@ fn media_worker(shared: Arc<Mutex<State>>, stop: Receiver<()>) {
             return;
         }
     };
+    // A sound that is over before the next poll is not worth a dance.
+    let mut heard = false;
     loop {
         if stopping(&stop, Duration::ZERO) {
             break;
         }
-        let keys = query_playing_video_app_keys().unwrap_or_default();
+        let playing = query_playing().unwrap_or_default();
         {
             let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
-            if state.app_keys != keys {
-                state.app_keys = keys;
+            state.music = heard && playing.music;
+            if state.app_keys != playing.video_apps {
+                state.app_keys = playing.video_apps;
             }
         }
+        heard = playing.music;
         if stopping(&stop, POLL_INTERVAL) {
             break;
         }
@@ -149,42 +159,66 @@ fn stopping(receiver: &Receiver<()>, timeout: Duration) -> bool {
     }
 }
 
-fn query_playing_video_app_keys() -> windows::core::Result<Vec<String>> {
+/// What one poll of the sessions has found.
+#[derive(Default)]
+struct Playing {
+    /// Canonical executable keys of the sessions that play video.
+    video_apps: Vec<String>,
+    music: bool,
+}
+
+fn query_playing() -> windows::core::Result<Playing> {
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
     let sessions = manager.GetSessions()?;
-    let mut keys = Vec::new();
+    let mut playing = Playing::default();
     for i in 0..sessions.Size()? {
         let session = match sessions.GetAt(i) {
             Ok(s) => s,
             Err(_) => continue,
         };
-        let playing = session
-            .GetPlaybackInfo()
-            .and_then(|info| info.PlaybackStatus())
-            .ok()
-            == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-        if !playing {
+        let Ok(info) = session.GetPlaybackInfo() else {
+            continue;
+        };
+        if info.PlaybackStatus().ok()
+            != Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+        {
             continue;
         }
+        let kind = info.PlaybackType().and_then(|kind| kind.Value()).ok();
+        let key = session
+            .SourceAppUserModelId()
+            .map(|id| canonical_app_id(&id.to_string()))
+            .unwrap_or_default();
+        let length = session
+            .GetTimelineProperties()
+            .and_then(|line| Ok(line.EndTime()?.Duration - line.StartTime()?.Duration))
+            .unwrap_or(0);
+        playing.music |= is_music(kind, &key, length / 10_000_000);
         // Audio-only sessions do not identify a video window. Require explicit
         // playback type metadata; missing/unknown metadata is not treated as video.
-        let is_video = session
-            .GetPlaybackInfo()
-            .ok()
-            .and_then(|info| info.PlaybackType().ok())
-            .and_then(|kind| kind.Value().ok())
-            == Some(MediaPlaybackType::Video);
-        if !is_video {
-            continue;
-        }
-        if let Ok(app_id) = session.SourceAppUserModelId() {
-            let key = canonical_app_id(&app_id.to_string());
-            if !key.is_empty() && !keys.contains(&key) {
-                keys.push(key);
-            }
+        if kind == Some(MediaPlaybackType::Video)
+            && !key.is_empty()
+            && !playing.video_apps.contains(&key)
+        {
+            playing.video_apps.push(key);
         }
     }
-    Ok(keys)
+    Ok(playing)
+}
+
+/// Seconds a song lasts.
+const SONG: std::ops::RangeInclusive<i64> = 30..=12 * 60;
+
+/// Something as long as a song that calls itself music. Chromium and Firefox say
+/// so of everything they play, a film and a lecture too: those are longer. Of a
+/// music player anything counts that is no video.
+fn is_music(kind: Option<MediaPlaybackType>, app: &str, seconds: i64) -> bool {
+    match kind {
+        Some(MediaPlaybackType::Video) => false,
+        _ if app == "spotify" => true,
+        Some(MediaPlaybackType::Music) => SONG.contains(&seconds),
+        _ => false,
+    }
 }
 
 fn canonical_app_id(app_id: &str) -> String {
@@ -263,7 +297,26 @@ fn process_executable(pid: u32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical_app_id, canonical_exe};
+    use super::{canonical_app_id, canonical_exe, is_music};
+    use windows::Media::MediaPlaybackType;
+
+    #[test]
+    fn only_songs_and_music_players_count_as_music() {
+        let music = Some(MediaPlaybackType::Music);
+        let video = Some(MediaPlaybackType::Video);
+        for app in ["spotify", "firefox", "edge", "chrome", ""] {
+            assert!(is_music(music, app, 200));
+            assert!(!is_music(video, app, 200));
+        }
+        // A film, a sound of a page, and something without an end.
+        for seconds in [5400, 3, 0] {
+            assert!(!is_music(music, "chrome", seconds));
+            assert!(is_music(music, "spotify", seconds));
+        }
+        assert!(is_music(None, "spotify", 0));
+        assert!(!is_music(None, "firefox", 200));
+        assert!(!is_music(Some(MediaPlaybackType::Image), "edge", 200));
+    }
 
     #[test]
     fn normalizes_firefox_source_ids_and_image_names() {
