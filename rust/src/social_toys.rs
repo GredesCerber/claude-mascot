@@ -97,8 +97,18 @@ impl SocialCoordinator {
     }
 
     fn advance_strike(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, world: &World) {
-        let Some(mut g) = self.tower else { return };
-        let hit = (0..n).find(|&i| {
+        for ix in 0..self.towers.len() {
+            let Some(g) = self.towers[ix] else { continue };
+            if let Some(i) = self.striker(&g, refs, n) {
+                self.towers[ix] = None;
+                self.strike(g, i, refs, n, world);
+            }
+        }
+    }
+
+    /// The thrown pet that hits this tower.
+    fn striker(&self, g: &TowerGroup, refs: &[Option<&mut Pet>; CAP], n: usize) -> Option<usize> {
+        (0..n).find(|&i| {
             let p = pet_at(refs, i);
             p.tossed
                 && p.flight.x.hypot(p.flight.y) >= STRIKE
@@ -114,11 +124,19 @@ impl SocialCoordinator {
                             && (p.pos.y - q.pos.y).abs() < 26.0 * both
                     })
                 })
-        });
-        let Some(i) = hit else { return };
+        })
+    }
+
+    fn strike(
+        &mut self,
+        mut g: TowerGroup,
+        i: usize,
+        refs: &mut [Option<&mut Pet>; CAP],
+        n: usize,
+        world: &World,
+    ) {
         let speed = pet_at(refs, i).flight.x;
         g.direction = speed.signum();
-        self.tower = None;
         self.finish_tower(g, refs, n, world, false);
         for &id in &g.ids[1..g.len] {
             if let Some(k) = find(refs, n, id) {
@@ -146,14 +164,15 @@ impl SocialCoordinator {
             if !p.tossed || p.skin != Skin::Claude || p.vel.x.abs() > CATCHABLE {
                 continue;
             }
-            if self.tower.is_some() {
-                // Its top one only has to put up its hands.
-                if p.vel.y > 0.0 {
-                    if let Some((j, true)) = self.head_below(refs, n, i, REACH, world) {
-                        self.caught(refs, n, i, j, true, world);
-                        return;
-                    }
+            // The top one of a tower only has to put up its hands.
+            if p.vel.y > 0.0 {
+                if let Some((j, true)) = self.head_below(refs, n, i, REACH, world) {
+                    self.caught(refs, n, i, j, true, world);
+                    return;
                 }
+            }
+            // It would have come down on another one.
+            if self.comes_to_a_tower(p, world) {
                 continue;
             }
             let best = (0..n)
@@ -202,6 +221,16 @@ impl SocialCoordinator {
         }
     }
 
+    /// Whether this one flies towards the top of a tower.
+    fn comes_to_a_tower(&self, p: &Pet, world: &World) -> bool {
+        self.towers.iter().flatten().any(|g| {
+            let top = g.place(g.len - 1);
+            let size = g.scales[g.len - 1];
+            comes_down(p, top.y - 55.0 * size, world)
+                .is_some_and(|(_, x)| (x - top.x).abs() <= REACH * size)
+        })
+    }
+
     /// The friend keeps under the one in the air. False when it is over.
     fn follow_throw(
         &mut self,
@@ -220,7 +249,11 @@ impl SocialCoordinator {
                     .is_some_and(|s| s.kind == SocialKind::Tower && s.partner_id == c.thrown)
         });
         // Taken away itself or knocked over, a tower in its place, or no end.
-        if !ready || self.tower.is_some() || self.age - c.since > 2.0 * FORESIGHT {
+        if !ready
+            || self.in_tower(c.catcher)
+            || self.in_tower(c.thrown)
+            || self.age - c.since > 2.0 * FORESIGHT
+        {
             self.free_catcher(refs, n, world);
             return false;
         }
@@ -309,7 +342,8 @@ impl SocialCoordinator {
             .filter(|_| more);
         self.put_on(refs, n, i, j, more, world);
         let id = pet_at(refs, i).id;
-        let Some(g) = self.tower.as_mut().filter(|g| g.ids[g.len - 1] == id) else {
+        let towers = self.towers.iter_mut().flatten();
+        let Some(g) = towers.into_iter().find(|g| g.ids[g.len - 1] == id) else {
             // No room above its head.
             self.free_catcher(refs, n, world);
             return;

@@ -16,6 +16,8 @@ mod toys;
 mod train;
 
 const CAP: usize = 8;
+/// Two pets are a tower.
+const TOWERS: usize = CAP / 2;
 const TICK: f64 = 0.1;
 const INITIAL_DELAY: f64 = 2.0;
 // A long scene can use up its entire start-based cooldown. Give both pets
@@ -130,6 +132,8 @@ struct TowerGroup {
     formation_time: f64,
     dismounting: usize,
     direction: f64,
+    /// The floor to both sides that is free to jump down to.
+    floor: (f64, f64),
     clear_wait: f64,
     active_id: u64,
     active_target: Vec2,
@@ -188,9 +192,9 @@ impl TowerGroup {
             };
             let room = |side: usize| {
                 let edge = if side == 0 {
-                    self.stack_x - self.support.x
+                    self.stack_x - self.floor.0
                 } else {
-                    self.support.right() - self.stack_x
+                    self.floor.1 - self.stack_x
                 };
                 edge - 38.0 * self.scales[level] - next(side)
             };
@@ -331,7 +335,8 @@ pub struct SocialCoordinator {
     accumulator: f64,
     age: f64,
     pairs: [Option<Pair>; 4],
-    tower: Option<TowerGroup>,
+    /// Several may stand at the same time.
+    towers: [Option<TowerGroup>; TOWERS],
     catch: Option<toys::Catch>,
     prank: Option<toys::Prank>,
     /// Who has just been put down on the floor, and when.
@@ -369,7 +374,7 @@ impl SocialCoordinator {
             accumulator: 0.0,
             age: 0.0,
             pairs: [None; 4],
-            tower: None,
+            towers: [None; TOWERS],
             catch: None,
             prank: None,
             guest: None,
@@ -516,7 +521,7 @@ impl SocialCoordinator {
         self.advance_pairs(&mut refs, count, world, step);
         self.advance_hands(&mut refs, count, world);
         self.advance_toys(&mut refs, count, world, step);
-        self.advance_tower(&mut refs, count, world, step);
+        self.advance_towers(&mut refs, count, world, step);
         self.advance_train(&mut refs, count, world);
         if step == 0.0 && self.request.is_some() {
             self.tick(&mut refs, count, world);
@@ -994,9 +999,13 @@ impl SocialCoordinator {
         manual: bool,
     ) -> bool {
         // A friend who waits for the one in the air may become a tower itself.
-        if self.tower.is_some() || self.catch.is_some() {
+        if self.catch.is_some() {
             return false;
         }
+        // On their own they build one at a time; the user may want more.
+        let Some(slot) = self.free_tower().filter(|_| manual || !self.has_tower()) else {
+            return false;
+        };
         let base_i = target
             .and_then(|id| {
                 find(refs, n, id).filter(|&i| tower_eligible(refs, i, world, self, manual))
@@ -1050,6 +1059,20 @@ impl SocialCoordinator {
                 return false;
             }
         }
+        // Not right beside a tower that stands already, if there is a choice.
+        let crowded = |id: u64| {
+            find(refs, n, id).is_some_and(|i| {
+                let p = pet_at(refs, i);
+                let room = 150.0 * p.display_scale.clamp(0.5, 3.0);
+                self.towers.iter().flatten().any(|g| {
+                    (g.support.y - p.pos.y).abs() <= 3.0 && (g.stack_x - p.pos.x).abs() < room
+                })
+            })
+        };
+        if len == 2 && crowded(chosen[0]) && !crowded(chosen[1]) {
+            chosen.swap(0, 1);
+            base_i = find(refs, n, chosen[0]).unwrap_or(base_i);
+        }
         if len > 2 {
             let mid = support.x + support.w * 0.5;
             let slot = (0..len)
@@ -1060,9 +1083,9 @@ impl SocialCoordinator {
                     let bx = find(refs, n, chosen[b])
                         .map(|i| refs[i].as_deref().unwrap().pos.x)
                         .unwrap_or(mid);
-                    (ax - mid)
-                        .abs()
-                        .total_cmp(&(bx - mid).abs())
+                    crowded(chosen[a])
+                        .cmp(&crowded(chosen[b]))
+                        .then_with(|| (ax - mid).abs().total_cmp(&(bx - mid).abs()))
                         .then_with(|| chosen[a].cmp(&chosen[b]))
                 })
                 .unwrap_or(0);
@@ -1135,6 +1158,7 @@ impl SocialCoordinator {
             formation_time: 0.0,
             dismounting: len,
             direction,
+            floor: (support.x, support.right()),
             clear_wait: 0.0,
             active_id: 0,
             active_target: Vec2::default(),
@@ -1215,7 +1239,7 @@ impl SocialCoordinator {
             }
         }
         group.show(refs, n);
-        self.tower = Some(group);
+        self.towers[slot] = Some(group);
         let intensity = chosen[..len]
             .iter()
             .filter_map(|id| {
@@ -1235,18 +1259,32 @@ impl SocialCoordinator {
         true
     }
 
-    fn advance_tower(
+    fn advance_towers(
         &mut self,
         refs: &mut [Option<&mut Pet>; CAP],
         n: usize,
         world: &World,
         dt: f64,
     ) {
-        let Some(mut g) = self.tower else { return };
+        for ix in 0..self.towers.len() {
+            if let Some(g) = self.towers[ix].take() {
+                self.towers[ix] = self.advance_tower(g, refs, n, world, dt);
+            }
+        }
+    }
+
+    /// One step of this tower. None when it is over.
+    fn advance_tower(
+        &mut self,
+        mut g: TowerGroup,
+        refs: &mut [Option<&mut Pet>; CAP],
+        n: usize,
+        world: &World,
+        dt: f64,
+    ) -> Option<TowerGroup> {
         g.formation_time += dt;
         if g.by_hand && g.phase == TowerPhase::Holding {
-            self.advance_by_hand(g, refs, n, world, dt);
-            return;
+            return self.advance_by_hand(g, refs, n, world, dt);
         }
         let valid = (0..g.len).all(|k| {
             find(refs, n, g.ids[k]).is_some_and(|i| {
@@ -1272,9 +1310,8 @@ impl SocialCoordinator {
             })
         }) && support_exists(g.support, world, Vec2::new(g.stack_x, g.support.y));
         if !valid || g.formation_time > 20.0 && !g.by_hand {
-            self.tower = None;
             self.finish_tower(g, refs, n, world, false);
-            return;
+            return None;
         }
         if g.active_id != 0 && !g.horizontal_started {
             if let Some(i) = find(refs, n, g.active_id) {
@@ -1358,6 +1395,7 @@ impl SocialCoordinator {
             TowerPhase::Holding => {
                 g.elapsed += dt;
                 if g.elapsed >= 2.5 {
+                    self.clear_floor(&mut g);
                     g.phase = TowerPhase::Dismounting;
                     g.dismounting = g.len - 1;
                     self.launch_tower_top(g, refs, n);
@@ -1377,14 +1415,12 @@ impl SocialCoordinator {
                         self.launch_tower_top(g, refs, n);
                         g.dismounting -= 1;
                     } else if g.clear_wait > 2.5 {
-                        self.tower = None;
                         self.finish_tower(g, refs, n, world, false);
-                        return;
+                        return None;
                     }
                 } else if g.dismounting == 0 {
-                    self.tower = None;
                     self.finish_tower(g, refs, n, world, true);
-                    return;
+                    return None;
                 }
             }
         }
@@ -1421,7 +1457,7 @@ impl SocialCoordinator {
             }
         }
         g.show(refs, n);
-        self.tower = Some(g);
+        Some(g)
     }
 
     fn launch_tower_top(&self, g: TowerGroup, refs: &mut [Option<&mut Pet>; CAP], n: usize) {
@@ -1433,6 +1469,7 @@ impl SocialCoordinator {
             let p = refs[i].as_deref_mut().unwrap();
             let scale = p.display_scale.clamp(0.5, 3.0);
             p.social_motion = None;
+            p.from_tower = true;
             p.vel = Vec2::new(g.leaves(g.dismounting), -330.0 * scale);
             p.state = State::Jump;
             p.state_time = 0.0;
@@ -1463,6 +1500,7 @@ impl SocialCoordinator {
                     if p.state == State::Social {
                         p.set_social_end(world);
                         if p.state == State::Fall && perched && !p.dragging {
+                            p.from_tower = true;
                             p.rig_after(crate::rig::After::Falls);
                             // It topples to both sides in turn, never into a wall.
                             let room = 130.0 * p.display_scale.clamp(0.5, 3.0);
@@ -1794,7 +1832,7 @@ impl SocialCoordinator {
         }
         // A short walk makes an invitation readable when no nearby activity
         // can start. Let walking friends keep their routes in this case.
-        if self.approach.is_none() && self.tower.is_none() {
+        if self.approach.is_none() && !self.has_tower() {
             for &(_, x, y) in &candidates[..count] {
                 let (a_id, i) = ids[x];
                 let (b_id, j) = ids[y];
@@ -2473,9 +2511,27 @@ impl SocialCoordinator {
                 self.finish_pair(p, refs, n, world, false);
             }
         }
-        if let Some(g) = self.tower.take() {
-            self.finish_tower(g, refs, n, world, false);
+        for ix in 0..self.towers.len() {
+            if let Some(g) = self.towers[ix].take() {
+                self.finish_tower(g, refs, n, world, false);
+            }
         }
+    }
+
+    fn has_tower(&self) -> bool {
+        self.towers.iter().any(Option::is_some)
+    }
+
+    /// Where one more tower can be kept.
+    fn free_tower(&self) -> Option<usize> {
+        self.towers.iter().position(Option::is_none)
+    }
+
+    fn in_tower(&self, id: u64) -> bool {
+        self.towers
+            .iter()
+            .flatten()
+            .any(|g| g.ids[..g.len].contains(&id))
     }
 }
 fn pet_at<'a>(refs: &'a [Option<&mut Pet>; CAP], i: usize) -> &'a Pet {
@@ -2629,9 +2685,7 @@ fn tower_eligible(
             .iter()
             .flatten()
             .any(|pair| pair.a == p.id || pair.b == p.id)
-        && !s
-            .tower
-            .is_some_and(|group| group.ids[..group.len].contains(&p.id))
+        && !s.in_tower(p.id)
         && (manual || !cooling(&s.cooldowns, p.id))
 }
 
@@ -2649,7 +2703,7 @@ fn free_eligible(
             || manual && p.state == State::Watch)
         && (manual || willing_to_socialize(p) && !p.keeping_clear(w))
         && !s.pairs.iter().flatten().any(|x| x.a == p.id || x.b == p.id)
-        && !s.tower.is_some_and(|g| g.ids[..g.len].contains(&p.id))
+        && !s.in_tower(p.id)
         && (manual || !cooling(&s.cooldowns, p.id))
 }
 /// Whether a game of these two would reach into the typing zone. A game of the
@@ -3145,7 +3199,7 @@ mod tower_selection_tests {
         let mut coordinator = SocialCoordinator::new();
         coordinator.age = 20.2;
         coordinator.tick(&mut refs, 5, &world);
-        assert!(coordinator.tower.is_some());
+        assert!(coordinator.has_tower());
         assert!(coordinator.tower_invitation_at > coordinator.age);
     }
     #[test]
@@ -3177,7 +3231,7 @@ mod tower_selection_tests {
             let mut coordinator = SocialCoordinator::new();
             coordinator.age = seed as f64 / 10.0;
             assert!(coordinator.start_tower(Some(1), &mut refs, 5, &world, false));
-            seen.insert(coordinator.tower.unwrap().len);
+            seen.insert(coordinator.towers[0].unwrap().len);
         }
         assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![2, 3, 4, 5]);
     }

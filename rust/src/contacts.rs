@@ -47,6 +47,8 @@ struct Body {
     tower: bool,
     /// Has jumped off a finished one, which still counts it in.
     left_tower: bool,
+    /// Comes down from a tower.
+    from_tower: bool,
     tag: bool,
     /// One of a train: they hold on to each other.
     train: bool,
@@ -65,6 +67,12 @@ struct Body {
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
+}
+
+impl Body {
+    fn stands_in_tower(self) -> bool {
+        self.tower && !self.from_tower
+    }
 }
 
 #[derive(Clone)]
@@ -136,6 +144,7 @@ impl ContactCoordinator {
                 state: p.state,
                 tower: p.social.is_some_and(|s| s.kind == SocialKind::Tower),
                 left_tower: p.has_left_tower(),
+                from_tower: p.from_tower,
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
                 train: p.social.is_some_and(|s| s.kind == SocialKind::Train),
                 mate: mate(p),
@@ -184,6 +193,10 @@ impl ContactCoordinator {
                 let player = |p: Body| (p.tag || p.train) && calm(p);
                 let bystander = |p: Body| plays(p) || !player(p) && p.supported && calm(p);
                 if player(a) && bystander(b) || player(b) && bystander(a) {
+                    continue;
+                }
+                // One tower that ends does not take the next one with it.
+                if a.from_tower && b.stands_in_tower() || b.from_tower && a.stands_in_tower() {
                     continue;
                 }
                 let friends = a.tower && b.tower;

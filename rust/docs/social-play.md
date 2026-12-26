@@ -50,6 +50,10 @@ their places instead of leaping, so nobody misses. Any friend on a support can b
 base, a sleeper or one in a scene too. It stops walking and looks up while the user
 holds somebody over its head, and nobody is shoved by a pet that is carried past.
 
+- Several towers may stand at the same time, up to four of two. While the user builds on one the
+  others wait, and in the end they come down one after the other. Whoever comes down from one passes
+  the next one instead of knocking it over; a throw still does. The pets on their own build one only
+  while none stands.
 - Taking one out lowers the ones above by a storey. Without its base the tower falls.
 - A click pets a member. A command makes it leave; the rest stays.
 - Put on by more than 14 px beside the middle, a pet stands askew. If the weight on

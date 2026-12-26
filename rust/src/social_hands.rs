@@ -18,6 +18,8 @@ const MIDDLE: f64 = 27.5;
 const STOREY: f64 = 55.0;
 /// Nobody has touched the tower for so long: the pets get tired.
 pub(super) const PATIENCE: f64 = 45.0;
+/// Of several towers one comes down after the other.
+const TURN: f64 = 6.0;
 /// From the last words to the first jump down.
 const FAREWELL: f64 = 1.6;
 /// How soon a pet that was put on askew stands straight, and how soon one that
@@ -118,25 +120,32 @@ impl SocialCoordinator {
         world: &World,
     ) -> Option<(usize, bool)> {
         let pet = pet_at(refs, i);
-        if let Some(g) = self.tower.filter(|g| g.open()) {
-            let top = find(refs, n, g.ids[g.len - 1])?;
-            if g.len < CAP && over_head(pet, pet_at(refs, top).pos, g.scales[g.len - 1], above) {
-                return Some((top, true));
-            }
+        let nearest = |a: &usize, b: &usize| {
+            let far = |j: usize| (pet_at(refs, j).pos.x - pet.pos.x).abs();
+            far(*a).total_cmp(&far(*b)).then_with(|| a.cmp(b))
+        };
+        let top = self
+            .towers
+            .iter()
+            .flatten()
+            .filter(|g| g.open() && g.len < CAP)
+            .filter_map(|g| {
+                let top = find(refs, n, g.ids[g.len - 1])?;
+                let at = pet_at(refs, top).pos;
+                (top != i && over_head(pet, at, g.scales[g.len - 1], above)).then_some(top)
+            })
+            .min_by(nearest);
+        if let Some(top) = top {
+            return Some((top, true));
         }
-        if self.tower.is_some() {
-            return None;
-        }
+        self.free_tower()?;
         (0..n)
             .filter(|&j| j != i)
             .filter(|&j| {
                 let friend = pet_at(refs, j);
                 friend.can_carry(world) && over_head(pet, friend.pos, size(friend), above)
             })
-            .min_by(|&a, &b| {
-                let far = |j: usize| (pet_at(refs, j).pos.x - pet.pos.x).abs();
-                far(a).total_cmp(&far(b)).then_with(|| a.cmp(&b))
-            })
+            .min_by(nearest)
             .map(|j| (j, false))
     }
 
@@ -150,10 +159,16 @@ impl SocialCoordinator {
         for p in refs[..n].iter_mut().flatten() {
             p.stacked = false;
             p.awaits = None;
+            p.from_tower &= p.is_airborne() && !p.dragging && !p.tossed;
         }
-        let stack = self.tower.map(|g| (g.stack_x, 150.0 * g.scales[0]));
+        let stacks = self
+            .towers
+            .map(|g| g.map(|g| (g.stack_x, 150.0 * g.scales[0])));
         for p in refs[..n].iter_mut().flatten() {
-            let near = stack.is_some_and(|(x, far)| (p.pos.x - x).abs() < far);
+            let near = stacks
+                .iter()
+                .flatten()
+                .any(|(x, far)| (p.pos.x - x).abs() < *far);
             p.taken &= p.dragging && near;
         }
         for i in 0..n {
@@ -221,10 +236,12 @@ impl SocialCoordinator {
         let (new, below) = (pet_at(refs, i), pet_at(refs, j));
         let (id, scale, pos) = (new.id, size(new), new.pos);
         let beside = (pos.x - below.pos.x) / scale;
-        let mut g = match self.tower {
-            Some(g) if more => g,
-            _ => TowerGroup::on(below, world),
+        let its_own = |g: &Option<TowerGroup>| g.is_some_and(|g| g.ids[g.len - 1] == below.id);
+        let known = self.towers.iter().position(its_own).filter(|_| more);
+        let Some(slot) = known.or_else(|| self.free_tower()) else {
+            return;
         };
+        let mut g = self.towers[slot].unwrap_or_else(|| TowerGroup::on(below, world));
         let k = g.len;
         g.ids[k] = id;
         g.scales[k] = scale;
@@ -245,7 +262,7 @@ impl SocialCoordinator {
         g.by_hand = true;
         g.phase = TowerPhase::Holding;
         g.next_upper = g.len;
-        g.patience = PATIENCE;
+        g.patience = PATIENCE + TURN * slot as f64;
         g.active_id = 0;
         g.tallest = g.tallest.max(k);
         g.wait(k);
@@ -274,7 +291,13 @@ impl SocialCoordinator {
             owner_id: g.ids[k - 1],
         });
         g.link(refs, n);
-        self.tower = Some(g);
+        self.towers[slot] = Some(g);
+        // The user is at it: the other towers wait for what comes next.
+        for other in self.towers.iter_mut().flatten() {
+            if other.by_hand && other.open() {
+                other.elapsed = 0.0;
+            }
+        }
     }
 
     /// One step of a tower by hand, until it comes down on its own.
@@ -285,7 +308,7 @@ impl SocialCoordinator {
         n: usize,
         world: &World,
         dt: f64,
-    ) {
+    ) -> Option<TowerGroup> {
         let belongs = |refs: &[Option<&mut Pet>; CAP], k: usize| {
             find(refs, n, g.ids[k]).is_some_and(|i| {
                 let p = pet_at(refs, i);
@@ -301,9 +324,8 @@ impl SocialCoordinator {
             })
         };
         if !belongs(refs, 0) {
-            self.tower = None;
             self.finish_tower(g, refs, n, world, false);
-            return;
+            return None;
         }
         let gone: [bool; CAP] = std::array::from_fn(|k| k > 0 && k < g.len && !belongs(refs, k));
         for k in (1..g.len).rev().filter(|&k| gone[k]) {
@@ -315,7 +337,6 @@ impl SocialCoordinator {
             g.take_out(k);
         }
         if g.len == 1 {
-            self.tower = None;
             if let Some(i) = find(refs, n, g.ids[0]) {
                 let base = refs[i].as_deref_mut().unwrap();
                 base.social = None;
@@ -324,7 +345,7 @@ impl SocialCoordinator {
                 base.rig_after(crate::rig::After::Relief);
             }
             self.stats.completed += 1;
-            return;
+            return None;
         }
         for k in 0..g.len {
             if let Some(i) = find(refs, n, g.ids[k]) {
@@ -369,9 +390,8 @@ impl SocialCoordinator {
             }
         }
         if g.falls.is_some_and(|at| g.formation_time >= at) {
-            self.tower = None;
             self.finish_tower(g, refs, n, world, false);
-            return;
+            return None;
         }
         if g.settled() && g.elapsed >= g.patience && g.ends.is_none() && g.falls.is_none() {
             g.ends = Some(g.formation_time + FAREWELL);
@@ -383,13 +403,41 @@ impl SocialCoordinator {
             }
         }
         if g.ends.is_some_and(|at| g.formation_time >= at) {
+            self.clear_floor(&mut g);
             g.phase = TowerPhase::Dismounting;
             g.dismounting = g.len - 1;
             self.launch_tower_top(g, refs, n);
             g.dismounting -= 1;
         }
         g.show(refs, n);
-        self.tower = Some(g);
+        Some(g)
+    }
+
+    /// Before they jump down: the floor up to the next towers there, and the
+    /// side with more of it first.
+    pub(super) fn clear_floor(&self, g: &mut TowerGroup) {
+        let (mut left, mut right) = (g.support.x, g.support.right());
+        for other in self.towers.iter().flatten() {
+            if (other.support.y - g.support.y).abs() > 3.0 {
+                continue;
+            }
+            let wide = 38.0
+                * other.scales[..other.len]
+                    .iter()
+                    .copied()
+                    .fold(0.5, f64::max);
+            if other.stack_x > g.stack_x {
+                right = right.min(other.stack_x - wide);
+            } else {
+                left = left.max(other.stack_x + wide);
+            }
+        }
+        g.floor = (left, right);
+        g.direction = if g.stack_x - left >= right - g.stack_x {
+            -1.0
+        } else {
+            1.0
+        };
     }
 
     /// What they say when one more stands. The one on top does: the words of
@@ -485,6 +533,7 @@ impl TowerGroup {
             } else {
                 1.0
             },
+            floor: (support.x, support.right()),
             clear_wait: 0.0,
             active_id: 0,
             active_target: Vec2::default(),
@@ -517,7 +566,7 @@ impl TowerGroup {
     }
 
     /// Where the feet of level `k` belong.
-    fn place(&self, k: usize) -> Vec2 {
+    pub(super) fn place(&self, k: usize) -> Vec2 {
         let beside: f64 = self.askew[1..=k].iter().sum();
         Vec2::new(self.stack_x + beside, self.height(k))
     }

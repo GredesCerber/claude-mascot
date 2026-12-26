@@ -144,9 +144,7 @@ impl SocialCoordinator {
             .iter()
             .flatten()
             .any(|pair| pair.a == id || pair.b == id)
-            || self
-                .tower
-                .is_some_and(|group| group.ids[..group.len].contains(&id))
+            || self.in_tower(id)
             || self.approach.is_some_and(|a| a.a == id || a.b == id)
     }
 }
