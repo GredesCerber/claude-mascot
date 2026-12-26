@@ -404,6 +404,7 @@ fn platform_probe(o: &Options) -> Result<(), String> {
     let result = serde_json::json!({
         "computer":{
             "music":computer.music,
+            "playing":computer.playing,
             "battery":computer.battery.map(|b|serde_json::json!({"percent":b.percent,"charging":b.charging})),
             "hour":computer.hour
         },

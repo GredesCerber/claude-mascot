@@ -93,7 +93,7 @@ impl Pet {
         play.charging = charging.or(play.charging);
         if world.idle_seconds.is_finite() {
             // Whoever watches or listens is there.
-            let there = now.music || world.video_window.is_some();
+            let there = now.playing || now.music || world.video_window.is_some();
             if world.idle_seconds >= AWAY && !there {
                 play.away = true;
             } else if play.away && world.idle_seconds < 2.0 {

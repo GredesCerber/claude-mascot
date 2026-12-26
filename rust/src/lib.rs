@@ -143,8 +143,10 @@ pub struct IconOutline {
 /// What the computer itself is doing. Facts only: no titles, no names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Computer {
-    /// Music plays: a session that says of itself that it is music.
+    /// Music plays, in a music app.
     pub music: bool,
+    /// Anything plays, a video in a browser too.
+    pub playing: bool,
     /// None: it has no battery, or nobody knows.
     pub battery: Option<Battery>,
     /// The full hour, 1 to 12, in the first seconds of it.

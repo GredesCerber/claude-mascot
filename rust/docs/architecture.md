@@ -129,12 +129,13 @@ The host fills `World::computer` for the pets, in one place for every new snapsh
 (`fill_computer` in main.rs). `--desktop-probe` prints it.
 
 - `music`: from the Windows media sessions, on the worker that already looks for
-  videos. A session counts if it plays, says that it is music and is 30 seconds to
-  12 minutes long, or if it is Spotify and not a video. It must play in two polls in a row (1.5 s apart) and
-  is off at the first poll without it. Chromium and Firefox say "music" of
-  everything they play, hence the length. Read: the playback state and type, the
-  length and the id of the app. Never titles, artists, albums or thumbnails. Linux has no
-  media sessions yet: always false.
+  videos. A session counts if it plays in a music app (`is_music` in media.rs: "music"
+  in the id of the app, or a short list of names) and is no video. It must play in two
+  polls in a row (1.5 s apart) and is off at the first poll without it. Browsers never
+  count: they say "music" of every video. Read: the playback state and type and the id
+  of the app. Never titles, artists, albums or thumbnails. Linux has no media sessions
+  yet: always false.
+- `playing`: any session plays, a browser too. Only tells that the user is not away.
 - `battery`: percent and whether the charger is in, asked at most every 5 s
   (`GetSystemPowerStatus`; on Linux `/sys/class/power_supply` on a thread of its
   own, without the batteries of mice and headsets). None without a battery or when it is unknown.

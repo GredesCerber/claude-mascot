@@ -189,6 +189,21 @@ fn whoever_only_listens_keeps_it_awake_and_is_not_away() {
 }
 
 #[test]
+fn a_video_in_a_browser_is_no_music_but_somebody_watches_it() {
+    let mut w = world();
+    w.computer.playing = true;
+    let mut p = pet(1);
+    for n in 0..(400.0 / STEP) as usize {
+        w.idle_seconds = n as f64 * STEP;
+        p.update(STEP, &w);
+        assert_eq!(idea(&p), None, "at {}", w.idle_seconds);
+    }
+    w.idle_seconds = 0.0;
+    let (seen, _) = run(&mut p, &w, 15.0);
+    assert!(seen.is_empty(), "{seen:?}");
+}
+
+#[test]
 fn a_charger_that_is_out_again_is_nothing_to_be_glad_about() {
     let battery = |charging| {
         Some(Battery {
