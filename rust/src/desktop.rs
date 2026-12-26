@@ -119,7 +119,7 @@ impl DesktopMonitor {
         world.windows = windows;
     }
 
-    /// Also lets the bin and the folders begin at their visible edge.
+    /// Also lets the icons begin at their visible edge.
     fn facts(&self, icons: &mut [WindowInfo]) -> IconFacts {
         let mut kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
         let (spots, bin_items) = kinds.read(Instant::now());
