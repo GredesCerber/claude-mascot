@@ -933,9 +933,19 @@ fn nobody_flies_along_with_an_icon_that_the_user_moves() {
 /// The host finds out where the visible edge is a little later than the cell.
 #[test]
 fn it_stands_on_the_visible_edge_and_is_as_large_as_what_there_is_to_see() {
-    let mut w = bin_in_row(3);
+    let before = bin_in_row(3);
+    for playing in [false, true] {
+        let mut p = on_icon(1, 1.0, &before, 3, 0.0);
+        if playing {
+            assert!(p.play_with_icon(&before));
+            assert!(until_play(&mut p, &before, 10.0).is_some());
+        }
+        learns_the_edge(before.clone(), p, playing);
+    }
+}
+
+fn learns_the_edge(mut w: World, mut p: Pet, playing: bool) {
     w.icons.picture = Some(48.0);
-    let mut p = on_icon(1, 1.0, &w, 3, 0.0);
     let cell = w.windows[3].rect;
     w.windows[3].rect = Rect::new(cell.x, cell.y + 8.0, cell.w, cell.h - 8.0);
     w.icons.outlines = vec![IconOutline {
@@ -946,8 +956,11 @@ fn it_stands_on_the_visible_edge_and_is_as_large_as_what_there_is_to_see() {
     p.update(STEP, &w);
     assert_eq!(p.pos.y, cell.y + 8.0);
     assert!(p.state != State::Fall && p.state != State::Thrown);
-    assert!(p.play_with_icon(&w));
-    assert!(until_play(&mut p, &w, 10.0).is_some());
+    if !playing {
+        assert!(p.play_with_icon(&w));
+        assert!(until_play(&mut p, &w, 10.0).is_some());
+    }
     watch_for(&mut p, &w, 1.0);
-    assert!((p.display_scale - 36.0 / 56.0).abs() < 0.01);
+    assert!(idea(&p).is_some_and(on_icons), "{playing}");
+    assert!((p.display_scale - 36.0 / 56.0).abs() < 0.01, "{playing}");
 }

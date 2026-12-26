@@ -879,15 +879,21 @@ impl Pet {
             self.icon_play.line = None;
             return;
         }
+        let now = index_of(world, id).map(|i| world.windows[i].rect);
+        if let Some(now) = now.filter(|now| *now != rect && same_place(*now, rect)) {
+            // Its visible edge has become known meanwhile.
+            self.icon_play.at = Some((id, now, answer));
+        }
         let hold = self.icon_play.hangs;
         let hidden =
             |i: usize| hold.is_some_and(|at| covered(world, Vec2::new(at.x, at.y - 10.0), i));
         // Standing pets step aside from the place where the user types.
         let in_the_way = hold.is_some() && self.covers_typing(world);
         if in_the_way
-            || index_of(world, id).is_none_or(|i| world.windows[i].rect != rect || hidden(i))
+            || index_of(world, id)
+                .is_none_or(|i| !same_place(world.windows[i].rect, rect) || hidden(i))
         {
-            if index_of(world, id).is_some_and(|i| !same_place(world.windows[i].rect, rect)) {
+            if now.is_some_and(|now| !same_place(now, rect)) {
                 self.loses_icon(id);
             }
             self.icon_play.at = None;
