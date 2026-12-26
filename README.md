@@ -118,6 +118,7 @@ Russian) and [what was checked](rust/docs/security-review.md).
 | --- | --- |
 | Left-click | Pet your Claude |
 | Hold the left button and drag | Pick up and move the pet |
+| Let go beside the edge of a window | It holds on and climbs up |
 | Release quickly while moving | Throw the pet |
 | Double-click | Jump |
 | Right-click a pet | Its menu: scenes, games, name and color, do not disturb |
@@ -143,8 +144,9 @@ tomorrow or until you bring them back. They return by themselves, also after a r
 - **Character:** how often pets wander, play, climb, chase the mouse, talk and perform.
   Four cards set everything at once, from *Only when I ask* to *Chaos*.
 - **Desktop:** pets keep clear of the place where you type, hide while a game or a film
-  fills the screen, may jump onto icons and, as an experiment, sit on buttons and
-  fields inside windows. The program reads only where things are, never the text.
+  fills the screen, may play on icons and, as an experiment, sit on buttons and
+  fields inside windows. The program knows where things are and what kind
+  of thing an icon is, never the text, the names of files or what is in them.
 - **Program:** language (English by default, Russian available), start with Windows,
   30 to 240 frames per second, updates.
 
@@ -155,17 +157,17 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on 
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.22.0 (2026-12-25).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.23.0 (2026-12-26).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
-| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~81k lines plus ~12k lines of tests |
+| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~91k lines plus ~14k lines of tests |
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64, Linux x86-64 for trying out; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
-| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows, 41 activities, 12 kinds of social play |
+| Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows and desktop icons, 41 activities, 12 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 40 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 789 tests, CI on Windows and Linux, there also on a virtual desktop |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 41 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 823 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -195,7 +197,8 @@ on 2026-11-09 · settings and gallery search v0.12.0 on 2026-11-11 · authored t
 for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 2026-12-17 ·
 all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
 reviewed updates v0.20.0, a tenth of the processor load v0.20.1, towers by hand, winter games
-and a first version for Linux v0.21.0 on 2026-12-24 · play with windows v0.22.0 on 2026-12-25.
+and a first version for Linux v0.21.0 on 2026-12-24 · play with windows v0.22.0 on 2026-12-25 ·
+play on the desktop icons v0.23.0 on 2026-12-26.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,

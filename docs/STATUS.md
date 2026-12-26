@@ -37,7 +37,7 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
-## Play on the desktop icons (2026-12-26, branch `feat/desktop-icons`)
+## Play on the desktop icons: released as 0.23.0
 
 The owner asked for real interaction: jump into the recycle bin and rummage, look into the folder
 it sits on, many animations. See `rust/docs/behavior-model.md`, "Play on icons". 12 scenes; kinds
@@ -46,24 +46,23 @@ Tried with the layout of a real desktop at 200 % (`--desktop-probe` + `examples/
 The owner tried it: pets floated over the bin and the folder, and flew along with a moved folder.
 Now the visible edge counts, for shortcuts, programs, files and photos too, and nobody rides along
 with an icon.
-Next, the owner's plan: the computer (music, full hour, battery, back from a break), then windows
-and mouse.
 
-## The computer (2026-12-26, branch `feat/computer`, on top of the icons)
+## The computer: released as 0.23.0
 
 Music, the full hour, the battery, a welcome after a break. See `rust/docs/behavior-model.md`, "The
 computer". On a real laptop `--desktop-probe` told the battery and the hour rightly; not tried there:
 music, since nothing played. Chromium and Firefox call everything they play music, so only what is as
 long as a song counts. Linux has no music yet.
 
-## Edges of windows and of the screen (2026-12-26, branch `feat/edges`, on top of the next one)
+## Edges of windows and of the screen: released as 0.23.0
 
 The owner's words: let go of near the edge of a window a pet shall hold on to it, and no animations
 at the edges of the screen, where not all of them can be seen. `engine_grab.rs`, `engine_sight.rs`;
 see `rust/docs/behavior-model.md`, "Let go of beside a window" and "Room for scenes".
-Not covered: games of two near the edge of the screen.
+Holding on was filmed with a real mouse on the desktop of a Windows runner. Not covered: games of two
+near the edge of the screen; windows that belong to another one (most dialogs) are none for the pets.
 
-## Windows and mouse (2026-12-26, branch `feat/window-mouse`, on top of the computer)
+## Windows and mouse: released as 0.23.0
 
 Surfing on a dragged window, dizzy when it is shaken, play with a mouse that lies still, hiding behind
 the edge of a window. See `rust/docs/behavior-model.md`, "Windows that move, their edges, and the
@@ -237,6 +236,8 @@ has no API for it).
 
 ## Releases
 
+- 0.23.0 (2026-12-26, owner's yes): PRs #65 to #68, play on the desktop icons, music, battery and the full
+  hour, moving windows and the mouse, edges. MSI gate on `main` before the tag.
 - 0.22.0 (2026-12-25, owner's yes): PRs #60 to #63, play with windows, presents, fireworks, settings window
   and tray icon on Linux, one line to install on Windows. MSI gate on `main` before the tag.
 - 0.21.0 (2026-12-24, owner's yes): PRs #54 to #58, towers by hand, a train, snowballs, marks,
