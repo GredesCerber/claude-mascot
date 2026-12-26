@@ -46,7 +46,7 @@ The owner wanted a larger batch. His order: loose ends first, then play.
   programs are windows for the pets (filmed on a Windows runner); towers compare their height and fall
   like dominoes; a throw against the side of a window; arms that stretch out while a pet is carried.
   See `rust/docs/social-play.md` and `rust/docs/behavior-model.md`.
-- Music: the pets danced to any YouTube video (owner, 2026-12-26). After 0.24.0 only music apps count,
+- Music: the pets danced to any YouTube video (owner, 2026-12-26). Since 0.24.1 only music apps count,
   never a browser (`is_music` in media.rs). Not tried yet: a real music app.
 - PR #73: load and frequency before the release. Load on a Windows runner, 4 pets: 1.5
   to 4 % of a core and 11 to 16 MB from 0.20.2 to now, no clear rise. A day at the desk was counted
@@ -252,6 +252,8 @@ has no API for it).
 
 ## Releases
 
+- 0.24.1 (2026-12-26, owner's yes): PR #75, no dancing to videos in a browser. MSI gate on `main`
+  before the tag.
 - 0.24.0 (2026-12-26, owner's yes): PRs #70 to #73, several towers, dominoes, throws against windows,
   dialogs, balance. MSI gate on `main` before the tag.
 - 0.23.0 (2026-12-26, owner's yes): PRs #65 to #68, play on the desktop icons, music, battery and the full
