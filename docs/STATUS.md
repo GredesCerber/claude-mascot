@@ -43,6 +43,8 @@ The owner asked for real interaction: jump into the recycle bin and rummage, loo
 it sits on, many animations. See `rust/docs/behavior-model.md`, "Play on icons". 12 scenes; kinds
 of icons from Explorer without names; pets take on the size of the icon (owner: "yes, do that").
 Tried with the layout of a real desktop at 200 % (`--desktop-probe` + `examples/icon_day.rs`).
+The owner tried it: pets floated over the bin and the folder, and flew along with a moved folder.
+Now the visible edge counts and nobody rides along with an icon.
 Next, the owner's plan: the computer (music, full hour, battery, back from a break), then windows
 and mouse.
 

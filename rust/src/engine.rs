@@ -2319,6 +2319,19 @@ impl Pet {
         if let Some(old) = self.surface_prev {
             let dx = current.x - old.x;
             let dy = current.y - old.y;
+            if world.windows[i].is_desktop_icon && current != old {
+                if icons_runtime::same_place(old, current) {
+                    self.pos.y += dy;
+                    self.rig_carry(0.0, dy);
+                    self.surface_prev = Some(current);
+                } else {
+                    // Explorer moves an icon when the user lets go of it: at
+                    // once, to anywhere. Nobody rides along with that.
+                    self.loses_icon(world.windows[i].id);
+                    self.detach_lost_support();
+                }
+                return;
+            }
             if (self.state == State::Climb && !self.climb_front
                 || (self.state == State::Ledge && self.corner_rollover))
                 && !world.windows[i].is_desktop_icon
@@ -5066,7 +5079,9 @@ mod responsive_engine_tests {
             }
             for step in 0..131 {
                 pet.update(1. / 240., &world);
-                assert_eq!(pet.pos, Vec2::new(512., 200.));
+                // Windows carry it. An icon goes away from under it.
+                let x = if icon { 500. } else { 512. };
+                assert_eq!(pet.pos, Vec2::new(x, 200.));
                 if icon || resize || step >= 122 {
                     assert_eq!(pet.balance_offset(), 0.);
                 } else if step < 119 {

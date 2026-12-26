@@ -107,38 +107,44 @@ impl DesktopMonitor {
 
     /// Append icons below ordinary windows in the world's bottom-to-top order.
     pub fn apply(&self, world: &mut World) {
-        let icons = if self.enabled.load(Ordering::Acquire) {
+        let mut icons = if self.enabled.load(Ordering::Acquire) {
             clip_icons_to_work_areas(self.snapshot(), &world.work_areas)
         } else {
             Vec::new()
         };
         // Stale kinds find no icon; disabled leaves nothing to match.
-        world.icons = self.facts(&icons);
+        world.icons = self.facts(&mut icons);
         let mut windows = icons;
         windows.extend(world.windows.drain(..).filter(|w| !w.is_desktop_icon));
         world.windows = windows;
     }
 
-    fn facts(&self, icons: &[WindowInfo]) -> IconFacts {
-        let kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
+    /// Also lets the bin and the folders begin at their visible edge.
+    fn facts(&self, icons: &mut [WindowInfo]) -> IconFacts {
+        let mut kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
         let (spots, bin_items) = kinds.read(Instant::now());
+        // Before the rectangles change: the spots suit the whole cells.
+        let facts = desktop_kinds::facts(icons, &spots, bin_items);
         IconFacts {
             picture: kinds.picture(icons),
-            ..desktop_kinds::facts(icons, &spots, bin_items)
+            outlines: kinds.settle(icons),
+            ..facts
         }
     }
 
-    /// For QA: the kinds of the current icons, and how many items of the shell
+    /// For QA: the current icons, their kinds, and how many items of the shell
     /// view with a known kind matched no rectangle.
-    pub fn kinds_report(&self) -> (IconFacts, usize) {
-        let facts = self.facts(&self.snapshot());
+    pub fn kinds_report(&self) -> (Vec<WindowInfo>, IconFacts, usize) {
+        let mut icons = self.snapshot();
+        let facts = self.facts(&mut icons);
         let matched = usize::from(facts.bin.is_some()) + facts.folders.len() + facts.programs.len();
         let (spots, _) = self
             .kinds
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .read(Instant::now());
-        (facts, spots.len().saturating_sub(matched))
+        let unmatched = spots.len().saturating_sub(matched);
+        (icons, facts, unmatched)
     }
 
     /// Privacy-safe inspection data for QA: only rectangles, never icon names.

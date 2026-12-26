@@ -4,7 +4,7 @@
 use super::{covered, valid_rect, Pet, State, BODY_HALF_WIDTH, GRAVITY, RUN_SPEED, WALK_SPEED};
 use crate::activities::Answer;
 use crate::dialogue::SpeechEvent;
-use crate::{Rect, Vec2, World};
+use crate::{IconOutline, Rect, Vec2, World};
 
 /// Seconds of standing on an icon, on average, until it has an idea.
 const WAITS: f64 = 2.0;
@@ -27,6 +27,8 @@ const GRASP: f64 = 34.0;
 /// A pet of the ordinary size is made for a picture of so many pixels. For
 /// others it takes on the size of the icon, as far as this.
 const PICTURE: f64 = 48.0;
+/// The bin and the folder of its scenes are so wide.
+const DRAWN_WIDE: f64 = 56.0;
 const SHRINKS: f64 = 0.3;
 const GROWS: f64 = 1.6;
 /// How quickly.
@@ -37,6 +39,10 @@ const GLANCE: f64 = 0.2;
 const SETTLES: f64 = 1.0;
 /// From one look into a filled bin to the next.
 const THROWN: f64 = 20.0;
+/// An icon was taken from under its feet: after so long it goes after it, and
+/// after so long it has forgotten that.
+const GOES_AFTER: f64 = 2.6;
+const FORGETS: f64 = 15.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -71,6 +77,8 @@ struct Errand {
     until: f64,
     /// The user wants to see it, whatever the settings say.
     asked: bool,
+    /// It goes to the other end of the screen for it.
+    far: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +126,9 @@ pub(crate) struct IconPlay {
     items: Option<u64>,
     /// A new icon, and since when.
     new: Option<(usize, f64)>,
+    /// The icon that has been moved away from under it, when, and whether it
+    /// has wondered about that.
+    moved: Option<(usize, f64, bool)>,
 }
 
 impl IconPlay {
@@ -138,6 +149,7 @@ impl IconPlay {
         screens: Vec::new(),
         items: None,
         new: None,
+        moved: None,
     };
 }
 
@@ -165,6 +177,21 @@ fn index_of(world: &World, id: usize) -> Option<usize> {
 /// more.
 fn picture_in(rect: Rect, world: &World) -> f64 {
     world.icons.picture.unwrap_or(0.64 * rect.w)
+}
+
+/// What there is to see of the icon with this rectangle.
+fn outline_in(rect: Rect, world: &World) -> Option<IconOutline> {
+    world
+        .icons
+        .outlines
+        .iter()
+        .copied()
+        .find(|outline| index_of(world, outline.id).is_some_and(|i| world.windows[i].rect == rect))
+}
+
+/// The same icon at the same place: only its visible edge has become known.
+pub(super) fn same_place(a: Rect, b: Rect) -> bool {
+    (a.x - b.x).abs() < 0.5 && (a.w - b.w).abs() < 0.5 && (a.bottom() - b.bottom()).abs() < 0.5
 }
 
 fn middle(rect: Rect) -> f64 {
@@ -196,7 +223,11 @@ impl Pet {
 
     /// As a multiple of its own size: what suits an icon.
     fn fit_for(&self, rect: Rect, world: &World) -> f64 {
-        (picture_in(rect, world) / PICTURE / self.own_size()).clamp(SHRINKS, GROWS)
+        let size = outline_in(rect, world).map_or_else(
+            || picture_in(rect, world) / PICTURE,
+            |outline| outline.wide / DRAWN_WIDE,
+        );
+        (size / self.own_size()).clamp(SHRINKS, GROWS)
     }
 
     /// Its size when it plays there.
@@ -302,8 +333,12 @@ impl Pet {
     /// Where the feet are when it hangs before an icon: at the words under the
     /// picture.
     fn hold_before(&self, rect: Rect, world: &World) -> Option<Vec2> {
-        let y = rect.y + (1.1 * picture_in(rect, world)).min(0.85 * rect.h);
         let s = self.size_at(rect, world);
+        let y = rect.y
+            + outline_in(rect, world).map_or_else(
+                || (1.1 * picture_in(rect, world)).min(0.85 * rect.h),
+                |outline| outline.tall + 6.0 * s,
+            );
         let area = world.area_at(Vec2::new(middle(rect), y));
         let half = (BODY_HALF_WIDTH * s).min(area.w * 0.5);
         let x = middle(rect).clamp(area.x + half, area.right() - half);
@@ -558,7 +593,7 @@ impl Pet {
         let Some(goal) = index_of(world, errand.icon) else {
             return false;
         };
-        let Some(way) = self.route_to(goal, errand.asked, world) else {
+        let Some(way) = self.route_to(goal, errand.far, world) else {
             return false;
         };
         match way {
@@ -727,6 +762,49 @@ impl Pet {
             hops: 0,
             until: self.time + 6.0,
             asked,
+            far: asked,
+        }
+    }
+
+    /// The user has taken this icon away from under it.
+    pub(super) fn loses_icon(&mut self, icon: usize) {
+        self.icon_play.moved = Some((icon, self.time, false));
+    }
+
+    /// Back on its feet it wonders, and then it goes where its icon is now.
+    fn goes_after_icon(&mut self, world: &World) {
+        let Some((icon, since, wondered)) = self.icon_play.moved else {
+            return;
+        };
+        let ago = self.time - since;
+        let Some(index) = index_of(world, icon).filter(|_| ago < FORGETS) else {
+            self.icon_play.moved = None;
+            return;
+        };
+        if !self.in_icon_mood(world) {
+            self.icon_play.moved = None;
+            return;
+        }
+        if !self.free_for_icons(world) {
+            return;
+        }
+        if !wondered {
+            let side = middle(world.windows[index].rect) - self.pos.x;
+            self.facing = if side < 0.0 { -1.0 } else { 1.0 };
+            self.answer_by_itself(Answer::Startle);
+            self.speak(SpeechEvent::IconMoved, 2.4);
+            self.icon_play.moved = Some((icon, since, true));
+        } else if ago >= GOES_AFTER {
+            self.icon_play.moved = None;
+            if !self.is_taken(icon) {
+                let mut errand = self.new_errand(icon, None, false);
+                errand.far = true;
+                if self.icon_underfoot(world) == Some(icon) {
+                    self.begin_on_icon(errand, world);
+                } else {
+                    self.sets_off(errand, world);
+                }
+            }
         }
     }
 
@@ -809,6 +887,9 @@ impl Pet {
         if in_the_way
             || index_of(world, id).is_none_or(|i| world.windows[i].rect != rect || hidden(i))
         {
+            if index_of(world, id).is_some_and(|i| !same_place(world.windows[i].rect, rect)) {
+                self.loses_icon(id);
+            }
             self.icon_play.at = None;
             self.icon_play.hangs = None;
             self.icon_play.line = None;
@@ -954,13 +1035,14 @@ impl Pet {
         if self.icon_play.look <= 0.0 {
             self.icon_play.look = GLANCE;
             self.looks_over_icons(world);
+            self.goes_after_icon(world);
         }
     }
 
     /// An idle moment. True if it has begun something. Without icons nothing
     /// happens here, not even a random number is drawn.
     pub(super) fn plays_with_icon(&mut self, dt: f64, world: &World) -> bool {
-        if self.icon_play.errand.is_some() {
+        if self.icon_play.errand.is_some() || self.icon_play.moved.is_some() {
             return true;
         }
         if !world.windows.first().is_some_and(|w| w.is_desktop_icon) || !self.in_icon_mood(world) {

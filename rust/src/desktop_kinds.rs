@@ -1,10 +1,10 @@
 //! What kind of thing the desktop icons are, from Explorer's own desktop view.
 //!
-//! Kinds, positions and the number of things in the recycle bin only: no names,
-//! paths, targets or contents are read. Every failure means "unknown". Runs on
+//! Kinds, positions, the outlines of the bin and the folders and the number of
+//! things in the recycle bin only: no names, paths, targets or contents are read. Every failure means "unknown". Runs on
 //! its own detached worker, because Explorer and the bin can be slow to answer.
 
-use crate::{IconFacts, Vec2, WindowInfo};
+use crate::{IconFacts, IconOutline, Rect, Vec2, WindowInfo};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -21,9 +21,9 @@ use windows::Win32::UI::Shell::Common::{ITEMIDLIST, PERCEIVED_TYPE_APPLICATION};
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::UI::Shell::{
     FOLDERID_RecycleBinFolder, IFolderView, IFolderView2, ILIsEqual, IShellBrowser, IShellFolder2,
-    IShellWindows, SHGetDesktopFolder, SHGetKnownFolderIDList, SHQueryRecycleBinW,
-    SID_STopLevelBrowser, ShellWindows, SHQUERYRBINFO, SVGIO_ALLVIEW, SWC_DESKTOP,
-    SWFO_NEEDDISPATCH,
+    IShellItemImageFactory, IShellWindows, SHCreateItemFromIDList, SHGetDesktopFolder,
+    SHGetKnownFolderIDList, SHQueryRecycleBinW, SID_STopLevelBrowser, ShellWindows, SHQUERYRBINFO,
+    SIIGBF_ICONONLY, SIIGBF_INCACHEONLY, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
 };
 
 const SPOT_PERIOD: Duration = Duration::from_secs(2);
@@ -50,6 +50,43 @@ pub(crate) enum Kind {
 pub(crate) struct Spot {
     pub kind: Kind,
     pub at: Vec2,
+    /// The upper left corner of its picture, and what there is to see in it.
+    pub corner: Vec2,
+    pub outline: Option<Outline>,
+}
+
+/// The visible thing in a picture, in parts of the size of that: where its edge
+/// to stand on is, its lower end and its width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Outline {
+    pub edge: f64,
+    pub bottom: f64,
+    pub wide: f64,
+}
+
+/// From the opacity of the pixels, row by row. The edge is the first row about
+/// as wide as the widest one: the rim of a bin below the paper that sticks out,
+/// the front of a folder below its tab. None if that looks like neither.
+fn outline(side: usize, alpha: impl Fn(usize, usize) -> u8) -> Option<Outline> {
+    let row = |y: usize| {
+        let mut seen = (0..side).filter(|&x| alpha(x, y) >= 128);
+        let first = seen.next()?;
+        Some(seen.next_back().unwrap_or(first) - first + 1)
+    };
+    let rows: Vec<_> = (0..side).map(|y| row(y).unwrap_or(0)).collect();
+    let widest = *rows.iter().max()?;
+    let edge = rows
+        .iter()
+        .position(|&w| w > 0 && w as f64 >= 0.94 * widest as f64)?;
+    let bottom = rows.iter().rposition(|&w| w > 0)? + 1;
+    let part = |n: usize| n as f64 / side as f64;
+    let found = Outline {
+        edge: part(edge),
+        bottom: part(bottom),
+        wide: part(widest),
+    };
+    let fits = found.wide >= 0.35 && found.edge <= 0.5 && found.bottom - found.edge >= 0.25;
+    fits.then_some(found)
 }
 
 #[derive(Default)]
@@ -59,9 +96,36 @@ pub(crate) struct Seen {
     sizes: [f64; 2],
     spots_at: Option<Instant>,
     bin_items: Option<(u64, Instant)>,
+    /// The outlines found last, each with the cell it was found for.
+    edges: Vec<(Rect, f64, IconOutline)>,
 }
 
 impl Seen {
+    /// Lets the rectangles of the bin and the folders begin at their visible
+    /// edge. What has been found stays until the icon moves or goes, so nobody
+    /// on it is shaken when Explorer does not answer for a while.
+    pub(crate) fn settle(&mut self, icons: &mut [WindowInfo]) -> Vec<IconOutline> {
+        if let Some(picture) = self.picture(icons) {
+            for (id, edge, outline) in edges(icons, &self.spots, picture) {
+                let Some(w) = icons.iter().find(|w| w.id == id) else {
+                    continue;
+                };
+                self.edges.retain(|known| known.2.id != id);
+                self.edges.push((w.rect, edge, outline));
+            }
+        }
+        self.edges.retain(|(cell, _, outline)| {
+            icons.iter().any(|w| w.id == outline.id && w.rect == *cell)
+        });
+        for (cell, edge, outline) in &self.edges {
+            if let Some(w) = icons.iter_mut().find(|w| w.id == outline.id) {
+                w.rect.y = *edge;
+                w.rect.h = cell.bottom() - edge;
+            }
+        }
+        self.edges.iter().map(|known| known.2).collect()
+    }
+
     pub(crate) fn picture(&self, icons: &[WindowInfo]) -> Option<f64> {
         picture(icons, self.sizes)
     }
@@ -93,23 +157,54 @@ fn picture(icons: &[WindowInfo], sizes: [f64; 2]) -> Option<f64> {
         .min_by(|a, b| (a - usual).abs().total_cmp(&(b - usual).abs()))
 }
 
+/// Where the visible edges of the icons with an outline are on the screen.
+fn edges(icons: &[WindowInfo], spots: &[Spot], picture: f64) -> Vec<(usize, f64, IconOutline)> {
+    let mut found = Vec::new();
+    for spot in spots {
+        let (Some(outline), Some(w)) = (spot.outline, icon_at(icons, spot.at)) else {
+            continue;
+        };
+        // The picture begins a pixel (at 100 %) below the top of the cell. The
+        // place that the view tells is a little off and only shows whether the
+        // cell is whole and not cut off by the edge of the screen.
+        let top = w.rect.y + picture / 48.0;
+        let whole = (top - spot.corner.y).abs() <= 0.15 * picture;
+        let edge = (top + outline.edge * picture).round();
+        if whole
+            && edge < w.rect.bottom() - 10.0
+            && !found.iter().any(|f: &(usize, _, _)| f.0 == w.id)
+        {
+            let outline = IconOutline {
+                id: w.id,
+                wide: outline.wide * picture,
+                tall: (outline.bottom - outline.edge) * picture,
+            };
+            found.push((w.id, edge, outline));
+        }
+    }
+    found
+}
+
+/// The icon with this point in it, of several the one whose middle is nearest.
+fn icon_at(icons: &[WindowInfo], at: Vec2) -> Option<&WindowInfo> {
+    let from_centre = |w: &WindowInfo| {
+        let dx = w.rect.x + w.rect.w / 2.0 - at.x;
+        let dy = w.rect.y + w.rect.h / 2.0 - at.y;
+        dx * dx + dy * dy
+    };
+    icons
+        .iter()
+        .filter(|w| w.is_desktop_icon && w.rect.contains(at))
+        .min_by(|a, b| from_centre(a).total_cmp(&from_centre(b)))
+}
+
 /// Give the ids of `icons` their kinds. A spot that no icon contains is dropped,
 /// so every id in the answer is in the list it was matched against.
 pub(crate) fn facts(icons: &[WindowInfo], spots: &[Spot], bin_items: Option<u64>) -> IconFacts {
     let mut facts = IconFacts::default();
     let mut taken = Vec::new();
     for spot in spots {
-        let from_centre = |w: &WindowInfo| {
-            let dx = w.rect.x + w.rect.w / 2.0 - spot.at.x;
-            let dy = w.rect.y + w.rect.h / 2.0 - spot.at.y;
-            dx * dx + dy * dy
-        };
-        let Some(id) = icons
-            .iter()
-            .filter(|w| w.is_desktop_icon && w.rect.contains(spot.at))
-            .min_by(|a, b| from_centre(a).total_cmp(&from_centre(b)))
-            .map(|w| w.id)
-        else {
+        let Some(id) = icon_at(icons, spot.at).map(|w| w.id) else {
             continue;
         };
         if taken.contains(&id) {
@@ -156,13 +251,14 @@ fn worker_loop(enabled: &AtomicBool, stopped: &AtomicBool, seen: &Mutex<Seen>) {
     }
     let lock = || seen.lock().unwrap_or_else(|e| e.into_inner());
     let mut bin_asked: Option<Instant> = None;
+    let mut outlines = Outlines::default();
     let mut next = Instant::now();
     while !stopped.load(Ordering::Acquire) {
         if !enabled.load(Ordering::Acquire) {
             *lock() = Seen::default();
             next = Instant::now();
         } else if Instant::now() >= next {
-            let (spots, sizes) = unsafe { collect_spots() }.unwrap_or_default();
+            let (spots, sizes) = unsafe { collect_spots(&mut outlines) }.unwrap_or_default();
             let has_bin = spots.iter().any(|s| s.kind == Kind::Bin);
             {
                 let mut seen = lock();
@@ -215,7 +311,7 @@ unsafe fn desktop_view() -> windows::core::Result<IFolderView> {
     browser.QueryActiveShellView()?.cast()
 }
 
-unsafe fn collect_spots() -> Option<(Vec<Spot>, [f64; 2])> {
+unsafe fn collect_spots(outlines: &mut Outlines) -> Option<(Vec<Spot>, [f64; 2])> {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -239,6 +335,10 @@ unsafe fn collect_spots() -> Option<(Vec<Spot>, [f64; 2])> {
     } else {
         16
     };
+
+    let zoom = f64::from(GetDpiForWindow(list_view).max(96)) / 96.0;
+    let side = ((f64::from(size.max(0)) * zoom) as i32).clamp(32, 256);
+    outlines.next_round();
 
     let count = view.ItemCount(SVGIO_ALLVIEW).ok()?.min(MAX_ITEMS);
     let mut spots = Vec::new();
@@ -271,30 +371,129 @@ unsafe fn collect_spots() -> Option<(Vec<Spot>, [f64; 2])> {
         let Ok(position) = view.GetItemPosition(child) else {
             continue;
         };
-        let mut point = POINT {
-            x: position.x.saturating_add(inside),
-            y: position.y.saturating_add(inside),
+        let mut corner = POINT {
+            x: position.x,
+            y: position.y,
         };
-        if ClientToScreen(list_view, &mut point) == 0 {
+        if ClientToScreen(list_view, &mut corner) == 0 {
             continue;
         }
+        let outline = match kind {
+            Kind::Program => None,
+            _ => outlines.of((is_bin, corner.x, corner.y), || {
+                picture_outline(child, side)
+            }),
+        };
+        let corner = Vec2::new(f64::from(corner.x), f64::from(corner.y));
         spots.push(Spot {
             kind,
-            at: Vec2 {
-                x: point.x as f64,
-                y: point.y as f64,
-            },
+            at: Vec2::new(corner.x + f64::from(inside), corner.y + f64::from(inside)),
+            corner,
+            outline,
         });
     }
     let size = f64::from(size.max(0));
-    let zoom = f64::from(GetDpiForWindow(list_view).max(96)) / 96.0;
     Some((spots, [size, size * zoom]))
+}
+
+/// Outlines by the kind and place of the icon, so that a picture is looked at
+/// only now and then: a moved icon at once, any other once a minute.
+#[derive(Default)]
+struct Outlines {
+    known: Vec<(Place, Instant, Option<Outline>)>,
+    looks: usize,
+}
+
+type Place = (bool, i32, i32);
+const OUTLINE_TTL: Duration = Duration::from_secs(60);
+/// Pictures in one round.
+const OUTLINE_LOOKS: usize = 6;
+
+impl Outlines {
+    fn next_round(&mut self) {
+        self.looks = OUTLINE_LOOKS;
+        // Of places where nothing has been for long nobody asks any more.
+        self.known.retain(|k| k.1.elapsed() < 2 * OUTLINE_TTL);
+    }
+
+    fn of(&mut self, place: Place, look: impl FnOnce() -> Option<Outline>) -> Option<Outline> {
+        let known = self.known.iter().position(|k| k.0 == place);
+        if let Some(k) = known.map(|i| &self.known[i]) {
+            if self.looks == 0 || k.1.elapsed() < OUTLINE_TTL {
+                return k.2;
+            }
+        }
+        if self.looks == 0 {
+            return None;
+        }
+        self.looks -= 1;
+        let found = look();
+        if let Some(i) = known {
+            self.known.swap_remove(i);
+        }
+        self.known.push((place, Instant::now(), found));
+        found
+    }
+}
+
+struct Bitmap(windows::Win32::Graphics::Gdi::HBITMAP);
+
+impl Drop for Bitmap {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::DeleteObject(self.0);
+        }
+    }
+}
+
+/// The outline in the picture that Explorer shows for an item. That comes from
+/// its cache, nothing is opened to make it, and only the opacity is looked at.
+unsafe fn picture_outline(item: *const ITEMIDLIST, side: i32) -> Option<Outline> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{
+        GetDC, GetDIBits, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
+    };
+    // An item of the desktop has its whole path from the desktop.
+    let factory: IShellItemImageFactory = SHCreateItemFromIDList(item).ok()?;
+    let size = SIZE { cx: side, cy: side };
+    let bitmap = factory
+        .GetImage(size, SIIGBF_INCACHEONLY)
+        .or_else(|_| factory.GetImage(size, SIIGBF_ICONONLY))
+        .ok()
+        .map(Bitmap)?;
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: side,
+            biHeight: -side,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let n = side as usize;
+    let mut pixels = vec![0u32; n * n];
+    let screen = GetDC(None);
+    let lines = GetDIBits(
+        screen,
+        bitmap.0,
+        0,
+        side as u32,
+        Some(pixels.as_mut_ptr().cast()),
+        &mut info,
+        DIB_RGB_COLORS,
+    );
+    ReleaseDC(None, screen);
+    if lines != side {
+        return None;
+    }
+    outline(n, |x, y| (pixels[y * n + x] >> 24) as u8)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Rect;
 
     fn icon(id: usize, x: f64) -> WindowInfo {
         WindowInfo {
@@ -312,6 +511,8 @@ mod tests {
         Spot {
             kind,
             at: Vec2 { x, y: 30.0 },
+            corner: Vec2::new(x - 24.0, 2.0),
+            outline: None,
         }
     }
 
@@ -331,8 +532,107 @@ mod tests {
                 folders: vec![2],
                 programs: vec![3],
                 picture: None,
+                outlines: Vec::new(),
             }
         );
+    }
+
+    /// The bin of Windows 11 at 200 %, with paper that sticks out and without,
+    /// and a folder with a tab. A round thing and an empty picture have no edge.
+    #[test]
+    fn the_edge_is_the_rim_of_the_bin_and_the_front_of_the_folder() {
+        let rows = |of: &dyn Fn(usize) -> (usize, usize)| {
+            let of: Vec<_> = (0..96).map(of).collect();
+            outline(96, move |x, y| {
+                if (of[y].0..of[y].1).contains(&x) {
+                    255
+                } else {
+                    40
+                }
+            })
+        };
+        let bin = |paper: usize| {
+            rows(&|y| match y {
+                _ if (paper..12).contains(&y) => (19, 76),
+                12..=20 => (13, 84),
+                21..=89 => (13 + (y - 21) / 7, 84 - (y - 21) / 7),
+                _ => (0, 0),
+            })
+        };
+        let full = bin(2).unwrap();
+        assert_eq!((full.edge * 96.0).round(), 12.0);
+        assert_eq!((full.bottom * 96.0).round(), 90.0);
+        assert_eq!((full.wide * 96.0).round(), 71.0);
+        assert_eq!(bin(6), Some(full));
+        let folder = rows(&|y| match y {
+            21..=28 => (16, 38),
+            29..=70 => (16, 80),
+            _ => (0, 0),
+        });
+        assert_eq!((folder.unwrap().edge * 96.0).round(), 29.0);
+        assert_eq!(rows(&|_| (0, 0)), None);
+        assert_eq!(rows(&|y| if y > 70 { (10, 80) } else { (0, 0) }), None);
+    }
+
+    #[test]
+    fn the_edge_stays_until_the_icon_moves() {
+        let cells = [icon(1, 0.0), icon(2, 100.0)];
+        let mut bin = spot(Kind::Bin, 37.0);
+        bin.outline = Some(Outline {
+            edge: 0.125,
+            bottom: 0.9375,
+            wide: 0.75,
+        });
+        let mut seen = Seen {
+            spots: vec![bin, spot(Kind::Folder, 137.0)],
+            sizes: [48.0; 2],
+            ..Seen::default()
+        };
+        let mut icons = cells.clone();
+        let outlines = seen.settle(&mut icons);
+        let wanted = IconOutline {
+            id: 1,
+            wide: 36.0,
+            tall: 39.0,
+        };
+        assert_eq!(outlines, [wanted]);
+        assert_eq!(icons[0].rect, Rect::new(0.0, 7.0, 75.0, 73.0));
+        assert_eq!(icons[1].rect, cells[1].rect);
+        // Explorer does not answer.
+        seen.spots.clear();
+        let mut icons = cells.clone();
+        assert_eq!(seen.settle(&mut icons), [wanted]);
+        assert_eq!(icons[0].rect.y, 7.0);
+        // Half of the cell is above the screen.
+        let mut cut = cells.clone();
+        cut[0].rect = Rect::new(0.0, 20.0, 75.0, 60.0);
+        let mut other = Seen {
+            spots: vec![bin],
+            sizes: [48.0; 2],
+            ..Seen::default()
+        };
+        assert!(other.settle(&mut cut).is_empty());
+        // At another place it is looked at again.
+        let mut icons = cells.clone();
+        icons[0].rect.x += 300.0;
+        assert!(seen.settle(&mut icons).is_empty());
+        assert_eq!(icons[0].rect.y, 0.0);
+    }
+
+    #[test]
+    fn a_picture_is_looked_at_once_for_each_place() {
+        let mut known = Outlines::default();
+        let mut looks = 0;
+        for round in 0..3 {
+            known.next_round();
+            for x in 0..2 * OUTLINE_LOOKS as i32 {
+                known.of((false, x, 0), || {
+                    looks += 1;
+                    None
+                });
+            }
+            assert_eq!(looks, OUTLINE_LOOKS * (round + 1).min(2));
+        }
     }
 
     #[test]
@@ -375,6 +675,7 @@ mod tests {
             sizes: [48.0; 2],
             spots_at: Some(now),
             bin_items: Some((3, now)),
+            ..Seen::default()
         };
         assert_eq!(seen.read(now).0.len(), 1);
         assert_eq!(seen.read(now).1, Some(3));
