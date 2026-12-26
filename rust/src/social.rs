@@ -10,6 +10,8 @@ mod fireworks;
 mod hands;
 #[path = "social_jury.rs"]
 mod jury;
+#[path = "social_rivals.rs"]
+mod rivals;
 #[path = "social_toys.rs"]
 mod toys;
 #[path = "social_train.rs"]
@@ -18,6 +20,16 @@ mod train;
 const CAP: usize = 8;
 /// Two pets are a tower.
 const TOWERS: usize = CAP / 2;
+const PAIRS: usize = CAP / 2;
+/// So long two who were sent inwards are remembered.
+const SENT_FOR: f64 = 10.0;
+
+#[derive(Clone, Copy, Debug)]
+struct Sent {
+    ids: [u64; 2],
+    at: f64,
+    asked: bool,
+}
 const TICK: f64 = 0.1;
 const INITIAL_DELAY: f64 = 2.0;
 // A long scene can use up its entire start-based cooldown. Give both pets
@@ -162,6 +174,11 @@ struct TowerGroup {
     falls: Option<f64>,
     /// How long it stands.
     patience: f64,
+    /// Another tower that it looks at, and how high it was when it last did.
+    rival: Option<crate::rig::Rival>,
+    measured: usize,
+    /// The one beside it falls against it: when that hits, and to which side.
+    struck: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,6 +259,7 @@ impl TowerGroup {
             scales: self.scales,
             by_hand: self.by_hand,
             ends: self.ends,
+            rival: self.rival,
             ..crate::rig::Stack::EMPTY
         };
         for k in 0..self.len {
@@ -353,6 +371,11 @@ pub struct SocialCoordinator {
     jury: u64,
     approach: Option<Approach>,
     tower_invitation_at: f64,
+    /// What the top of another tower will say to that of this one.
+    reply: Option<rivals::Reply>,
+    /// Two who went away from the edge of the screen for a game, when, and
+    /// whether the user waits for that.
+    sent: [Option<Sent>; PAIRS],
     cooldowns: [Cooldown; CAP],
     encounters: [Option<Encounter>; PAIR_CAP],
     request: Option<(Option<u64>, Option<SocialKind>)>,
@@ -386,6 +409,8 @@ impl SocialCoordinator {
             shows: 0,
             jury: 0,
             approach: None,
+            reply: None,
+            sent: [None; PAIRS],
             tower_invitation_at: 20.0,
             cooldowns: [Cooldown::default(); CAP],
             encounters: [None; PAIR_CAP],
@@ -1178,6 +1203,9 @@ impl SocialCoordinator {
             askew: [0.0; CAP],
             falls: None,
             patience: hands::PATIENCE,
+            rival: None,
+            measured: 0,
+            struck: None,
         };
         if !tower_path_fits(refs, n, &group) {
             if manual {
@@ -1271,6 +1299,7 @@ impl SocialCoordinator {
                 self.towers[ix] = self.advance_tower(g, refs, n, world, dt);
             }
         }
+        self.compare_towers(refs, n);
     }
 
     /// One step of this tower. None when it is over.
@@ -1283,6 +1312,11 @@ impl SocialCoordinator {
         dt: f64,
     ) -> Option<TowerGroup> {
         g.formation_time += dt;
+        if let Some((_, side)) = g.struck.filter(|hit| g.formation_time >= hit.0) {
+            self.pushes_next(&g, side);
+            self.falls_over(g, side, refs, n, world);
+            return None;
+        }
         if g.by_hand && g.phase == TowerPhase::Holding {
             return self.advance_by_hand(g, refs, n, world, dt);
         }
@@ -1666,6 +1700,18 @@ impl SocialCoordinator {
         world: &World,
     ) -> bool {
         let n = ids.len();
+        // Two are on their way to where it can be seen.
+        let waits = self.sent.iter().flatten().any(|sent| {
+            sent.asked
+                && self.age - sent.at < SENT_FOR
+                && sent
+                    .ids
+                    .iter()
+                    .all(|&id| find(refs, n, id).is_some_and(|i| pet_at(refs, i).aside.is_some()))
+        });
+        if waits {
+            return false;
+        }
         if let Some(target) = target {
             if let Some(i) =
                 find(refs, n, target).filter(|&i| free_eligible(refs, i, world, self, true))
@@ -1696,7 +1742,12 @@ impl SocialCoordinator {
                         }
                     });
                     let max = invitation_max_distance(kind, pair_scale(a, b));
-                    if (distance <= max && self.start(i, j, kind, refs, world))
+                    let started = distance <= max && self.start(i, j, kind, refs, world);
+                    if !started && pet_at(refs, i).aside.is_some() {
+                        // It has just set off with this one.
+                        return false;
+                    }
+                    if started
                         || ((distance > max || kind == SocialKind::Leapfrog)
                             && self.begin_approach(i, j, kind, refs, world, true))
                     {
@@ -2138,7 +2189,15 @@ impl SocialCoordinator {
         if (refs[i].as_deref().unwrap().pos.x - a.target_x).abs() <= 9.0 {
             self.approach = None;
             self.clear_approach(a, refs, n, world);
-            if !self.start(i, j, a.kind, refs, world) && a.manual {
+            self.request = a.manual.then_some((Some(a.a), Some(a.kind)));
+            self.request_age = 0.0;
+            let started = self.start(i, j, a.kind, refs, world);
+            if !started && pet_at(refs, i).aside.is_some() {
+                // Together away from the edge of the screen, and then they play.
+                return;
+            }
+            self.request = None;
+            if !started && a.manual {
                 refs[i]
                     .as_deref_mut()
                     .unwrap()
@@ -2169,6 +2228,52 @@ impl SocialCoordinator {
         })
     }
 
+    /// Too near to the edge of the screen for this game: the two go inwards
+    /// first. True while they do, and then nothing else begins with them.
+    fn goes_into_sight(
+        &mut self,
+        i: usize,
+        j: usize,
+        kind: SocialKind,
+        refs: &mut [Option<&mut Pet>; CAP],
+        world: &World,
+    ) -> bool {
+        let (a, b) = (pet_at(refs, i), pet_at(refs, j));
+        let ids = [a.id, b.id];
+        let age = self.age;
+        for slot in &mut self.sent {
+            slot.take_if(|sent| age - sent.at > SENT_FOR);
+        }
+        for sent in self.sent.iter().flatten() {
+            let on_the_way = |p: &Pet| sent.ids.contains(&p.id) && p.aside.is_some();
+            if on_the_way(a) || on_the_way(b) {
+                return true;
+            }
+            // Once: if something came in the way they play where they are.
+            if ids.iter().all(|id| sent.ids.contains(id)) {
+                return false;
+            }
+        }
+        let Some(slot) = self.sent.iter().position(Option::is_none) else {
+            return false;
+        };
+        let Some(way) = a.way_into_sight(b, game_room(kind), world) else {
+            return false;
+        };
+        let asked = self.request.is_some();
+        for i in [i, j] {
+            refs[i].as_deref_mut().unwrap().goes_along(way, asked);
+        }
+        self.sent[slot] = Some(Sent {
+            ids,
+            at: self.age,
+            asked,
+        });
+        // The user's wish waits for them.
+        self.request_age = 0.0;
+        true
+    }
+
     fn start(
         &mut self,
         i: usize,
@@ -2188,6 +2293,9 @@ impl SocialCoordinator {
         if kind == SocialKind::Tower {
             let id = refs[i].as_deref().unwrap().id;
             return self.start_tower(Some(id), refs, CAP, world, false);
+        }
+        if self.goes_into_sight(i, j, kind, refs, world) {
+            return false;
         }
         if kind == SocialKind::Leapfrog {
             let a = refs[i].as_deref().unwrap();
@@ -2871,6 +2979,18 @@ fn distance_allowed(kind: Option<SocialKind>, distance: f64) -> bool {
         Some(SocialKind::Leapfrog) => distance <= 520.0,
         Some(SocialKind::RoughPlay) => distance <= 260.0,
         _ => distance <= MAX_DISTANCE,
+    }
+}
+
+/// How far a game reaches beyond the bodies of the two, at 100 %, measured on
+/// the pictures.
+fn game_room(kind: SocialKind) -> f64 {
+    match kind {
+        SocialKind::HighFive | SocialKind::DanceTogether => 70.0,
+        SocialKind::Comfort | SocialKind::Snowballs => 88.0,
+        // They run about and stay on the screen by themselves.
+        SocialKind::Tag | SocialKind::Leapfrog | SocialKind::Tower | SocialKind::Train => 0.0,
+        _ => 48.0,
     }
 }
 

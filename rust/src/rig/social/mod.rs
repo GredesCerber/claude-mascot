@@ -38,7 +38,7 @@ mod train;
 pub(crate) use leap::Jump;
 pub(crate) use nod::After;
 pub(crate) use tag::Tag;
-pub(crate) use tower::Stack;
+pub(crate) use tower::{Rival, Stack, AGAIN, SHOW};
 use Ease::{Both, Out, Over};
 
 /// Everything the acting of one pet depends on.

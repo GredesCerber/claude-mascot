@@ -59,7 +59,61 @@ fn view(renderer: &mut Renderer, p: &Pet, window: Rect, x: f64, bottom: f64) -> 
     stage
 }
 
+/// What the user's hand does with a pet beside the window.
+fn hand(name: &str) -> Result<Vec<Canvas>> {
+    let mut renderer = Renderer::new()?;
+    let window = Rect::new(900.0, 640.0, 700.0, 330.0);
+    let world = World {
+        windows: vec![WindowInfo {
+            id: 1,
+            rect: window,
+            title: String::new(),
+            active: true,
+            fullscreen: false,
+            is_file_manager: false,
+            is_desktop_icon: false,
+        }],
+        work_areas: vec![Rect::new(0.0, 0.0, 1800.0, FLOOR)],
+        cursor: Vec2::new(-5000.0, -5000.0),
+        ..World::default()
+    };
+    // What it does in the end is a matter of luck.
+    let seed = if name == "throw-falls" { 1 } else { 2 };
+    let mut p = Pet::new(seed, Skin::Claude, Vec2::new(740.0, FLOOR));
+    p.state = State::Idle;
+    p.auto_activities = false;
+    let mut pictures = Vec::new();
+    for n in 0..(6.5 / STEP) as usize {
+        let t = n as f64 * STEP;
+        let from = Vec2::new(700.0, 850.0);
+        if name == "carry" {
+            let k = (t / 1.2).min(1.0);
+            let back = ((t - 2.2) / 0.8).clamp(0.0, 1.0);
+            let again = ((t - 3.4) / 0.8).clamp(0.0, 1.0);
+            let near = k - 0.5 * back + 0.5 * again;
+            if t < 4.8 {
+                p.drag_to(Vec2::new(from.x + 155.0 * near, from.y));
+            } else if p.dragging {
+                p.release_from_pointer(Vec2::default());
+            }
+        } else if t < 0.5 {
+            p.drag_to(from);
+        } else if p.dragging {
+            let speed = if name == "throw-slow" { 480.0 } else { 1300.0 };
+            p.release_from_pointer(Vec2::new(speed, -260.0));
+        }
+        p.update(STEP, &world);
+        if n % (240 / RATE) == 0 {
+            pictures.push(view(&mut renderer, &p, window, 850.0, FLOOR + 14.0));
+        }
+    }
+    Ok(pictures)
+}
+
 fn play(name: &str) -> Result<Vec<Canvas>> {
+    if name == "carry" || name.starts_with("throw") {
+        return hand(name);
+    }
     let mut renderer = Renderer::new()?;
     let climbs = name == "chins";
     let window = if climbs {
@@ -143,7 +197,7 @@ fn main() -> Result<()> {
     let mut names: Vec<String> = args.collect();
     if names.is_empty() {
         names = IDEAS.iter().map(|idea| idea.0.into()).collect();
-        names.push("chins".into());
+        names.extend(["chins", "throw-fast", "throw-slow", "carry"].map(String::from));
     }
     for name in names {
         let path = Path::new(&dir).join(&name).with_extension("gif");

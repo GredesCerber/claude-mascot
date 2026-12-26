@@ -29,11 +29,22 @@ pub(super) const DUET: Duet = Duet {
 /// the engine puts it.
 const BELOW: f64 = 22.0;
 /// A tower that stands for long celebrates again after so many seconds.
-const AGAIN: f64 = 9.0;
+pub(crate) const AGAIN: f64 = 9.0;
+/// So long two towers show each other whose is higher.
+pub(crate) const SHOW: f64 = 3.4;
 /// Height of a pet, as the engine stacks them.
 const STOREY: f64 = 55.0;
 /// How far the head moves with the shear of the body.
 const SHEAR: f64 = 17.5;
+
+/// Another tower in sight: since when on the clock of this one, on which side,
+/// and whether this one is higher (1), as high (0) or lower (-1).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rival {
+    pub at: f64,
+    pub side: f64,
+    pub wins: f64,
+}
 
 /// The whole tower, as the coordinator sees it. Times are on its clock.
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +61,7 @@ pub(crate) struct Stack {
     /// Built by the user: it stands for long, and until `ends`.
     pub by_hand: bool,
     pub ends: Option<f64>,
+    pub rival: Option<Rival>,
 }
 
 impl Stack {
@@ -63,6 +75,7 @@ impl Stack {
         due: [f64::INFINITY; CAP],
         by_hand: false,
         ends: None,
+        rival: None,
     };
 
     /// When the last one stood on top.
@@ -247,12 +260,21 @@ fn act(cue: &Cue, s: &Stack, k: usize) -> Pose {
     } else {
         (h, cue.way)
     };
-    if h > 0.0 && s.ends.is_none() {
+    // What began while they looked at the other tower is left out.
+    let began = t - h;
+    let seen = s
+        .rival
+        .is_some_and(|r| (r.at - 0.1..r.at + SHOW).contains(&began));
+    let shows = h > 0.0 && s.ends.is_none() && !seen;
+    if shows {
         celebrate(&mut act, way, s, k, h, top, &mut mood);
+    }
+    if let Some(rival) = s.rival.filter(|r| (0.0..SHOW).contains(&(t - r.at))) {
+        compare(&mut act, rival, s, k, t - rival.at, &mut mood);
     }
     act.mood = [mood; 2];
     let mut pose = act.pose();
-    if h > 0.0 && way > WOBBLE && k + 1 == s.len && s.ends.is_none() {
+    if shows && way > WOBBLE && k + 1 == s.len {
         pose.cheeks = hold(h, 1.6, 2.45, 0.2);
     }
     pose
@@ -361,6 +383,40 @@ fn celebrate(act: &mut Act, way: usize, s: &Stack, k: usize, h: f64, top: bool, 
                     act.look.y -= 3.0 * rise(h, 0.1, 0.3);
                     act.open += 0.2;
                 }
+            }
+        }
+    }
+}
+
+/// All look at the other tower and the top one waves to it. Then the higher one
+/// is proud and the lower one is not amused.
+fn compare(act: &mut Act, rival: Rival, s: &Stack, k: usize, h: f64, mood: &mut Mood) {
+    let ahead = rival.side * s.sides[k];
+    act.look.x += 5.0 * ahead * hold(h, 0.0, SHOW, 0.25);
+    let peak = k + 1 == s.len;
+    if peak {
+        wave(act, h, usize::from(ahead > 0.0), (0.25, 1.5), 1.1, HIGH);
+        act.lean += 0.06 * ahead * hold(h, 0.1, 1.5, 0.2);
+    }
+    let after = hold(h, 1.6, SHOW, 0.18);
+    if rival.wins < 0.0 {
+        act.look.y += 3.0 * after;
+        act.sq -= 0.05 * after * (s.carry(k).3 / 2.7).min(1.0);
+        if after > 0.4 {
+            *mood = Flat;
+        }
+    } else {
+        if after > 0.4 {
+            *mood = Happy;
+        }
+        if peak {
+            for side in [0, 1] {
+                act.up[side] += (HIGH - act.up[side]) * after;
+                act.out[side] += (4.0 - act.out[side]) * after;
+            }
+            hop(act, h, 1.8, 2.04, 11.0);
+            if rival.wins > 0.0 {
+                hop(act, h, 2.3, 2.54, 11.0);
             }
         }
     }

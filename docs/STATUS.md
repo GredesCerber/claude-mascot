@@ -37,6 +37,17 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
+## After 0.23.0, not released (2026-12-26)
+
+The owner wants a larger batch before the next release. His order: loose ends first, then play.
+
+- PR #70: up to four towers at the same time (his words: two and more cannot be built).
+- Branch `feat/loose-ends`: games of two near the edge of the screen go inwards first; dialogs of other
+  programs are windows for the pets (filmed on a Windows runner); towers compare their height and fall
+  like dominoes; a throw against the side of a window; arms that stretch out while a pet is carried.
+  See `rust/docs/social-play.md` and `rust/docs/behavior-model.md`.
+- Still to do: music with a real player. Only the owner can try that.
+
 ## Play on the desktop icons: released as 0.23.0
 
 The owner asked for real interaction: jump into the recycle bin and rummage, look into the folder
@@ -59,8 +70,7 @@ long as a song counts. Linux has no music yet.
 The owner's words: let go of near the edge of a window a pet shall hold on to it, and no animations
 at the edges of the screen, where not all of them can be seen. `engine_grab.rs`, `engine_sight.rs`;
 see `rust/docs/behavior-model.md`, "Let go of beside a window" and "Room for scenes".
-Holding on was filmed with a real mouse on the desktop of a Windows runner. Not covered: games of two
-near the edge of the screen; windows that belong to another one (most dialogs) are none for the pets.
+Holding on was filmed with a real mouse on the desktop of a Windows runner. 
 
 ## Windows and mouse: released as 0.23.0
 

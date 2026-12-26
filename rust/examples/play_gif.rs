@@ -103,6 +103,29 @@ fn clip(name: &str) -> Option<(Vec<f64>, Vec<Act>)> {
                 Wait(4.0),
             ],
         ),
+        "rivals" => (
+            vec![-190.0, 20.0, 140.0, 210.0, 290.0],
+            vec![
+                Put(2, 1, 0.0),
+                Wait(0.3),
+                Put(3, 0, 0.0),
+                Wait(0.3),
+                Put(4, 3, 0.0),
+                Wait(8.5),
+            ],
+        ),
+        "domino" => (
+            vec![-50.0, -190.0, -330.0, 80.0, 170.0, 260.0, 345.0],
+            vec![
+                Put(3, 0, 0.0),
+                Put(4, 1, 0.0),
+                Put(5, 2, 0.0),
+                Wait(0.8),
+                Carry(6, 250.0, 90.0),
+                Throw(6, -1500.0, -60.0),
+                Wait(4.5),
+            ],
+        ),
         "boo" => (
             vec![-80.0, 260.0],
             vec![
@@ -121,7 +144,9 @@ fn clip(name: &str) -> Option<(Vec<f64>, Vec<Act>)> {
         _ => return None,
     })
 }
-const CLIPS: [&str; 6] = ["tower", "crooked", "catch", "strike", "boo", "huddle"];
+const CLIPS: [&str; 8] = [
+    "tower", "crooked", "catch", "strike", "boo", "huddle", "rivals", "domino",
+];
 
 struct Stage {
     world: World,
@@ -191,6 +216,7 @@ impl Stage {
 fn play(name: &str, rate: usize) -> Result<Vec<Canvas>> {
     let (places, acts) = clip(name).ok_or("no such clip")?;
     let colors = [0xD97757, 0x63B69A, 0x609BD5, 0xC9A227];
+    let colors = colors.into_iter().cycle();
     let pets = places
         .iter()
         .zip(colors)
@@ -207,7 +233,7 @@ fn play(name: &str, rate: usize) -> Result<Vec<Canvas>> {
         .collect();
     let mut social = SocialCoordinator::new();
     // The judges shall not begin a game of their own.
-    social.frequency = u8::from(name != "marks");
+    social.frequency = u8::from(!matches!(name, "marks" | "rivals" | "domino"));
     let mut stage = Stage {
         world: World {
             work_areas: vec![Rect::new(0.0, 0.0, 1800.0, FLOOR)],
