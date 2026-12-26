@@ -6,6 +6,8 @@ use claude_mascot::{
     Rect, Vec2, WindowInfo, World,
 };
 
+mod desk;
+
 const STEP: f64 = 1.0 / 60.0;
 const FLOOR: f64 = 1040.0;
 
@@ -191,6 +193,76 @@ fn it_hangs_on_when_the_window_moves_and_falls_when_it_closes() {
     assert_eq!(p.pos.y, FLOOR);
 }
 
+fn thrown(at: Vec2, size: f64, speed: Vec2, w: &World, id: u64) -> Pet {
+    // Each one has luck of its own.
+    let mut p = Pet::new(id, Skin::Claude, at);
+    p.display_scale = size;
+    p.state = State::Idle;
+    p.frequencies.wandering = 0;
+    p.frequencies.exploration = 0;
+    p.update(STEP, w);
+    p.drag_to(at);
+    p.update(STEP, w);
+    p.release_from_pointer(speed);
+    p
+}
+
+/// A fast one sticks, slides and then holds on or falls; a slow one holds on at
+/// once. It never gets into the window.
+#[test]
+fn thrown_against_the_side_of_a_window_it_does_not_fly_through() {
+    let w = world(&[WINDOW]);
+    for size in [0.75, 1.0, 2.0] {
+        for (from, way, edge) in [
+            (WINDOW.x - 260.0, 1.0, WINDOW.x),
+            (WINDOW.right() + 260.0, -1.0, WINDOW.right()),
+        ] {
+            let mut ends = [0, 0];
+            for id in 1..=12 {
+                let speed = Vec2::new(1500.0 * way, -150.0);
+                let mut p = thrown(Vec2::new(from, 560.0), size, speed, &w, id);
+                run(&mut p, &w, 0.35);
+                assert_eq!(p.state, State::Climb, "{size} {way}");
+                assert!((p.pos.x + 24.0 * size * way - edge).abs() < 0.01);
+                let y = p.pos.y;
+                run(&mut p, &w, 1.5);
+                assert!(p.pos.y > y + 60.0 * size, "it slides: {}", p.pos.y - y);
+                if p.state == State::Climb {
+                    ends[0] += 1;
+                    run(&mut p, &w, 16.0);
+                    assert_eq!(p.pos.y, WINDOW.y, "{:?}", p.state);
+                } else {
+                    ends[1] += 1;
+                    run(&mut p, &w, 2.0);
+                    assert_eq!(p.pos.y, FLOOR);
+                }
+            }
+            assert!(ends[0] >= 2 && ends[1] >= 1, "{ends:?}");
+            let speed = Vec2::new(520.0 * way, -200.0);
+            let mut p = thrown(Vec2::new(from + 150.0 * way, 560.0), size, speed, &w, 3);
+            run(&mut p, &w, 0.6);
+            assert_eq!(p.state, State::Climb);
+            let y = p.pos.y;
+            run(&mut p, &w, 0.4);
+            assert_eq!((p.state, p.pos.y), (State::Climb, y), "it only hangs");
+        }
+    }
+}
+
+/// From before a window it flies before all of them, and over the top as well.
+#[test]
+fn other_throws_fly_on() {
+    let left = Rect::new(100.0, 300.0, 400.0, 500.0);
+    let w = world(&[WINDOW, left]);
+    for at in [Vec2::new(300.0, 560.0), Vec2::new(550.0, 250.0)] {
+        let mut p = thrown(at, 1.0, Vec2::new(1500.0, -500.0), &w, 1);
+        for _ in 0..30 {
+            p.update(STEP, &w);
+            assert_ne!(p.state, State::Climb, "{at:?}");
+        }
+    }
+}
+
 /// How far a scene goes beyond the screen, played as it is now.
 fn unseen(p: &Pet, w: &World) -> f64 {
     let Some(id) = p.activity.filter(|_| p.state == State::Activity) else {
@@ -230,6 +302,84 @@ fn ideas_and_orders_are_played_where_all_can_be_seen() {
             }
         }
     }
+}
+
+/// Two at the edge go inwards together and play there.
+#[test]
+fn games_of_two_are_played_where_all_can_be_seen() {
+    use claude_mascot::social::SocialKind;
+    for (kind, room) in [
+        (SocialKind::HighFive, 68.0),
+        (SocialKind::DanceTogether, 68.0),
+        (SocialKind::Comfort, 85.0),
+        (SocialKind::Greeting, 42.0),
+    ] {
+        for size in [1.0, 2.0] {
+            for right in [false, true] {
+                let mut desk = desk::Desk::new(2, size);
+                for (i, p) in desk.pets.iter_mut().enumerate() {
+                    let x = (30.0 + 85.0 * i as f64) * size;
+                    p.pos.x = if right { 1920.0 - x } else { x };
+                    p.frequencies.wandering = 0;
+                }
+                desk.run(0.2);
+                desk.social.request_for(1, Some(kind));
+                let mut played = false;
+                for _ in 0..(6.0 / desk::STEP) as usize {
+                    desk.step();
+                    if desk
+                        .pets
+                        .iter()
+                        .all(|p| p.social.is_some_and(|s| s.kind == kind))
+                    {
+                        played = true;
+                        break;
+                    }
+                }
+                assert!(played, "{kind:?} {size} {right}");
+                for p in &desk.pets {
+                    let free = p.pos.x.min(1920.0 - p.pos.x);
+                    assert!(free >= room * size, "{kind:?} {size}: {free}");
+                }
+            }
+        }
+    }
+}
+
+/// Put down beside a friend at the edge of the screen: they go inwards and the
+/// newcomer is greeted there. And a throw hits a window without games, too.
+#[test]
+fn a_welcome_waits_and_a_window_needs_no_games() {
+    let mut desk = desk::Desk::new(2, 1.0);
+    desk.social.frequency = 50;
+    for p in &mut desk.pets {
+        p.auto_reactions = true;
+        p.frequencies.wandering = 0;
+    }
+    desk.pets[0].pos.x = 40.0;
+    desk.pets[1].pos.x = 600.0;
+    desk.run(0.3);
+    desk.carry(1, Vec2::new(128.0, desk::FLOOR - 3.0));
+    desk.let_go(1);
+    let mut greeted = None;
+    for _ in 0..(6.0 / desk::STEP) as usize {
+        desk.step();
+        if desk.pets.iter().all(|p| p.social.is_some()) {
+            greeted = Some(desk.pets[0].pos.x);
+            break;
+        }
+    }
+    let x = greeted.expect("no greeting");
+    assert!(x >= 46.0, "{x}");
+
+    let mut desk = desk::Desk::new(1, 1.0);
+    desk.social.enabled = false;
+    desk.world = world(&[WINDOW]);
+    desk.pets[0].auto_reactions = true;
+    desk.carry(0, Vec2::new(WINDOW.x - 260.0, 560.0));
+    desk.pets[0].release_from_pointer(Vec2::new(1500.0, -150.0));
+    desk.run(0.35);
+    assert_eq!(desk.pets[0].state, State::Climb);
 }
 
 /// The way inwards is cut off: then it plays where it stands.

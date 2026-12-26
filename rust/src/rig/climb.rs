@@ -151,6 +151,9 @@ pub(super) fn climb(p: &Pet) -> Pose {
         let h = h.max(floor).min(w.rim - 9.0);
         *foot = at(i, w.edge + 3.0 + 6.0 * off, h);
     }
+    if let Some(t) = p.splat() {
+        return flat(t);
+    }
     dangle(&mut pose, f + p.hanging().unwrap_or(0.0));
     swing(p, &mut pose);
     let (h, _, _) = palms(p, &w)[0];
@@ -159,6 +162,39 @@ pub(super) fn climb(p: &Pet) -> Pose {
     let strain = f64::from(load > 0.6 || press > 0.35);
     pose.eyes_both(|eye| eye.squeeze = strain);
     attend(p, &mut pose);
+    pose
+}
+
+/// It has hit the window at full speed: flat against it, arms and legs spread,
+/// and then it peels off a little on the way down.
+fn flat(t: f64) -> Pose {
+    let mut pose = Pose::NEUTRAL;
+    let give = sample(
+        t,
+        &[
+            (0.0, 1.0, Both),
+            (0.09, 0.45, Both),
+            (0.18, 0.85, Both),
+            (0.55, 0.7, Both),
+            (1.2, 0.45, Both),
+        ],
+    );
+    let slides = ease((t - 0.6) / 0.3);
+    pose.slim = 1.0;
+    pose.shine = 1.0;
+    pose.sq = 1.02 + 0.32 * give;
+    pose.x = 6.5 - 14.0 * give;
+    pose.arm[1] = 0.0;
+    pose.look = Vec2::new(-3.0, 3.0 * slides);
+    for (i, foot) in pose.feet.iter_mut().enumerate() {
+        let out = [-1.0, -0.4, 0.4, 1.0][i];
+        *foot = Vec2::new(
+            -12.0 * give,
+            6.0 + 5.0 * out + 1.2 * slides * (t * 31.0 + i as f64).sin(),
+        );
+    }
+    pose.hands[0] = Vec2::new(2.0, 14.0);
+    pose.eyes_both(|eye| eye.squeeze = 1.0 - 0.4 * slides);
     pose
 }
 
@@ -307,6 +343,11 @@ pub(super) fn pins(p: &Pet) -> Pins {
     }
     let mut pins = Pins::NONE;
     match p.state {
+        State::Climb if p.splat().is_some() => {
+            let w = wall(p);
+            pins.hands[0] = pin(w.edge, 62.0, 1.0);
+            pins.far = pin(w.edge, 40.0, 1.0);
+        }
         State::Climb => {
             let w = wall(p);
             let reach = ease(p.state_time / GRASP);

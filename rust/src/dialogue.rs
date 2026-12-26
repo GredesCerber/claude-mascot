@@ -99,8 +99,13 @@ pub enum SpeechEvent {
     PointerMoves,
     PeekABoo,
     EdgeCaught,
+    TowerWins,
+    TowerLoses,
+    TowerEven,
+    Domino,
+    Splat,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::EdgeCaught as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::Splat as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -197,6 +202,11 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::PointerMoves,
     SpeechEvent::PeekABoo,
     SpeechEvent::EdgeCaught,
+    SpeechEvent::TowerWins,
+    SpeechEvent::TowerLoses,
+    SpeechEvent::TowerEven,
+    SpeechEvent::Domino,
+    SpeechEvent::Splat,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -719,6 +729,31 @@ impl SpeechEvent {
             Self::PointerMoves => &["It's alive!", "It moved!", "Hey, I was leaning!", "Whoa!"],
             Self::PeekABoo => &["Peekaboo!", "You can't see me", "I'm not here", "Found me!"],
             Self::EdgeCaught => &["Got it!", "Holding on!", "Phew, caught it", "Up we go!"],
+            Self::TowerWins => &[
+                "We're higher!",
+                "Look up here!",
+                "Ours is taller!",
+                "Hello, down there!",
+            ],
+            Self::TowerLoses => &[
+                "Not for long!",
+                "Just you wait",
+                "We need one more",
+                "That's not fair",
+            ],
+            Self::TowerEven => &[
+                "It's a draw!",
+                "Same height!",
+                "Just like us!",
+                "Hello, neighbours!",
+            ],
+            Self::Domino => &[
+                "Domino!",
+                "One after the other!",
+                "And the next one!",
+                "What a row!",
+            ],
+            Self::Splat => &["Oof!", "Who put this here?", "Flat as a pancake", "Splat!"],
             Self::Train => &[
                 "Choo-choo!",
                 "All aboard!",
@@ -1246,6 +1281,21 @@ impl SpeechEvent {
             Self::PointerMoves => &["Она живая!", "Шевельнулась!", "Эй, я же опирался!", "Ой!"],
             Self::PeekABoo => &["Ку-ку, я тут!", "Меня не видно", "Меня тут нет", "Нашёл!"],
             Self::EdgeCaught => &["Держусь!", "Поймал край!", "Фух, зацепился", "Лезу наверх!"],
+            Self::TowerWins => &[
+                "Мы выше!",
+                "Смотрите наверх!",
+                "Наша выше!",
+                "Эй, там, внизу!",
+            ],
+            Self::TowerLoses => &[
+                "Это ненадолго!",
+                "Ну погодите",
+                "Нужен ещё один",
+                "Так нечестно",
+            ],
+            Self::TowerEven => &["Ничья!", "Одинаковые!", "Прямо как мы!", "Привет, соседи!"],
+            Self::Domino => &["Домино!", "Одна за другой!", "И следующая!", "Вот это ряд!"],
+            Self::Splat => &["Шмяк!", "Кто тут стену поставил?", "Я блинчик", "Ой, стена"],
             Self::Train => &[
                 "Ту-ту-у!",
                 "Поехали! Чух-чух!",

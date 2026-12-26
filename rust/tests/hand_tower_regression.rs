@@ -143,6 +143,90 @@ fn several_towers_stand_at_the_same_time() {
     }
 }
 
+/// Two towers in sight of each other compare: the higher one says so, and the
+/// lower one answers.
+#[test]
+fn towers_side_by_side_compare_their_height() {
+    let said = |desk: &mut Desk, seconds: f64| {
+        let mut said: Vec<(usize, SpeechEvent)> = Vec::new();
+        for _ in 0..(seconds / STEP) as usize {
+            desk.step();
+            for (i, pet) in desk.pets.iter().enumerate() {
+                for event in [
+                    SpeechEvent::TowerWins,
+                    SpeechEvent::TowerLoses,
+                    SpeechEvent::TowerEven,
+                ] {
+                    if is(pet, event) && !said.contains(&(i, event)) {
+                        said.push((i, event));
+                    }
+                }
+            }
+        }
+        said
+    };
+    let mut desk = Desk::new(5, 1.0);
+    desk.run(0.5);
+    desk.put(1, 0);
+    assert_eq!(said(&mut desk, 12.0), [], "nobody else is there");
+    desk.put(3, 2);
+    let even = SpeechEvent::TowerEven;
+    let mut both = said(&mut desk, 12.0);
+    both.sort_by_key(|who| who.0);
+    assert_eq!(both, [(1, even), (3, even)]);
+    desk.put(4, 3);
+    assert_eq!(
+        said(&mut desk, 12.0),
+        [(4, SpeechEvent::TowerWins), (1, SpeechEvent::TowerLoses)]
+    );
+    // And that was it.
+    assert_eq!(said(&mut desk, 12.0), []);
+}
+
+/// A throw into the first of a row takes the next ones along, but not one that
+/// is far away or on the other side.
+#[test]
+fn towers_in_a_row_fall_like_dominoes() {
+    let mut desk = Desk::new(8, 1.0);
+    for (pet, x) in desk
+        .pets
+        .iter_mut()
+        .zip([900.0, 1040.0, 1180.0, 1800.0, 200.0, 280.0, 360.0, 440.0])
+    {
+        pet.pos.x = x;
+        pet.frequencies.wandering = 0;
+        pet.frequencies.exploration = 0;
+    }
+    desk.run(0.5);
+    for (upper, lower) in [(4, 0), (5, 1), (6, 2)] {
+        desk.put(upper, lower);
+    }
+    let x = desk.pets[0].pos.x;
+    desk.carry(7, Vec2::new(x - 480.0, FLOOR - 130.0));
+    desk.pets[7].release_from_pointer(Vec2::new(1500.0, -100.0));
+    let mut fell = [None; 3];
+    let mut called = false;
+    for n in 0..(3.0 / STEP) as usize {
+        desk.step();
+        called |= is(&desk.pets[7], SpeechEvent::Domino);
+        for (k, fell) in fell.iter_mut().enumerate() {
+            if fell.is_none() && desk.pets[4 + k].social.is_none() {
+                *fell = Some(n);
+            }
+        }
+    }
+    let all: Vec<_> = desk.pets.iter().map(|p| (p.state, p.pos)).collect();
+    assert!(called, "{fell:?} {x} {all:?}");
+    let [Some(a), Some(b), Some(c)] = fell else {
+        panic!("{fell:?}");
+    };
+    assert!(a < b && b < c, "{fell:?}");
+    desk.run(6.0);
+    for pet in &desk.pets {
+        assert!((pet.pos.y - FLOOR).abs() < 1.0, "{:?}", pet.state);
+    }
+}
+
 /// Side by side: one comes down, by itself or because it lost its base, and the
 /// next one stands on.
 #[test]

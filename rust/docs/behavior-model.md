@@ -170,6 +170,13 @@ to half of the screen, it lets go after 2.6 s. Not if something lies over that e
 on the screen, near the floor, above the upper edge (it lands on that), in quiet mode, without reactions
 of its own, in full screen, or where the user types. A friend below catches it first.
 
+**Thrown** from the bare desktop against the left or right side of a window, a pet takes hold of it if
+it is slower than 700 px/s. A faster one sticks to it for 0.6 s, slides down 95 px, and then holds on
+(three times in five) or falls. One that is thrown from before a window flies before all of them, and
+over the upper edge it lands on top as ever.
+
+**In the hand** it stretches its arms out for the edge that it would take if it were let go.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including
@@ -254,7 +261,7 @@ coordinator after every step:
 - All of it has to be on the screen: `activities::extent` has the measured size of every scene, also
   above the heads. Too near to a side of the screen the pet turns round, or walks inwards first and
   plays there (`engine_sight.rs`); with too little room above it plays another one. The next monitor
-  counts as more room. An order is played inwards too, at a run, and here if there is no such place.
+  counts as more room. Games of two do the same, see `social-play.md`. An order is played inwards too, at a run, and here if there is no such place.
 - An order always plays. Friends in its way leave what they are doing, also a scene of
   their own. Two scenes that were both ordered both play.
 - An idle friend next to a scene may answer it (`State::Watch`): a marshmallow over the

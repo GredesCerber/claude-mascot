@@ -38,7 +38,7 @@ pub(crate) use rest::{asleep, breath};
 #[cfg(test)]
 pub(crate) use run::cycle as run_cycle;
 use scenes::calm;
-pub(crate) use scenes::social::{props, After, Jump, Stack, Tag};
+pub(crate) use scenes::social::{props, After, Jump, Rival, Stack, Tag, AGAIN, SHOW};
 pub(crate) use variants::{variant, Action, Cast};
 
 /// Resting toes from the feet anchor, left to right.
@@ -788,6 +788,20 @@ pub(crate) fn pins(p: &Pet) -> Pins {
                 firm: attached,
             })
         });
+    }
+    if let Some((point, reach)) = p.stretches_for() {
+        // The arm on that side, both for something above or below.
+        let at = Vec2::new(point.x * facing(p) / scale(p), point.y / scale(p));
+        for (side, hand) in [-1.0, 1.0].into_iter().zip(&mut pins.hands) {
+            if at.x * side > 14.0 || at.x.abs() <= 14.0 {
+                let apart = if at.x.abs() <= 14.0 { 20.0 * side } else { 0.0 };
+                *hand = Some(Pin {
+                    at: Vec2::new(at.x + apart, at.y),
+                    reach: 0.9 * reach,
+                    firm: false,
+                });
+            }
+        }
     }
     pins
 }

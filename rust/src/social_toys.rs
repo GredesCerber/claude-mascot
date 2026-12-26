@@ -129,15 +129,22 @@ impl SocialCoordinator {
 
     fn strike(
         &mut self,
-        mut g: TowerGroup,
+        g: TowerGroup,
         i: usize,
         refs: &mut [Option<&mut Pet>; CAP],
         n: usize,
         world: &World,
     ) {
         let speed = pet_at(refs, i).flight.x;
-        g.direction = speed.signum();
-        self.finish_tower(g, refs, n, world, false);
+        let side = speed.signum();
+        let more = self.pushes_next(&g, side);
+        if more {
+            self.falls_over(g, side, refs, n, world);
+        } else {
+            let mut g = g;
+            g.direction = side;
+            self.finish_tower(g, refs, n, world, false);
+        }
         for &id in &g.ids[1..g.len] {
             if let Some(k) = find(refs, n, id) {
                 let q = refs[k].as_deref_mut().unwrap();
@@ -149,7 +156,14 @@ impl SocialCoordinator {
         let p = refs[i].as_deref_mut().unwrap();
         p.tossed = false;
         p.vel.x *= 0.6;
-        p.speak(SpeechEvent::Strike, 2.0);
+        p.speak(
+            if more {
+                SpeechEvent::Domino
+            } else {
+                SpeechEvent::Strike
+            },
+            2.0,
+        );
     }
 
     fn advance_catch(&mut self, refs: &mut [Option<&mut Pet>; CAP], n: usize, world: &World) {

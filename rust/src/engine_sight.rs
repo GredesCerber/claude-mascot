@@ -93,6 +93,45 @@ impl Pet {
             && !self.sweeps_typing(world, Vec2::new(x, self.pos.y), 0.0)
     }
 
+    /// How far this pet and a friend have to go together, so that a game that
+    /// reaches `room` beyond their bodies can be seen. None: it can be seen
+    /// here, or nowhere on their support.
+    pub(crate) fn way_into_sight(&self, friend: &Pet, room: f64, world: &World) -> Option<f64> {
+        let (left, right) = if self.pos.x <= friend.pos.x {
+            (self, friend)
+        } else {
+            (friend, self)
+        };
+        let seen = self.sight(world);
+        let reach = |p: &Pet| room * p.display_scale.clamp(0.5, 3.0);
+        // So much to the right at least, and so much at most.
+        let least = seen.0 + reach(left) - left.pos.x;
+        let most = seen.1 - reach(right) - right.pos.x;
+        let way = if least > 0.0 {
+            least
+        } else if most < 0.0 {
+            most
+        } else {
+            return None;
+        };
+        let can_go = |p: &Pet| {
+            let span = p.surface_span(world);
+            let to = p.pos.x + way;
+            (span.0 - 1.0..=span.1 + 1.0).contains(&to) && p.can_go_to(to, WAY, world)
+        };
+        (least <= most && can_go(self) && can_go(friend)).then_some(way)
+    }
+
+    /// Off to there with the friend, at a run if the user waits for the game.
+    pub(crate) fn goes_along(&mut self, way: f64, runs: bool) {
+        let x = self.pos.x + way;
+        if runs {
+            self.run_aside(x);
+        } else {
+            self.walk_aside(x);
+        }
+    }
+
     /// It would like to play this.
     pub(super) fn has_idea(&mut self, id: ActivityId, world: &World) {
         let extent = activities::extent(id);

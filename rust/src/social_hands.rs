@@ -187,7 +187,10 @@ impl SocialCoordinator {
                 // Whoever is below stands still and looks up, so that the user
                 // does not miss.
                 if let Some((j, _)) = self.head_below(refs, n, i, 2.0 * ABOVE, world) {
+                    let below = pet_at(refs, j);
+                    let head = Vec2::new(below.pos.x, below.pos.y - STOREY * size(below));
                     refs[j].as_deref_mut().unwrap().await_friend(id, at);
+                    refs[i].as_deref_mut().unwrap().stretches_to(head);
                 }
             } else if pet.set_down && !pet.is_airborne() && !pet.socially_supported(world) {
                 // On something that is no place for games: a button, an icon.
@@ -488,6 +491,10 @@ impl SocialCoordinator {
         world: &World,
     ) -> bool {
         let pet = pet_at(refs, i);
+        if pet.aside.is_some() {
+            // The two go away from the edge of the screen first.
+            return false;
+        }
         let calm = matches!(pet.state, State::Idle | State::Land | State::Walk);
         if self.frequency == 0 || !pet.auto_reactions || !calm || !available_on_support(pet, world)
         {
@@ -510,7 +517,10 @@ impl SocialCoordinator {
         let started = [SocialKind::HighFive, SocialKind::Greeting]
             .into_iter()
             .any(|kind| self.start(i, j, kind, refs, world));
-        if !started {
+        if !started && pet_at(refs, i).aside.is_some() {
+            // They wait for the greeting until they are there.
+            self.guest = Some((pet_at(refs, i).id, self.age + WELCOME));
+        } else if !started {
             for (i, state) in [i, j].into_iter().zip(before) {
                 refs[i].as_deref_mut().unwrap().state = state;
             }
@@ -559,6 +569,9 @@ impl TowerGroup {
             askew: [0.0; CAP],
             falls: None,
             patience: PATIENCE,
+            rival: None,
+            measured: 0,
+            struck: None,
         };
         g.ids[0] = base.id;
         g.scales[0] = size(base);
@@ -567,7 +580,7 @@ impl TowerGroup {
 
     /// Whether a pet can be put on top: also on a tower that the pets have
     /// built themselves, as long as it stands.
-    fn open(&self) -> bool {
+    pub(super) fn open(&self) -> bool {
         self.phase == TowerPhase::Holding && self.ends.is_none()
     }
 

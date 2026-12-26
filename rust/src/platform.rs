@@ -1522,7 +1522,10 @@ unsafe extern "system" fn enum_window(hwnd: HWND, data: LPARAM) -> BOOL {
     if pid == GetCurrentProcessId() {
         return 1;
     }
-    if !GetWindow(hwnd, GW_OWNER).is_null() {
+    // Dialogs belong to another window and are windows all the same. What has no
+    // title bar is a menu, a tip or a shadow.
+    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    if !GetWindow(hwnd, GW_OWNER).is_null() && style & WS_CAPTION != WS_CAPTION {
         return 1;
     }
     let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
@@ -1583,7 +1586,6 @@ unsafe extern "system" fn enum_window(hwnd: HWND, data: LPARAM) -> BOOL {
             Some(enum_monitor),
             (&mut mons as *mut Vec<Monitor>) as LPARAM,
         );
-        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
         // A maximized window may cover the monitor when taskbar auto-hide is
         // enabled. Treat only borderless popup windows as fullscreen candidates.
         let borderless =

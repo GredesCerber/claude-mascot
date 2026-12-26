@@ -38,6 +38,12 @@ A tower that breaks topples: the upper pets are pushed to alternating sides, the
 higher the faster, away from a wall that is too close, and the fastest roll. A
 body that comes to rest on a head slides off it, so nobody stays in the air.
 
+## At the edge of the screen
+
+`game_room` has the measured reach of every game beyond the two bodies. Two who would play partly
+outside the screen first go inwards together (`goes_into_sight`), at a run if the user asked for the
+game, and once only: if something comes in the way they play where they are.
+
 ## The user's hand
 
 A pet can be put onto a friend, taken out again, thrown to somebody or put down
@@ -54,6 +60,10 @@ holds somebody over its head, and nobody is shoved by a pet that is carried past
   others wait, and in the end they come down one after the other. Whoever comes down from one passes
   the next one instead of knocking it over; a throw still does. The pets on their own build one only
   while none stands.
+- Two towers on one floor compare (`social_rivals.rs`): when one has grown and both have stood for a
+  moment, the top ones wave, the higher one is proud and the lower one answers.
+- A throw that brings a tower down with another one right behind it takes that along, and so on
+  through the row.
 - Taking one out lowers the ones above by a storey. Without its base the tower falls.
 - A click pets a member. A command makes it leave; the rest stays.
 - Put on by more than 14 px beside the middle, a pet stands askew. If the weight on

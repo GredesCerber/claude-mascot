@@ -824,6 +824,7 @@ impl Pet {
         self.update_idle_animation(dt, world);
 
         if self.dragging {
+            self.looks_for_edge(world);
             self.last_cursor = world.cursor;
             self.snapshot_windows(world);
             return;
