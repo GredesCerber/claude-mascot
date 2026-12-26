@@ -4,8 +4,8 @@
 
 **A little pixel company for your Windows desktop.**
 
-Your Claudes wander around, watch the cursor, pull out their laptops,
-play together, and sometimes build a tower.
+Your Claudes rummage in the recycle bin, peep into your folders, ride on your
+windows, play together, and sometimes build a tower.
 
 ![Four Claudes wave, stretch, dance and look around, then build a tower](docs/images/claude-hero.gif)
 
@@ -24,6 +24,20 @@ play together, and sometimes build a tower.
 *The animation above runs scripted commands through the app's real simulation and renderer; no frame is assembled by hand.*
 
 </div>
+
+## Your desktop is their playground
+
+| The recycle bin | Your folders | Your mouse |
+| :---: | :---: | :---: |
+| ![Claude jumps into the recycle bin and rummages in the paper](docs/images/claude-bin.gif) | ![Claude dives into a folder and gets stuck with its legs in the air](docs/images/claude-folder.gif) | ![Claude pokes a mouse pointer that lies still with a stick](docs/images/claude-mouse.gif) |
+| Rummages, or goes to see what you have just thrown away. | Lifts the cover, pulls something out, gets stuck, or hides. | Leave it alone for a while, and somebody comes to poke it. |
+
+**Drag a window** with a Claude on top, and it surfs. Shake it, and it gets dizzy.
+
+![The user drags a window to and fro, and the Claude on top of it surfs](docs/images/claude-surf.gif)
+
+They know where things are and what kind of thing an icon is, never its name or what is in it,
+and they open, move and delete nothing.
 
 ## Meet the company
 
@@ -48,10 +62,14 @@ several lineups and switch between them.
   41 animated activities, each with its own start, action and ending.
 - **Notice you.** Watch the nearby cursor and wave back when you wiggle the mouse.
   Now and then they chase the cursor for one to three short runs, then rest.
+- **Play on your icons.** They jump into the recycle bin, climb into folders and knock on programs.
+  Move an icon from under a pet, and it wonders, falls and goes after it.
+- **Notice your computer.** They dance when a song plays, are a cuckoo clock at the full hour, get
+  tired with the battery, and are glad when you come back.
 - **Play with your windows.** Open a folder and a pet leafs through its own papers. They read
   along, knock on the pane, polish it, do chin-ups on the edge, type along when you type, and miss a window you close.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
-  window edges, and hop back down.
+  window edges, and hop back down. Let go of a pet beside an edge, and it holds on and climbs up.
 - **Play together.** Twelve kinds of social play: greetings, high-fives, dancing,
   sharing a laptop, tag, a train, snowballs, presents, leapfrog for 2–10 jumps, towers of 2–8 pets
   and more. You can stack a tower by hand, and friends catch a pet that you throw.

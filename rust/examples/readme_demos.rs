@@ -1,13 +1,14 @@
-//! Export the three animated README demos from the real simulation and renderer.
+//! Export the four animated README demos from the real simulation and renderer.
 //! Run from the repository root:
-//! cargo run --release --manifest-path rust/Cargo.toml --example readme_demos -- docs/images
+//! cargo run --release --manifest-path rust/Cargo.toml --example readme_demos -- docs/images [NAME ...]
 //!
-//! `claude-cursor.gif`, `claude-throw.gif` and `claude-climb.gif` use only inputs
+//! `claude-cursor.gif`, `claude-throw.gif`, `claude-climb.gif` and `claude-surf.gif` use only inputs
 //! a user has: the pointer position, pointer drag and release, and public
 //! commands. Only the initial scene is set up by hand. The pointer arrow and the
 //! window are drawn by this example. The export fails instead of writing a GIF
 //! if the states do not follow the expected order or a frame touches the edge.
 use claude_mascot::{
+    activities::Answer,
     engine::{Command, Pet, Skin, State},
     render::{Canvas, Renderer, FEET_X, FEET_Y},
     timing::DragVelocity,
@@ -346,6 +347,63 @@ fn climb_demo(renderer: &mut Renderer) -> Result<Recording, String> {
     )
 }
 
+/// The user drags a window to and fro, and the pet on top of it surfs.
+fn surf_demo(renderer: &mut Renderer) -> Result<Recording, String> {
+    let rect = Rect::new(20.0, WORLD_H - 190.0, 210.0, 110.0);
+    let (mut pet, mut world) = scene(rect.x + 95.0);
+    pet.pos.y = rect.y - 2.0;
+    pet.state = State::Fall;
+    pet.auto_reactions = true;
+    let grip = Vec2::new(rect.x + 185.0, rect.y + 14.0);
+    let rest = Vec2::new(grip.x + 60.0, grip.y + 90.0);
+    world.cursor = rest;
+    world.windows.push(WindowInfo {
+        id: 1,
+        rect,
+        title: String::new(),
+        active: true,
+        fullscreen: false,
+        is_file_manager: false,
+        is_desktop_icon: false,
+    });
+    const START: f64 = 1.4;
+    const STROKE: f64 = 1.5;
+    const FAR: f64 = 270.0;
+    let surfed = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&surfed);
+    let recording = record(
+        renderer,
+        pet,
+        world,
+        true,
+        move |t, pet, world| {
+            let surfs = pet.watch.is_some_and(|w| matches!(w.1, Answer::Surf(_)));
+            seen.set(seen.get() || pet.state == State::Watch && surfs);
+            // There, back, there and back.
+            let strokes = ((t - START) / STROKE).clamp(0.0, 4.0);
+            let part = ease(strokes.fract(), 0.0, 1.0);
+            let there = match strokes as usize {
+                0 | 2 => part,
+                1 | 3 => 1.0 - part,
+                _ => 0.0,
+            };
+            world.windows[0].rect.x = rect.x + FAR * there;
+            let hand = Vec2::new(grip.x + FAR * there, grip.y);
+            let end = START + 4.0 * STROKE;
+            world.cursor = if t < START {
+                mix(rest, grip, ease(t, 0.3, START - 0.1))
+            } else {
+                mix(hand, rest, ease(t, end + 0.2, end + 0.9))
+            };
+        },
+        |pet, states| states.contains(&State::Watch) && pet.state == State::Idle,
+    )?;
+    if !surfed.get() {
+        return Err("the pet did not surf".into());
+    }
+    Ok(recording)
+}
+
 fn export(path: &Path, recording: &Recording, expected: &[State]) -> Result<(), String> {
     if recording.states != expected {
         return Err(format!(
@@ -425,31 +483,31 @@ fn export(path: &Path, recording: &Recording, expected: &[State]) -> Result<(), 
 
 fn main() -> Result<(), String> {
     use State::*;
-    let dir = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "docs/images".into());
+    type Demo = fn(&mut Renderer) -> Result<Recording, String>;
+    let mut args = std::env::args().skip(1);
+    let dir = args.next().unwrap_or_else(|| "docs/images".into());
+    let names: Vec<String> = args.collect();
     let dir = Path::new(&dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut renderer = Renderer::new()?;
 
-    let cursor = cursor_demo(&mut renderer)?;
-    export(
-        &dir.join("claude-cursor.gif"),
-        &cursor,
-        &[
-            Idle, Chase, Jump, Land, Chase, Jump, Hold, Thrown, Dizzy, Idle,
-        ],
-    )?;
-    let throw = throw_demo(&mut renderer)?;
-    export(
-        &dir.join("claude-throw.gif"),
-        &throw,
-        &[Idle, Thrown, Land, Idle],
-    )?;
-    let climb = climb_demo(&mut renderer)?;
-    export(
-        &dir.join("claude-climb.gif"),
-        &climb,
-        &[Idle, Run, Climb, Ledge, Idle],
-    )
+    let demos: [(&str, Demo, &[State]); 4] = [
+        (
+            "claude-cursor",
+            cursor_demo,
+            &[
+                Idle, Chase, Jump, Land, Chase, Jump, Hold, Thrown, Land, Idle,
+            ],
+        ),
+        ("claude-throw", throw_demo, &[Idle, Thrown, Land, Idle]),
+        ("claude-climb", climb_demo, &[Idle, Run, Climb, Ledge, Idle]),
+        ("claude-surf", surf_demo, &[Fall, Land, Idle, Watch, Idle]),
+    ];
+    for (name, demo, expected) in demos {
+        if names.is_empty() || names.iter().any(|wanted| wanted == name) {
+            let recording = demo(&mut renderer)?;
+            export(&dir.join(name).with_extension("gif"), &recording, expected)?;
+        }
+    }
+    Ok(())
 }
