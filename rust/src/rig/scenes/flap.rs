@@ -108,8 +108,8 @@ fn sheet(stage: &mut Stage<'_, '_>, x: f64, y: f64, turn: f64, size: f64) {
 // ------------------------------------------------------------------ peeps in
 
 /// The lid of this folder: the whole of it, hinged at the back.
-const LEFT: f64 = 116.0;
-const RIGHT: f64 = 164.0;
+const LEFT: f64 = 112.0;
+const RIGHT: f64 = 168.0;
 
 /// How high its front edge is.
 fn gap(t: f64) -> f64 {
@@ -205,18 +205,18 @@ fn peeped(stage: &mut Stage<'_, '_>) {
         let h = (open / 2.0) as i32 * 2;
         let top = FLOOR - f64::from(h);
         let b = &mut *stage.brush;
-        b.bar(LEFT, top, 48, h, DARK);
+        b.bar(LEFT, top, 56, h, DARK);
         b.bar(
             LEFT + 4.0,
             FLOOR - f64::from(h * 2 / 3 / 2 * 2),
-            40,
+            48,
             h * 2 / 3 / 2 * 2,
             0xC9761F,
         );
         b.bar(
             LEFT + 10.0,
             FLOOR - f64::from(h / 3 / 2 * 2),
-            28,
+            36,
             h / 3 / 2 * 2,
             GLOW,
         );
@@ -389,10 +389,10 @@ fn upended(stage: &mut Stage<'_, '_>) {
 
 fn stuck_lid(t: f64) -> (f64, f64) {
     let open = go(t, 0.25, 0.7) * (1.0 - go(t, 6.35, 6.6));
-    (56.0 * pop(t, 0.2, 6.75).min(1.0), 1.95 * open)
+    (LID * pop(t, 0.2, 6.75).min(1.0), 1.95 * open)
 }
 
-const HINGE: Vec2 = Vec2 { x: 170.0, y: 213.0 };
+const HINGE: Vec2 = Vec2 { x: 166.0, y: 213.0 };
 
 fn stuck_behind(stage: &mut Stage<'_, '_>) {
     let t = stage.t;
@@ -409,8 +409,8 @@ fn stuck_front(stage: &mut Stage<'_, '_>) {
         upended(stage);
         if (1.6..PLOP).contains(&t) {
             // The front lip of the folder before it.
-            stage.brush.bar(106.0, FLOOR - 6.0, 68, 6, CARD);
-            stage.brush.bar(106.0, FLOOR - 6.0, 68, 2, CARD_LIGHT);
+            stage.brush.bar(112.0, FLOOR - 6.0, 56, 6, CARD);
+            stage.brush.bar(112.0, FLOOR - 6.0, 56, 2, CARD_LIGHT);
         }
     }
     // What a kick looks like from outside.
@@ -548,7 +548,7 @@ fn hides(t: f64) -> Pose {
     pose
 }
 
-const LID: f64 = 56.0;
+const LID: f64 = 52.0;
 
 fn hides_lid(t: f64) -> (f64, f64) {
     let open = go(t, 0.7, 1.15) * (1.0 - In.at(part(t, 2.15, 2.4)));
@@ -580,7 +580,7 @@ fn hides_front(stage: &mut Stage<'_, '_>) {
         if gap > 2.0 {
             stage
                 .brush
-                .bar(116.0 + over, FLOOR - gap, 52, gap as i32 / 2 * 2, DARK);
+                .bar(114.0 + over, FLOOR - gap, 52, gap as i32 / 2 * 2, DARK);
         }
         lid(stage, hinge, long, angle);
         let shut = bump(t, 3.2, 3.34) + bump(t, 4.25, 4.39);

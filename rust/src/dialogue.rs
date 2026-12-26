@@ -86,6 +86,7 @@ pub enum SpeechEvent {
     ProgramDoor,
     IconPush,
     IconNew,
+    IconMoved,
     IconGone,
     Music,
     FullHour,
@@ -182,6 +183,7 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::ProgramDoor,
     SpeechEvent::IconPush,
     SpeechEvent::IconNew,
+    SpeechEvent::IconMoved,
     SpeechEvent::IconGone,
     SpeechEvent::Music,
     SpeechEvent::FullHour,
@@ -666,6 +668,12 @@ impl SpeechEvent {
                 "Where did this come from?",
                 "It wasn't here before",
                 "Let me measure it",
+            ],
+            Self::IconMoved => &[
+                "Hey, I was standing on that!",
+                "Where are you taking it?",
+                "Wait for me!",
+                "Whoa, no floor!",
             ],
             Self::IconGone => &[
                 "It was right here!",
@@ -1196,6 +1204,12 @@ impl SpeechEvent {
                 "А это откуда?",
                 "Этого тут не было",
                 "Сейчас измерим",
+            ],
+            Self::IconMoved => &[
+                "Эй, я же тут стоял!",
+                "Куда понесли?",
+                "Меня подождите!",
+                "Ой, а где пол?",
             ],
             Self::IconGone => &[
                 "Только что тут был!",
