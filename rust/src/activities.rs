@@ -101,6 +101,33 @@ pub fn reach(id: ActivityId) -> (f64, f64) {
         })
 }
 
+/// All that there is to see of a scene, also over the heads of friends: behind
+/// the pet, ahead of it and above its feet, in pixels at 100%. One moment in
+/// twenty may be larger. Compared with the pictures like `REACH`.
+#[rustfmt::skip]
+const EXTENT: &[(u8, u8, u8, u8)] = &[
+    (0, 66, 75, 83), (1, 41, 61, 173), (2, 52, 83, 188), (6, 74, 129, 108), (7, 74, 95, 75),
+    (8, 81, 119, 107), (12, 101, 127, 151), (13, 80, 79, 134), (18, 125, 111, 114),
+    (19, 46, 113, 86), (20, 63, 62, 100), (21, 96, 87, 197), (22, 77, 104, 146), (25, 44, 138, 127),
+    (26, 99, 101, 136), (27, 138, 131, 86), (28, 51, 85, 88), (30, 110, 113, 215),
+    (33, 122, 125, 100), (34, 54, 91, 143), (37, 85, 115, 162), (38, 56, 71, 130),
+    (39, 99, 100, 148), (42, 91, 119, 131), (43, 66, 119, 79), (44, 122, 121, 116),
+    (50, 40, 114, 195), (54, 70, 117, 82), (56, 60, 87, 100), (58, 92, 114, 191),
+    (59, 71, 115, 150), (60, 40, 117, 155), (61, 44, 138, 75), (62, 139, 123, 95),
+    (64, 74, 122, 157), (68, 111, 100, 99), (72, 43, 100, 151), (73, 119, 107, 147),
+    (74, 84, 125, 131), (75, 54, 46, 158), (76, 84, 135, 214),
+];
+
+pub(crate) fn extent(id: ActivityId) -> (f64, f64, f64) {
+    let id = id.shown();
+    EXTENT
+        .iter()
+        .find(|row| row.0 == id.0)
+        .map_or((38.0, 38.0, 63.0), |&(_, behind, ahead, high)| {
+            (behind.into(), ahead.into(), high.into())
+        })
+}
+
 /// What a friend does who watches a scene; `rig::scenes::audience` draws it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {

@@ -1,6 +1,6 @@
 //! What a pet makes of the computer: music, the full hour, the battery and the
 //! user who comes back. See `World::computer`: facts only, no titles.
-use super::{Pet, State};
+use super::{sight_runtime::COMPUTER, Pet, State};
 use crate::activities::Answer;
 use crate::dialogue::SpeechEvent;
 use crate::World;
@@ -156,6 +156,15 @@ impl Pet {
             return false;
         }
         let now = world.computer;
+        let play = &self.computer_play;
+        let new_hour = now.hour.is_some_and(|hour| {
+            (1..=12).contains(&hour) && play.hour.is_none_or(|known| known.0 != hour || known.1)
+        });
+        let something =
+            play.back > 0.0 || play.fed > 0.0 || new_hour || play.music > EARS && play.rest <= 0.0;
+        if something && self.goes_into_sight(COMPUTER, world) {
+            return true;
+        }
         if self.computer_play.back > 0.0 {
             self.computer_play.back = 0.0;
             return self.begins_about_it(Answer::Welcome, SpeechEvent::WelcomeBack, 0.5);

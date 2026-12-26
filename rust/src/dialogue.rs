@@ -98,8 +98,9 @@ pub enum SpeechEvent {
     PointerRests,
     PointerMoves,
     PeekABoo,
+    EdgeCaught,
 }
-pub const EVENT_COUNT: usize = SpeechEvent::PeekABoo as usize + 1;
+pub const EVENT_COUNT: usize = SpeechEvent::EdgeCaught as usize + 1;
 pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::Wake,
     SpeechEvent::Wander,
@@ -195,6 +196,7 @@ pub const ALL_EVENTS: [SpeechEvent; EVENT_COUNT] = [
     SpeechEvent::PointerRests,
     SpeechEvent::PointerMoves,
     SpeechEvent::PeekABoo,
+    SpeechEvent::EdgeCaught,
 ];
 impl SpeechEvent {
     pub(crate) fn explicit_feedback(self) -> bool {
@@ -716,6 +718,7 @@ impl SpeechEvent {
             ],
             Self::PointerMoves => &["It's alive!", "It moved!", "Hey, I was leaning!", "Whoa!"],
             Self::PeekABoo => &["Peekaboo!", "You can't see me", "I'm not here", "Found me!"],
+            Self::EdgeCaught => &["Got it!", "Holding on!", "Phew, caught it", "Up we go!"],
             Self::Train => &[
                 "Choo-choo!",
                 "All aboard!",
@@ -1242,6 +1245,7 @@ impl SpeechEvent {
             ],
             Self::PointerMoves => &["Она живая!", "Шевельнулась!", "Эй, я же опирался!", "Ой!"],
             Self::PeekABoo => &["Ку-ку, я тут!", "Меня не видно", "Меня тут нет", "Нашёл!"],
+            Self::EdgeCaught => &["Держусь!", "Поймал край!", "Фух, зацепился", "Лезу наверх!"],
             Self::Train => &[
                 "Ту-ту-у!",
                 "Поехали! Чух-чух!",

@@ -22,8 +22,12 @@ pub(crate) use impact_runtime::MAX_SPIN;
 mod computer_runtime;
 #[path = "engine_edges.rs"]
 mod edges_runtime;
+#[path = "engine_grab.rs"]
+mod grab_runtime;
 #[path = "engine_icons.rs"]
 mod icons_runtime;
+#[path = "engine_sight.rs"]
+mod sight_runtime;
 #[path = "engine_typing.rs"]
 mod typing_runtime;
 #[path = "engine_windows.rs"]
@@ -211,6 +215,7 @@ pub struct Pet {
     icon_play: icons_runtime::IconPlay,
     computer_play: computer_runtime::ComputerPlay,
     edge_play: edges_runtime::EdgePlay,
+    grab: grab_runtime::Grab,
     /// Hats are on, and there is snow to play with.
     pub winter: bool,
     pub frequencies: crate::settings::Frequencies,
@@ -363,6 +368,8 @@ pub struct Pet {
     pub(crate) friends: [Option<(f64, f64)>; 8],
     /// A scene that waits for the coordinator to find room for it.
     pub(crate) wish: Option<ActivityId>,
+    /// On its way to where all of a scene can be seen.
+    scene_walk: Option<sight_runtime::Walk>,
     /// While it watches: the friend's id and the answer to the scene.
     pub watch: Option<(u64, Answer)>,
     pub(crate) watch_cooldown: f64,
@@ -446,6 +453,7 @@ impl Pet {
             icon_play: icons_runtime::IconPlay::NEW,
             computer_play: computer_runtime::ComputerPlay::NEW,
             edge_play: edges_runtime::EdgePlay::NEW,
+            grab: grab_runtime::Grab::default(),
             winter: false,
             frequencies: crate::settings::Frequencies::default(),
             pos,
@@ -565,6 +573,7 @@ impl Pet {
             stages: [None; 2],
             friends: [None; 8],
             wish: None,
+            scene_walk: None,
             watch: None,
             watch_cooldown: 0.0,
             ordered: None,
@@ -801,7 +810,9 @@ impl Pet {
             self.last_cursor = world.cursor;
             return;
         }
-        if self.advance_aside(dt, world) {
+        let walks = self.advance_aside(dt, world);
+        self.ends_scene_walk();
+        if walks {
             self.snapshot_windows(world);
             self.last_cursor = world.cursor;
             return;
@@ -838,6 +849,11 @@ impl Pet {
                     self.pos.y = self.pos.y.clamp(area.y, area.bottom());
                 }
             }
+        }
+        if self.grabs(world) {
+            self.last_cursor = world.cursor;
+            self.snapshot_windows(world);
+            return;
         }
         // A zone that appeared on the way to a climb ends that walk at its edge.
         if self.state == State::Approach && self.facing_typing(world) {
@@ -1008,6 +1024,7 @@ impl Pet {
         self.clear_exploration();
         self.behavior_manual_lock = 3.0;
         self.aside = None;
+        self.scene_walk = None;
         self.ordered = None;
         self.yield_time = 0.0;
         self.behavior_velocity = None;
@@ -1163,7 +1180,7 @@ impl Pet {
                 self.target = None;
                 if self.has_support(world) {
                     self.vel = Vec2::default();
-                    self.begin_activity(id);
+                    self.plays_order(id, world);
                 } else {
                     self.pending_activity = Some(id);
                     self.pending_ground = Some(State::Activity);
@@ -1306,6 +1323,7 @@ impl Pet {
         let placed = self.dragging && valid_vec(velocity);
         self.release(velocity);
         self.set_down = placed && Self::puts_down(self.vel);
+        self.may_grab(self.set_down);
         self.tossed = placed && !self.set_down;
         if self.tossed {
             self.thrown_from = Some((self.pos, self.time));
@@ -1560,7 +1578,7 @@ impl Pet {
                 let next = self.pending_ground.take().unwrap_or(State::Idle);
                 if next == State::Activity {
                     if let Some(id) = self.pending_activity.take() {
-                        self.begin_activity(id);
+                        self.plays_order(id, world);
                     } else {
                         self.set_state(State::Idle, 0.0);
                     }
@@ -2596,7 +2614,9 @@ impl Pet {
         let scale = self.display_scale.clamp(0.5, 3.0);
         let gap = (self.pos.y - w.rect.y) / scale;
         self.surface = Some(i);
-        if let Some(finish) = self.climb_finish() {
+        if self.hangs_still(w.rect, world) {
+            // Not yet.
+        } else if let Some(finish) = self.climb_finish() {
             self.rise_to_rim(finish, w.rect);
         } else {
             // A rim below the reach of raised hands is not swung over: there
@@ -2968,11 +2988,7 @@ impl Pet {
             self.turn_inwards();
             let id = self.next_activity();
             self.auto_activity_cooldown = 20.0 + self.random() * 15.0;
-            if self.company {
-                self.wish = Some(id);
-            } else {
-                self.begin_activity(id);
-            }
+            self.has_idea(id, world);
             return;
         }
         if !self.random_chance(dt * 0.01 * self.activity_intensity.min(100) as f64 / 50.0) {

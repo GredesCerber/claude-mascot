@@ -438,7 +438,7 @@ impl Pet {
     fn stays_put_on_the_way(&self) -> bool {
         self.dragging
             || self.chase
-            || self.behavior_manual_lock > 0.0
+            || self.behavior_manual_lock > 0.0 && !self.runs_for_order()
             || self.pending_ground.is_some()
             || self.social.is_some()
             || self.social_motion.is_some()
