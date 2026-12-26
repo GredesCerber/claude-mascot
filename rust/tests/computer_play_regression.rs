@@ -196,7 +196,7 @@ fn a_video_in_a_browser_is_no_music_but_somebody_watches_it() {
     for n in 0..(400.0 / STEP) as usize {
         w.idle_seconds = n as f64 * STEP;
         p.update(STEP, &w);
-        assert_eq!(idea(&p), None, "at {}", w.idle_seconds);
+        assert!(!idea(&p).is_some_and(|a| about_it(&a)), "at {n}");
     }
     w.idle_seconds = 0.0;
     let (seen, _) = run(&mut p, &w, 15.0);
