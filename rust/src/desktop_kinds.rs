@@ -114,6 +114,17 @@ impl Seen {
                 self.edges.push((w.rect, edge, outline));
             }
         }
+        // After a sort something else can lie in the old cell of the bin before
+        // the view has told its kinds again: that gives the edge back.
+        if !self.spots.is_empty() {
+            let with_edge: Vec<_> = self
+                .spots
+                .iter()
+                .filter(|spot| spot.kind != Kind::Program)
+                .filter_map(|spot| icon_at(icons, spot.at).map(|w| w.id))
+                .collect();
+            self.edges.retain(|known| with_edge.contains(&known.2.id));
+        }
         self.edges.retain(|(cell, _, outline)| {
             icons.iter().any(|w| w.id == outline.id && w.rect == *cell)
         });
@@ -603,6 +614,18 @@ mod tests {
         let mut icons = cells.clone();
         assert_eq!(seen.settle(&mut icons), [wanted]);
         assert_eq!(icons[0].rect.y, 7.0);
+        // A picture that cannot be read now changes nothing, another kind of
+        // thing in the same cell does.
+        seen.spots = vec![spot(Kind::Bin, 37.0)];
+        assert_eq!(seen.settle(&mut cells.clone()), [wanted]);
+        for other in [spot(Kind::Program, 37.0), spot(Kind::Folder, 137.0)] {
+            seen.spots = vec![bin];
+            assert_eq!(seen.settle(&mut cells.clone()), [wanted]);
+            seen.spots = vec![other];
+            assert!(seen.settle(&mut cells.clone()).is_empty());
+        }
+        seen.spots = vec![bin];
+        assert_eq!(seen.settle(&mut cells.clone()), [wanted]);
         // Half of the cell is above the screen.
         let mut cut = cells.clone();
         cut[0].rect = Rect::new(0.0, 20.0, 75.0, 60.0);
