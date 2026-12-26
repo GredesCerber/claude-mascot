@@ -110,6 +110,115 @@ fn a_tower_of_all_pets_is_built_one_by_one() {
     assert!(desk.pets.iter().all(|pet| pet.hearts > 0.0), "a feast");
 }
 
+/// The user's words: two towers and more at once cannot be built.
+#[test]
+fn several_towers_stand_at_the_same_time() {
+    let mut desk = Desk::new(8, 1.0);
+    desk.run(0.5);
+    for base in [0, 2, 4, 6] {
+        desk.put(base + 1, base);
+        // The ones before wait while the user builds on.
+        desk.run(20.0);
+        for lower in (0..=base).step_by(2) {
+            assert!(desk.stands_on(lower + 1, lower), "{lower} after {base}");
+        }
+    }
+    // One goes from the top of a tower to that of another one.
+    desk.put(7, 1);
+    assert!(desk.stands_on(7, 1) && desk.stands_on(1, 0));
+    assert!(desk.stands_on(3, 2) && desk.stands_on(5, 4));
+    assert!(desk.pets[6].social.is_none());
+    // One without its base falls, and the others do not care.
+    let base = desk.pets[4].pos;
+    desk.carry(4, Vec2::new(base.x, 300.0));
+    desk.run(0.2);
+    assert!(desk.pets[5].social.is_none());
+    assert!(desk.stands_on(7, 1) && desk.stands_on(1, 0) && desk.stands_on(3, 2));
+    desk.let_go(4);
+    // In the end all of them are down again.
+    desk.run(60.0);
+    for pet in &desk.pets {
+        assert!((pet.pos.y - FLOOR).abs() < 1.0, "{:?}", pet.state);
+        assert!(pet.social.is_none());
+    }
+}
+
+/// Side by side: one comes down, by itself or because it lost its base, and the
+/// next one stands on.
+#[test]
+fn a_tower_that_ends_leaves_its_neighbour_alone() {
+    for falls in [false, true] {
+        for (place, near) in [(960.0, 110.0), (960.0, 160.0), (1500.0, 130.0)] {
+            let mut desk = Desk::new(6, 1.0);
+            for (i, pet) in desk.pets.iter_mut().enumerate() {
+                pet.pos.x = match i {
+                    0 => place,
+                    3 => place + near,
+                    _ => 200.0 + 100.0 * i as f64,
+                };
+            }
+            desk.run(0.5);
+            for (upper, lower) in [(1, 0), (2, 1), (4, 3), (5, 4)] {
+                desk.put(upper, lower);
+            }
+            let beside = |desk: &Desk| desk.stands_on(4, 3) && desk.stands_on(5, 4);
+            assert!(desk.stands_on(2, 1) && desk.stands_on(1, 0) && beside(&desk));
+            if falls {
+                let base = desk.pets[0].pos;
+                desk.carry(0, Vec2::new(base.x - 60.0, base.y - 20.0));
+                desk.let_go(0);
+                for n in 0..(3.0 / STEP) as usize {
+                    desk.step();
+                    let all: Vec<_> = desk.pets.iter().map(|p| (p.state, p.pos)).collect();
+                    assert!(beside(&desk), "{place} {near} {n}: taken along {all:?}");
+                }
+            } else {
+                // The first one gets tired a little earlier.
+                let mut down = false;
+                for _ in 0..(60.0 / STEP) as usize {
+                    desk.step();
+                    assert!(beside(&desk), "{place} {near}: it was taken along");
+                    down = desk.pets[..3].iter().all(|p| p.social.is_none());
+                    if down {
+                        break;
+                    }
+                }
+                assert!(down);
+            }
+            // Somebody may still leap into it on the way over a friend: then it
+            // waits anew. In the end all are down.
+            let mut down = [false; 6];
+            for _ in 0..(130.0 / STEP) as usize {
+                desk.step();
+                for (pet, down) in desk.pets.iter().zip(&mut down) {
+                    *down = (pet.pos.y - FLOOR).abs() < 1.0 && pet.social.is_none();
+                }
+                if down == [true; 6] {
+                    break;
+                }
+            }
+            assert_eq!(down, [true; 6], "{falls} {place} {near}");
+        }
+    }
+}
+
+/// Also when the pets build it: the user asks for one while another stands.
+#[test]
+fn a_tower_can_be_asked_for_beside_another_one() {
+    let mut desk = Desk::new(5, 1.0);
+    desk.run(0.5);
+    desk.put(1, 0);
+    desk.social.request_tower(Some(3));
+    let mut both = false;
+    for _ in 0..(12.0 / STEP) as usize {
+        desk.step();
+        let up = (2..5).filter(|&i| desk.pets[i].pos.y < FLOOR - 50.0);
+        both |= up.count() == 2 && desk.stands_on(1, 0);
+    }
+    assert!(both, "no second tower");
+    assert!(desk.stands_on(1, 0));
+}
+
 #[test]
 fn taking_one_out_of_the_middle_lowers_the_rest() {
     let mut desk = Desk::new(5, 1.0);

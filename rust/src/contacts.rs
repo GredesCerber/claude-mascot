@@ -47,6 +47,8 @@ struct Body {
     tower: bool,
     /// Has jumped off a finished one, which still counts it in.
     left_tower: bool,
+    /// Comes down from a tower.
+    from_tower: bool,
     tag: bool,
     /// One of a train: they hold on to each other.
     train: bool,
@@ -65,6 +67,17 @@ struct Body {
     supported: bool,
     /// In the air on its own account, not for a game.
     loose: bool,
+}
+
+impl Body {
+    fn stands_in_tower(self) -> bool {
+        self.tower && !self.from_tower
+    }
+
+    /// Under a tower it stays where it is, and the other one makes room.
+    fn carries_beside(self, other: Self) -> bool {
+        self.stands_in_tower() && self.supported && !other.tower && !other.dragged
+    }
 }
 
 #[derive(Clone)]
@@ -136,6 +149,7 @@ impl ContactCoordinator {
                 state: p.state,
                 tower: p.social.is_some_and(|s| s.kind == SocialKind::Tower),
                 left_tower: p.has_left_tower(),
+                from_tower: p.from_tower,
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
                 train: p.social.is_some_and(|s| s.kind == SocialKind::Train),
                 mate: mate(p),
@@ -184,6 +198,10 @@ impl ContactCoordinator {
                 let player = |p: Body| (p.tag || p.train) && calm(p);
                 let bystander = |p: Body| plays(p) || !player(p) && p.supported && calm(p);
                 if player(a) && bystander(b) || player(b) && bystander(a) {
+                    continue;
+                }
+                // One tower that ends does not take the next one with it.
+                if a.from_tower && b.stands_in_tower() || b.from_tower && a.stands_in_tower() {
                     continue;
                 }
                 let friends = a.tower && b.tower;
@@ -288,7 +306,11 @@ impl ContactCoordinator {
                             PART
                         };
                         let deep = deep.min(part.max(1.2 * normal_speed.abs()) * dt);
-                        let (inv_a, inv_b) = if undisturbed(a, b, &bodies, world) {
+                        let (inv_a, inv_b) = if a.carries_beside(b) {
+                            (0.0, 1.0)
+                        } else if b.carries_beside(a) {
+                            (1.0, 0.0)
+                        } else if undisturbed(a, b, &bodies, world) {
                             (0.0, 1.0)
                         } else if undisturbed(b, a, &bodies, world) {
                             (1.0, 0.0)

@@ -275,6 +275,8 @@ pub struct Pet {
     leapfrog_arc: Option<crate::leapfrog::Arc>,
     /// Told by the tower it belongs to: it has jumped off already.
     pub(crate) left_tower: bool,
+    /// On its way down from a tower, by a jump or because that fell.
+    pub(crate) from_tower: bool,
     /// Put down by the user, not thrown, and still in the air.
     pub(crate) set_down: bool,
     /// Thrown by the user, and still in the air.
@@ -497,6 +499,7 @@ impl Pet {
             floor_bounce_cooldown: 0.0,
             leapfrog_arc: None,
             left_tower: false,
+            from_tower: false,
             set_down: false,
             tossed: false,
             thrown_from: None,
