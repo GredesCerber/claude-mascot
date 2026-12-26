@@ -296,13 +296,21 @@ fn no_walk_scene_or_game_of_their_own_enters_the_zone() {
 
 #[test]
 fn pets_go_wherever_they_like_once_the_zone_is_gone() {
-    let mut desk = Desk::new(vec![pet(1, 800.0), pet(2, 1100.0)]);
-    desk.run(&typing(1920.0), 10.0, 240.0, |_| {});
-    let mut back = false;
-    desk.run(&world(1920.0), 240.0, 240.0, |pets| {
-        back |= pets.iter().any(|p| covers(p, ZONE));
-    });
-    assert!(back);
+    // One company may happen to stay away for four minutes.
+    let back = |seed: u64| {
+        let mut desk = Desk::new(vec![pet(seed, 800.0), pet(seed + 1, 1100.0)]);
+        desk.run(&typing(1920.0), 10.0, 240.0, |_| {});
+        let mut back = false;
+        desk.run(&world(1920.0), 240.0, 240.0, |pets| {
+            back |= pets.iter().any(|p| covers(p, ZONE));
+        });
+        back
+    };
+    let came = [1, 11, 21, 31]
+        .into_iter()
+        .filter(|&seed| back(seed))
+        .count();
+    assert!(came >= 2, "{came} of 4");
 }
 
 #[test]

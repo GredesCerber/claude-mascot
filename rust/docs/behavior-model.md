@@ -161,6 +161,15 @@ neither.
 
 One pet to a mouse or a window, about once a minute, with the same switches as the rest.
 
+## Let go of beside a window
+
+A pet that the user puts down (not throws) within reach of the edge of a window takes hold of it
+(`engine_grab.rs`): of the left or right side, or before the window of its upper or lower edge. It
+hangs there for 1.1 s, swings, and climbs up. Where a window has no room above it, such as one snapped
+to half of the screen, it lets go after 2.6 s. Not if something lies over that edge, if the edge is not
+on the screen, near the floor, above the upper edge (it lands on that), in quiet mode, without reactions
+of its own, in full screen, or where the user types. A friend below catches it first.
+
 ## Physical contact
 
 The contact coordinator checks at most eight bodies (28 pairs), including
@@ -242,6 +251,10 @@ coordinator after every step:
   stand or stroll in the way step off on their own side; nobody else is moved for it.
 - Walks, hops, spacing and pair games do not lead onto a running scene. Tag needs the whole
   support and waits until no friend performs on it.
+- All of it has to be on the screen: `activities::extent` has the measured size of every scene, also
+  above the heads. Too near to a side of the screen the pet turns round, or walks inwards first and
+  plays there (`engine_sight.rs`); with too little room above it plays another one. The next monitor
+  counts as more room. An order is played inwards too, at a run, and here if there is no such place.
 - An order always plays. Friends in its way leave what they are doing, also a scene of
   their own. Two scenes that were both ordered both play.
 - An idle friend next to a scene may answer it (`State::Watch`): a marshmallow over the
