@@ -17,7 +17,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FLOOR: f64 = 1000.0;
 const MIDDLE: f64 = 900.0;
 const STEP: f64 = 1.0 / 240.0;
-const GROUND: u32 = 0xFF22_262E;
+const GROUND: u32 = 0xFF25_2220;
 const PICTURE: (usize, usize) = (760, 400);
 
 /// What the hand does with a pet, one after the other.
@@ -115,13 +115,13 @@ fn clip(name: &str) -> Option<(Vec<f64>, Vec<Act>)> {
             ],
         ),
         "domino" => (
-            vec![-50.0, -190.0, -330.0, 80.0, 170.0, 260.0, 345.0],
+            vec![60.0, -65.0, -190.0, 150.0, 215.0, 285.0, 350.0],
             vec![
                 Put(3, 0, 0.0),
                 Put(4, 1, 0.0),
                 Put(5, 2, 0.0),
                 Wait(0.8),
-                Carry(6, 250.0, 90.0),
+                Carry(6, 320.0, 90.0),
                 Throw(6, -1500.0, -60.0),
                 Wait(4.5),
             ],

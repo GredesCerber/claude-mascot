@@ -36,6 +36,11 @@ windows, play together, and sometimes build a tower.
 
 ![The user drags a window to and fro, and the Claude on top of it surfs](docs/images/claude-surf.gif)
 
+**Build towers** by hand, up to four at once. They compare whose is higher, and one good throw
+knocks over the whole row.
+
+![A thrown Claude knocks over three towers in a row, and the friends hold up marks for it](docs/images/claude-domino.gif)
+
 They know where things are and what kind of thing an icon is, never its name or what is in it,
 and they open, move and delete nothing.
 
@@ -69,7 +74,8 @@ several lineups and switch between them.
 - **Play with your windows.** Open a folder and a pet leafs through its own papers. They read
   along, knock on the pane, polish it, do chin-ups on the edge, type along when you type, and miss a window you close.
 - **Explore windows.** Pick landing spots, crouch before jumping, climb along
-  window edges, and hop back down. Let go of a pet beside an edge, and it holds on and climbs up.
+  window edges, and hop back down. Let go of a pet beside an edge, and it holds on and climbs up. Throw one against
+  the side of a window, and it sticks to it and slides down.
 - **Play together.** Twelve kinds of social play: greetings, high-fives, dancing,
   sharing a laptop, tag, a train, snowballs, presents, leapfrog for 2–10 jumps, towers of 2–8 pets
   and more. You can stack a tower by hand, and friends catch a pet that you throw.
@@ -175,17 +181,17 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on 
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.23.0 (2026-12-26).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.24.0 (2026-12-26).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
-| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~91k lines plus ~14k lines of tests |
+| Stack | Python + PyQt6, about 2.5k lines | Native Rust on Win32 and X11, ~92k lines plus ~14k lines of tests |
 | Platforms | Linux (KDE) and Windows | Windows 10/11 x64, Linux x86-64 for trying out; the Python version is kept |
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows and desktop icons, 41 activities, 12 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 41 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 823 tests, CI on Windows and Linux, there also on a virtual desktop |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 42 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 833 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -216,7 +222,7 @@ for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 20
 all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
 reviewed updates v0.20.0, a tenth of the processor load v0.20.1, towers by hand, winter games
 and a first version for Linux v0.21.0 on 2026-12-24 · play with windows v0.22.0 on 2026-12-25 ·
-play on the desktop icons v0.23.0 on 2026-12-26.
+play on the desktop icons v0.23.0, several towers and dominoes v0.24.0 on 2026-12-26.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,

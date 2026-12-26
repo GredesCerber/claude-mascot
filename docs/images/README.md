@@ -43,6 +43,14 @@ cargo run --release --manifest-path rust/Cargo.toml --example icon_gif -- docs/i
 
 One play each, drawn by the renderer. The icons and the pointer are sketched by the example.
 
+## Dominoes (`claude-domino.gif`)
+
+```powershell
+cargo run --release --manifest-path rust/Cargo.toml --example play_gif -- OUTPUT gif domino
+```
+
+A hand builds three towers and throws a pet; the rest is the simulation. Renamed from `domino.gif`.
+
 ## Settings window and menus (`settings-pets.png`, `menu-pet.png`)
 
 ```powershell
