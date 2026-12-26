@@ -37,17 +37,17 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
-## After 0.23.0, not released (2026-12-26)
+## Towers, dominoes, throws, balance: released as 0.24.0
 
-The owner wants a larger batch before the next release. His order: loose ends first, then play.
+The owner wanted a larger batch. His order: loose ends first, then play.
 
 - PR #70: up to four towers at the same time (his words: two and more cannot be built).
-- Branch `feat/loose-ends`: games of two near the edge of the screen go inwards first; dialogs of other
+- PR #71: games of two near the edge of the screen go inwards first; dialogs of other
   programs are windows for the pets (filmed on a Windows runner); towers compare their height and fall
   like dominoes; a throw against the side of a window; arms that stretch out while a pet is carried.
   See `rust/docs/social-play.md` and `rust/docs/behavior-model.md`.
 - Still to do: music with a real player. Only the owner can try that.
-- Branch `feat/balance`: load and frequency before the release. Load on a Windows runner, 4 pets: 1.5
+- PR #73: load and frequency before the release. Load on a Windows runner, 4 pets: 1.5
   to 4 % of a core and 11 to 16 MB from 0.20.2 to now, no clear rise. A day at the desk was counted
   (`examples/life_report.rs`): fewer comforts, music with pauses, trains and towers more often, new
   plays for a bin or a folder at the top of the screen and for a mouse that lies high.
@@ -252,6 +252,8 @@ has no API for it).
 
 ## Releases
 
+- 0.24.0 (2026-12-26, owner's yes): PRs #70 to #73, several towers, dominoes, throws against windows,
+  dialogs, balance. MSI gate on `main` before the tag.
 - 0.23.0 (2026-12-26, owner's yes): PRs #65 to #68, play on the desktop icons, music, battery and the full
   hour, moving windows and the mouse, edges. MSI gate on `main` before the tag.
 - 0.22.0 (2026-12-25, owner's yes): PRs #60 to #63, play with windows, presents, fireworks, settings window
