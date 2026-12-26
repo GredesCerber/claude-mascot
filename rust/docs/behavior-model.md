@@ -118,10 +118,12 @@ takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; the
 or folder that is to be seen, else the size of the pictures), plays, and is itself again afterwards. The host calls `set_size` and paints with
 `repaint_fit`: the window keeps its size, and the feet their place in it.
 
-**Edge.** The cell of an icon begins well above the thing in its picture. For the bin and the
-folders the host finds the rim or the front edge in the opacity of the picture that Explorer has
-in its cache (`desktop_kinds::outline`) and lets the rectangle of the icon begin there. It stays
-until the icon moves. If the picture tells nothing, the cell counts, as for programs.
+**Edge.** The cell of an icon begins well above the thing in its picture. For every icon the
+host finds in the opacity of the picture where to stand (`desktop_kinds::outline`): the first row
+that is wide enough, for the bin and the folders their rim or front. The rectangle of the icon
+begins there. The pictures come from the cache of Explorer, one after the other on a thread of
+their own, about ten minutes apart. An edge stays until the icon moves or another item lies there.
+If the picture tells nothing, the cell counts. Photos lie at the lower end of their square.
 
 ## The computer
 
