@@ -7,7 +7,7 @@ use claude_mascot::{
     dialogue::SpeechEvent,
     engine::{Command, Pet, Skin, State},
     social::{SocialCoordinator, SocialKind},
-    Rect, Vec2, WindowInfo, World,
+    IconOutline, Rect, Vec2, WindowInfo, World,
 };
 
 const STEP: f64 = 1.0 / 60.0;
@@ -886,4 +886,68 @@ fn it_goes_somewhere_else_after_every_play() {
     }
     assert!(all >= 16, "{all}");
     assert_eq!(again, 0, "of {all}");
+}
+
+/// Explorer moves an icon at once when the user lets go of it. Whoever stood on
+/// it falls where it is, wonders, and goes after its icon.
+#[test]
+fn nobody_flies_along_with_an_icon_that_the_user_moves() {
+    let mut w = real_desktop();
+    let folder = w.windows.iter().position(|i| i.id == 2).unwrap();
+    for (playing, to) in [
+        (false, Vec2::new(700.0, 1181.0)),
+        (true, Vec2::new(1500.0, 1181.0)),
+        (false, Vec2::new(2100.0, 985.0)),
+    ] {
+        let home = w.windows[folder].rect;
+        let mut p = pet(1, home.x + 75.0, 1.5);
+        p.pos.y = home.y - 3.0;
+        p.state = State::Fall;
+        watch_for(&mut p, &w, 1.0);
+        assert_eq!(p.pos.y, home.y);
+        if playing {
+            assert!(p.play_with_icon(&w));
+            watch_for(&mut p, &w, 0.5);
+        }
+        let (mut last, mut said) = (p.pos, false);
+        w.windows[folder].rect.x = to.x;
+        w.windows[folder].rect.y = to.y;
+        let mut there = false;
+        for _ in 0..(40.0 / STEP) as usize {
+            p.update(STEP, &w);
+            let step = (p.pos.x - last.x).hypot(p.pos.y - last.y);
+            assert!(step < 70.0, "{playing} {to:?}: {last:?} to {:?}", p.pos);
+            last = p.pos;
+            said |= says(&p, SpeechEvent::IconMoved);
+            there = p.pos.y == to.y && matches!(idea(&p), Some(Answer::Flap(_)));
+            if there {
+                break;
+            }
+        }
+        assert!(said, "{playing} {to:?}");
+        assert!(there, "{playing} {to:?}: {:?}", p.pos);
+        w.windows[folder].rect = home;
+    }
+}
+
+/// The host finds out where the visible edge is a little later than the cell.
+#[test]
+fn it_stands_on_the_visible_edge_and_is_as_large_as_what_there_is_to_see() {
+    let mut w = bin_in_row(3);
+    w.icons.picture = Some(48.0);
+    let mut p = on_icon(1, 1.0, &w, 3, 0.0);
+    let cell = w.windows[3].rect;
+    w.windows[3].rect = Rect::new(cell.x, cell.y + 8.0, cell.w, cell.h - 8.0);
+    w.icons.outlines = vec![IconOutline {
+        id: w.windows[3].id,
+        wide: 36.0,
+        tall: 39.0,
+    }];
+    p.update(STEP, &w);
+    assert_eq!(p.pos.y, cell.y + 8.0);
+    assert!(p.state != State::Fall && p.state != State::Thrown);
+    assert!(p.play_with_icon(&w));
+    assert!(until_play(&mut p, &w, 10.0).is_some());
+    watch_for(&mut p, &w, 1.0);
+    assert!((p.display_scale - 36.0 / 56.0).abs() < 0.01);
 }

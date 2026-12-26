@@ -126,6 +126,18 @@ pub struct IconFacts {
     pub programs: Vec<usize>,
     /// How large the pictures are, in desktop pixels. None: nobody knows.
     pub picture: Option<f64>,
+    /// What there is to see of the bin and the folders. The rectangles of these
+    /// begin at the edge to stand on, not at the top of the cell.
+    pub outlines: Vec<IconOutline>,
+}
+
+/// The visible thing in the picture of an icon, in desktop pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconOutline {
+    pub id: usize,
+    pub wide: f64,
+    /// From the edge to stand on down to its lower end.
+    pub tall: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -50,31 +50,34 @@ fn bar(stage: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
     }
 }
 
-/// As large as on a desktop at 100 %: 48 px in a cell of 76 by 80.
+/// As large as what there is to see of an icon after the pet has taken on the
+/// size of that: measured on the pictures of Windows 11.
 fn sketch(stage: &mut Canvas, icon: Icon, up: i32) {
     let bar = |stage: &mut Canvas, x, y, w, h, color| bar(stage, x, y - up, w, h, color);
     match icon {
         Icon::Bin | Icon::BinBehind => {
-            for j in 0..44 {
-                let half = 21 - j / 8;
-                bar(stage, -half, 6 + j, 2 * half, 1, 0xC9D6DF);
-                bar(stage, -half + 3, 6 + j, 3, 1, 0xE9F1F6);
+            for (x, high) in [(-23, 6), (-12, 9), (0, 7), (10, 8)] {
+                bar(stage, x, -high, 12, high, 0xEDF1F3);
             }
-            bar(stage, -23, 3, 46, 4, 0x9FB3C1);
-            bar(stage, -8, 20, 16, 14, 0x4D8FD6);
+            for j in 0..60 {
+                let half = 28 - j / 9;
+                bar(stage, -half, j, 2 * half, 1, 0xC9D6DF);
+                bar(stage, -half + 3, j, 40, 1, 0xE9F1F6);
+            }
+            bar(stage, -10, 20, 20, 18, 0x4D8FD6);
         }
         Icon::Folder | Icon::FolderBehind => {
-            bar(stage, -23, 6, 18, 6, 0xC98F2B);
-            bar(stage, -23, 10, 46, 36, 0xF2BC4B);
-            bar(stage, -23, 16, 46, 2, 0xF9DB8E);
+            bar(stage, -28, -7, 20, 8, 0xC98F2B);
+            bar(stage, -28, 0, 56, 37, 0xF2BC4B);
+            bar(stage, -28, 0, 56, 2, 0xF9DB8E);
         }
         Icon::Program => {
             bar(stage, -22, 4, 44, 44, 0x5B6CD9);
             bar(stage, -12, 14, 24, 24, 0xFFFFFF);
         }
     }
-    bar(stage, -26, 54, 52, 3, 0xE6EEF3);
-    bar(stage, -18, 61, 36, 3, 0xE6EEF3);
+    bar(stage, -26, 70, 52, 3, 0xE6EEF3);
+    bar(stage, -18, 77, 36, 3, 0xE6EEF3);
 }
 
 fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
@@ -91,8 +94,12 @@ fn play(name: &str, facing: f64) -> Result<Vec<Canvas>> {
         p.state_time = p.time.min(answer.duration());
         let mut stage = Canvas::new(SIZE.0, SIZE.1);
         stage.pixels.fill(GROUND);
-        let behind = matches!(icon, Icon::BinBehind | Icon::FolderBehind);
-        sketch(&mut stage, icon, if behind { 52 } else { 0 });
+        let up = match icon {
+            Icon::BinBehind => 66,
+            Icon::FolderBehind => 43,
+            _ => 0,
+        };
+        sketch(&mut stage, icon, up);
         let frame = renderer.frame(&p, false);
         for y in 0..HEIGHT as i32 {
             for x in 0..WIDTH as i32 {

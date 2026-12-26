@@ -378,8 +378,7 @@ fn platform_probe(o: &Options) -> Result<(), String> {
     claude_mascot::platform::initialize()?;
     let monitor = claude_mascot::desktop::DesktopMonitor::new();
     std::thread::sleep(std::time::Duration::from_millis(3000));
-    let icons = monitor.snapshot();
-    let (kinds, unmatched) = monitor.kinds_report();
+    let (icons, kinds, unmatched) = monitor.kinds_report();
     let (windows, build, revision) = claude_mascot::platform::windows_version();
     let monitors = claude_mascot::platform::monitors();
     let result = serde_json::json!({
@@ -400,7 +399,8 @@ fn platform_probe(o: &Options) -> Result<(), String> {
         "icon_count":icons.len(),
         "icon_kinds":{
             "bin":usize::from(kinds.bin.is_some()),"bin_items":kinds.bin_items,
-            "picture":kinds.picture,"folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched
+            "picture":kinds.picture,"folders":kinds.folders.len(),"programs":kinds.programs.len(),"unmatched":unmatched,
+            "outlines":kinds.outlines.iter().map(|o|[o.wide,o.tall]).collect::<Vec<_>>()
         },
         "rectangles":icons.iter().map(|icon|{
             let mut rect=rect_json(icon.rect);

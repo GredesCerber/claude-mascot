@@ -17,7 +17,7 @@ const FLOOR: f64 = 216.0;
 /// So far down nothing of it is left to see, a hat included.
 const GONE: f64 = 92.0;
 /// Down to the eyes.
-const PEEK: f64 = 31.0;
+const PEEK: f64 = 25.0;
 /// The middle of the body when the pet leaves the ground for the dive.
 const TAKEOFF: f64 = 154.0;
 /// And while it is head down in the bin.
@@ -251,8 +251,8 @@ fn mouth(stage: &mut Stage<'_, '_>, size: f64) {
         let w = half as i32 * 2;
         stage
             .brush
-            .bar(CX - half + 4.0, FLOOR - 10.0, w - 8, 2, 0x2B3342);
-        stage.brush.bar(CX - half, FLOOR - 8.0, w, 8, 0x2B3342);
+            .bar(CX - half + 4.0, FLOOR - 6.0, w - 8, 2, 0x2B3342);
+        stage.brush.bar(CX - half, FLOOR - 4.0, w, 4, 0x2B3342);
     }
 }
 
@@ -261,10 +261,21 @@ fn lip(stage: &mut Stage<'_, '_>, size: f64) {
     let half = (14.0 * size).round() * 2.0;
     if half >= 4.0 {
         let w = half as i32 * 2;
-        stage.brush.bar(CX - half, FLOOR - 4.0, w, 4, 0x55687A);
-        stage
-            .brush
-            .bar(CX - half + 2.0, FLOOR - 4.0, w - 4, 2, 0xDCE6EE);
+        stage.brush.bar(CX - half, FLOOR - 2.0, w, 2, 0xE6ECF0);
+        stage.brush.bar(CX - half, FLOOR, w, 2, 0xA9B6C1);
+    }
+}
+
+/// Crumpled paper up to the rim, before whoever is in it.
+fn papers(stage: &mut Stage<'_, '_>, size: f64) {
+    const PAPERS: [&str; 3] = [
+        "...P.......PP......P.....P.",
+        ".PPPG..PP.PPPG..P.PPG..PPPG",
+        "PPPPGGPPPGPPPGGPPGPPPGPPPGG",
+    ];
+    if size > 0.3 {
+        let art = Art::new(&PAPERS, &[(b'P', 0xF7F9FA), (b'G', 0xCBD3D9)]).size(size, size);
+        stage.brush.art(CX, FLOOR - 4.0, &art);
     }
 }
 
@@ -275,7 +286,7 @@ fn paws(stage: &mut Stage<'_, '_>, from: f64, to: f64) {
         let (body, shadow) = (stage.palette.body, stage.palette.shadow);
         let tall = (5.0 * size).round() as i32 * 2;
         for side in [-1.0, 1.0] {
-            let x = CX + side * 20.0 - 6.0;
+            let x = CX + side * 23.0 - 6.0;
             let y = FLOOR - 2.0 - f64::from(tall);
             stage.brush.bar(x, y, 12, tall, shadow & 0xFF_FFFF);
             stage.brush.bar(x + 2.0, y, 8, tall - 2, body & 0xFF_FFFF);
@@ -414,6 +425,7 @@ fn full_props(stage: &mut Stage<'_, '_>) {
     ] {
         flung(stage, from, what, far, high);
     }
+    papers(stage, rim_full(t).min(1.0));
     lip(stage, rim_full(t));
     paws(stage, FULL.up + 0.2, FULL.out + 0.12);
     // The skin it brought up with it.

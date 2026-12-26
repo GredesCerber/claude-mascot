@@ -99,6 +99,9 @@ It reads no names and opens, moves and deletes nothing.
   icon or close below it. Several changes at once, an empty list or another screen layout mean
   nothing.
 - A covered, moved or removed icon ends the play.
+- Explorer moves an icon at once when the user lets go of it. Nobody rides along: the pet falls
+  where it stands, wonders, and after about three seconds goes after its icon, however far
+  (`loses_icon`, `goes_after_icon`).
 - "Rummage on the desktop" in "What to do" asks for one, chosen in the same way, however far it
   is; if there is none within reach, the pet plays with a window instead.
 - Everything else is as for windows: the switches, quiet mode, intensity 0, the typing zone,
@@ -111,9 +114,14 @@ of it (`hangs`) and plays in front of it: through a door in the front of the bin
 cover of the folder. Then it lets go.
 
 **Size.** Icons have their size and the user has chosen one for the pets. On the last leap the pet
-takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; Windows tells the size
-of the pictures), plays, and is itself again afterwards. The host calls `set_size` and paints with
+takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; the width of the bin
+or folder that is to be seen, else the size of the pictures), plays, and is itself again afterwards. The host calls `set_size` and paints with
 `repaint_fit`: the window keeps its size, and the feet their place in it.
+
+**Edge.** The cell of an icon begins well above the thing in its picture. For the bin and the
+folders the host finds the rim or the front edge in the opacity of the picture that Explorer has
+in its cache (`desktop_kinds::outline`) and lets the rectangle of the icon begin there. It stays
+until the icon moves. If the picture tells nothing, the cell counts, as for programs.
 
 ## Physical contact
 
