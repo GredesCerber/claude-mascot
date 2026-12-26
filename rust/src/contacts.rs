@@ -73,6 +73,11 @@ impl Body {
     fn stands_in_tower(self) -> bool {
         self.tower && !self.from_tower
     }
+
+    /// Under a tower it stays where it is, and the other one makes room.
+    fn carries_beside(self, other: Self) -> bool {
+        self.stands_in_tower() && self.supported && !other.tower && !other.dragged
+    }
 }
 
 #[derive(Clone)]
@@ -301,7 +306,11 @@ impl ContactCoordinator {
                             PART
                         };
                         let deep = deep.min(part.max(1.2 * normal_speed.abs()) * dt);
-                        let (inv_a, inv_b) = if undisturbed(a, b, &bodies, world) {
+                        let (inv_a, inv_b) = if a.carries_beside(b) {
+                            (0.0, 1.0)
+                        } else if b.carries_beside(a) {
+                            (1.0, 0.0)
+                        } else if undisturbed(a, b, &bodies, world) {
                             (0.0, 1.0)
                         } else if undisturbed(b, a, &bodies, world) {
                             (1.0, 0.0)

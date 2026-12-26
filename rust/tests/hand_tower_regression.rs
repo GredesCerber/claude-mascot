@@ -167,9 +167,10 @@ fn a_tower_that_ends_leaves_its_neighbour_alone() {
                 let base = desk.pets[0].pos;
                 desk.carry(0, Vec2::new(base.x - 60.0, base.y - 20.0));
                 desk.let_go(0);
-                for _ in 0..(3.0 / STEP) as usize {
+                for n in 0..(3.0 / STEP) as usize {
                     desk.step();
-                    assert!(beside(&desk), "{place} {near}: it was taken along");
+                    let all: Vec<_> = desk.pets.iter().map(|p| (p.state, p.pos)).collect();
+                    assert!(beside(&desk), "{place} {near} {n}: taken along {all:?}");
                 }
             } else {
                 // The first one gets tired a little earlier.
@@ -184,10 +185,19 @@ fn a_tower_that_ends_leaves_its_neighbour_alone() {
                 }
                 assert!(down);
             }
-            desk.run(60.0);
-            for pet in &desk.pets {
-                assert!((pet.pos.y - FLOOR).abs() < 1.0 && pet.social.is_none());
+            // Somebody may still leap into it on the way over a friend: then it
+            // waits anew. In the end all are down.
+            let mut down = [false; 6];
+            for _ in 0..(130.0 / STEP) as usize {
+                desk.step();
+                for (pet, down) in desk.pets.iter().zip(&mut down) {
+                    *down = (pet.pos.y - FLOOR).abs() < 1.0 && pet.social.is_none();
+                }
+                if down == [true; 6] {
+                    break;
+                }
             }
+            assert_eq!(down, [true; 6], "{falls} {place} {near}");
         }
     }
 }

@@ -159,7 +159,13 @@ impl SocialCoordinator {
         for p in refs[..n].iter_mut().flatten() {
             p.stacked = false;
             p.awaits = None;
-            p.from_tower &= p.is_airborne() && !p.dragging && !p.tossed;
+            // Until it is on its feet again: it may roll on over the floor.
+            p.from_tower &= !p.dragging
+                && !p.tossed
+                && matches!(
+                    p.state,
+                    State::Jump | State::Fall | State::Thrown | State::Land | State::Dizzy
+                );
         }
         let stacks = self
             .towers
