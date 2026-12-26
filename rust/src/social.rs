@@ -21,6 +21,8 @@ const CAP: usize = 8;
 /// Two pets are a tower.
 const TOWERS: usize = CAP / 2;
 const PAIRS: usize = CAP / 2;
+/// Not enough friends for a tower or a train: until the next look.
+const ASKS_AGAIN: f64 = 12.0;
 /// So long two who were sent inwards are remembered.
 const SENT_FOR: f64 = 10.0;
 
@@ -1080,7 +1082,13 @@ impl SocialCoordinator {
             });
             // The tower itself stands high above its base.
             let height = 55.0 * len as f64 * base.display_scale.clamp(0.5, 3.0);
-            if crosses || base.sweeps_typing(world, base.pos, height) {
+            // In the end they jump off it to both sides.
+            let size = base.display_scale.clamp(0.5, 3.0);
+            let wide = (140.0 + 65.0 * len as f64) * size;
+            let lands = [-wide, wide]
+                .into_iter()
+                .any(|way| base.sweeps_typing(world, Vec2::new(base.pos.x + way, base.pos.y), 0.0));
+            if crosses || lands || base.sweeps_typing(world, base.pos, height) {
                 return false;
             }
         }
@@ -1666,6 +1674,8 @@ impl SocialCoordinator {
             if available >= 3 && self.start_tower(None, refs, n, world, false) {
                 return;
             }
+            // Not now: they ask again soon.
+            self.tower_invitation_at = self.tower_invitation_at.min(self.age + ASKS_AGAIN);
         }
         if self.request.is_none() && self.age >= self.train_at {
             self.train_at = self.age
@@ -1674,6 +1684,7 @@ impl SocialCoordinator {
             if self.start_train(None, refs, n, world, false) {
                 return;
             }
+            self.train_at = self.train_at.min(self.age + ASKS_AGAIN);
         }
         let mut ids = [(u64::MAX, 0usize); CAP];
         for i in 0..n {
@@ -1850,13 +1861,34 @@ impl SocialCoordinator {
             }
             let previous = last.map(|m| m.kind);
             let preferred = choose(a, b, self.age, previous, distance);
+            // They stand too far apart for what they would like: one goes over.
+            let wish = wish(a, b, self.age);
+            let goes = Some(wish) != previous
+                && matches!(
+                    wish,
+                    SocialKind::HighFive
+                        | SocialKind::ShareLaptop
+                        | SocialKind::Present
+                        | SocialKind::Snowballs
+                        | SocialKind::RoughPlay
+                )
+                && distance > invitation_max_distance(wish, scale)
+                && [a, b]
+                    .into_iter()
+                    .all(|p| matches!(p.state, State::Idle | State::Happy))
+                && !self.has_tower();
+            if goes
+                && (self.begin_approach(i, j, wish, refs, world, false)
+                    || self.begin_approach(j, i, wish, refs, world, false))
+            {
+                return;
+            }
             let alternatives = [
                 SocialKind::Greeting,
                 SocialKind::HighFive,
                 SocialKind::DanceTogether,
                 SocialKind::ShareLaptop,
                 SocialKind::Tag,
-                SocialKind::Comfort,
             ];
             let offset = ((a_id ^ b_id).wrapping_add(self.stats.started)
                 % alternatives.len() as u64) as usize;
@@ -1899,10 +1931,21 @@ impl SocialCoordinator {
                         .into_iter()
                         .all(|p| matches!(p.state, State::Idle | State::Happy))
                 {
-                    let kind = if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
-                        SocialKind::Comfort
-                    } else {
-                        SocialKind::Greeting
+                    // Whatever they would like, if that is something for two on
+                    // the spot; else a greeting.
+                    let last = self.last_encounter(a_id, b_id).map(|m| m.kind);
+                    let kind = match wish(a, b, self.age) {
+                        kind @ (SocialKind::Comfort
+                        | SocialKind::HighFive
+                        | SocialKind::DanceTogether
+                        | SocialKind::ShareLaptop
+                        | SocialKind::Present
+                        | SocialKind::Snowballs)
+                            if Some(kind) != last =>
+                        {
+                            kind
+                        }
+                        _ => SocialKind::Greeting,
                     };
                     if self.begin_approach(i, j, kind, refs, world, false)
                         || self.begin_approach(j, i, kind, refs, world, false)
@@ -2836,7 +2879,8 @@ fn willing_to_socialize(p: &Pet) -> bool {
     p.activity_intensity > 0 && p.behavior_manual_lock <= 0.0 && !p.has_exploration_route()
 }
 
-fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f64) -> SocialKind {
+/// What these two would like to play, however far apart they are.
+fn wish(a: &Pet, b: &Pet, age: f64) -> SocialKind {
     // Rough play is a rare, separately hashed choice so the established mix of
     // calmer interactions keeps its usual frequencies.
     let playful = active_play_willing(a) && active_play_willing(b);
@@ -2856,7 +2900,7 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
         && (a.id.wrapping_mul(0x6A09) ^ b.id.wrapping_mul(0xE667))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(rarely);
-    let preferred = if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
+    if a.satisfaction < 35.0 || b.satisfaction < 35.0 {
         SocialKind::Comfort
     } else if rough_play {
         SocialKind::RoughPlay
@@ -2873,9 +2917,14 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
             8..=12 => SocialKind::DanceTogether,
             13..=17 => SocialKind::ShareLaptop,
             18 if playful => SocialKind::Leapfrog,
-            _ => SocialKind::Comfort,
+            19 => SocialKind::Comfort,
+            _ => SocialKind::Tag,
         }
-    };
+    }
+}
+
+fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f64) -> SocialKind {
+    let preferred = wish(a, b, age);
     let scale = a.display_scale.max(b.display_scale).clamp(0.5, 3.0);
     let fits = |kind: SocialKind| {
         let (min, max) = social_distance_range(kind, scale);
@@ -2884,18 +2933,23 @@ fn choose(a: &Pet, b: &Pet, age: f64, previous: Option<SocialKind>, distance: f6
     if Some(preferred) != previous && fits(preferred) {
         return preferred;
     }
-    [
-        SocialKind::Comfort,
-        SocialKind::Greeting,
+    // Comfort is for those who need it: that comes last.
+    const OTHERS: [SocialKind; 5] = [
         SocialKind::DanceTogether,
+        SocialKind::Greeting,
         SocialKind::ShareLaptop,
         SocialKind::HighFive,
         SocialKind::Tag,
-        SocialKind::Tower,
-    ]
-    .into_iter()
-    .find(|kind| Some(*kind) != previous && fits(*kind))
-    .unwrap_or(preferred)
+    ];
+    let first = (a.id ^ b.id).wrapping_add(age as u64 / 7) as usize % OTHERS.len();
+    OTHERS
+        .into_iter()
+        .cycle()
+        .skip(first)
+        .take(OTHERS.len())
+        .chain([SocialKind::Tower, SocialKind::Comfort])
+        .find(|kind| Some(*kind) != previous && fits(*kind))
+        .unwrap_or(preferred)
 }
 
 fn social_distance_range(kind: SocialKind, scale: f64) -> (f64, f64) {

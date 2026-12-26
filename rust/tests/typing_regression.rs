@@ -273,8 +273,9 @@ fn no_walk_scene_or_game_of_their_own_enters_the_zone() {
             })
             .collect();
         let mut desk = Desk::new(pets);
-        // A friend may shove a pet a few pixels over the edge; it steps back.
-        let inner = Rect::new(ZONE.x + 4.0, ZONE.y, ZONE.w - 8.0, ZONE.h);
+        // A friend may shove a pet a few pixels over the edge, or it comes down
+        // from the window so near to it; it steps back.
+        let inner = Rect::new(ZONE.x + 8.0, ZONE.y, ZONE.w - 16.0, ZONE.h);
         let mut moved = 0.0;
         let mut last = 200.0;
         desk.run(&w, 60.0, 240.0, |pets| {

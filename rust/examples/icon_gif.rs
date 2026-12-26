@@ -28,7 +28,7 @@ const README_PART: (usize, usize, usize) = (35, 66, 230);
 /// Where the feet are in the picture: the top of the icon.
 const FEET: (i32, i32) = (150, 212);
 
-const IDEAS: [(&str, Answer, Icon); 27] = [
+const IDEAS: [(&str, Answer, Icon); 30] = [
     ("bin-full", Answer::Bin(0), Icon::Bin),
     ("bin-empty", Answer::Bin(1), Icon::Bin),
     ("bin-thrown", Answer::Bin(2), Icon::Bin),
@@ -41,6 +41,9 @@ const IDEAS: [(&str, Answer, Icon); 27] = [
     ("corner-bin", Answer::Bin(3), Icon::BinBehind),
     ("corner-empty", Answer::Bin(4), Icon::BinBehind),
     ("corner-folder", Answer::Flap(3), Icon::FolderBehind),
+    ("corner-knock", Answer::Bin(5), Icon::BinBehind),
+    ("corner-plane", Answer::Flap(4), Icon::FolderBehind),
+    ("pointer-high", Answer::Pointer(2), Icon::Floor),
     ("listen-headphones", Answer::Listen(0), Icon::Floor),
     ("listen-conductor", Answer::Listen(1), Icon::Floor),
     ("listen-guitar", Answer::Listen(2), Icon::Floor),

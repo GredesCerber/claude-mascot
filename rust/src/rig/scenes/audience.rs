@@ -33,8 +33,8 @@ pub(super) fn drawing(answer: Answer) -> &'static Scene {
         Answer::Knock => &windows::KNOCK,
         Answer::Polish => &windows::POLISH,
         Answer::Startle => &windows::STARTLE,
-        Answer::Bin(way) => &bin::BIN[usize::from(way) % 5],
-        Answer::Flap(way) => &flap::FLAP[usize::from(way) % 4],
+        Answer::Bin(way) => &bin::BIN[usize::from(way) % 6],
+        Answer::Flap(way) => &flap::FLAP[usize::from(way) % 5],
         Answer::Door => &icons::DOOR,
         Answer::Nudge => &icons::NUDGE,
         Answer::Measure => &icons::MEASURE,
@@ -45,7 +45,7 @@ pub(super) fn drawing(answer: Answer) -> &'static Scene {
         Answer::Welcome => &computer::WELCOME,
         Answer::Surf(way) => &edges::SURF[usize::from(way) % 2],
         Answer::Dizzy => &edges::DIZZY,
-        Answer::Pointer(way) => &edges::POINTER[usize::from(way) % 2],
+        Answer::Pointer(way) => &edges::POINTER[usize::from(way) % 3],
         Answer::Hide(way) => &edges::HIDE[usize::from(way) % 2],
     }
 }

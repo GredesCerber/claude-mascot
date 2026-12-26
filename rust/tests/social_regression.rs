@@ -116,8 +116,14 @@ fn pair_selection_is_order_independent_and_support_matters() {
     a.reverse();
     let mut ca = SocialCoordinator::new();
     let mut cb = SocialCoordinator::new();
-    advance(&mut ca, &mut a, &w, 2.2);
-    advance(&mut cb, &mut b, &w, 2.2);
+    // One may have to go over first.
+    for _ in 0..80 {
+        advance(&mut ca, &mut a, &w, 0.15);
+        advance(&mut cb, &mut b, &w, 0.15);
+        if ca.stats.started > 0 {
+            break;
+        }
+    }
     let ids = |p: &[Pet]| {
         p.iter()
             .filter_map(|x| x.social.map(|s| (x.id, s.partner_id)))

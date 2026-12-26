@@ -160,10 +160,11 @@ pub enum Answer {
     // On an icon of the desktop, see `rig::scenes::{bin, flap, icons}`.
     /// In the recycle bin: rummages; finds it empty; looks what has been
     /// thrown away. 3 and 4 are the first two through a door in its front, for
-    /// a bin with no room above it.
+    /// a bin with no room above it. 5 is before such a one, too: it knocks, and
+    /// something comes out.
     Bin(u8),
     /// On a folder: peeps in and pulls something out; gets stuck; hides. 3 is
-    /// before one that has no room above it.
+    /// before one that has no room above it, and so is 4: a paper plane.
     Flap(u8),
     /// Knocks at a program.
     Door,
@@ -188,14 +189,15 @@ pub enum Answer {
     Surf(u8),
     /// The window has been shaken.
     Dizzy,
-    /// The mouse lies there: pokes it with a stick; leans on it.
+    /// The mouse lies there: pokes it with a stick; leans on it. 2 is below one
+    /// that lies too high: it jumps for it.
     Pointer(u8),
     /// Goes behind the edge of a window: peeps round it; waves from there.
     Hide(u8),
 }
 
 impl Answer {
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 55] = [
         Self::Marshmallow,
         Self::Cheer,
         Self::Groove,
@@ -225,10 +227,12 @@ impl Answer {
         Self::Bin(2),
         Self::Bin(3),
         Self::Bin(4),
+        Self::Bin(5),
         Self::Flap(0),
         Self::Flap(1),
         Self::Flap(2),
         Self::Flap(3),
+        Self::Flap(4),
         Self::Door,
         Self::Nudge,
         Self::Measure,
@@ -246,6 +250,7 @@ impl Answer {
         Self::Dizzy,
         Self::Pointer(0),
         Self::Pointer(1),
+        Self::Pointer(2),
         Self::Hide(0),
         Self::Hide(1),
     ];
@@ -308,6 +313,7 @@ impl Answer {
             Self::Startle => 2.8,
             Self::Bin(0 | 3) => 8.0,
             Self::Bin(1 | 4) => 6.0,
+            Self::Bin(5) => 7.0,
             Self::Bin(_) => 5.0,
             Self::Flap(_) => 7.0,
             Self::Door => 6.0,

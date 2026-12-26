@@ -47,6 +47,10 @@ The owner wants a larger batch before the next release. His order: loose ends fi
   like dominoes; a throw against the side of a window; arms that stretch out while a pet is carried.
   See `rust/docs/social-play.md` and `rust/docs/behavior-model.md`.
 - Still to do: music with a real player. Only the owner can try that.
+- Branch `feat/balance`: load and frequency before the release. Load on a Windows runner, 4 pets: 1.5
+  to 4 % of a core and 11 to 16 MB from 0.20.2 to now, no clear rise. A day at the desk was counted
+  (`examples/life_report.rs`): fewer comforts, music with pauses, trains and towers more often, new
+  plays for a bin or a folder at the top of the screen and for a mouse that lies high.
 - Two monitors work (owner, 2026-12-26). Windows 10 and monitors with different scaling: not said.
 - Signing and winget (its CLA is his to sign): the owner put both off.
 

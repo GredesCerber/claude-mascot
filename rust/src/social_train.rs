@@ -100,7 +100,10 @@ impl SocialCoordinator {
         if self.train.is_some() {
             return false;
         }
-        let ready = |i: usize| tower_eligible(refs, i, world, self, manual);
+        let ready = |i: usize| {
+            tower_eligible(refs, i, world, self, manual)
+                && (manual || active_play_willing(pet_at(refs, i)))
+        };
         let first = match target {
             Some(id) => find(refs, n, id).filter(|&i| ready(i)),
             None => (0..n)

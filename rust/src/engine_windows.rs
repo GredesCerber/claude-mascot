@@ -10,7 +10,7 @@ use crate::{Rect, Vec2, WindowInfo, World};
 /// Seconds of standing about, on average, until it has such an idea.
 const WAITS: f64 = 5.0;
 /// From one to the next at the usual intensity.
-const REST: f64 = 24.0;
+const REST: f64 = 38.0;
 /// It needs so much of the window to both sides.
 const ROOM: f64 = 62.0;
 /// The user types for so long before a pet types along, and it decides so
@@ -172,7 +172,7 @@ impl Pet {
         play.errand = None;
         play.line = line;
         let calm = 50.0 / f64::from(self.activity_intensity.clamp(25, 100));
-        self.window_play.rest = (REST + 18.0 * self.random()) * calm;
+        self.window_play.rest = (REST + 30.0 * self.random()) * calm;
     }
 
     /// While it is busy with a window: its line, and the shock if somebody

@@ -46,7 +46,7 @@ example `--spacing 32:112`. Values are checked before use.
 ## Play with windows
 
 A pet that stands about before a window, or on top of one, plays with it now and then:
-every 24 to 42 seconds at the usual intensity, plus the few seconds until it has the idea.
+every 38 to 68 seconds at the usual intensity, plus the few seconds until it has the idea.
 `engine_windows.rs` decides, `rig/scenes/windows.rs` draws; the ideas are answers
 (`State::Watch`) that belong to nobody else's scene.
 
@@ -111,7 +111,7 @@ A hop goes upwards only, at most about 830 px at 100%, and the pet has to fit on
 above the icon. A higher icon is reached over another one of the same column. Before a bin or a
 folder with no room above it, as in the top left corner, the pet leaps up from below, takes hold
 of it (`hangs`) and plays in front of it: through a door in the front of the bin, or under the
-cover of the folder. Then it lets go.
+cover of the folder; the next time it only knocks, and a ball of paper or a paper plane comes out. Then it lets go.
 
 **Size.** Icons have their size and the user has chosen one for the pets. On the last leap the pet
 takes on the size that suits the icon (`Fit`, from 0.3 to 1.6 times its own; the width of the bin
@@ -132,7 +132,7 @@ titles, no names:
 
 | What | The pet |
 | --- | --- |
-| Music plays | headphones, conductor, guitar, two or three in a row and then a pause; stops with it |
+| Music plays | headphones, conductor, guitar; often in the first two minutes, then with longer and longer pauses; stops with it |
 | A full hour | is a cuckoo clock and calls as often as the hour; of several pets about half |
 | 15 % or less in the battery, no charger | is worn out and holds up a plug, every four to six minutes |
 | The charger goes in | a jolt, and full of energy |
@@ -155,7 +155,7 @@ neither.
   its tummy, until the window stands still for 0.6 s. Four strokes to and fro in quick succession
   make it dizzy.
 - **Still mouse:** one that has been lying for 6 s at the height of a pet is poked with a stick or
-  leaned on. When it moves the pet jumps.
+  leaned on. One that lies higher, up to 420 px at 100 %, is jumped for from right below. When it moves the pet jumps.
 - **Edge:** a pet beside a window that reaches down to the floor goes behind its edge, peeps out and
   comes back. If the window goes away or moves it is found out.
 
@@ -176,6 +176,12 @@ it is slower than 700 px/s. A faster one sticks to it for 0.6 s, slides down 95 
 over the upper edge it lands on top as ever.
 
 **In the hand** it stretches its arms out for the edge that it would take if it were let go.
+
+## How often
+
+`cargo run --release --example life_report` counts what begins in an ordinary day at the desk, for one
+pet and for four: every scene, game and play per hour, and what the pets do in between. Look at it
+after a new play: it must not push the others out, and has to be seen now and then itself.
 
 ## Physical contact
 

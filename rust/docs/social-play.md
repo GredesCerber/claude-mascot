@@ -137,6 +137,10 @@ back, and the two do not collide with each other during the game. Headroom and a
 safe shared runway are required. Ordinary
 walking can also trigger a single jump over a friend, separate from this game.
 
+Two friends play what they would like (`wish`): if they stand too far apart for it, one goes over
+first. Comfort is for those who are unhappy, and rare otherwise. If there are too few friends for a
+tower or a train they look again after 12 s.
+
 Greeting, dancing and comfort work from a distance without pulling friends
 together. High-five and shared laptop use separate, closer, scale-aware ranges.
 

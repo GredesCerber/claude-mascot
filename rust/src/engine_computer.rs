@@ -204,10 +204,16 @@ impl Pet {
             play.dances = play.dances.wrapping_add(1);
             // Two or three in a row, and then something else for a while.
             let eager = 50.0 / f64::from(self.activity_intensity.clamp(25, 100));
-            let pause = if self.random_chance(0.6) {
+            // The longer it has been playing the less often: it is no news.
+            let (again, rest) = match self.computer_play.music {
+                ..=120.0 => (0.6, 25.0),
+                ..=600.0 => (0.25, 60.0),
+                _ => (0.0, 110.0),
+            };
+            let pause = if self.random_chance(again) {
                 0.0
             } else {
-                (25.0 + 30.0 * self.random()) * eager
+                rest * (1.0 + 1.2 * self.random()) * eager
             };
             self.computer_play.rest = Answer::Listen(way).duration() + pause;
             // It does not talk through the whole song.
