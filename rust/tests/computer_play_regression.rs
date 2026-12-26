@@ -197,6 +197,7 @@ fn a_video_in_a_browser_is_no_music_but_somebody_watches_it() {
         w.idle_seconds = n as f64 * STEP;
         p.update(STEP, &w);
         assert!(!idea(&p).is_some_and(|a| about_it(&a)), "at {n}");
+        assert_ne!(p.state, State::Sleep, "at {n}");
     }
     w.idle_seconds = 0.0;
     let (seen, _) = run(&mut p, &w, 15.0);

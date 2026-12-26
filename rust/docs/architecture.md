@@ -135,7 +135,7 @@ The host fills `World::computer` for the pets, in one place for every new snapsh
   count: they say "music" of every video. Read: the playback state and type and the id
   of the app. Never titles, artists, albums or thumbnails. Linux has no media sessions
   yet: always false.
-- `playing`: any session plays, a browser too. Only tells that the user is not away.
+- `playing`: any session plays, a browser too. Keeps the pets awake and tells that the user is not away.
 - `battery`: percent and whether the charger is in, asked at most every 5 s
   (`GetSystemPowerStatus`; on Linux `/sys/class/power_supply` on a thread of its
   own, without the batteries of mice and headsets). None without a battery or when it is unknown.

@@ -123,10 +123,10 @@ impl Pet {
         }
     }
 
-    /// A video or music: no time to sleep.
+    /// A video, music or anything else that plays: no time to sleep.
     pub(super) fn has_something_on(&self, world: &World) -> bool {
         world.video_window.is_some()
-            || world.computer.music
+            || (world.computer.playing || world.computer.music)
                 && world.idle_seconds < LISTENS
                 && self.auto_reactions
                 && !self.quiet_mode
