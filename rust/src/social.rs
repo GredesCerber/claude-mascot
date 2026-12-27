@@ -436,11 +436,11 @@ impl SocialCoordinator {
         self.refusal = None;
     }
 
-    /// Whether anything is asked for or going on.
+    /// Whether anything is asked for or going on. While two go away from the edge
+    /// of the screen for a game, it is still asked for.
     pub fn is_busy(&self) -> bool {
         self.request.is_some()
             || self.approach.is_some()
-            || self.sent.iter().any(Option::is_some)
             || self.pairs.iter().any(Option::is_some)
             || self.has_tower()
             || self.train.is_some()

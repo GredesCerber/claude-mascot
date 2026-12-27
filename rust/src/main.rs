@@ -1050,7 +1050,7 @@ mod native {
     pub fn run(o: Options, msi_mode: bool) -> Result<(), String> {
         // Before anything that a new version could fail at.
         #[cfg(target_os = "linux")]
-        let _trial = claude_mascot::update_apply::begin();
+        let trial = claude_mascot::update_apply::begin();
         platform::initialize()?;
         let instance_name = if o.seconds.is_some() {
             format!("Local\\ClaudeMascotRust-Smoke-{}", std::process::id())
@@ -1061,6 +1061,8 @@ mod native {
         let by_hand = !o.autostart && !o.skip_update_check;
         let patience = Duration::from_secs(2);
         let Some(_instance) = tray::acquire_or_show(&instance_name, patience, by_hand)? else {
+            #[cfg(target_os = "linux")]
+            claude_mascot::update_apply::not_tried(trial);
             return Ok(());
         };
         #[cfg(target_os = "linux")]

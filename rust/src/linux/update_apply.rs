@@ -39,7 +39,8 @@ pub fn program() -> Result<PathBuf, String> {
 pub fn begin() -> Option<File> {
     let program = program().ok()?;
     let trial = program.with_file_name(TRIAL);
-    let held = File::open(&trial).ok()?;
+    // Some file systems lock only what may be written.
+    let held = File::options().read(true).write(true).open(&trial).ok()?;
     if matches!(held.try_lock(), Err(fs::TryLockError::WouldBlock)) {
         return None;
     }
@@ -60,6 +61,14 @@ pub fn begin() -> Option<File> {
         Err(_) => {}
     }
     Some(held)
+}
+
+/// This start was none: another copy runs already.
+pub fn not_tried(trial: Option<File>) {
+    if let Some(mut trial) = trial {
+        // Instead of the "1" of `begin`. If the file is gone, nobody reads it.
+        let _ = trial.write_all(b"0");
+    }
 }
 
 /// The pets have lived for a while: a new version has passed its trial.

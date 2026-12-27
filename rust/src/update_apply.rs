@@ -268,8 +268,14 @@ fn apply_inner(plan_path: &Path) -> Result<(), String> {
     }
     // Two copies of the program may each have begun an update. The slower one
     // must not put its version, perhaps an older one, over that of the other.
-    if hash_file(&target)? != old_sha256 {
-        launch(&target, &plan.restart_args)?;
+    if !hash_file(&target).is_ok_and(|hash| hash == old_sha256) {
+        // The other one may be between its two renames just now.
+        for _ in 0..20 {
+            if launch(&target, &plan.restart_args).is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
         return Err("The program has been replaced meanwhile".into());
     }
     let replacement = match replace_transaction(&staged, &target, &plan.sha256) {

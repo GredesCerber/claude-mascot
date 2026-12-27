@@ -49,6 +49,10 @@ the design and what is missing.
 - Left as it is on purpose: a portable program that still runs in another session is replaced in two
   renames (`swap` in update_apply.rs), since Windows refuses the single step. The old file stays beside it.
 
+- Known limits of the watch over a new portable version (30 s): a start that ends in an error message
+  is undone only once the message is closed, and ending the new version in the Task Manager within that
+  time brings the old one back.
+
 ## Towers, dominoes, throws, balance: released as 0.24.0
 
 The owner wanted a larger batch. His order: loose ends first, then play.
