@@ -39,6 +39,13 @@ pub fn program() -> Result<PathBuf, String> {
 pub fn begin() -> Option<File> {
     let program = program().ok()?;
     let trial = program.with_file_name(TRIAL);
+    // What others may have put there or changed is none of this program's.
+    // SAFETY: no arguments, always succeeds.
+    let user = unsafe { libc::geteuid() };
+    let own = |path: &Path| owned_by(path, user).is_ok();
+    if !own(&program) || !own(&trial) {
+        return None;
+    }
     // Some file systems lock only what may be written.
     let held = File::options().read(true).write(true).open(&trial).ok()?;
     if matches!(held.try_lock(), Err(fs::TryLockError::WouldBlock)) {
@@ -48,7 +55,7 @@ pub fn begin() -> Option<File> {
         Ok("0") => {
             let _ = fs::write(&trial, "1");
         }
-        Ok(_) => {
+        Ok(_) if own(&program.with_file_name(PREVIOUS)) => {
             let _ = fs::remove_file(&trial);
             note_failure(&program, env!("CARGO_PKG_VERSION"));
             if put_back(&program).is_ok() {
@@ -58,7 +65,7 @@ pub fn begin() -> Option<File> {
                     .exec();
             }
         }
-        Err(_) => {}
+        _ => {}
     }
     Some(held)
 }
