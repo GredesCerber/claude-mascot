@@ -423,7 +423,7 @@ impl Pet {
         } else {
             self.pos.x + (x - self.pos.x).signum() * step
         };
-        if stale || !self.platform_under(next, world) {
+        if stale || self.enters_typing(next, world) || !self.platform_under(next, world) {
             self.end_aside(RETRY);
             return true;
         }
@@ -433,6 +433,16 @@ impl Pet {
             self.end_aside(REST);
         }
         true
+    }
+
+    /// The user has begun to type where the walk leads. The stage of a friend
+    /// may be crossed: otherwise there could be no way out of the user's.
+    fn enters_typing(&self, x: f64, world: &World) -> bool {
+        let next = self.body_at(Vec2::new(x, self.pos.y));
+        world
+            .typing
+            .is_some_and(|zone| zone.is_valid() && overlap(next, zone))
+            && !self.covers_typing(world)
     }
 
     fn stays_put_on_the_way(&self) -> bool {

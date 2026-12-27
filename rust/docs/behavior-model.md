@@ -17,6 +17,8 @@ an owned social scene prevents optional idle reactions from replacing it.
 Explorer activity, nearby friends, available support and mood can invite a
 brief observation or rest. Existing cursor play and video-window interest use
 their own bounded routes. A quiet pet continues to obey manual commands.
+A pet that was told to sleep sleeps on while the user works. It wakes up when the
+user has been away for a minute or more and is back.
 
 ## Personal space
 
