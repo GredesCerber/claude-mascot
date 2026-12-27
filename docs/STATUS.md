@@ -53,6 +53,12 @@ the design and what is missing.
   is undone only once the message is closed, and ending the new version in the Task Manager within that
   time brings the old one back.
 
+- Branch `fix/render-findings`: four more findings of that review, on drawing. The two eyes had another
+  width at 29 of the 46 sizes of the slider, now the picture mirrors at all of them; the gallery of
+  scenes painted rows that do not show at about 6 % of the scroll places. Not changed: the place at the
+  fire is out of reach only below 57 % and the slider begins at 75 (a test guards that); `frame_scaled`
+  takes new memory for every picture, but only one card of the Linux gallery uses it while it moves.
+
 ## Towers, dominoes, throws, balance: released as 0.24.0
 
 The owner wanted a larger batch. His order: loose ends first, then play.
