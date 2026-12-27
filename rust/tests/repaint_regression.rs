@@ -167,12 +167,13 @@ fn a_changed_part_becomes_what_the_whole_picture_would_at_every_size() {
     let mut whole = Renderer::new().unwrap();
     for scale in sizes() {
         let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
-        pet.state = State::Walk;
+        pet.state = State::Dance;
         pet.display_scale = scale;
         let mut picture = Shown::default();
         let mut parts = 0;
         for tick in 0..24 {
             pet.time = f64::from(tick) / 12.0;
+            pet.state_time = pet.time;
             pet.facing = if tick < 12 { 1.0 } else { -1.0 };
             let part = renderer.repaint(&mut picture, &pet, false, scale);
             parts += usize::from(part.is_some());
