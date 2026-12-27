@@ -244,7 +244,7 @@ possible and give the README demos and screenshots. 0.17.1 releases this batch
   https://github.com/microsoft/winget-pkgs/pull/514210 from the fork
   `GredesCerber/winget-pkgs`. The reviewer asked for `MinimumOSVersion: 10.0.10240.0`
   (2026-12-22; the script writes it now) and the CLA, which the owner signed on
-  2026-12-27. Next: correct that line in the request, then answer the moderators. After it is accepted, close #19 or decide on automatic
+  2026-12-27. The line is corrected in the request. Next: answer the moderators. After it is accepted, close #19 or decide on automatic
   updates (needs a token). Before each submission run the "Winget manifest check"
   workflow (PR #36). Do not add `Scope: user`: it would block `winget upgrade`.
 - #20 mixed DPI: needs a machine with two differently scaled monitors, and a build
