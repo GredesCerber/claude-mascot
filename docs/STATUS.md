@@ -243,9 +243,8 @@ possible and give the README demos and screenshots. 0.17.1 releases this batch
 - #19 winget: 0.17.1 submitted on 2026-12-22 (owner's yes) as
   https://github.com/microsoft/winget-pkgs/pull/514210 from the fork
   `GredesCerber/winget-pkgs`. The reviewer asked for `MinimumOSVersion: 10.0.10240.0`
-  (2026-12-22; the script writes it now) and the CLA. The bot closes the request about
-  2026-12-30 without activity. Next: the owner signs Microsoft's CLA with a comment there,
-  then answer the moderators. After it is accepted, close #19 or decide on automatic
+  (2026-12-22; the script writes it now) and the CLA, which the owner signed on
+  2026-12-27. Next: correct that line in the request, then answer the moderators. After it is accepted, close #19 or decide on automatic
   updates (needs a token). Before each submission run the "Winget manifest check"
   workflow (PR #36). Do not add `Scope: user`: it would block `winget upgrade`.
 - #20 mixed DPI: needs a machine with two differently scaled monitors, and a build
