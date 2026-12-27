@@ -59,7 +59,8 @@ pub struct DesktopMonitor {
     stopped: Arc<AtomicBool>,
     cache: Arc<Mutex<CachedIcons>>,
     kinds: Arc<Mutex<Seen>>,
-    _worker: Option<JoinHandle<()>>,
+    /// They rest while the monitor is off.
+    workers: [Option<JoinHandle<()>>; 3],
 }
 
 impl DesktopMonitor {
@@ -75,7 +76,7 @@ impl DesktopMonitor {
             .spawn(move || worker_loop(worker_enabled, worker_stopped, worker_cache))
             .ok();
         let kinds = Arc::new(Mutex::new(Seen::default()));
-        desktop_kinds::spawn(
+        let [kind_worker, picture_worker] = desktop_kinds::spawn(
             Arc::clone(&enabled),
             Arc::clone(&stopped),
             Arc::clone(&kinds),
@@ -85,12 +86,21 @@ impl DesktopMonitor {
             stopped,
             cache,
             kinds,
-            _worker: worker,
+            workers: [worker, kind_worker, picture_worker],
+        }
+    }
+
+    fn wake_workers(&self) {
+        for worker in self.workers.iter().flatten() {
+            worker.thread().unpark();
         }
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        self.enabled.store(enabled, Ordering::Release);
+        let before = self.enabled.swap(enabled, Ordering::AcqRel);
+        if enabled && !before {
+            self.wake_workers();
+        }
         if !enabled {
             self.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
             *self.kinds.lock().unwrap_or_else(|e| e.into_inner()) = Seen::default();
@@ -163,6 +173,7 @@ impl Default for DesktopMonitor {
 impl Drop for DesktopMonitor {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
+        self.wake_workers();
         // Do not join: an in-flight UIA/Explorer COM call has no safe bounded
         // cancellation API. The detached worker owns its state via Arc and exits
         // as soon as that call returns.
@@ -184,18 +195,29 @@ fn clip_icons_to_work_areas(icons: Vec<WindowInfo>, areas: &[Rect]) -> Vec<Windo
             let y1 = icon.rect.y.max(a.y);
             let x2 = icon.rect.right().min(a.right());
             let y2 = icon.rect.bottom().min(a.bottom());
-            (x2 > x1 && y2 > y1).then_some(Rect::new(x1, y1, x2 - x1, y2 - y1))
+            // The part on the next screen may be the larger one.
+            (x2 - x1 >= MIN_ICON_EDGE && y2 - y1 >= MIN_ICON_EDGE).then_some(Rect::new(
+                x1,
+                y1,
+                x2 - x1,
+                y2 - y1,
+            ))
         });
         let Some(rect) = clipped else {
             continue;
         };
-        if rect.w < MIN_ICON_EDGE || rect.h < MIN_ICON_EDGE {
-            continue;
-        }
         icon.rect = rect;
         out.push(icon);
     }
     out
+}
+
+/// Until the monitor is switched on again or ends.
+#[cfg(windows)]
+pub(crate) fn rest_while_off(enabled: &AtomicBool, stopped: &AtomicBool) {
+    while !enabled.load(Ordering::Acquire) && !stopped.load(Ordering::Acquire) {
+        thread::park();
+    }
 }
 
 #[cfg(windows)]
@@ -211,7 +233,7 @@ fn worker_loop(enabled: Arc<AtomicBool>, stopped: Arc<AtomicBool>, cache: Arc<Mu
     while !stopped.load(Ordering::Acquire) {
         if !enabled.load(Ordering::Acquire) {
             cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            thread::sleep(Duration::from_millis(250));
+            rest_while_off(&enabled, &stopped);
             continue;
         }
         if let Some(uia) = automation.as_ref() {
@@ -447,6 +469,48 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_across_two_screens_keeps_its_larger_part() {
+        let mut areas = [
+            Rect::new(0.0, 0.0, 1920.0, 1080.0),
+            Rect::new(1920.0, 0.0, 1920.0, 1080.0),
+        ];
+        for _ in 0..2 {
+            let icons = vec![icon(1, Rect::new(1912.0, 100.0, 64.0, 64.0))];
+            let clipped = clip_icons_to_work_areas(icons, &areas);
+            assert_eq!(clipped.len(), 1);
+            assert_eq!(clipped[0].rect, Rect::new(1920.0, 100.0, 56.0, 64.0));
+            areas.reverse();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_worker_that_is_switched_off_rests() {
+        let enabled = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let cache = Arc::new(Mutex::new(CachedIcons::default()));
+        cache.lock().unwrap().replace(Vec::new());
+        let worker = {
+            let (enabled, stopped, cache) = (enabled.clone(), stopped.clone(), cache.clone());
+            thread::spawn(move || worker_loop(enabled, stopped, cache))
+        };
+        let until = Instant::now() + Duration::from_secs(20);
+        while cache.lock().unwrap().updated.is_some() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let cleared = cache.lock().unwrap().updated.is_none();
+        // Every round of the worker would empty this again.
+        cache.lock().unwrap().replace(Vec::new());
+        thread::sleep(Duration::from_millis(900));
+        let rested = cache.lock().unwrap().updated.is_some();
+        stopped.store(true, Ordering::Release);
+        worker.thread().unpark();
+        worker.join().unwrap();
+        assert!(cleared, "it has not begun");
+        assert!(rested);
+    }
+
+    #[test]
     fn apply_keeps_icons_below_real_windows_and_replaces_old_icons() {
         let desktop = DesktopMonitor {
             enabled: Arc::new(AtomicBool::new(true)),
@@ -456,7 +520,7 @@ mod tests {
                 updated: Some(Instant::now()),
             })),
             kinds: Arc::default(),
-            _worker: None,
+            workers: [None, None, None],
         };
         let mut world = World {
             work_areas: vec![Rect::new(-100.0, -100.0, 500.0, 500.0)],

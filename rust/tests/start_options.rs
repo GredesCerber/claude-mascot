@@ -1,0 +1,139 @@
+//! The program itself, started with a settings folder of its own.
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("mascot-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn start(program: &Path, home: &Path) -> Command {
+    let mut command = Command::new(program);
+    for name in ["HOME", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
+        command.env(name, home);
+    }
+    command
+}
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_claude-mascot");
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_may_have_any_name() {
+    use std::os::unix::ffi::OsStrExt;
+    let folder = Folder::new("names");
+    let named = |name: &[u8]| folder.0.join(std::ffi::OsStr::from_bytes(name));
+    let trace = named(b"trace-\xfe.json");
+    let done = start(Path::new(PROGRAM), &folder.0)
+        .arg("--config")
+        .arg(named(b"profile-\xff.json"))
+        .args(["--headless", "--trace"])
+        .arg(&trace)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{said}");
+    assert!(trace.is_file());
+    let odd = start(Path::new(PROGRAM), &folder.0)
+        .arg(named(b"--\xff").file_name().unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(odd.status.code(), Some(1), "an error, no crash");
+}
+
+/// Two starts of a new version end before there is a pet.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_version_that_finds_no_screen_gives_way_to_the_old_one() {
+    let folder = Folder::new("trial");
+    let beside = |name: &str| folder.0.join(name);
+    let program = beside("claude-mascot");
+    std::fs::copy(PROGRAM, &program).unwrap();
+    std::fs::copy("/bin/true", beside("claude-mascot.previous")).unwrap();
+    std::fs::write(beside(".claude-mascot.trial"), "0").unwrap();
+    let run = || {
+        start(&program, &folder.0)
+            .args(["--pets", "1"])
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .status()
+            .unwrap()
+    };
+    assert!(!run().success());
+    assert!(run().success(), "the old one has started");
+    assert_eq!(
+        std::fs::read(&program).unwrap(),
+        std::fs::read("/bin/true").unwrap()
+    );
+    assert!(!beside(".claude-mascot.trial").exists());
+}
+
+/// Asks for a game and for another setting, so that the settings are saved.
+#[cfg(windows)]
+#[test]
+fn a_game_on_request_changes_no_setting() {
+    use claude_mascot::{menu::command, settings::Settings};
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_COMMAND,
+    };
+    let folder = Folder::new("asked");
+    let config = folder.0.join("settings.json");
+    let mut settings = Settings {
+        social_enabled: false,
+        ..Settings::default()
+    };
+    settings.frequencies.social = 75;
+    settings.save(&config).unwrap();
+    let mut child = start(Path::new(PROGRAM), &folder.0)
+        .args(["--smoke-test", "6", "--pets", "2", "--config"])
+        .arg(&config)
+        .spawn()
+        .unwrap();
+    let title: Vec<u16> = "Claude Mascot Rust\0".encode_utf16().collect();
+    let mut asked = false;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        let mut window = null_mut();
+        while !asked {
+            // SAFETY: the title ends with a zero; menu commands go to the child only.
+            unsafe {
+                window = FindWindowExW(null_mut(), window, null(), title.as_ptr());
+                if window.is_null() {
+                    break;
+                }
+                let mut process = 0;
+                GetWindowThreadProcessId(window, &mut process);
+                if process == child.id() {
+                    for id in [command::PLAY_TOWER, command::TOGGLE_BUBBLES] {
+                        assert_ne!(PostMessageW(window, WM_COMMAND, id.into(), 0), 0);
+                    }
+                    asked = true;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(status.success());
+    let saved = Settings::load(&config).unwrap();
+    assert!(
+        asked && !saved.show_bubbles,
+        "it has not heard the commands"
+    );
+    assert!(!saved.social_enabled);
+    assert_eq!(saved.frequencies.social, 75);
+}

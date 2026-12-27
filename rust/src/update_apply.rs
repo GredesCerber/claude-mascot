@@ -12,7 +12,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
@@ -266,6 +266,12 @@ fn apply_inner(plan_path: &Path) -> Result<(), String> {
     if plan.kind == AssetKind::Msi {
         return msi::install_and_restart(&plan, &staged, &target, &old_sha256);
     }
+    // Two copies of the program may each have begun an update. The slower one
+    // must not put its version, perhaps an older one, over that of the other.
+    if hash_file(&target)? != old_sha256 {
+        launch(&target, &plan.restart_args)?;
+        return Err("The program has been replaced meanwhile".into());
+    }
     let replacement = match replace_transaction(&staged, &target, &plan.sha256) {
         Ok(replacement) => replacement,
         Err(error) => {
@@ -281,7 +287,7 @@ fn apply_inner(plan_path: &Path) -> Result<(), String> {
             };
         }
     };
-    match launch(&target, &plan.restart_args) {
+    match start_updated(&target, &plan.restart_args) {
         Ok(()) => Ok(()),
         Err(start_error) => match rollback(&target, &replacement.backup, &plan.sha256) {
             Ok(()) => {
@@ -411,8 +417,16 @@ fn rollback(target: &Path, backup: &Path, installed_sha256: &str) -> Result<(), 
     if move_over(backup, target).is_ok() {
         return Ok(());
     }
-    fs::remove_file(target).map_err(|e| format!("Cannot remove failed new executable: {e}"))?;
-    move_no_replace(backup, target)
+    // It still runs, or cannot be replaced for another reason. There has to be a
+    // program under this name, also if the backup cannot come back.
+    let failed = unique_path(
+        target.parent().ok_or("The program has no folder")?,
+        "mascot-failed",
+        "exe",
+    );
+    swap(backup, target, &failed, &mut || {})?;
+    let _ = fs::remove_file(&failed);
+    Ok(())
 }
 
 /// The program that waits for the update to begin. Holding it open also keeps
@@ -478,7 +492,26 @@ fn process_image(process: HANDLE) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|e| format!("Cannot resolve update parent image path: {e}"))
 }
 
+/// Start the new version and see that it does not end with an error at once.
+fn start_updated(target: &Path, args: &[String]) -> Result<(), String> {
+    let mut app = spawn(target, args)?;
+    let started = Instant::now();
+    while started.elapsed() < WAIT_LIMIT {
+        match app.try_wait() {
+            Ok(Some(status)) if !status.success() => return Err(format!("it ended with {status}")),
+            Ok(None) => thread::sleep(Duration::from_millis(100)),
+            // Quit by the user, or nothing is known about it.
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
 fn launch(target: &Path, args: &[String]) -> Result<(), String> {
+    spawn(target, args).map(drop)
+}
+
+fn spawn(target: &Path, args: &[String]) -> Result<Child, String> {
     let mut command = Command::new(target);
     command
         .args(args)
@@ -494,7 +527,6 @@ fn launch(target: &Path, args: &[String]) -> Result<(), String> {
     command.creation_flags(CREATE_NO_WINDOW);
     command
         .spawn()
-        .map(|_| ())
         .map_err(|e| format!("process launch failed: {e}"))
 }
 
@@ -889,6 +921,97 @@ mod tests {
         other.wait().unwrap();
         assert_eq!(hash_file(&target).unwrap(), new);
         assert_eq!(hash_file(&done.unwrap().backup).unwrap(), old);
+    }
+
+    #[test]
+    fn a_new_version_that_ends_with_an_error_has_not_started() {
+        let shell = msi::system_directory().unwrap().join("cmd.exe");
+        let run = |command: &str| {
+            let args = ["/d", "/c", command].map(String::from);
+            start_updated(&shell, &args)
+        };
+        assert!(run("exit 3").is_err());
+        assert!(run("exit 0").is_ok(), "quit by the user, for one");
+    }
+
+    #[test]
+    fn a_rollback_without_a_backup_leaves_the_program() {
+        let f = Fixture::new();
+        let target = f.file("app.exe", b"new");
+        let installed = hash_file(&target).unwrap();
+        assert!(rollback(&target, &f.0.join("missing.exe"), &installed).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_rollback_works_while_the_new_version_still_runs() {
+        let f = Fixture::new();
+        let target = f.0.join("app.exe");
+        fs::copy(msi::system_directory().unwrap().join("PING.EXE"), &target).unwrap();
+        let installed = hash_file(&target).unwrap();
+        let backup = f.file("backup.exe", b"old");
+        let mut other = Command::new(&target)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let done = rollback(&target, &backup, &installed);
+        other.kill().unwrap();
+        other.wait().unwrap();
+        done.unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+    }
+
+    /// The helper is a copy of this test program that runs this very test.
+    #[test]
+    fn a_slow_helper_leaves_a_newer_program_alone() {
+        const TEST: &str = "update_apply::tests::a_slow_helper_leaves_a_newer_program_alone";
+        let exe = std::env::current_exe().unwrap();
+        if exe.ends_with("updater.exe") {
+            assert!(apply_inner(&exe.with_file_name("plan.json")).is_err());
+            return;
+        }
+        let f = Fixture::new();
+        let stage = f.0.join("stage");
+        fs::create_dir(&stage).unwrap();
+        let helper = stage.join("updater.exe");
+        fs::copy(&exe, &helper).unwrap();
+        let target = f.0.join("app.exe");
+        fs::copy(msi::system_directory().unwrap().join("PING.EXE"), &target).unwrap();
+        // One that starts: else the rollback would hide what has happened.
+        let staged = stage.join("new.exe");
+        fs::copy(msi::system_directory().unwrap().join("cmd.exe"), &staged).unwrap();
+        let mut parent = Command::new(&target)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let plan = ApplyPlan {
+            kind: AssetKind::Executable,
+            executable_sha256: None,
+            target: target.clone(),
+            sha256: hash_file(&staged).unwrap(),
+            staged,
+            version: "99.0.0".into(),
+            parent_pid: parent.id(),
+            restart_args: ["/d", "/c", "exit 0"].map(String::from).to_vec(),
+        };
+        write_plan_create_new(&stage.join("plan.json"), &plan).unwrap();
+        let mut slow = Command::new(&helper)
+            .args([TEST, "--exact"])
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while !stage.join("update-ready").exists() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(20));
+        }
+        // Meanwhile another helper has put a newer version there.
+        fs::rename(&target, f.0.join("aside.exe")).unwrap();
+        fs::write(&target, b"newer").unwrap();
+        parent.kill().unwrap();
+        parent.wait().unwrap();
+        assert!(slow.wait().unwrap().success());
+        assert_eq!(fs::read(&target).unwrap(), b"newer");
     }
 
     #[test]

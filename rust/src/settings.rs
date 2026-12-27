@@ -490,17 +490,46 @@ pub fn refresh_autostart() -> Result<(), String> {
     };
     let old = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     let program = crate::update_apply::program()?;
-    let new = autostart_entry(program.to_str().ok_or("The path is not readable")?)?;
-    let exec = |entry: &str| {
-        let line = entry.lines().find(|line| line.starts_with("Exec="));
-        line.map(str::to_owned)
-    };
-    match (exec(&old), exec(&new)) {
-        (Some(was), Some(is)) if was != is => {
-            std::fs::write(&file, old.replacen(&was, &is, 1)).map_err(|e| e.to_string())
-        }
-        _ => Ok(()),
+    let program = program.to_str().ok_or("The path is not readable")?;
+    match refreshed_entry(&old, program)? {
+        Some(new) => std::fs::write(&file, new).map_err(|e| e.to_string()),
+        None => Ok(()),
     }
+}
+
+/// The entry with `program` in it, if that is not so already. What stands
+/// behind the program belongs to the user, and so does a line of another form.
+#[cfg(any(target_os = "linux", test))]
+fn refreshed_entry(old: &str, program: &str) -> Result<Option<String>, String> {
+    let program = desktop_path(program)?;
+    let Some(was) = old.lines().find(|line| line.starts_with("Exec=")) else {
+        return Ok(None);
+    };
+    let Some(args) = was.strip_prefix("Exec=\"").and_then(behind_the_quote) else {
+        return Ok(None);
+    };
+    let args = if args.trim().is_empty() {
+        " --autostart"
+    } else {
+        args
+    };
+    let is = format!("Exec={program}{args}");
+    Ok((was != is).then(|| old.replacen(was, &is, 1)))
+}
+
+/// What follows the quoted program of an `Exec` line. A quote in its name has
+/// two backslashes before it, a backslash is written as four (`desktop_path`).
+#[cfg(any(target_os = "linux", test))]
+fn behind_the_quote(line: &str) -> Option<&str> {
+    let mut slashes = 0;
+    for (at, c) in line.char_indices() {
+        match c {
+            '\\' => slashes += 1,
+            '"' if slashes % 4 == 0 => return Some(&line[at + 1..]),
+            _ => slashes = 0,
+        }
+    }
+    None
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -1212,6 +1241,29 @@ mod autostart_entry_tests {
         for path in ["/a\nExec=/bin/other", "/a=b", "/50%"] {
             assert!(autostart_entry(path).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn a_new_place_of_the_program_keeps_what_the_user_has_added() {
+        use super::refreshed_entry;
+        let (here, moved) = (r#"/a"b$c\e/mascot"#, "/home/me/mascot");
+        let entry = autostart_entry(here).unwrap();
+        assert_eq!(refreshed_entry(&entry, here), Ok(None));
+        let expected = autostart_entry(moved).unwrap();
+        assert_eq!(refreshed_entry(&entry, moved), Ok(Some(expected.clone())));
+        // As the first versions wrote it.
+        let bare = entry.replace(" --autostart", "");
+        assert_eq!(refreshed_entry(&bare, moved), Ok(Some(expected.clone())));
+        let own = |entry: &str| {
+            let args = r#" --autostart --config "/home/me/other one.json""#;
+            entry.replace(" --autostart", args)
+        };
+        assert_eq!(refreshed_entry(&own(&entry), here), Ok(None));
+        let kept = refreshed_entry(&own(&entry), moved);
+        assert_eq!(kept, Ok(Some(own(&expected))));
+        // Not a line of this program.
+        let wrapped = entry.replace("Exec=", "Exec=env LANG=C ");
+        assert_eq!(refreshed_entry(&wrapped, moved), Ok(None));
     }
 
     #[test]
