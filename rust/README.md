@@ -103,6 +103,7 @@ or folder navigation can draw a brief glance and greeting. Desktop icon perches
 use cached public UI Automation geometry; labels and paths are not collected.
 Both features have switches of their own in the settings window. High jumps respect monitor headroom.
 Explicit Sit or Sleep suppresses autonomous exploration; choose Wander to resume.
+A pet told to sleep also wakes when you come back after a minute or more.
 Rough throws reduce session-only satisfaction; petting helps it recover faster.
 
 Friendly scenes require two available pets close together on the same floor or

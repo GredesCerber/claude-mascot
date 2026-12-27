@@ -315,25 +315,40 @@ fn kind_of(is_bin: bool, attributes: u32, application: impl FnOnce() -> bool) ->
     }
 }
 
-pub(crate) fn spawn(enabled: Arc<AtomicBool>, stopped: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
+pub(crate) fn spawn(
+    enabled: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
+    seen: Arc<Mutex<Seen>>,
+) -> [Option<thread::JoinHandle<()>>; 2] {
     let outlines = Arc::new(Mutex::new(Outlines::default()));
     // Detached: a failure to start leaves the kinds or the edges unknown.
     let (pictures, ended, spots) = (outlines.clone(), stopped.clone(), seen.clone());
-    let _ = thread::Builder::new()
+    let on = enabled.clone();
+    let picture_worker = thread::Builder::new()
         .name("claude-desktop-pictures".into())
-        .spawn(move || pictures_loop(&ended, &pictures, &spots));
-    let _ = thread::Builder::new()
+        .spawn(move || pictures_loop(&on, &ended, &pictures, &spots));
+    let kind_worker = thread::Builder::new()
         .name("claude-desktop-kinds".into())
         .spawn(move || worker_loop(&enabled, &stopped, &seen, &outlines));
+    [kind_worker.ok(), picture_worker.ok()]
 }
 
 /// Looks at one picture after the other. That of a link to a computer that is
 /// switched off can take very long: nothing else waits for it.
-fn pictures_loop(stopped: &AtomicBool, outlines: &Mutex<Outlines>, seen: &Mutex<Seen>) {
+fn pictures_loop(
+    enabled: &AtomicBool,
+    stopped: &AtomicBool,
+    outlines: &Mutex<Outlines>,
+    seen: &Mutex<Seen>,
+) {
     if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
         return;
     }
     while !stopped.load(Ordering::Acquire) {
+        if !enabled.load(Ordering::Acquire) {
+            crate::desktop::rest_while_off(enabled, stopped);
+            continue;
+        }
         let wanted = locked(outlines).wanted.first().cloned();
         if let Some(wanted) = wanted {
             let began = Instant::now();
@@ -373,7 +388,10 @@ fn worker_loop(
             *lock() = Seen::default();
             locked(outlines).wanted.clear();
             next = Instant::now();
-        } else if Instant::now() >= next {
+            crate::desktop::rest_while_off(enabled, stopped);
+            continue;
+        }
+        if Instant::now() >= next {
             let (spots, sizes) = unsafe { collect_spots(outlines) }.unwrap_or_default();
             let has_bin = spots.iter().any(|s| s.kind == Some(Kind::Bin));
             {

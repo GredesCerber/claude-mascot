@@ -432,3 +432,25 @@ fn a_pet_at_the_edge_goes_inwards_for_its_ideas() {
     }
     assert!(scenes > 24, "only {scenes} scenes");
 }
+
+/// The program keeps the games switched on for as long as this is so.
+#[test]
+fn a_game_on_request_by_the_edge_is_over_some_time() {
+    use claude_mascot::social::SocialKind;
+    let mut desk = desk::Desk::new(2, 1.0);
+    desk.pets[0].pos.x = 40.0;
+    desk.pets[1].pos.x = 128.0;
+    assert!(!desk.social.is_busy());
+    desk.social.request_for(1, Some(SocialKind::Present));
+    let (mut inwards, mut played) = (0.0f64, false);
+    for _ in 0..(40.0 / desk::STEP) as usize {
+        desk.step();
+        played |= desk.pets.iter().any(|p| p.social.is_some());
+        if !played {
+            inwards = inwards.max(desk.pets[0].pos.x - 40.0);
+            assert!(desk.social.is_busy(), "{inwards}");
+        }
+    }
+    assert!(played && inwards > 5.0, "{played} {inwards}");
+    assert!(!desk.social.is_busy());
+}

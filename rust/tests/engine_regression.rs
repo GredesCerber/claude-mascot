@@ -802,18 +802,36 @@ fn inactivity_lets_a_requested_scene_land_and_finish_before_sleep() {
 }
 
 #[test]
-fn manual_sleep_persists_until_a_new_input_after_sleep_begins() {
+fn manual_sleep_lasts_until_the_user_has_been_away_and_is_back() {
+    // The idle time as it comes from the system: it grows with every look.
+    for (away, sleeps) in [(3.0, true), (30.0, true), (90.0, false)] {
+        let mut w = world();
+        let mut p = Pet::new(70, Skin::Claude, Vec2::new(100.0, 700.0));
+        p.command(Command::Sleep, &w);
+        while w.idle_seconds < away {
+            w.idle_seconds += 0.05;
+            p.update(0.05, &w);
+            assert_eq!(p.state, State::Sleep, "after {}", w.idle_seconds);
+        }
+        w.idle_seconds = 0.0;
+        p.update(0.05, &w);
+        assert_eq!(p.state == State::Sleep, sleeps, "away for {away} s");
+    }
+}
+
+#[test]
+fn a_seated_pet_gets_up_to_chase_the_mouse() {
     let mut w = world();
-    let mut p = Pet::new(70, Skin::Claude, Vec2::new(100.0, 700.0));
-    p.command(Command::Sleep, &w);
-    p.update(0.016, &w);
-    assert_eq!(p.state, State::Sleep);
-    w.idle_seconds = 2.0;
-    p.update(0.016, &w);
-    assert_eq!(p.state, State::Sleep);
-    w.idle_seconds = 0.0;
-    p.update(0.016, &w);
-    assert_eq!(p.state, State::Idle);
+    let mut p = Pet::new(71, Skin::Claude, Vec2::new(200.0, 700.0));
+    p.command(Command::Sit, &w);
+    assert_eq!(p.state, State::Sit);
+    p.command(Command::Chase, &w);
+    for i in 0..40 {
+        w.cursor = Vec2::new(800.0 + f64::from(i % 10), 680.0);
+        p.update(0.05, &w);
+    }
+    assert_ne!(p.state, State::Sit);
+    assert!(p.pos.x > 220.0, "{}", p.pos.x);
 }
 
 #[test]

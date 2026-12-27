@@ -198,3 +198,21 @@ fn occupants_of_the_same_tower_ignore_internal_contacts() {
     assert_eq!(a.pos, b.pos);
     assert_eq!(a.vel, b.vel);
 }
+
+#[test]
+fn a_fast_swing_past_a_friend_takes_it_along() {
+    let world = World::default();
+    for way in [-1.0, 1.0] {
+        let mut hand = pet(1, 500.0 - way * 100.0, 1040.0);
+        let mut friend = pet(2, 500.0, 1040.0);
+        let mut c = ContactCoordinator::new();
+        hand.drag_to(hand.pos);
+        c.update(0.02, [&mut hand, &mut friend], &world);
+        // Past its middle within one picture, and still in touch with it.
+        hand.drag_to(Vec2::new(500.0 + way * 20.0, 1040.0));
+        c.update(0.02, [&mut hand, &mut friend], &world);
+        assert!((friend.pos.x - 500.0) * way >= 0.0, "{}", friend.pos.x);
+        assert!(friend.vel.x * way > 0.0, "{}", friend.vel.x);
+        assert_eq!(c.strong_impacts, 1);
+    }
+}

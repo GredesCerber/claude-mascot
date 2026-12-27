@@ -191,12 +191,7 @@ fn update_worker(
             Duration::ZERO
         };
     loop {
-        let timeout = if enabled {
-            next_check.saturating_duration_since(Instant::now())
-        } else {
-            Duration::from_secs(24 * 60 * 60)
-        };
-        match commands.recv_timeout(timeout) {
+        match next_command(&commands, enabled, next_check) {
             Ok(Command::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Ok(Command::SetEnabled(value)) => {
                 if value && !enabled {
@@ -229,6 +224,19 @@ fn update_worker(
                 next_check = Instant::now() + CHECK_INTERVAL;
             }
         }
+    }
+}
+
+/// A timeout means that it is time to look for a new version.
+fn next_command(
+    commands: &Receiver<Command>,
+    enabled: bool,
+    next_check: Instant,
+) -> Result<Command, mpsc::RecvTimeoutError> {
+    if enabled {
+        commands.recv_timeout(next_check.saturating_duration_since(Instant::now()))
+    } else {
+        Ok(commands.recv()?)
     }
 }
 
@@ -466,6 +474,23 @@ mod tests {
         AssetKind,
     };
     use serde_json::json;
+
+    #[test]
+    fn whoever_switched_the_checks_off_is_left_alone() {
+        use super::{mpsc, next_command, Command, Duration, Instant};
+        let (send, commands) = mpsc::channel();
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            send.send(Command::Check { manual: true }).unwrap();
+        });
+        // Long due, but nobody wants to know.
+        let next = next_command(&commands, false, Instant::now());
+        assert!(matches!(next, Ok(Command::Check { manual: true })));
+        later.join().unwrap();
+        let (_send, commands) = mpsc::channel();
+        let due = next_command(&commands, true, Instant::now());
+        assert!(matches!(due, Err(mpsc::RecvTimeoutError::Timeout)));
+    }
 
     fn msi_fixture() -> serde_json::Value {
         let mut value: serde_json::Value = serde_json::from_str(&fixture(

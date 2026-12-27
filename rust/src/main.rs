@@ -115,9 +115,11 @@ fn options() -> Result<Options, String> {
         activity: None,
         open_settings: false,
     };
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
-        match a.as_str() {
+        // Only a file may have a name that is no text.
+        let mut text = || args.next().and_then(|value| value.into_string().ok());
+        match a.to_string_lossy().as_ref() {
             "--help" | "-h" => {
                 println!("Claude Mascot Rust\n  --skin claude\n  --pets 1..8           Start with several Claudes\n  --activity SLUG       Start a catalog scene after landing\n  --fps 30..240         Set and persist target frame rate\n  --spacing MIN:MAX    Set and persist free edge distance (e.g. 24:96)\n  --config FILE\n  --preview DIRECTORY   Export Claude animation states as PNGs\n  --headless            Run deterministic simulation checks without a window\n  --smoke-test SECONDS  Open native pet, then exit automatically\n  --desktop-probe       Report desktop icons, displays and placement checks (JSON)\n  --trace FILE          Write smoke-test metrics as JSON");
                 std::process::exit(0)
@@ -134,8 +136,7 @@ fn options() -> Result<Options, String> {
             "--settings" => o.open_settings = true,
             "--pets" => {
                 o.pets_explicit = true;
-                o.pets = args
-                    .next()
+                o.pets = text()
                     .ok_or("--pets needs a number")?
                     .parse()
                     .map_err(|_| "Pets must be an integer from 1 to 8")?;
@@ -144,7 +145,7 @@ fn options() -> Result<Options, String> {
                 }
             }
             "--activity" => {
-                let slug = args.next().ok_or("--activity needs a scene slug")?;
+                let slug = text().ok_or("--activity needs a scene slug")?;
                 o.activity = Some(
                     claude_mascot::activities::ActivityId::from_slug(&slug)
                         .ok_or("Unknown activity slug")?,
@@ -155,8 +156,7 @@ fn options() -> Result<Options, String> {
             claude_mascot::settings::AUTOSTART_OPTION => o.autostart = true,
             "--inspect-window" => o.inspect = true,
             "--smoke-test" => {
-                let n: f64 = args
-                    .next()
+                let n: f64 = text()
                     .ok_or("--smoke-test needs seconds")?
                     .parse()
                     .map_err(|_| "Invalid duration")?;
@@ -168,14 +168,13 @@ fn options() -> Result<Options, String> {
             "--config" => o.config = args.next().ok_or("--config needs a file")?.into(),
             "--trace" => o.trace = Some(args.next().ok_or("--trace needs a file")?.into()),
             "--skin" => {
-                o.skin = Some(match args.next().as_deref() {
+                o.skin = Some(match text().as_deref() {
                     Some("claude") => Skin::Claude,
                     _ => return Err("Only Claude is available".into()),
                 })
             }
             "--fps" => {
-                let fps: u32 = args
-                    .next()
+                let fps: u32 = text()
                     .ok_or("--fps needs an integer")?
                     .parse()
                     .map_err(|_| "FPS must be an integer from 30 to 240")?;
@@ -185,9 +184,7 @@ fn options() -> Result<Options, String> {
                 o.fps = Some(fps);
             }
             "--spacing" => {
-                let value = args
-                    .next()
-                    .ok_or("--spacing needs MIN:MAX (for example 24:96)")?;
+                let value = text().ok_or("--spacing needs MIN:MAX (for example 24:96)")?;
                 let (min, max) = value.split_once(':').ok_or("--spacing needs MIN:MAX")?;
                 let min = min.parse().map_err(|_| "Invalid minimum spacing")?;
                 let max = max.parse().map_err(|_| "Invalid maximum spacing")?;
@@ -196,7 +193,7 @@ fn options() -> Result<Options, String> {
                 }
                 o.spacing = Some((min, max));
             }
-            _ => return Err(format!("Unknown option {a}")),
+            a => return Err(format!("Unknown option {a}")),
         }
     }
     Ok(o)
@@ -268,10 +265,11 @@ fn run() -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     {
-        let args = std::env::args().skip(1).collect::<Vec<_>>();
-        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+        // What is no text is none of these.
+        let args = args.iter().map(|a| a.to_str().unwrap_or(""));
         use claude_mascot::install;
-        match args[..] {
+        match args.collect::<Vec<_>>()[..] {
             ["--install"] => return install::install(false),
             ["--install", "--autostart"] => return install::install(true),
             ["--uninstall"] => return install::uninstall(false),
@@ -1050,6 +1048,9 @@ mod native {
         std::env::current_exe().map_err(|e| e.to_string())
     }
     pub fn run(o: Options, msi_mode: bool) -> Result<(), String> {
+        // Before anything that a new version could fail at.
+        #[cfg(target_os = "linux")]
+        let trial = claude_mascot::update_apply::begin();
         platform::initialize()?;
         let instance_name = if o.seconds.is_some() {
             format!("Local\\ClaudeMascotRust-Smoke-{}", std::process::id())
@@ -1060,10 +1061,10 @@ mod native {
         let by_hand = !o.autostart && !o.skip_update_check;
         let patience = Duration::from_secs(2);
         let Some(_instance) = tray::acquire_or_show(&instance_name, patience, by_hand)? else {
+            #[cfg(target_os = "linux")]
+            claude_mascot::update_apply::not_tried(trial);
             return Ok(());
         };
-        #[cfg(target_os = "linux")]
-        claude_mascot::update_apply::begin();
         #[cfg(target_os = "linux")]
         let mut on_trial = true;
         let mut settings = Settings::load(&o.config)?;
@@ -1169,6 +1170,8 @@ mod native {
                 entry.pet.command(Command::Activity(activity), &world);
             }
         }
+        // A game on request while games of their own are switched off.
+        let mut asked_game = false;
         let mut social = claude_mascot::social::SocialCoordinator::new();
         social.enabled = settings.social_enabled;
         social.frequency = settings.effective_frequencies().social;
@@ -1867,12 +1870,6 @@ mod native {
                             _ => None,
                         };
                         e.pet.command(Command::Wander, &world);
-                        if !settings.social_enabled {
-                            // Games of their own stay off. This one was asked for.
-                            settings.social_enabled = true;
-                            settings.frequencies.social = 0;
-                            save = true;
-                        }
                         let prompt = if friend_count < 2 {
                             claude_mascot::language::text(
                                 "Invite another Claude :)",
@@ -1887,6 +1884,7 @@ mod native {
                             e.pet
                                 .speak(claude_mascot::dialogue::SpeechEvent::SocialInvite, 2.0);
                             social.request_for(e.pet.id, kind);
+                            asked_game = !settings.social_enabled;
                         }
                     }
                     cmd::SCALE_SMALL..=cmd::SCALE_LARGE => {
@@ -2118,8 +2116,13 @@ mod native {
                     }
                 }
             }
-            social.enabled = settings.social_enabled;
-            social.frequency = settings.effective_frequencies().social;
+            // Games of their own may be off. One that was asked for is played.
+            social.enabled = settings.social_enabled || asked_game;
+            social.frequency = if settings.social_enabled {
+                settings.effective_frequencies().social
+            } else {
+                0
+            };
             behavior.set_settings(behavior_settings(
                 settings.personal_space_min,
                 settings.personal_space_max,
@@ -2134,6 +2137,7 @@ mod native {
                 entry.pet.winter = winter;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
+            asked_game &= social.is_busy();
             typing.set_enabled(settings.avoid_typing && presence != Presence::Resting);
             world.typing = typing.zone();
             // The commands above may have sent the pets away or called them back.

@@ -99,6 +99,8 @@ struct HostState {
     dragging: AtomicBool,
     visible: AtomicBool,
     hwnd: HWND,
+    /// Of a second window: the first one, which takes its clicks.
+    first: HWND,
 }
 static CLASS: OnceLock<Result<(), String>> = OnceLock::new();
 
@@ -276,6 +278,7 @@ impl NativeHost {
             dragging: AtomicBool::new(false),
             visible: AtomicBool::new(false),
             hwnd: null_mut(),
+            first: null_mut(),
         });
         let hinst = unsafe { GetModuleHandleW(null()) };
         if hinst.is_null() {
@@ -611,7 +614,7 @@ impl NativeHost {
             let mut spare = Self::new("", size.0, size.1)?;
             spare.room = self.room;
             // The menu, clicks and drags belong to the first window.
-            spare.set_input_transparent()?;
+            spare.state.first = self.state.hwnd;
             spare.resize_dib(size.0, size.1)?;
             spare.update(None, None, true)?;
             spare.set_visible(true);
@@ -1070,6 +1073,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     let state = &*ptr;
     if let Some(result) = crate::native_menu::message(msg, wparam, lparam) {
         return result;
+    }
+    if !state.first.is_null()
+        && matches!(
+            msg,
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_CONTEXTMENU
+        )
+    {
+        return SendMessageW(state.first, msg, wparam, lparam);
     }
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
@@ -1672,6 +1683,28 @@ mod tests {
     use crate::Vec2;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
+
+    #[test]
+    fn a_click_on_the_second_window_reaches_the_first() {
+        use super::*;
+        let mut host = NativeHost::new("Mascot click test", 32, 32)
+            .and_then(NativeHost::with_room)
+            .unwrap();
+        let spare = host.spare().unwrap().hwnd();
+        // SAFETY: both windows belong to this thread and are alive.
+        unsafe {
+            let style = GetWindowLongPtrW(spare, GWL_EXSTYLE);
+            assert_eq!(style & WS_EX_TRANSPARENT as isize, 0, "clicks fall through");
+            SendMessageW(spare, WM_LBUTTONDOWN, 0, 0);
+            assert_eq!(GetCapture(), host.hwnd());
+            SendMessageW(host.hwnd(), WM_LBUTTONUP, 0, 0);
+        }
+        let events = host.take_events();
+        assert!(matches!(
+            events.as_slice(),
+            [InputEvent::PointerDown(_), InputEvent::PointerUp(_)]
+        ));
+    }
 
     /// A frame may show the new place of a window with the old picture, or the
     /// other way round: also then the pet is between where it was and where it is.

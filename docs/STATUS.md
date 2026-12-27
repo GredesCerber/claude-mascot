@@ -37,6 +37,22 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
+## After 0.24.1, not released (2026-12-27)
+
+- Branch `fix/review-findings`: a review by another model named defects, each was confirmed with a test
+  that failed before the fix. Pets: sleep on request never ended by itself, chase did not begin from a
+  seat, a walk crossed a new typing zone, a fast swing hit a friend backwards, an icon under a window
+  caught a pet again and again. Program: a requested game changed saved settings, clicks could fall
+  through a pet between its two windows, file names that are no text, workers that ran while switched
+  off, icons across two screens. Updates: no check while they are switched off, a new version that
+  ends with an error at once gives way to the old one, a slow helper leaves a newer program alone.
+- Left as it is on purpose: a portable program that still runs in another session is replaced in two
+  renames (`swap` in update_apply.rs), since Windows refuses the single step. The old file stays beside it.
+
+- Known limits of the watch over a new portable version (30 s): a start that ends in an error message
+  is undone only once the message is closed, and ending the new version in the Task Manager within that
+  time brings the old one back.
+
 ## Towers, dominoes, throws, balance: released as 0.24.0
 
 The owner wanted a larger batch. His order: loose ends first, then play.

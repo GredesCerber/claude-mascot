@@ -33,10 +33,17 @@ pub fn program() -> Result<PathBuf, String> {
 }
 
 /// At the very start of the pets. If the new version has been started before
-/// and did not get far, the old one comes back and starts instead.
-pub fn begin() {
-    let Ok(program) = program() else { return };
+/// and did not get far, the old one comes back and starts instead. The file that
+/// it returns is held for as long as this copy runs: another start meanwhile is
+/// no second try.
+pub fn begin() -> Option<File> {
+    let program = program().ok()?;
     let trial = program.with_file_name(TRIAL);
+    // Some file systems lock only what may be written.
+    let held = File::options().read(true).write(true).open(&trial).ok()?;
+    if matches!(held.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+        return None;
+    }
     match fs::read_to_string(&trial).as_deref() {
         Ok("0") => {
             let _ = fs::write(&trial, "1");
@@ -52,6 +59,15 @@ pub fn begin() {
             }
         }
         Err(_) => {}
+    }
+    Some(held)
+}
+
+/// This start was none: another copy runs already.
+pub fn not_tried(trial: Option<File>) {
+    if let Some(mut trial) = trial {
+        // Instead of the "1" of `begin`. If the file is gone, nobody reads it.
+        let _ = trial.write_all(b"0");
     }
 }
 

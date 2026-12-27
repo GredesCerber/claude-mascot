@@ -451,16 +451,23 @@ fn contact(a: Body, b: Body) -> Option<Hit> {
             || ox <= oy
             || past
         {
+            // The hand can be past the middle of a friend within one picture.
+            // It has come from the other side all the same.
+            let swung = |p: Body| p.dragged && p.vel.x.hypot(p.vel.y) >= BLOW;
+            let before = b.old.x - a.old.x;
+            let side = if (swung(a) || swung(b)) && before != 0.0 {
+                before
+            } else {
+                dx
+            };
+            let way = if side > 0.0 || (side == 0.0 && a.id < b.id) {
+                1.0
+            } else {
+                -1.0
+            };
             Some(Hit {
-                normal: Vec2::new(
-                    if dx > 0.0 || (dx == 0.0 && a.id < b.id) {
-                        1.0
-                    } else {
-                        -1.0
-                    },
-                    0.0,
-                ),
-                penetration: ox,
+                normal: Vec2::new(way, 0.0),
+                penetration: ax + bx - way * dx,
                 swept: false,
                 at_a: a.pos,
                 at_b: b.pos,

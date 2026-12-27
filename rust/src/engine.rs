@@ -330,7 +330,6 @@ pub struct Pet {
     pub(crate) pending_activity: Option<crate::activities::ActivityId>,
     pub(crate) rng: u64,
     pub(crate) forced_sleep: bool,
-    pub(crate) forced_sleep_max: f64,
     pub(crate) forced_sleep_armed: bool,
     pub(crate) pending_ground: Option<State>,
     pub(crate) state_duration: f64,
@@ -541,7 +540,6 @@ impl Pet {
             pending_activity: None,
             rng: id.wrapping_mul(0x9e3779b97f4a7c15).max(1),
             forced_sleep: false,
-            forced_sleep_max: 0.0,
             forced_sleep_armed: false,
             pending_ground: None,
             state_duration: 0.0,
@@ -869,11 +867,11 @@ impl Pet {
             return;
         }
         if self.state == State::Sleep && self.forced_sleep {
-            if world.idle_seconds > self.forced_sleep_max + 1.0 {
+            // Not at the next move of the mouse: that would be no sleep. It wakes
+            // up when the user has been away and is back.
+            if world.idle_seconds >= IDLE_SLEEP {
                 self.forced_sleep_armed = true;
-            }
-            self.forced_sleep_max = self.forced_sleep_max.max(world.idle_seconds);
-            if self.forced_sleep_armed && world.idle_seconds < self.forced_sleep_max - 1.0 {
+            } else if self.forced_sleep_armed {
                 self.forced_sleep = false;
                 self.forced_sleep_armed = false;
                 self.speak(SpeechEvent::Wake, 2.0);
@@ -1101,7 +1099,6 @@ impl Pet {
             }
             Command::Sleep => {
                 self.forced_sleep = true;
-                self.forced_sleep_max = world.idle_seconds.max(0.0);
                 self.forced_sleep_armed = false;
                 if !self.has_support(world) {
                     self.pending_ground = Some(State::Sleep);
@@ -1168,7 +1165,9 @@ impl Pet {
             }
             Command::Chase => {
                 self.chase = !self.chase;
-                if !self.chase && self.state == State::Chase {
+                // A seated pet gets up for it.
+                let before = if self.chase { State::Sit } else { State::Chase };
+                if self.state == before {
                     self.set_state(State::Idle, 0.0);
                 }
             }
@@ -2009,10 +2008,16 @@ impl Pet {
                 continue;
             }
             let y = w.rect.y;
+            // An icon holds the pet only where it would be looked for afterwards.
+            let probe = if icon {
+                icon_probe(w.rect, Vec2::new(self.pos.x, y))
+            } else {
+                Vec2::new(self.pos.x, y - 1.0)
+            };
             if old_y <= y + 2.0
                 && self.pos.y >= y
                 && self.overlaps_x(w.rect)
-                && !covered(world, Vec2::new(self.pos.x, y - 1.0), i)
+                && !covered(world, probe, i)
                 && best.is_none_or(|b| y < b.0)
             {
                 best = Some((y, Some(i)));
@@ -2464,16 +2469,7 @@ impl Pet {
         if !w.is_desktop_icon || !valid_rect(w.rect) {
             return false;
         }
-        let r = w.rect;
-        let probe = Vec2::new(
-            self.pos
-                .x
-                .clamp(r.x + 1.0, (r.right() - 1.0).max(r.x + 1.0)),
-            self.pos
-                .y
-                .clamp(r.y + 1.0, (r.bottom() - 1.0).max(r.y + 1.0)),
-        );
-        if !covered(world, probe, index) {
+        if !covered(world, icon_probe(w.rect, self.pos), index) {
             return false;
         }
         self.detach_lost_support();
@@ -3346,6 +3342,9 @@ impl Pet {
             return false;
         }
         let inset = 40.0 * scale;
+        if area.w < 2.0 * inset {
+            return false;
+        }
         let target_x = target_x.clamp(area.x + inset, area.right() - inset);
         if (target_x - self.pos.x).abs() < 1.0
             || !self.platform_under(target_x, world)
@@ -4320,6 +4319,14 @@ pub(crate) fn corner_ease(t: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// The point of an icon next to the feet at `at`: a window over it hides what
+/// the pet stands on.
+fn icon_probe(r: Rect, at: Vec2) -> Vec2 {
+    Vec2::new(
+        at.x.clamp(r.x + 1.0, (r.right() - 1.0).max(r.x + 1.0)),
+        at.y.clamp(r.y + 1.0, (r.bottom() - 1.0).max(r.y + 1.0)),
+    )
+}
 pub(crate) fn covered(world: &World, p: Vec2, index: usize) -> bool {
     world
         .windows
@@ -4470,6 +4477,64 @@ mod responsive_engine_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_screen_too_narrow_to_leap_on_is_no_reason_to_fail() {
+        let world = World {
+            work_areas: vec![Rect::new(0., 0., 200., 800.)],
+            ..World::default()
+        };
+        let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 800.));
+        pet.state = State::Idle;
+        pet.display_scale = 3.0;
+        assert!(pet.has_support(&world));
+        assert!(!pet.behavior_jump_over(150., &world));
+    }
+
+    #[test]
+    fn an_icon_under_a_window_does_not_catch_the_pet_again() {
+        let mut world = support_world(Rect::new(0., 0., 1000., 700.), 300.);
+        world.windows[0].rect = Rect::new(140., 300., 60., 60.);
+        world.windows[0].is_desktop_icon = true;
+        // Its feet are on the icon, its middle is beside it.
+        let mut pet = Pet::new(1, Skin::Claude, Vec2::new(210., 300.));
+        pet.auto_activities = false;
+        pet.auto_reactions = false;
+        pet.update(1. / 60., &world);
+        assert_eq!(pet.pos.y, 300.);
+        let mut cover = world.windows[0].clone();
+        (cover.id, cover.is_desktop_icon) = (10, false);
+        cover.rect = Rect::new(100., 200., 105., 200.);
+        world.windows.push(cover);
+        for _ in 0..120 {
+            pet.update(1. / 60., &world);
+        }
+        assert_eq!(pet.pos.y, 700.);
+    }
+
+    #[test]
+    fn a_walk_ends_where_the_user_begins_to_type() {
+        let mut world = support_world(Rect::new(0., 0., 1000., 700.), 400.);
+        world.windows[0].rect = Rect::new(400., 400., 300., 300.);
+        let mut pet = Pet::new(1, Skin::Claude, Vec2::new(100., 700.));
+        pet.state = State::Idle;
+        pet.play_with_window(&world);
+        pet.update(0.05, &world);
+        assert!(pet.aside.is_some_and(|x| x > 400.));
+        world.typing = Some(Rect::new(200., 660., 30., 30.));
+        for _ in 0..100 {
+            pet.update(0.05, &world);
+            assert!(!pet.covers_typing(&world), "at {:?}", pet.pos);
+        }
+        // The way out of a zone stays open.
+        world.typing = Some(Rect::new(pet.pos.x - 10., 660., 30., 30.));
+        assert!(pet.covers_typing(&world));
+        pet.walk_aside(pet.pos.x - 80.);
+        for _ in 0..60 {
+            pet.advance_aside(0.05, &world);
+        }
+        assert!(!pet.covers_typing(&world));
     }
 
     #[test]
