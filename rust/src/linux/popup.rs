@@ -204,6 +204,9 @@ enum Then {
 pub(super) fn handle(event: &Event) -> bool {
     let answer = MENU.with_borrow_mut(|menu| {
         let menu = menu.as_mut()?;
+        if matches!(event, Event::KeyPress(_) | Event::MotionNotify(_)) {
+            menu.touched = Instant::now();
+        }
         let point = |x: i16, y: i16| Vec2::new(x.into(), y.into());
         Some(match event {
             Event::Expose(expose) => {
@@ -212,7 +215,6 @@ pub(super) fn handle(event: &Event) -> bool {
                 Then::Nothing
             }
             Event::MotionNotify(motion) => {
-                menu.touched = Instant::now();
                 menu.hover(point(motion.root_x, motion.root_y));
                 Then::Nothing
             }
@@ -646,6 +648,28 @@ mod tests {
         w: 1280.0,
         h: 800.0,
     };
+
+    #[test]
+    #[ignore = "needs an X screen, see rust.yml"]
+    fn a_key_restarts_the_menu_timeout() {
+        let item = Item::Command {
+            id: YES,
+            label: "Yes".into(),
+            on: false,
+            enabled: true,
+        };
+        begin(None, vec![item], None);
+        let old = Instant::now() - FORGOTTEN;
+        MENU.with_borrow_mut(|menu| menu.as_mut().unwrap().touched = old);
+        let down = Event::KeyPress(KeyPressEvent {
+            detail: key::DOWN,
+            ..Default::default()
+        });
+        assert!(handle(&down));
+        let touched = MENU.with_borrow(|menu| menu.as_ref().unwrap().touched);
+        close();
+        assert!(touched > old);
+    }
 
     #[test]
     fn a_menu_is_always_inside_its_monitor() {

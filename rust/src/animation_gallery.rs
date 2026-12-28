@@ -98,8 +98,11 @@ impl Layout {
         (index < count).then_some(index)
     }
     fn visible(self, count: usize, top: i32, height: i32) -> std::ops::Range<usize> {
-        let first = (top / (self.card_h + self.gap)).max(0) as usize * self.columns;
-        let end = ((top + height) / (self.card_h + self.gap) + 1).max(0) as usize * self.columns;
+        // Without the row that only its gap reaches into the view, and the one
+        // that begins where the view ends.
+        let pitch = self.card_h + self.gap;
+        let first = ((top + self.gap) / pitch).max(0) as usize * self.columns;
+        let end = ((top + height + pitch - 1) / pitch).max(0) as usize * self.columns;
         first.min(count)..end.min(count)
     }
 }
@@ -972,6 +975,17 @@ mod tests {
             assert!(visible.len() <= 16);
             assert!(visible.end <= 78);
             assert_eq!(l.hit(-1, -1, 78), None);
+            // At every place of the page: all the cards that show, no other.
+            let height = (338.0 * dpi) as i32;
+            for top in 0..l.total(78) {
+                let seen = |&n: &usize| {
+                    let card = l.bounds(n);
+                    card.bottom > top && card.top < top + height
+                };
+                let wanted: Vec<_> = (0..78).filter(seen).collect();
+                let painted: Vec<_> = l.visible(78, top, height).collect();
+                assert_eq!(painted, wanted, "{top} at {dpi}");
+            }
         }
     }
 }

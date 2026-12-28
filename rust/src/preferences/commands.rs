@@ -31,7 +31,9 @@ pub(super) unsafe fn handle_command(s: &mut WindowState, wparam: WPARAM, lparam:
             follow_card(s);
             return;
         }
-        (ID_NAME_EDIT, EN_KILLFOCUS) => rename(s),
+        (ID_NAME_EDIT, EN_KILLFOCUS) => {
+            rename(s);
+        }
         (ID_MIN_GAP | ID_MAX_GAP, EN_KILLFOCUS) => {
             // Moving between the two fields is still one edit of the range.
             let focused = GetFocus();
@@ -76,12 +78,14 @@ unsafe fn clicked(s: &mut WindowState, id: i32, control: HWND) {
     }
 }
 
-/// Keep what stands in the name field.
-unsafe fn rename(s: &mut WindowState) {
+/// Keep what stands in the name field. False if it is no name.
+unsafe fn rename(s: &mut WindowState) -> bool {
     let edit = s.hwnd_of(ID_NAME_EDIT);
     if !edit.is_null() && s.acts().rename(&text_of(edit)) {
         set_text(edit, s.data.selected_name());
+        return false;
     }
+    true
 }
 
 unsafe fn set_own_spacing(s: &mut WindowState) {
@@ -98,22 +102,27 @@ pub(super) unsafe fn select_page(s: &mut WindowState, page: usize) {
     if page >= PAGE_COUNT || page == s.view.page {
         return;
     }
-    commit_edits(s);
+    if !commit_edits(s) {
+        // The page says below what is wrong with the name.
+        return;
+    }
     s.acts().open_page(page);
     s.wheel_remainder = 0;
 }
 
-/// What an edit still holds counts, whichever way the user leaves it.
-pub(super) unsafe fn commit_edits(s: &mut WindowState) {
+/// What an edit still holds counts, whichever way the user leaves it. False if
+/// it is no name.
+pub(super) unsafe fn commit_edits(s: &mut WindowState) -> bool {
     let focus = GetFocus();
     if focus.is_null() {
-        return;
+        return true;
     }
     if focus == s.hwnd_of(ID_NAME_EDIT) {
-        rename(s);
+        return rename(s);
     } else if focus == s.hwnd_of(ID_MIN_GAP) || focus == s.hwnd_of(ID_MAX_GAP) {
         set_own_spacing(s);
     }
+    true
 }
 
 /// Enter. A dialog without a default button leaves it to its window.
@@ -137,7 +146,17 @@ pub(super) unsafe fn accept(s: &mut WindowState) {
 }
 
 pub(super) unsafe fn slide(s: &mut WindowState) {
-    let step = SendMessageW(s.hwnd_of(ID_SCALE), TBM_GETPOS, 0, 0) as i32;
+    let slider = s.hwnd_of(ID_SCALE);
+    let percent = SendMessageW(slider, TBM_GETPOS, 0, 0) as i32;
+    let mut step = scale_step(f64::from(percent) / 100.0);
+    // The wheel may move it by less than a step, which is one all the same.
+    if GetCapture() != slider && step == scale_step(s.data.scale) {
+        step += (percent - (s.data.scale * 100.0).round() as i32).signum();
+    }
+    let snapped = 75 + step * 5;
+    if percent != snapped {
+        SendMessageW(slider, TBM_SETPOS, 1, snapped as LPARAM);
+    }
     if s.acts().set_scale_step(step) {
         PostMessageW(s.hwnd, REFRESH, 0, 0);
     }

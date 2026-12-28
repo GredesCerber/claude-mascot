@@ -558,6 +558,7 @@ impl Pet {
                     || (self.pos.y - plan.start.y).abs() > 0.01
                     || !self.has_support(world)
                     || target.is_none()
+                    || plan.target_rect.contains(world.cursor)
                     || (ui_scene_hash(world) != route.scene
                         && target.and_then(|s| ui_plan(self, world, s)).is_none())
                 {
@@ -1051,6 +1052,19 @@ mod tests {
             assert!(p.ui_surface.is_none());
         }
         assert!((p.pos.y - 1000.0).abs() < 0.01);
+    }
+    #[test]
+    fn cursor_arrival_during_ui_crouch_cancels_jump() {
+        let mut w = ui_world();
+        let mut p = pet(Vec2::new(680.0, 1000.0));
+        w.cursor = Vec2::new(0.0, 0.0);
+        assert!(p.try_start_ui_jump(&w));
+        p.advance_exploration(0.10, &w);
+        assert_eq!(p.state, State::Crouch);
+        w.cursor = Vec2::new(800.0, 720.0);
+        p.advance_exploration(0.12, &w);
+        assert_eq!(p.state, State::Idle);
+        assert!(p.exploration_route.is_none());
     }
     #[test]
     fn ui_jump_cancels_when_destination_disappears() {

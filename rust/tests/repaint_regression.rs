@@ -124,11 +124,63 @@ fn enlarging_takes_the_nearest_pixel() {
         let large = small.scaled(scale);
         assert_eq!(large.width, (width as f64 * scale).round() as usize);
         for (i, &pixel) in large.pixels.iter().enumerate() {
-            let from = |v: usize, end: usize| ((v as f64 / scale) as usize).min(end - 1);
             let (x, y) = (i % large.width, i / large.width);
-            let expected = from(y, height) * width + from(x, width);
-            assert_eq!(pixel as usize, expected, "{x},{y} at {scale}");
+            let (column, row) = (pixel as usize % width, pixel as usize / width);
+            assert_eq!(row, ((y as f64 / scale) as usize).min(height - 1));
+            // The middle of the column is in the pixel or on its edge.
+            let middle = (x as f64 + 0.5) / scale;
+            let near = column as f64 - 1e-6..=column as f64 + 1.0 + 1e-6;
+            assert!(
+                near.contains(&middle),
+                "{x},{y} at {scale}: {column}, {middle}"
+            );
         }
+    }
+}
+
+/// Every size of the slider.
+fn sizes() -> impl Iterator<Item = f64> {
+    (75..=300)
+        .step_by(5)
+        .map(|percent| f64::from(percent) / 100.0)
+}
+
+#[test]
+fn both_eyes_are_as_wide_at_every_size() {
+    use claude_mascot::render::{HEIGHT, WIDTH};
+    // Where the eyes of a pet are that looks ahead.
+    let mut small = Canvas::new(WIDTH, HEIGHT);
+    small.rect(120.0, 171.0, 5.0, 10.0, 0xFFFF_FFFF);
+    small.rect(155.0, 171.0, 5.0, 10.0, 0xFFFF_FFFF);
+    for scale in sizes() {
+        let large = small.scaled(scale);
+        for row in large.pixels.chunks(large.width) {
+            let mirrored: Vec<u32> = row.iter().rev().copied().collect();
+            assert_eq!(row, mirrored, "{scale}");
+        }
+    }
+}
+
+#[test]
+fn a_changed_part_becomes_what_the_whole_picture_would_at_every_size() {
+    let mut renderer = Renderer::new().unwrap();
+    let mut whole = Renderer::new().unwrap();
+    for scale in sizes() {
+        let mut pet = Pet::new(1, Skin::Claude, Vec2::default());
+        pet.state = State::Dance;
+        pet.display_scale = scale;
+        let mut picture = Shown::default();
+        let mut parts = 0;
+        for tick in 0..24 {
+            pet.time = f64::from(tick) / 12.0;
+            pet.state_time = pet.time;
+            pet.facing = if tick < 12 { 1.0 } else { -1.0 };
+            let part = renderer.repaint(&mut picture, &pet, false, scale);
+            parts += usize::from(part.is_some());
+            let expected = whole.frame_scaled(&pet, false, scale);
+            assert!(picture.pixels() == expected.pixels, "{tick} at {scale}");
+        }
+        assert!(parts > 4, "{scale}: {parts}");
     }
 }
 

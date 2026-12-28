@@ -235,7 +235,7 @@ impl PreferencesWindow {
             SetForegroundWindow(self.hwnd);
             if GetFocus().is_null() || IsChild(self.hwnd, GetFocus()) == 0 {
                 let page = self.state.view.page as i32;
-                focus(&mut self.state, ID_NAV_BASE + page);
+                focus(self.hwnd, ID_NAV_BASE + page);
             }
             if let Some(gallery) = self.state.gallery.as_mut() {
                 gallery.set_active(true);
@@ -247,7 +247,7 @@ impl PreferencesWindow {
         unsafe {
             select_page(&mut self.state, PETS);
             refresh_all(&mut self.state);
-            focus(&mut self.state, ID_NAME_EDIT);
+            focus(self.hwnd, ID_NAME_EDIT);
         }
     }
     /// All words again, after the language has changed. The rest stays.
@@ -276,6 +276,12 @@ impl PreferencesWindow {
         }
         s.replace_edits = s.data.selected_pet_id != state.selected_pet_id;
         s.data = state;
+        if s.replace_edits {
+            let edit = s.hwnd_of(ID_NAME_EDIT);
+            if !edit.is_null() {
+                unsafe { set_text(edit, s.data.selected_name()) };
+            }
+        }
         unsafe { refresh(s) };
         s.replace_edits = false;
     }
@@ -391,29 +397,39 @@ pub fn preprocess_message(msg: &MSG) -> bool {
         if IsWindowVisible(hwnd) == 0 || GetActiveWindow() != hwnd {
             return false;
         }
-        let Some(s) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut WindowState).as_mut() else {
+        let Some(page) = state(hwnd, 0, 0).map(|s| s.view.page) else {
             return false;
         };
         if msg.message == WM_KEYDOWN && GetKeyState(VK_CONTROL as i32) < 0 {
             if msg.wParam == VK_TAB as usize {
                 let back = GetKeyState(VK_SHIFT as i32) < 0;
                 let step = if back { PAGE_COUNT - 1 } else { 1 };
-                go_to(s, (s.view.page + step) % PAGE_COUNT, None);
+                go_to(hwnd, (page + step) % PAGE_COUNT, None);
                 return true;
             }
             if msg.wParam == b'F' as usize {
-                go_to(s, ACTIVITIES, Some(ID_SEARCH));
+                go_to(hwnd, ACTIVITIES, Some(ID_SEARCH));
                 return true;
             }
         }
+        // Dispatch can call either window procedure before it returns.
         let handled = IsDialogMessageW(hwnd, msg) != 0;
-        follow_focus(s);
+        if let Some(s) = state(hwnd, 0, 0) {
+            follow_focus(s);
+        }
         handled
     }
 }
 
-unsafe fn go_to(s: &mut WindowState, page: usize, then: Option<i32>) {
+unsafe fn go_to(hwnd: HWND, page: usize, then: Option<i32>) {
+    let Some(s) = state(hwnd, 0, 0) else {
+        return;
+    };
     select_page(s, page);
     refresh(s);
-    focus(s, then.unwrap_or(ID_NAV_BASE + page as i32));
+    if s.view.page != page {
+        scroll_to(s, s.page_height);
+        return;
+    }
+    focus(hwnd, then.unwrap_or(ID_NAV_BASE + page as i32));
 }

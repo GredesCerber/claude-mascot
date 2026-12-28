@@ -225,26 +225,36 @@ impl Canvas {
             *out = Self::new(size(self.width), size(self.height));
             part = Area::of(self);
         }
-        // Where a row or column comes from, and so the first one that comes
-        // from `v` or from behind it.
-        let from = |v: usize, end: usize| ((v as f64 / scale) as usize).min(end - 1);
-        let first = |v: usize, end: usize, out_end: usize| {
+        // Where a row and a column come from. A column is taken by its middle,
+        // and one between two pixels goes to the outer: so the left and the
+        // right half mirror each other at every size of the slider.
+        let from_row = |y: usize| ((y as f64 / scale) as usize).min(self.height - 1);
+        let from_column = |x: usize| {
+            let middle = self.width as f64 / 2.0;
+            let aside = (x as f64 + 0.5) / scale - middle;
+            let outer = ((middle + aside.abs() + 1e-9) as usize).min(self.width - 1);
+            if aside < 0.0 {
+                self.width - 1 - outer
+            } else {
+                outer
+            }
+        };
+        // The first one that comes from `v` or from behind it.
+        let first = |v: usize, end: usize, from: &dyn Fn(usize) -> usize| {
             let near = ((v as f64 * scale) as usize).saturating_sub(1);
-            (near..out_end)
-                .find(|&at| from(at, end) >= v)
-                .unwrap_or(out_end)
+            (near..end).find(|&at| from(at) >= v).unwrap_or(end)
         };
         let to = Area {
-            left: first(part.left, self.width, out.width),
-            top: first(part.top, self.height, out.height),
-            right: first(part.right, self.width, out.width),
-            bottom: first(part.bottom, self.height, out.height),
+            left: first(part.left, out.width, &from_column),
+            top: first(part.top, out.height, &from_row),
+            right: first(part.right, out.width, &from_column),
+            bottom: first(part.bottom, out.height, &from_row),
         };
-        let columns: Vec<usize> = (to.left..to.right).map(|x| from(x, self.width)).collect();
+        let columns: Vec<usize> = (to.left..to.right).map(from_column).collect();
         for y in to.top..to.bottom {
-            let sy = from(y, self.height);
+            let sy = from_row(y);
             let row = y * out.width + to.left..y * out.width + to.right;
-            if y > to.top && from(y - 1, self.height) == sy {
+            if y > to.top && from_row(y - 1) == sy {
                 out.pixels
                     .copy_within(row.start - out.width..row.end - out.width, row.start);
                 continue;

@@ -221,6 +221,21 @@ impl<'a> Writer<'a> {
         if !note.is_empty() {
             self.label(Ink::Quiet, note, self.left + pad, top + first, words_w);
         }
+        if taken > width - 2 * pad {
+            // Not even below the words in one line: a narrow screen with large
+            // letters.
+            let row = self.page.plates.len() - 1;
+            let top = self.y;
+            self.left += pad;
+            self.right -= pad;
+            self.y += words_h - self.px(6);
+            self.flow(8, controls);
+            self.left -= pad;
+            self.right += pad;
+            self.page.plates[row].1[3] = self.y - top;
+            self.y += self.px(6);
+            return;
+        }
         let (mut x, middle) = if is_beside {
             (self.right - pad - taken, self.y + height / 2)
         } else {

@@ -342,6 +342,25 @@ fn a_friend_answers_the_scene_and_turns_to_it() {
     }
 }
 
+/// The place at the fire is as far from it for every pet, the reach of the stick
+/// is not. It would be too short below 57 percent; the slider begins at 75.
+#[test]
+fn a_friend_of_any_size_gets_to_the_fire() {
+    let w = world(1920.0);
+    for size in [0.75, 1.0, 2.0, 3.0] {
+        let toasts = (2..14).any(|seed| {
+            let mut desk = audience("fine-under-pressure", seed, |_| {});
+            desk.pets[1].display_scale = size;
+            desk.pets[1].pos.x = 1100.0 + 38.0 * size;
+            (0..(9.0 * HZ) as usize).any(|_| {
+                desk.step(&w);
+                desk.pets[1].watch == Some((1, Answer::Marshmallow))
+            })
+        });
+        assert!(toasts, "{size}");
+    }
+}
+
 #[test]
 fn a_quiet_or_busy_friend_does_not_answer() {
     let cases: [fn(&mut Pet); 4] = [

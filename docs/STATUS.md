@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-26
+Updated: 2026-12-28
 
 ## Reforge: merged, released as 0.18.0
 
@@ -52,6 +52,25 @@ the design and what is missing.
 - Known limits of the watch over a new portable version (30 s): a start that ends in an error message
   is undone only once the message is closed, and ending the new version in the Task Manager within that
   time brings the old one back.
+
+- Branch `fix/render-findings`: four more findings of that review, on drawing. The two eyes had another
+  width at 29 of the 46 sizes of the slider, now the picture mirrors at all of them; the gallery of
+  scenes painted rows that do not show at about 6 % of the scroll places. Not changed: the place at the
+  fire is out of reach only below 57 % and the slider begins at 75 (a test guards that); `frame_scaled`
+  takes new memory for every picture, but only one card of the Linux gallery uses it while it moves.
+- Branch `fix/night-findings`: more findings of that review (settings windows, Linux, pets together).
+  Settings: a half-typed name went to another pet of the same name, a refused name was dropped without
+  a word on Ctrl+Tab, exact distances were rounded, the size did not fit on a narrow screen with large
+  letters, the slider told a screen reader its steps, no percent. Linux: an unfinished update undid a
+  fresh installation, the settings were wider than the monitor, a menu closed under the arrow keys on
+  Wayland, a scene out of sight painted the window for ever. Pets: a tower by hand grew past the top
+  of the screen, a leap over a friend ended on a third one, a lonely pet kept others from their tower,
+  a leap to a button went on with the mouse on it, time without games was caught up at once.
+- Changed test: `a_crowd_hardly_shoves` looked at two companies and was lucky (over 48 the mean was
+  above its limit before this branch, too). It now takes the middle one of 32, on 1920 and 1280 px.
+- Left as it is on purpose: clicks between the legs of a pet on Linux belong to the pet (tested so).
+- Known: a click on another page still drops the words about a refused name (the name is back by then).
+- Next: some companies of eight shove ten times as much as the usual one; find out what they do.
 
 ## Towers, dominoes, throws, balance: released as 0.24.0
 
@@ -242,8 +261,9 @@ possible and give the README demos and screenshots. 0.17.1 releases this batch
   and applies (SignPath first). No signing step goes into the release workflow untested.
 - #19 winget: 0.17.1 submitted on 2026-12-22 (owner's yes) as
   https://github.com/microsoft/winget-pkgs/pull/514210 from the fork
-  `GredesCerber/winget-pkgs`. Next: the owner signs Microsoft's CLA with a comment there,
-  then answer the moderators. After it is accepted, close #19 or decide on automatic
+  `GredesCerber/winget-pkgs`. The reviewer asked for `MinimumOSVersion: 10.0.10240.0`
+  (2026-12-22; the script writes it now) and the CLA, which the owner signed on
+  2026-12-27. The line is corrected in the request. Next: answer the moderators. After it is accepted, close #19 or decide on automatic
   updates (needs a token). Before each submission run the "Winget manifest check"
   workflow (PR #36). Do not add `Scope: user`: it would block `winget upgrade`.
 - #20 mixed DPI: needs a machine with two differently scaled monitors, and a build

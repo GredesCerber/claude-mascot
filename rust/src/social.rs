@@ -478,7 +478,6 @@ impl SocialCoordinator {
             0.0
         };
         self.age += step;
-        self.accumulator += step;
         if self.request.is_some() {
             self.request_age += step;
         }
@@ -496,6 +495,7 @@ impl SocialCoordinator {
             self.request = None;
             return;
         }
+        self.accumulator += step;
         if self.request_age > 3.0
             || self.request.is_some_and(|(id, kind)| {
                 id.is_some_and(|target| {
@@ -1053,6 +1053,14 @@ impl SocialCoordinator {
                     .then(|| {
                         (0..n)
                             .filter(|&i| tower_eligible(refs, i, world, self, manual))
+                            .filter(|&i| {
+                                let base = pet_at(refs, i);
+                                (0..n).any(|j| {
+                                    j != i
+                                        && tower_eligible(refs, j, world, self, manual)
+                                        && same_support(base, pet_at(refs, j), world)
+                                })
+                            })
                             .min_by_key(|&i| refs[i].as_deref().unwrap().id)
                     })
                     .flatten()
@@ -3387,6 +3395,33 @@ mod tower_selection_tests {
         assert!(coordinator.tower_invitation_at > coordinator.age);
     }
     #[test]
+    fn untargeted_tower_skips_an_isolated_pet() {
+        let world = World {
+            work_areas: vec![
+                Rect::new(0.0, 0.0, 1200.0, 1000.0),
+                Rect::new(1200.0, 0.0, 1200.0, 1000.0),
+            ],
+            ..World::default()
+        };
+        let mut pets = [(1, 600.0), (2, 1700.0), (3, 1782.0)].map(|(id, x)| {
+            let mut p = Pet::new(id, Skin::Claude, Vec2::new(x, 1000.0));
+            p.state = State::Idle;
+            p.display_scale = 1.0;
+            p
+        });
+        assert!(!same_support(&pets[0], &pets[1], &world));
+        assert!(same_support(&pets[1], &pets[2], &world));
+        let mut coordinator = SocialCoordinator::new();
+        coordinator.request_tower(Some(1));
+        coordinator.update(0.0, &mut pets, &world);
+        assert!(!coordinator.has_tower());
+        coordinator.request_tower(None);
+        coordinator.update(0.0, &mut pets, &world);
+        assert!(!coordinator.in_tower(1));
+        assert!(coordinator.in_tower(2) && coordinator.in_tower(3));
+        assert!(coordinator.request.is_none());
+    }
+    #[test]
     fn autonomous_towers_can_choose_two_three_four_and_five_relaxed_friends() {
         let world = World::default();
         let mut seen = std::collections::BTreeSet::new();
@@ -3486,6 +3521,20 @@ mod full_life_pair_tests {
             self.behavior.update(dt, &mut self.pets, &self.world);
             self.social.update(dt, &mut self.pets, &self.world);
         }
+    }
+
+    #[test]
+    fn disabled_social_time_does_not_advance_the_scheduler() {
+        let mut d = Day::new();
+        d.social.update(0.05, &mut d.pets, &d.world);
+        d.social.enabled = false;
+        for _ in 0..100 {
+            d.social.update(0.05, &mut d.pets, &d.world);
+        }
+        assert_eq!(d.social.accumulator, 0.05);
+        d.social.enabled = true;
+        d.social.update(0.05, &mut d.pets, &d.world);
+        assert_eq!(d.social.accumulator, 0.0);
     }
 
     #[test]

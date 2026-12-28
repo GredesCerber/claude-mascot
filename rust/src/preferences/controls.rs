@@ -235,9 +235,10 @@ unsafe fn create(s: &mut WindowState, parent: HWND, spec: &Spec) -> HWND {
             SendMessageW(hwnd, BM_SETDONTCLICK, 1, 0);
         }
         Kind::Slider => {
-            SendMessageW(hwnd, TBM_SETRANGEMIN, 0, 0);
-            SendMessageW(hwnd, TBM_SETRANGEMAX, 0, SCALE_STEPS as LPARAM);
-            SendMessageW(hwnd, TBM_SETPAGESIZE, 0, 5);
+            SendMessageW(hwnd, TBM_SETRANGEMIN, 0, 75);
+            SendMessageW(hwnd, TBM_SETRANGEMAX, 0, 300);
+            SendMessageW(hwnd, TBM_SETLINESIZE, 0, 5);
+            SendMessageW(hwnd, TBM_SETPAGESIZE, 0, 25);
         }
         Kind::Edit => {
             SendMessageW(hwnd, EM_SETLIMITTEXT, 256, 0);
@@ -285,9 +286,9 @@ unsafe fn bring_up_to_date(
         }
         Kind::Slider => {
             set_text(hwnd, &spec.text);
-            let step = scale_step(s.data.scale);
-            if GetCapture() != hwnd && SendMessageW(hwnd, TBM_GETPOS, 0, 0) != step as LRESULT {
-                SendMessageW(hwnd, TBM_SETPOS, 1, step as LPARAM);
+            let percent = (s.data.scale * 100.0).round_ties_even() as LRESULT;
+            if GetCapture() != hwnd && SendMessageW(hwnd, TBM_GETPOS, 0, 0) != percent {
+                SendMessageW(hwnd, TBM_SETPOS, 1, percent as LPARAM);
                 // It has painted itself at once, while nobody knew it.
                 InvalidateRect(hwnd, null(), 0);
             }
