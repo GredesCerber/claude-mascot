@@ -107,6 +107,16 @@ impl Places {
     /// Only what `put` and updates have written; a folder with anything else in
     /// it stays.
     fn clear(&self) -> Result<(), String> {
+        // Not through a link to somewhere else, no more than `put`.
+        match fs::symlink_metadata(&self.folder) {
+            Ok(facts) if !facts.is_dir() => {
+                return Err(format!("{} is no folder", self.folder.display()));
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("Could not look at {}: {e}", self.folder.display()));
+            }
+            _ => {}
+        }
         let mut files = vec![
             self.folder.join(NEW),
             self.folder.join(PREVIOUS),
@@ -281,6 +291,10 @@ mod tests {
         symlink(&private, &places.folder).unwrap();
         assert!(places.put(&source).is_err());
         assert_eq!(mode(&private), 0o700);
+        let own = private.join(PROGRAM);
+        fs::write(&own, "mine").unwrap();
+        assert!(places.clear().is_err());
+        assert_eq!(fs::read(&own).unwrap(), b"mine");
         fs::remove_dir_all(&home).unwrap();
     }
 }
