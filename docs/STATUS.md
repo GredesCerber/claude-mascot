@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-26
+Updated: 2026-12-28
 
 ## Reforge: merged, released as 0.18.0
 
@@ -53,6 +53,11 @@ the design and what is missing.
   is undone only once the message is closed, and ending the new version in the Task Manager within that
   time brings the old one back.
 
+- Branch `fix/render-findings`: four more findings of that review, on drawing. The two eyes had another
+  width at 29 of the 46 sizes of the slider, now the picture mirrors at all of them; the gallery of
+  scenes painted rows that do not show at about 6 % of the scroll places. Not changed: the place at the
+  fire is out of reach only below 57 % and the slider begins at 75 (a test guards that); `frame_scaled`
+  takes new memory for every picture, but only one card of the Linux gallery uses it while it moves.
 - Branch `fix/night-findings`: more findings of that review (settings windows, Linux, pets together).
   Settings: a half-typed name went to another pet of the same name, a refused name was dropped without
   a word on Ctrl+Tab, exact distances were rounded, the size did not fit on a narrow screen with large
