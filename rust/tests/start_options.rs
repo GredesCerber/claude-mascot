@@ -94,6 +94,8 @@ fn only_files_of_ones_own_come_back() {
         [0o777, 0o755, 0o644, 0o755],
         [0o755, 0o755, 0o666, 0o755],
         [0o755, 0o755, 0o644, 0o777],
+        // The mark as Ubuntu lets it be written: this one is the user's own.
+        [0o755, 0o755, 0o664, 0o755],
     ]
     .into_iter()
     .enumerate()
@@ -108,6 +110,7 @@ fn only_files_of_ones_own_come_back() {
         mode(&beside(".claude-mascot.trial"), modes[2]);
         mode(&beside("claude-mascot.previous"), modes[3]);
         mode(&folder.0, modes[0]);
+        let own = modes[2] == 0o664;
         let before = std::fs::metadata(&program).unwrap().len();
         let status = start(&program, &folder.0)
             .args(["--pets", "1"])
@@ -115,9 +118,10 @@ fn only_files_of_ones_own_come_back() {
             .env_remove("WAYLAND_DISPLAY")
             .status()
             .unwrap();
-        assert!(!status.success(), "case {case}: something else has started");
-        assert_eq!(std::fs::metadata(&program).unwrap().len(), before);
-        assert!(beside("claude-mascot.previous").exists());
+        assert_eq!(status.success(), own, "case {case}: what has started");
+        let same = std::fs::metadata(&program).unwrap().len() == before;
+        assert_eq!(same, !own, "case {case}");
+        assert_eq!(beside("claude-mascot.previous").exists(), !own);
     }
 }
 

@@ -43,7 +43,11 @@ pub fn begin() -> Option<File> {
     // SAFETY: no arguments, always succeeds.
     let user = unsafe { libc::geteuid() };
     let own = |path: &Path| owned_by(path, user).is_ok();
-    if !own(&program) || !own(&trial) {
+    // The mark is written as the system does by default, on many with rights for
+    // the group. It chooses only between two programs of the user's own.
+    let marked = fs::symlink_metadata(&trial)
+        .is_ok_and(|m| m.is_file() && m.uid() == user && m.mode() & 0o002 == 0);
+    if !own(&program) || !marked {
         return None;
     }
     // Some file systems lock only what may be written.
