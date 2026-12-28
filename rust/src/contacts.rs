@@ -50,6 +50,8 @@ struct Body {
     /// Comes down from a tower.
     from_tower: bool,
     tag: bool,
+    /// The other one of a game of tag, who may be touched.
+    tagged: Option<u64>,
     /// One of a train: they hold on to each other.
     train: bool,
     /// The other one of a game of leapfrog.
@@ -151,8 +153,9 @@ impl ContactCoordinator {
                 left_tower: p.has_left_tower(),
                 from_tower: p.from_tower,
                 tag: p.social.is_some_and(|s| s.kind == SocialKind::Tag),
+                tagged: partner(p, SocialKind::Tag),
                 train: p.social.is_some_and(|s| s.kind == SocialKind::Train),
-                mate: mate(p),
+                mate: partner(p, SocialKind::Leapfrog),
                 aside: p.aside.is_some(),
                 awaits: p.awaits,
                 in_hand: p.dragging || p.tossed || p.set_down,
@@ -198,6 +201,11 @@ impl ContactCoordinator {
                 let player = |p: Body| (p.tag || p.train) && calm(p);
                 let bystander = |p: Body| plays(p) || !player(p) && p.supported && calm(p);
                 if player(a) && bystander(b) || player(b) && bystander(a) {
+                    continue;
+                }
+                // And two games past each other: head to head they would run on
+                // the spot until one of them ends.
+                if player(a) && player(b) && a.tagged != Some(b.id) && b.tagged != Some(a.id) {
                     continue;
                 }
                 // One tower that ends does not take the next one with it.
@@ -295,12 +303,12 @@ impl ContactCoordinator {
                         }
                     } else if hit.penetration > 0.0 {
                         let deep = (hit.penetration - 0.05).max(0.0);
-                        // Nobody who rests is flung aside, as by a game of tag
-                        // that ends right on top of it.
+                        // Nobody who stands, walks or rests is flung aside, as
+                        // by a game of tag that ends right on top of it.
                         let still = |p: Body| {
                             p.supported && calm(p) && !matches!(p.state, State::Run | State::Chase)
                         };
-                        let part = if (rests(a.state) || rests(b.state)) && still(a) && still(b) {
+                        let part = if still(a) && still(b) {
                             2.0 * MAKE_ROOM * a.scale.max(b.scale).sqrt()
                         } else {
                             PART
@@ -369,8 +377,9 @@ impl ContactCoordinator {
                         body.tower = pa.social.is_some_and(|s| s.kind == SocialKind::Tower);
                         body.left_tower = pa.has_left_tower();
                         body.tag = pa.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.tagged = partner(pa, SocialKind::Tag);
                         body.train = pa.social.is_some_and(|s| s.kind == SocialKind::Train);
-                        body.mate = mate(pa);
+                        body.mate = partner(pa, SocialKind::Leapfrog);
                         body.supported = pa.socially_supported(world);
                         body.loose = loose(pa);
                         bodies[i] = Some(body);
@@ -385,8 +394,9 @@ impl ContactCoordinator {
                         body.tower = pb.social.is_some_and(|s| s.kind == SocialKind::Tower);
                         body.left_tower = pb.has_left_tower();
                         body.tag = pb.social.is_some_and(|s| s.kind == SocialKind::Tag);
+                        body.tagged = partner(pb, SocialKind::Tag);
                         body.train = pb.social.is_some_and(|s| s.kind == SocialKind::Train);
-                        body.mate = mate(pb);
+                        body.mate = partner(pb, SocialKind::Leapfrog);
                         body.supported = pb.socially_supported(world);
                         body.loose = loose(pb);
                         bodies[j] = Some(body);
@@ -551,8 +561,9 @@ fn swept_hit(a: Body, b: Body, hx: f64, hy: f64) -> Option<Hit> {
     })
 }
 
-fn mate(p: &Pet) -> Option<u64> {
-    let game = p.social.filter(|s| s.kind == SocialKind::Leapfrog)?;
+/// Who plays this game with it.
+fn partner(p: &Pet, kind: SocialKind) -> Option<u64> {
+    let game = p.social.filter(|s| s.kind == kind)?;
     Some(game.partner_id)
 }
 

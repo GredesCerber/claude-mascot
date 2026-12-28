@@ -147,6 +147,18 @@ fn between(a: Entry, d: f64, b: Entry, all: &[Option<Entry>; CAP]) -> bool {
     })
 }
 
+/// Whether a friend stands right in front of `a` on its way.
+fn blocked(a: Entry, way: f64, all: &[Option<Entry>; CAP]) -> bool {
+    all.iter().flatten().any(|c| {
+        c.id != a.id
+            && !c.tag
+            && !c.runs
+            && c.level_with(&a)
+            && (0.0..a.half + c.half).contains(&((c.x - a.x) * way))
+            && c.x != a.x
+    })
+}
+
 /// How far ahead a runner looks: a leap takes it over a friend from here.
 const RUN_UP: f64 = 55.0;
 /// Any nearer, and it would hit the friend's side on the way up.
@@ -526,6 +538,18 @@ impl BehaviorCoordinator {
             if let Some(p) = slots[i].as_deref_mut() {
                 // Making room never leads into the typing zone or onto a stage.
                 if steer && vx != 0.0 && p.typing_ahead(world, vx, 12.0) {
+                    vx = 0.0;
+                }
+                // Between two friends, or a friend and the edge of the screen,
+                // it stops. It would walk on the spot and push.
+                let way = if steer { vx } else { a.facing };
+                if a.movable
+                    && !jumped
+                    && way != 0.0
+                    && (steer && p.wall_ahead(world, way)
+                        || (steer || a.active) && blocked(a, way.signum(), &self.entries))
+                {
+                    steer = true;
                     vx = 0.0;
                 }
                 if a.movable && !jumped && steer {

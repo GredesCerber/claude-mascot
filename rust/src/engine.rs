@@ -4139,17 +4139,38 @@ impl Pet {
         self.reset_tumble();
         self.set_state(State::Fall, 0.0);
     }
-    fn clamp_to_area(&mut self, world: &World) {
+    /// How far it can go to both sides on this monitor.
+    fn walls(&self, world: &World) -> Option<(f64, f64)> {
         let a = world.area_at(self.pos);
-        if valid_rect(a) {
-            let inset = (BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)).min(a.w * 0.5);
-            let (left_connected, right_connected) = horizontal_neighbors(a, self.pos.y, world);
-            let left = if left_connected { a.x } else { a.x + inset };
-            let right = if right_connected {
-                a.right()
+        if !valid_rect(a) {
+            return None;
+        }
+        let inset = (BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)).min(a.w * 0.5);
+        let (left_connected, right_connected) = horizontal_neighbors(a, self.pos.y, world);
+        let left = if left_connected { a.x } else { a.x + inset };
+        let right = if right_connected {
+            a.right()
+        } else {
+            a.right() - inset
+        };
+        Some((left, right))
+    }
+
+    /// Whether the edge of the screen is right beside it on this side, and not
+    /// just the next monitor.
+    pub(crate) fn wall_ahead(&self, world: &World, direction: f64) -> bool {
+        let (to_left, to_right) = horizontal_neighbors(world.area_at(self.pos), self.pos.y, world);
+        self.walls(world).is_some_and(|(left, right)| {
+            if direction < 0.0 {
+                !to_left && self.pos.x <= left + 1.0
             } else {
-                a.right() - inset
-            };
+                !to_right && self.pos.x >= right - 1.0
+            }
+        })
+    }
+
+    fn clamp_to_area(&mut self, world: &World) {
+        if let Some((left, right)) = self.walls(world) {
             let before = self.pos.x;
             self.pos.x = self.pos.x.clamp(left, right);
             if self.pos.x != before && matches!(self.state, State::Walk | State::Run) {
@@ -4160,17 +4181,8 @@ impl Pet {
     }
 
     fn bounce_from_screen_wall(&mut self, world: &World) {
-        let a = world.area_at(self.pos);
-        if !valid_rect(a) {
+        let Some((left, right)) = self.walls(world) else {
             return;
-        }
-        let inset = (BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0)).min(a.w * 0.5);
-        let (left_connected, right_connected) = horizontal_neighbors(a, self.pos.y, world);
-        let left = if left_connected { a.x } else { a.x + inset };
-        let right = if right_connected {
-            a.right()
-        } else {
-            a.right() - inset
         };
         let wall_hit = if self.pos.x < left && self.vel.x < 0.0 {
             self.pos.x = left;

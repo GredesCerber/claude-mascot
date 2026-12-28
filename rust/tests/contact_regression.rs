@@ -158,7 +158,8 @@ fn static_overlap_resolves_once_without_jitter_or_edge_escape() {
     let mut a = pet(1, 25.0, 1040.0);
     let mut b = pet(2, 30.0, 1040.0);
     let mut c = ContactCoordinator::new();
-    for _ in 0..20 {
+    // They part calmly, and one of them has the edge behind it.
+    for _ in 0..40 {
         a.update(0.05, &world);
         b.update(0.05, &world);
         c.update(0.05, [&mut a, &mut b], &world);
