@@ -71,7 +71,7 @@ jobs:
       - name: The tests that need a screen with two monitors
         run: |
           sudo apt-get install -yq x11-xserver-utils >/dev/null
-          Xvfb :5 -screen 0 2560x1024x24 >/dev/null 2>&1 &
+          Xvfb :5 -noreset -screen 0 2560x1024x24 >/dev/null 2>&1 &
           export DISPLAY=:5
           for _ in $(seq 50); do xrandr >/dev/null 2>&1 && break; sleep 0.1; done
           xrandr --setmonitor left 1280/300x1024/240+0+0 screen
