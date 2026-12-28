@@ -363,6 +363,13 @@ impl SocialCoordinator {
                 refs[i].as_deref_mut().unwrap().stacked = true;
             }
         }
+        let top = g.len - 1;
+        let area = world.area_at(Vec2::new(g.stack_x, g.support.y));
+        if g.height(top) - STOREY * g.scales[top] - 8.0 < area.y {
+            g.link(refs, n);
+            self.finish_tower(g, refs, n, world, false);
+            return None;
+        }
         let mut landed = false;
         for k in 1..g.len {
             landed |= g.settle(k, dt);
@@ -703,5 +710,43 @@ impl TowerGroup {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enlarged_hand_tower_comes_down_before_it_crosses_the_ceiling() {
+        let world = World {
+            work_areas: vec![Rect::new(0.0, 0.0, 1200.0, 201.0)],
+            ..World::default()
+        };
+        let mut pets = [(1, 201.0), (2, 145.0), (3, 90.0)].map(|(id, y)| {
+            let mut p = Pet::new(id, Skin::Claude, Vec2::new(600.0, y));
+            p.state = State::Idle;
+            p.display_scale = 1.0;
+            p
+        });
+        let mut refs: [Option<&mut Pet>; CAP] = std::array::from_fn(|_| None);
+        for (slot, pet) in refs.iter_mut().zip(&mut pets) {
+            *slot = Some(pet);
+        }
+        let mut s = SocialCoordinator::new();
+        s.put_on(&mut refs, 3, 1, 0, false, &world);
+        s.put_on(&mut refs, 3, 2, 1, true, &world);
+        s.update(0.01, &mut pets, &world);
+        assert!(s.towers[0].unwrap().settled());
+        assert_eq!(pets[2].pos.y, 90.0);
+        for p in &mut pets {
+            p.display_scale = 2.0;
+        }
+        s.update(0.01, &mut pets, &world);
+        assert!(!s.has_tower());
+        assert!(pets[2].pos.y >= 0.0);
+        assert!(pets
+            .iter()
+            .all(|p| p.social.is_none() && p.social_motion.is_none()));
     }
 }

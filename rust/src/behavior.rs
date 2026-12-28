@@ -403,9 +403,16 @@ impl BehaviorCoordinator {
                                 * (a.half
                                     + b.half
                                     + spacing.min_free_gap_px * (a.scale + b.scale) * 0.5);
-                        let success = slots[i]
-                            .as_deref_mut()
-                            .is_some_and(|p| p.behavior_jump_over(target, world));
+                        let free = self.entries.iter().flatten().all(|c| {
+                            c.id == a.id
+                                || c.id == b.id
+                                || !c.level_with(&a)
+                                || (c.x - target).abs() > a.half + c.half
+                        });
+                        let success = free
+                            && slots[i]
+                                .as_deref_mut()
+                                .is_some_and(|p| p.behavior_jump_over(target, world));
                         if success {
                             jumped = true;
                             // Only ask for right of way after a safe launch.
@@ -511,21 +518,6 @@ impl BehaviorCoordinator {
                                     BehaviorIntent::YieldRight
                                 },
                                 self.settings.cooldown_s,
-                            );
-                        }
-                    } else if a.active && d < a.half + b.half + 20.0 {
-                        let side = if a.id < b.id { -1.0 } else { 1.0 };
-                        vx = side * 30.0;
-                        if decision {
-                            self.record(
-                                a.id,
-                                BehaviorReason::CrossingPath,
-                                if side < 0.0 {
-                                    BehaviorIntent::YieldLeft
-                                } else {
-                                    BehaviorIntent::YieldRight
-                                },
-                                2.0,
                             );
                         }
                     }
@@ -730,5 +722,56 @@ impl BehaviorCoordinator {
             stored.context_cooldown =
                 self.settings.cooldown_s.clamp(10.0, 24.0) + (a.id % 5) as f64 * 0.7;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{engine::Skin, Vec2};
+
+    fn row(scale: f64, pets: &[(u64, f64, State)]) -> Vec<Pet> {
+        pets.iter()
+            .map(|&(id, x, state)| {
+                let mut p = Pet::new(id, Skin::Claude, Vec2::new(x, 1040.0));
+                (p.state, p.display_scale, p.facing) = (state, scale, 1.0);
+                p
+            })
+            .collect()
+    }
+
+    /// Its first decision about these pets.
+    fn decided(pets: &mut [Pet]) -> BehaviorCoordinator {
+        let mut c = BehaviorCoordinator::new(BehaviorSettings::default());
+        c.accumulator = 0.15;
+        c.update(0.01, pets, &World::default());
+        c
+    }
+
+    #[test]
+    fn nobody_leaps_over_a_friend_onto_another() {
+        for (third, expected) in [
+            (600.0, BehaviorIntent::JumpOver),
+            (424.0, BehaviorIntent::YieldLeft),
+        ] {
+            let mut pets = row(
+                1.0,
+                &[
+                    (1, 200.0, State::Walk),
+                    (2, 320.0, State::Idle),
+                    (3, third, State::Idle),
+                ],
+            );
+            assert_eq!(decided(&mut pets).last_intent(1).unwrap().1, expected);
+        }
+    }
+
+    #[test]
+    fn what_is_told_of_a_pet_is_what_it_does() {
+        // Wide enough apart for the setting, though not by much.
+        let mut pets = row(0.75, &[(1, 200.0, State::Walk), (2, 279.0, State::Walk)]);
+        let c = decided(&mut pets);
+        assert_eq!(c.steering_count, 0);
+        assert!([1, 2].iter().all(|&id| c.last_intent(id).is_none()));
     }
 }
