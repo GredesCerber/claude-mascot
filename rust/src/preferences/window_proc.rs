@@ -1,7 +1,11 @@
 //! The window procedures of the frame and of the page in it.
 use super::*;
 
-unsafe fn state<'a>(hwnd: HWND, msg: u32, lparam: LPARAM) -> Option<&'a mut WindowState> {
+pub(super) unsafe fn state<'a>(
+    hwnd: HWND,
+    msg: u32,
+    lparam: LPARAM,
+) -> Option<&'a mut WindowState> {
     if msg == WM_NCCREATE {
         let create = lparam as *const CREATESTRUCTW;
         if !create.is_null() {
@@ -87,12 +91,14 @@ pub(super) unsafe extern "system" fn frame_proc(
         REFRESH => {
             refresh(s);
             if s.view.naming.is_some() && s.asked_name != s.view.naming {
-                focus(s, ID_SET_NAME);
+                focus(hwnd, ID_SET_NAME);
             } else if s.view.deleting.is_some() && s.asked_delete != s.view.deleting {
-                focus(s, ID_KEEP_SET);
+                focus(hwnd, ID_KEEP_SET);
             }
-            s.asked_name.clone_from(&s.view.naming);
-            s.asked_delete = s.view.deleting;
+            if let Some(s) = state(hwnd, 0, 0) {
+                s.asked_name.clone_from(&s.view.naming);
+                s.asked_delete = s.view.deleting;
+            }
             0
         }
         ASK_HOW_LONG => {
@@ -146,8 +152,9 @@ pub(super) unsafe extern "system" fn panel_proc(
         WM_LBUTTONDOWN => {
             // A click beside an edit ends the editing.
             commit_edits(s);
-            focus(s, ID_NAV_BASE + s.view.page as i32);
-            PostMessageW(s.hwnd, REFRESH, 0, 0);
+            let frame = s.hwnd;
+            focus(frame, ID_NAV_BASE + s.view.page as i32);
+            PostMessageW(frame, REFRESH, 0, 0);
             0
         }
         WM_VSCROLL => {
@@ -202,16 +209,20 @@ unsafe fn common(
     }
 }
 
-pub(super) unsafe fn focus(s: &mut WindowState, id: i32) {
-    let hwnd = s.hwnd_of(id);
-    if hwnd.is_null() {
+pub(super) unsafe fn focus(frame: HWND, id: i32) {
+    let Some((hwnd, kind)) = state(frame, 0, 0)
+        .and_then(|s| s.control(id))
+        .map(|c| (c.hwnd, c.spec.kind))
+    else {
         return;
-    }
+    };
     SetFocus(hwnd);
-    if s.control(id).is_some_and(|c| c.spec.kind == Kind::Edit) {
+    if kind == Kind::Edit {
         SendMessageW(hwnd, EM_SETSEL, 0, -1);
     }
-    follow_focus(s);
+    if let Some(s) = state(frame, 0, 0) {
+        follow_focus(s);
+    }
 }
 
 pub(super) unsafe fn change_scale(s: &mut WindowState, scale: f64) {

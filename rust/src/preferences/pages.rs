@@ -674,9 +674,5 @@ pub(super) fn compact_number(value: f64) -> String {
     if !value.is_finite() {
         return "24".into();
     }
-    if value.fract().abs() < 0.001 {
-        format!("{:.0}", value)
-    } else {
-        format!("{value:.1}")
-    }
+    value.to_string()
 }

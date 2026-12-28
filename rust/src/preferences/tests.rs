@@ -111,6 +111,24 @@ fn controls_of_every_page_fit_and_do_not_overlap_in_both_languages() {
 }
 
 #[test]
+fn the_size_controls_fit_on_a_narrow_high_dpi_display() {
+    let fonts = Fonts::new(2.0);
+    let mut data = company(1);
+    data.scale = 1.5;
+    let width = 1080 - fonts.px(BAR_W) - fonts.px(32);
+    for language in [Language::English, Language::Russian] {
+        language::set(language);
+        let layout = page(&data, &View::default(), &fonts, width);
+        for id in [ID_SCALE, ID_RESET_SCALE] {
+            let spec = layout.specs.iter().find(|s| s.id == id).unwrap();
+            let [x, _, w, _] = spec.place;
+            assert!(w > 0 && x + w <= width - fonts.px(MARGIN), "{spec:?}");
+        }
+    }
+    language::set(Language::English);
+}
+
+#[test]
 fn words_of_buttons_have_room_and_every_control_has_a_name() {
     language::set(Language::Russian);
     every_page(|what, page, fonts, _| {
@@ -298,6 +316,21 @@ fn a_name_is_kept_when_the_field_is_left_and_nonsense_is_taken_back() {
 }
 
 #[test]
+fn another_pet_with_the_same_name_does_not_get_the_draft() {
+    let mut data = company(2);
+    data.pet_names = vec!["Alex".into(), "Alex".into()];
+    let mut panel = window(data.clone());
+    unsafe { SetFocus(panel.state.hwnd_of(ID_NAME_EDIT)) };
+    type_into(&mut panel, ID_NAME_EDIT, "Ginger");
+    panel.sync(data.clone());
+    assert_eq!(shown(&panel, ID_NAME_EDIT), "Ginger");
+    data.selected_pet_id = 2;
+    panel.sync(data);
+    assert_eq!(shown(&panel, ID_NAME_EDIT), "Alex");
+    assert!(leave(&mut panel, ID_NAME_EDIT).is_empty());
+}
+
+#[test]
 fn a_name_reaches_its_pet_when_the_user_goes_elsewhere_at_once() {
     let mut panel = window(company(2));
     unsafe {
@@ -316,8 +349,29 @@ fn a_name_reaches_its_pet_when_the_user_goes_elsewhere_at_once() {
         SendMessageW(panel.hwnd, WM_CLOSE, 0, 0);
         assert_eq!(panel.poll(), [RenamePet(2, "Mint".into())]);
         type_into(&mut panel, ID_NAME_EDIT, "Sky");
-        go_to(&mut panel.state, DESKTOP, None);
+        go_to(panel.hwnd, DESKTOP, None);
         assert_eq!(panel.poll(), [RenamePet(2, "Sky".into())]);
+    }
+}
+
+#[test]
+fn a_refused_name_keeps_its_page_and_says_why() {
+    let mut panel = window(company(2));
+    unsafe {
+        SetFocus(panel.state.hwnd_of(ID_NAME_EDIT));
+        type_into(&mut panel, ID_NAME_EDIT, &"x".repeat(65));
+        go_to(panel.hwnd, ACTIVITIES, None);
+        assert_eq!(panel.state.view.page, PETS);
+        assert!(!panel.state.view.message.is_empty());
+        assert_eq!(shown(&panel, ID_NAME_EDIT), "Pet 1");
+        assert!(panel.poll().is_empty());
+        type_into(&mut panel, ID_NAME_EDIT, "Ginger");
+        go_to(panel.hwnd, ACTIVITIES, None);
+        assert_eq!(panel.state.view.page, ACTIVITIES);
+        assert_eq!(
+            panel.poll(),
+            [PreferencesEvent::RenamePet(1, "Ginger".into())]
+        );
     }
 }
 
@@ -341,7 +395,12 @@ fn size_goes_up_to_three_hundred_percent_and_back() {
     let mut panel = window(company(1));
     unsafe {
         let slider = panel.state.hwnd_of(ID_SCALE);
-        SendMessageW(slider, TBM_SETPOS, 1, SCALE_STEPS as LPARAM);
+        assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 75);
+        assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 300);
+        assert_eq!(SendMessageW(slider, TBM_GETLINESIZE, 0, 0), 5);
+        assert_eq!(SendMessageW(slider, TBM_GETPAGESIZE, 0, 0), 25);
+        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 100);
+        SendMessageW(slider, TBM_SETPOS, 1, 300);
         let what = SB_THUMBTRACK as usize;
         SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
         SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
@@ -357,7 +416,15 @@ fn size_goes_up_to_three_hundred_percent_and_back() {
             click(&mut panel, ID_RESET_SCALE).is_empty(),
             "nothing left to reset"
         );
-        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 5);
+        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 100);
+        SendMessageW(slider, TBM_SETPOS, 1, 103);
+        SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
+        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 105);
+        assert_eq!(panel.poll(), [SetScale(1.05)]);
+        SendMessageW(slider, TBM_SETPOS, 1, 75);
+        SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
+        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 75);
+        assert_eq!(panel.poll(), [SetScale(0.75)]);
     }
     for step in 0..=SCALE_STEPS {
         assert_eq!(scale_step(scale_of_step(step)), step);
@@ -628,6 +695,20 @@ fn distances_have_words_and_the_numbers_behind_them() {
     unsafe { SetFocus(panel.state.hwnd_of(ID_MAX_GAP)) };
     assert_eq!(click(&mut panel, ID_SPACING), [SetSpacing(12.0, 48.0)]);
     assert!(panel.state.view.message.is_empty());
+}
+
+#[test]
+fn reopening_spacing_fields_keeps_the_exact_values() {
+    let mut data = company(2);
+    data.min_gap = 30.56;
+    data.max_gap = 96.0001;
+    let mut panel = window(data);
+    go(&mut panel, DESKTOP);
+    go(&mut panel, PROGRAM);
+    go(&mut panel, DESKTOP);
+    assert!(leave(&mut panel, ID_MIN_GAP).is_empty());
+    assert_eq!(panel.state.data.min_gap, 30.56);
+    assert_eq!(panel.state.data.max_gap, 96.0001);
 }
 
 #[test]
