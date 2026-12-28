@@ -3,7 +3,7 @@ use claude_mascot::{
     behavior::{BehaviorCoordinator, BehaviorSettings},
     contacts::ContactCoordinator,
     engine::{Command, Pet, Skin, State},
-    social::SocialCoordinator,
+    social::{SocialCoordinator, SocialKind},
     Rect, Vec2, World,
 };
 use std::collections::BTreeMap;
@@ -194,6 +194,130 @@ fn a_sleeper_is_not_flung_aside() {
         assert!((desk.pets[1].pos.x - was) * HZ < 100.0);
     }
     assert!(desk.pets[1].pos.x - desk.pets[0].pos.x > 74.0);
+}
+
+/// As after a game of tag that has ended right on top of somebody.
+#[test]
+fn friends_on_top_of_each_other_part_without_a_jerk() {
+    let w = world(1920.0);
+    for state in [State::Idle, State::Walk] {
+        let mut desk = Desk::company(2, 1920.0, 7);
+        for (p, x) in desk.pets.iter_mut().zip([800.0, 820.0]) {
+            p.pos.x = x;
+            p.state = state;
+            p.auto_activities = false;
+        }
+        for _ in 0..HZ as usize {
+            let mut one = Shoves::default();
+            desk.step(&w, &mut one);
+            // Both together, in px a second.
+            assert!(one.px * HZ < 200.0, "{state:?}: {:.0}", one.px * HZ);
+        }
+        assert!((desk.pets[1].pos.x - desk.pets[0].pos.x).abs() > 74.0);
+    }
+}
+
+/// Between two friends, or a friend and the edge of the screen, some walked
+/// against the one in front for six seconds.
+#[test]
+fn nobody_walks_on_the_spot() {
+    for (width, seed) in [(1920.0, 8), (1280.0, 3)] {
+        let w = world(width);
+        let mut desk = Desk::company(8, width, seed);
+        let mut since = [(0.0, 0usize); 8];
+        for step in 0..(120.0 * HZ) as usize {
+            desk.step(&w, &mut Shoves::default());
+            for (p, (x, from)) in desk.pets.iter().zip(&mut since) {
+                let walks = p.state == State::Walk && p.social.is_none();
+                // At the end of a step aside it is slow, but gets on.
+                if !walks || (p.pos.x - *x).abs() > 2.0 {
+                    (*x, *from) = (p.pos.x, step);
+                }
+                let on_the_spot = (step - *from) as f64 / HZ;
+                assert!(on_the_spot < 1.0, "company {seed}, pet {}", p.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pet_between_two_friends_stops() {
+    let w = world(1920.0);
+    for facing in [-1.0, 1.0] {
+        let mut desk = Desk::company(3, 1920.0, 7);
+        for (p, x) in desk.pets.iter_mut().zip([903.0, 980.0, 1057.0]) {
+            p.pos.x = x;
+            p.state = State::Sit;
+            p.auto_activities = false;
+        }
+        desk.pets[1].state = State::Walk;
+        desk.pets[1].facing = facing;
+        let mut shoves = Shoves::default();
+        for _ in 0..(0.5 * HZ) as usize {
+            desk.step(&w, &mut shoves);
+        }
+        assert_eq!(desk.pets[1].state, State::Idle, "{facing}");
+        assert!(shoves.px < 5.0, "{:.0} px", shoves.px);
+    }
+}
+
+/// The next monitor is no wall.
+#[test]
+fn a_step_aside_leads_over_to_the_next_monitor() {
+    let mut w = world(1920.0);
+    w.work_areas.push(Rect::new(1920.0, 0.0, 1920.0, FLOOR));
+    let mut desk = Desk::company(2, 1920.0, 7);
+    for (p, x) in desk.pets.iter_mut().zip([1839.5, 1919.5]) {
+        p.pos.x = x;
+        p.auto_activities = false;
+    }
+    desk.pets[0].state = State::Sit;
+    for _ in 0..(2.0 * HZ) as usize {
+        desk.step(&w, &mut Shoves::default());
+    }
+    assert!(desk.pets[1].pos.x > 1930.0, "{}", desk.pets[1].pos.x);
+}
+
+/// Head to head they ran on the spot, for a second or two.
+#[test]
+fn two_games_of_tag_run_past_each_other() {
+    let mut met = 0;
+    for (width, seed) in [(1920.0, 23), (1920.0, 26), (1280.0, 20)] {
+        let w = world(width);
+        let mut desk = Desk::company(8, width, seed);
+        for _ in 0..(120.0 * HZ) as usize {
+            let dt = 1.0 / HZ;
+            for p in &mut desk.pets {
+                p.update(dt, &w);
+            }
+            let tag = |p: &Pet| p.social.filter(|s| s.kind == SocialKind::Tag);
+            let before: Vec<_> = desk.pets.iter().map(|p| p.pos).collect();
+            // Those who play tag, but touch nobody of their own game.
+            let runs: Vec<bool> = desk
+                .pets
+                .iter()
+                .map(|p| {
+                    let near = |id| {
+                        desk.pets
+                            .iter()
+                            .any(|q| q.id == id && (q.pos.x - p.pos.x).abs() < 90.0)
+                    };
+                    tag(p).is_some_and(|game| !near(game.partner_id))
+                })
+                .collect();
+            desk.contacts.update(dt, &mut desk.pets, &w);
+            for (i, p) in desk.pets.iter().enumerate().filter(|(i, _)| runs[*i]) {
+                met += usize::from(before.iter().enumerate().any(|(j, at)| {
+                    j != i && runs[j] && (at.x - before[i].x).abs() < 70.0 && at.y == before[i].y
+                }));
+                let shoved = (p.pos.x - before[i].x).abs();
+                assert!(shoved < 0.001, "company {seed}: {shoved:.2} px");
+            }
+            desk.behavior.update(dt, &mut desk.pets, &w);
+            desk.social.update(dt, &mut desk.pets, &w);
+        }
+    }
+    assert!(met > 0, "no two games have met");
 }
 
 #[test]

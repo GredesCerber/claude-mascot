@@ -73,7 +73,21 @@ the design and what is missing.
   public branches until the fixed version was ready.
 - Left as it is on purpose: clicks between the legs of a pet on Linux belong to the pet (tested so).
 - Known: a click on another page still drops the words about a refused name (the name is back by then).
-- Next: some companies of eight shove ten times as much as the usual one; find out what they do.
+
+## Crowds (after 0.24.2, not released)
+
+Some companies of eight shoved ten times as much as the usual one. Counted over 192 companies, two
+minutes each (px a minute that standing pets are moved by others; 0.24.2, then now): on 1920 px the mean
+was 98 and is 39, the worst 1788 and 198; on 1280 px 157 and 88, the worst 949 and 379.
+
+- Two games of tag, or tag and a train, ran head to head on the spot. Games pass each other now.
+- A game that ended on top of somebody flung them apart within a tenth of a second. They part calmly.
+- A pet between two friends, or a friend and the edge of the screen, walked on the spot, up to six
+  seconds. It stops.
+- `static_overlap_resolves_once_without_jitter_or_edge_escape` has two seconds instead of one, since
+  they part more slowly.
+- Known: one pet in 192 companies still walked on the spot for three seconds, on the stage of a friend
+  between two scenes. A game of rough play pushes a friend that stands between the two.
 
 ## Towers, dominoes, throws, balance: released as 0.24.0
 
