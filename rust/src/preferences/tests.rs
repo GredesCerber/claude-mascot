@@ -421,6 +421,9 @@ fn size_goes_up_to_three_hundred_percent_and_back() {
         SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
         assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 105);
         assert_eq!(panel.poll(), [SetScale(1.05)]);
+        SendMessageW(slider, TBM_SETPOS, 1, 104);
+        SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
+        assert_eq!(panel.poll(), [SetScale(1.0)]);
         SendMessageW(slider, TBM_SETPOS, 1, 75);
         SendMessageW(panel.state.panel, WM_HSCROLL, what, slider as LPARAM);
         assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 75);

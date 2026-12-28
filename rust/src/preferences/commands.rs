@@ -148,7 +148,11 @@ pub(super) unsafe fn accept(s: &mut WindowState) {
 pub(super) unsafe fn slide(s: &mut WindowState) {
     let slider = s.hwnd_of(ID_SCALE);
     let percent = SendMessageW(slider, TBM_GETPOS, 0, 0) as i32;
-    let step = scale_step(f64::from(percent) / 100.0);
+    let mut step = scale_step(f64::from(percent) / 100.0);
+    // The wheel may move it by less than a step, which is one all the same.
+    if GetCapture() != slider && step == scale_step(s.data.scale) {
+        step += (percent - (s.data.scale * 100.0).round() as i32).signum();
+    }
     let snapped = 75 + step * 5;
     if percent != snapped {
         SendMessageW(slider, TBM_SETPOS, 1, snapped as LPARAM);

@@ -148,6 +148,7 @@ fn a_name_is_typed_kept_and_refused() {
 #[test]
 fn a_refused_name_keeps_its_page_and_says_why() {
     let mut state = window(company(2));
+    let old = state.data.selected_name().to_owned();
     click(&mut state, ID_NAME_EDIT);
     state.key(key(named::BACKSPACE));
     for name in [named::TAB, u32::from('f')] {
@@ -158,7 +159,7 @@ fn a_refused_name_keeps_its_page_and_says_why() {
         assert_eq!(state.view.page, PETS);
         assert!(!state.view.message.is_empty());
         assert_eq!(state.focus, Some(ID_NAME_EDIT));
-        assert_eq!(state.spec(ID_NAME_EDIT).unwrap().text, "Pet 1");
+        assert_eq!(state.spec(ID_NAME_EDIT).unwrap().text, old);
         // Ready for another one.
         state.key(key(named::BACKSPACE));
     }

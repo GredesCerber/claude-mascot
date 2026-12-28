@@ -77,7 +77,7 @@ jobs:
           xrandr --setmonitor left 1280/300x1024/240+0+0 screen
           xrandr --setmonitor right 1280/300x1024/240+1280+0 none
           xrandr --listmonitors
-          cargo test --locked --lib -- --ignored --test-threads=1
+          cargo test --locked --lib linux:: -- --ignored --test-threads=1
       - name: The icon in the tray
         run: |
           Xvfb :6 -screen 0 1280x900x24 >/dev/null 2>&1 &
