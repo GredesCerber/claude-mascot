@@ -37,9 +37,9 @@ the design and what is missing.
 - Then: windows of other programs on KDE Wayland, icons, films, the place where the user types.
 - He has not said which desktop he uses. Tried on a virtual X11 screen only.
 
-## After 0.24.1, not released (2026-12-27)
+## Defects found in a review: released as 0.24.2 (2026-12-28)
 
-- Branch `fix/review-findings`: a review by another model named defects, each was confirmed with a test
+- PR #77: a review by another model named defects, each was confirmed with a test
   that failed before the fix. Pets: sleep on request never ended by itself, chase did not begin from a
   seat, a walk crossed a new typing zone, a fast swing hit a friend backwards, an icon under a window
   caught a pet again and again. Program: a requested game changed saved settings, clicks could fall
@@ -53,12 +53,12 @@ the design and what is missing.
   is undone only once the message is closed, and ending the new version in the Task Manager within that
   time brings the old one back.
 
-- Branch `fix/render-findings`: four more findings of that review, on drawing. The two eyes had another
+- PR #78, drawing: four more findings of that review, on drawing. The two eyes had another
   width at 29 of the 46 sizes of the slider, now the picture mirrors at all of them; the gallery of
   scenes painted rows that do not show at about 6 % of the scroll places. Not changed: the place at the
   fire is out of reach only below 57 % and the slider begins at 75 (a test guards that); `frame_scaled`
   takes new memory for every picture, but only one card of the Linux gallery uses it while it moves.
-- Branch `fix/night-findings`: more findings of that review (settings windows, Linux, pets together).
+- PR #78: more findings of that review (settings windows, Linux, pets together).
   Settings: a half-typed name went to another pet of the same name, a refused name was dropped without
   a word on Ctrl+Tab, exact distances were rounded, the size did not fit on a narrow screen with large
   letters, the slider told a screen reader its steps, no percent. Linux: an unfinished update undid a
@@ -68,6 +68,9 @@ the design and what is missing.
   a leap to a button went on with the mouse on it, time without games was caught up at once.
 - Changed test: `a_crowd_hardly_shoves` looked at two companies and was lucky (over 48 the mean was
   above its limit before this branch, too). It now takes the middle one of 32, on 1920 and 1280 px.
+- With the release itself, Linux: the start takes back an old version only if nobody else can change it,
+  and removal does not follow a link in place of the folder of the program. These two were kept out of
+  public branches until the fixed version was ready.
 - Left as it is on purpose: clicks between the legs of a pet on Linux belong to the pet (tested so).
 - Known: a click on another page still drops the words about a refused name (the name is back by then).
 - Next: some companies of eight shove ten times as much as the usual one; find out what they do.
@@ -288,6 +291,8 @@ has no API for it).
 
 ## Releases
 
+- 0.24.2 (2026-12-28, owner's yes): PRs #77 and #78, defects found in a review, two fixes for Linux. MSI
+  gate on `main` before the tag.
 - 0.24.1 (2026-12-26, owner's yes): PR #75, no dancing to videos in a browser. MSI gate on `main`
   before the tag.
 - 0.24.0 (2026-12-26, owner's yes): PRs #70 to #73, several towers, dominoes, throws against windows,
