@@ -500,7 +500,7 @@ pub fn snapshot() -> World {
 }
 
 /// Every monitor without panels.
-fn work_areas(x: &X) -> Vec<Rect> {
+pub(super) fn work_areas(x: &X) -> Vec<Rect> {
     let monitors = x
         .conn
         .randr_get_monitors(x.root, true)

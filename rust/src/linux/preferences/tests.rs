@@ -51,6 +51,25 @@ fn write(state: &mut State, text: &str) {
 }
 
 #[test]
+#[ignore = "needs two monitors of 1280x1024 on one X screen, see rust.yml"]
+fn settings_fit_one_monitor() {
+    let mut settings = PreferencesWindow {
+        state: State::new(Fonts::new(2.0)),
+        frame: None,
+    };
+    let frame = settings.open().unwrap();
+    assert_eq!(frame.x.size, (2560, 1024));
+    let hints = frame.x.numbers(
+        frame.window,
+        AtomEnum::WM_NORMAL_HINTS.into(),
+        AtomEnum::WM_SIZE_HINTS,
+    );
+    assert!(hints[0] & (1 << 4) != 0, "no minimum size");
+    assert!(hints[5] > 0 && hints[5] <= 1280);
+    assert!((1..=1280).contains(&settings.state.size.0));
+}
+
+#[test]
 fn every_page_stays_in_its_window_at_every_size() {
     for (width, scale) in [(760, 1.0), (964, 1.0), (1700, 1.0), (1928, 2.0)] {
         let mut state = window(company(8));
@@ -124,6 +143,32 @@ fn a_name_is_typed_kept_and_refused() {
     assert!(click(&mut state, ID_CARD).is_empty());
     assert!(!state.view.message.is_empty(), "a name needs a letter");
     assert_eq!(state.spec(ID_NAME_EDIT).unwrap().text, "Рыж!и");
+}
+
+#[test]
+fn a_refused_name_keeps_its_page_and_says_why() {
+    let mut state = window(company(2));
+    click(&mut state, ID_NAME_EDIT);
+    state.key(key(named::BACKSPACE));
+    for name in [named::TAB, u32::from('f')] {
+        state.key(Key {
+            control: true,
+            ..key(name)
+        });
+        assert_eq!(state.view.page, PETS);
+        assert!(!state.view.message.is_empty());
+        assert_eq!(state.focus, Some(ID_NAME_EDIT));
+        assert_eq!(state.spec(ID_NAME_EDIT).unwrap().text, "Pet 1");
+        // Ready for another one.
+        state.key(key(named::BACKSPACE));
+    }
+    write(&mut state, "Bob");
+    state.key(Key {
+        control: true,
+        ..key(named::TAB)
+    });
+    assert_ne!(state.view.page, PETS);
+    assert_eq!(state.events, [PreferencesEvent::RenamePet(1, "Bob".into())]);
 }
 
 #[test]
@@ -232,6 +277,32 @@ fn the_keyboard_reaches_every_control() {
             assert!(silent || reached.contains(&spec.id), "{spec:?}");
         }
     }
+}
+
+#[test]
+fn an_offscreen_card_does_not_request_animation() {
+    let mut state = window(company(1));
+    state.size = (760, 420);
+    state.open_page(ACTIVITIES);
+    state.set_focus(Some(ID_GALLERY));
+    state.shelf.choose(Some(0));
+
+    // Leave room to scroll even with just one row of cards.
+    let top = state.spec(ID_GALLERY).unwrap().place[1];
+    let [_, _, _, h] = state.shelf.place(state.fonts.scale, 0);
+    state.page.height = top + h + state.size.1;
+    state.scroll_to(top);
+    state.key(key(named::PAGE_DOWN));
+    assert_eq!(state.scroll(), top + h);
+    state.paint();
+    assert_eq!(state.shelf.chosen, Some(0));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(!state.shelf.moves());
+
+    state.key(key(named::PAGE_UP));
+    state.paint();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(state.shelf.moves());
 }
 
 #[test]

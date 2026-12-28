@@ -82,6 +82,13 @@ impl Places {
         if fs::canonicalize(source).ok() != fs::canonicalize(&program).ok() {
             let bytes = fs::read(source).map_err(|e| e.to_string())?;
             write_whole(&program, &bytes, 0o755).map_err(failed(&program))?;
+            let trial = self.folder.join(TRIAL);
+            match fs::remove_file(&trial) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("Could not remove {}: {e}", trial.display()));
+                }
+                _ => {}
+            }
         }
         write_whole(&self.icon(), ICON, 0o644).map_err(failed(&self.icon()))?;
         write_whole(&self.entry, entry.as_bytes(), 0o644).map_err(failed(&self.entry))?;
@@ -235,6 +242,16 @@ mod tests {
         let program = places.program().display().to_string();
         assert!(entry.contains(&format!("Exec=\"{program}\"\n")), "{entry}");
         assert!(entry.contains(&format!("Exec=\"{program}\" --uninstall --ask\n")));
+
+        let trial = places.folder.join(TRIAL);
+        fs::write(&trial, "1").unwrap();
+        fs::write(places.folder.join(PREVIOUS), b"old").unwrap();
+        places.put(&places.program()).unwrap();
+        assert!(trial.exists());
+        fs::write(&source, "fresh").unwrap();
+        places.put(&source).unwrap();
+        assert_eq!(fs::read(places.program()).unwrap(), b"fresh");
+        assert!(!trial.exists());
 
         // Something of the user's own in the folder is not ours to delete.
         let own = places.folder.join("notes.txt");

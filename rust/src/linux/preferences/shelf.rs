@@ -54,6 +54,8 @@ pub(super) struct Shelf {
     pub width: i32,
     /// The card under the mouse or the keys, by its place in `items`.
     pub chosen: Option<usize>,
+    /// The chosen card was outside the window at the last paint.
+    pub offscreen: bool,
     since: Option<Instant>,
     shown: Option<Instant>,
     renderer: Option<Renderer>,
@@ -68,6 +70,7 @@ impl Shelf {
         let other = self.chosen != card;
         if other {
             self.chosen = card;
+            self.offscreen = false;
             self.since = card.map(|_| Instant::now());
         }
         other
@@ -100,7 +103,7 @@ impl Shelf {
 
     /// Whether the card that moves wants its next picture.
     pub fn moves(&self) -> bool {
-        self.chosen.is_some() && self.shown.is_none_or(|at| at.elapsed() >= PACE)
+        self.chosen.is_some() && !self.offscreen && self.shown.is_none_or(|at| at.elapsed() >= PACE)
     }
 
     /// All cards between two heights of the page. `left` and `top` is where the
@@ -165,6 +168,7 @@ impl Shelf {
             let title = CATALOG[id].title();
             fonts.say(canvas, fonts.small, title, place, Align::Center, c.text);
             if lit {
+                self.offscreen = false;
                 outline(canvas, [x, y, w, h], fonts.px(2).max(1), c.accent);
             }
         }

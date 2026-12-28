@@ -196,8 +196,12 @@ impl PreferencesWindow {
     fn open(&mut self) -> Result<Frame, String> {
         let x = x()?;
         let px = |v| self.state.fonts.px(v);
-        let most = (i32::from(x.size.0), i32::from(x.size.1));
-        let size = (px(964).min(most.0), px(720).min(most.1 - px(60)));
+        let areas = super::platform::work_areas(&x);
+        let area = super::platform::cursor_position()
+            .and_then(|at| areas.iter().find(|area| area.contains(at)))
+            .unwrap_or(&areas[0]);
+        let most = (area.w as i32, area.h as i32);
+        let size = (px(964).min(most.0), px(720).min((most.1 - px(60)).max(1)));
         let least = (px(SMALLEST.0).min(size.0), px(SMALLEST.1).min(size.1));
         let (window, pen) = x.managed(window_title(), size, least)?;
         let keyboard = Keyboard::read(&x.conn).unwrap_or_default();
@@ -637,7 +641,12 @@ impl State {
         if page >= PAGE_COUNT || page == self.view.page {
             return;
         }
-        self.leave_field();
+        if !self.leave_field() {
+            // The page says below what is wrong with the name.
+            self.begin_typing(ID_NAME_EDIT);
+            self.scroll_to(self.page.height);
+            return;
+        }
         self.acts().open_page(page);
         self.shelf.choose(None);
         self.focus = Some(ID_NAV_BASE + page as i32);
@@ -672,7 +681,9 @@ impl State {
                 }
                 _ if is('f') => {
                     self.open_page(ACTIVITIES);
-                    self.set_focus(Some(ID_SEARCH));
+                    if self.view.page == ACTIVITIES {
+                        self.set_focus(Some(ID_SEARCH));
+                    }
                 }
                 _ if is('a') => {
                     if let Some(typing) = &mut self.typing {
@@ -884,17 +895,19 @@ impl State {
     }
 
     /// What stands in a field counts, whichever way the user leaves it.
-    fn leave_field(&mut self) {
+    /// False if it is no name.
+    fn leave_field(&mut self) -> bool {
         let Some(id) = self.typing.as_ref().map(|typing| typing.id) else {
-            return;
+            return true;
         };
+        let mut refused = false;
         match id {
             ID_NAME_EDIT => {
                 let text: String = self
                     .typing
                     .take()
                     .map_or_else(String::new, |typing| typing.text.into_iter().collect());
-                self.acts().rename(&text);
+                refused = self.acts().rename(&text);
             }
             ID_MIN_GAP | ID_MAX_GAP => {
                 self.keep_gap();
@@ -906,6 +919,7 @@ impl State {
         }
         self.typing = None;
         self.refresh();
+        !refused
     }
 
     fn type_key(&mut self, key: Key) {
@@ -1020,6 +1034,7 @@ impl State {
         fill(&mut canvas, [0, 0, width, height], c.page);
         let scroll = self.scroll();
         plates(&mut canvas, &self.fonts, &self.page, (bar_w, scroll));
+        self.shelf.offscreen = self.shelf.chosen.is_some();
         for spec in &self.page.specs {
             let area = self.area(spec);
             if area[1] >= height || area[1] + area[3] <= 0 {
