@@ -80,6 +80,47 @@ fn a_new_version_that_finds_no_screen_gives_way_to_the_old_one() {
     assert!(!beside(".claude-mascot.trial").exists());
 }
 
+/// Files that others may have put there or changed are not taken for the old
+/// version.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_files_of_ones_own_come_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // The folder, the program, the mark of the trial, the old version.
+    for (case, modes) in [
+        [0o777, 0o755, 0o644, 0o755],
+        [0o755, 0o755, 0o666, 0o755],
+        [0o755, 0o755, 0o644, 0o777],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let folder = Folder::new(&format!("own-{case}"));
+        let beside = |name: &str| folder.0.join(name);
+        let program = beside("claude-mascot");
+        std::fs::copy(PROGRAM, &program).unwrap();
+        std::fs::copy("/bin/true", beside("claude-mascot.previous")).unwrap();
+        std::fs::write(beside(".claude-mascot.trial"), "1").unwrap();
+        mode(&program, modes[1]);
+        mode(&beside(".claude-mascot.trial"), modes[2]);
+        mode(&beside("claude-mascot.previous"), modes[3]);
+        mode(&folder.0, modes[0]);
+        let before = std::fs::metadata(&program).unwrap().len();
+        let status = start(&program, &folder.0)
+            .args(["--pets", "1"])
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .status()
+            .unwrap();
+        assert!(!status.success(), "case {case}: something else has started");
+        assert_eq!(std::fs::metadata(&program).unwrap().len(), before);
+        assert!(beside("claude-mascot.previous").exists());
+    }
+}
+
 /// Asks for a game and for another setting, so that the settings are saved.
 #[cfg(windows)]
 #[test]
