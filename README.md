@@ -17,6 +17,7 @@ windows, play together, and sometimes build a tower.
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [**Download for Windows**](https://github.com/GredesCerber/claude-mascot/releases/latest) ·
+[Linux, for trying out](#linux-for-trying-out) ·
 [Report a bug](https://github.com/GredesCerber/claude-mascot/issues) ·
 [Build from source](rust/README.md) ·
 **English** | [Русский](README.ru.md)
@@ -30,7 +31,7 @@ windows, play together, and sometimes build a tower.
 | The recycle bin | Your folders | Your mouse |
 | :---: | :---: | :---: |
 | ![Claude jumps into the recycle bin and rummages in the paper](docs/images/claude-bin.gif) | ![Claude dives into a folder and gets stuck with its legs in the air](docs/images/claude-folder.gif) | ![Claude pokes a mouse pointer that lies still with a stick](docs/images/claude-mouse.gif) |
-| Rummages, or goes to see what you have just thrown away. | Lifts the cover, pulls something out, gets stuck, or hides. | Leave it alone for a while, and somebody comes to poke it. |
+| Rummages, or comes to look when you throw something away. | Lifts the cover, pulls something out, gets stuck, or hides. | Leave it alone for a while, and somebody comes to poke it. |
 
 **Drag a window** with a Claude on top, and it surfs. Shake it, and it gets dizzy.
 
@@ -41,8 +42,10 @@ knocks over the whole row.
 
 ![A thrown Claude knocks over three towers in a row, and the friends hold up marks for it](docs/images/claude-domino.gif)
 
-They know where things are and what kind of thing an icon is, never its name or what is in it,
-and they open, move and delete nothing.
+They know where things are and what kind of thing an icon is, never its name or what is in it.
+Of the recycle bin they see only how many things are in it. They open, move and delete nothing.
+The program does not see which keys you press in other programs, and it looks at the title of a
+window only to notice that it has changed.
 
 ## Meet the company
 
@@ -98,7 +101,29 @@ several lineups and switch between them.
 
 ## Install and run
 
-**Windows 10/11, one line** for cmd or PowerShell, no administrator rights:
+No account, subscription or API key is needed: there is no AI inside, the pets live by the
+program's own rules. It goes online only to look for its own updates on GitHub, and you can
+switch that off. Python, Rust or a separate runtime are not needed either.
+
+### Windows 10/11
+
+1. Open the [latest release](https://github.com/GredesCerber/claude-mascot/releases/latest).
+2. Under **Assets**, download **`claude-mascot-<version>-x64.msi`** and open it. It needs no
+   administrator rights.
+3. Launch **Claude Mascot Rust** from the Start menu.
+
+**Windows may warn you** about an unknown app, because the files are not signed. To go on,
+choose **More info**, then **Run anyway**. If you want to be sure first, compare the checksum
+of the file (`Get-FileHash <file>` in PowerShell) with its line in **SHA256SUMS** of the same
+release: if they match, it is the file published here. Capital or small letters do not matter.
+
+The program starts in English. For Russian, right-click a pet and choose
+**Settings… → Program → Language**.
+
+Uninstall from Windows Settings or with the Start menu shortcut. Launch at startup is off by
+default.
+
+**Or with one line.** Open cmd or PowerShell from the Start menu and paste:
 
 ```powershell
 powershell -c "irm https://raw.githubusercontent.com/GredesCerber/claude-mascot/main/rust/install-windows.ps1 | iex"
@@ -107,20 +132,14 @@ powershell -c "irm https://raw.githubusercontent.com/GredesCerber/claude-mascot/
 It downloads the installer of the newest release, checks its SHA-256, installs it and starts
 the pet. [The script](rust/install-windows.ps1) is short, have a look first if you like.
 
-**Or by hand:**
-
-1. Open the [latest release](https://github.com/GredesCerber/claude-mascot/releases/latest).
-2. Download and install **`claude-mascot-<version>-x64.msi`**.
-3. Launch **Claude Mascot** from the Start menu.
-
-No Python, Rust, or separate runtime is needed. Uninstall from Windows Settings or
-with the Start menu shortcut. Launch at startup is off by default.
-
 **Portable option:** download `claude-mascot-windows-x64.zip`, extract it, and run
-`claude-mascot.exe`. Releases include **SHA256SUMS** for their files.
+`claude-mascot.exe`.
 
-**Linux, for trying out** (x86-64, no root). They live on an X11 desktop, on Wayland through
-XWayland; so far this was tried on a virtual screen only.
+### Linux, for trying out
+
+For x86-64, no root needed. The pets live on an X11 desktop; on Wayland they go through its
+XWayland layer and can do less, for example they do not climb windows. This was tested only
+automatically, on a simulated X11 screen, not on a real Linux desktop, so expect rough edges.
 [What works and what does not](rust/docs/linux.md).
 
 ```sh
@@ -129,12 +148,17 @@ curl -fsSL https://github.com/GredesCerber/claude-mascot/releases/latest/downloa
 
 Start **Claude Mascot** from the menu of your desktop. `claude-mascot --uninstall` removes it.
 
-**Updates.** The app checks this repository's releases. With the MSI, confirm
-**Update now** once: the app downloads the package, verifies its digest, installs it,
-and restarts. Fully automatic installation is an opt-in setting. The portable edition
-has its own confirmation flow. The digest proves that the file is the one published
-here; the files are not signed. See [how updates work](rust/docs/updates.md) (in
-Russian) and [what was checked](rust/docs/security-review.md).
+### Updates
+
+The app looks for new releases of this repository and asks before it installs one. Say yes, and
+it downloads the file, compares its checksum with the one GitHub gives, installs it and
+restarts; your settings stay. **Update at once, without asking** in the settings skips the
+question. The portable edition always asks; it replaces its own `.exe` and puts the old one back
+if that fails.
+
+The checksum proves that the file is the one published here, not who published it: the files are
+not signed. See [how updates work](rust/docs/updates.md) (in Russian) and
+[what was checked](rust/docs/security-review.md).
 
 ## Controls
 
@@ -145,8 +169,8 @@ Russian) and [what was checked](rust/docs/security-review.md).
 | Let go beside the edge of a window | It holds on and climbs up |
 | Release quickly while moving | Throw the pet |
 | Double-click | Jump |
-| Right-click a pet | Its menu: scenes, games, name and color, do not disturb |
-| Click the tray icon | A menu for all of them, also while they are hidden |
+| Right-click a pet | Its menu: scenes, games, name and color, do not disturb, settings |
+| Click the tray icon | A menu for all of them, with the settings; works also while they are hidden |
 | Wiggle the cursor near a pet | The pet may wave back |
 
 ![The cursor picks up a Claude, throws it, and the pet bounces off the screen edge and lands](docs/images/claude-throw.gif)
@@ -160,7 +184,7 @@ Russian) and [what was checked](rust/docs/security-review.md).
 **Do not disturb** in every menu hides the pets for half an hour, an hour, until
 tomorrow or until you bring them back. They return by themselves, also after a restart.
 
-**Settings…** opens a window with five sections:
+**Settings…** is in the menu of every pet and of the tray icon. It opens a window with five sections:
 
 - **Pets:** name and color of each one, size of all from 75% to 300%, saved companies.
 - **Activities:** give a pet a command, start a game for several, or play any of the
@@ -181,7 +205,7 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on 
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.24.2 (2026-12-28).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.24.3 (2026-12-29).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
@@ -190,8 +214,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows and desktop icons, 41 activities, 12 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 44 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 864 tests, CI on Windows and Linux, there also on a virtual desktop |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 45 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 869 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -230,6 +254,9 @@ tested the builds and published the releases, while AI coding agents (OpenAI Cod
 Claude Code) wrote much of the code. Their commits are visible in the history.
 
 ## Development
+
+**The project is finished.** Faults still get fixed, so [bug reports](https://github.com/GredesCerber/claude-mascot/issues)
+are welcome; new scenes and games are not planned.
 
 The Windows source lives in [`rust/`](rust/README.md). The Claudes are drawn in code:
 pixel poses and props share one visual style, while movement and physics stay smooth.

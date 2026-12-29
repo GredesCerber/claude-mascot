@@ -1198,7 +1198,7 @@ mod native {
                 } else {
                     claude_mascot::language::text(
                         "Update failed. See Settings for details.",
-                        "Обновление не установилось. Подробности в меню настроек",
+                        "Обновление не установилось. Подробности в настройках",
                     )
                     .into()
                 });

@@ -239,8 +239,8 @@ impl Acts<'_> {
         let (min, max) = (value(min), value(max));
         if !crate::settings::valid_personal_space(min, max) {
             self.view.message = crate::language::text(
-                "These numbers do not fit: from 8 to 256, and up to 512 but at least 8 more.",
-                "Такие числа не подходят: от 8 до 256 и до 512, но хотя бы на 8 больше.",
+                "These numbers do not fit: “from” is 8 to 256, “to” is 512 at most and at least 8 more than “from”.",
+                "Такие числа не подходят: в поле «от» нужно от 8 до 256, в поле «до» не больше 512 и хотя бы на 8 больше, чем в «от».",
             )
             .into();
         } else {

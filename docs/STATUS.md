@@ -1,6 +1,30 @@
 # Status
 
-Updated: 2026-12-28
+Updated: 2026-12-29
+
+## Финиш (owner, 2026-12-29)
+
+The owner wants projects finished, "а не просто бесконечного девелопа". This one is finished with a
+last release of what is ready and an answer from winget. After that only defects are fixed: no new
+poses, games or scenes.
+
+Steps, begun on 2026-12-29:
+
+1. Branch `docs/first-minute` with the old menu names in `rust/docs/updates.md` corrected: pull
+   request, his "да" to merge.
+2. Last release, 0.24.3: PR #80 (crowds, on `main` already) and that branch, which carries the version,
+   the notes and the README figures too. MSI gate; his "да"; tag; compare the files with SHA256SUMS.
+3. winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 is open, all its checks passed on
+   2026-12-27, it waits for the manual review of a moderator. Answer if they ask; done when it is
+   merged or refused. It carries 0.17.1.
+4. The README ("Development") and CONTRIBUTING say that the project is finished and only defects are
+   fixed: in the same branch, the text goes to the owner with the question about the merge.
+
+Waits for the owner himself:
+
+- a "да" for each merge and for the release;
+- winget: nothing now. He signed the agreement on 2026-12-27, the check is green;
+- #18 (signature) and #20 (two monitors with different scaling): do or close as not planned.
 
 ## Reforge: merged, released as 0.18.0
 
@@ -25,6 +49,23 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
   behind; decide whether it should ride along.
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
+
+## The first minute of a newcomer (branch `docs/first-minute`, 2026-12-29)
+
+Another model read both READMEs and the settings as somebody who decides in a minute whether to
+install. Ten remarks, each compared with the code; all ten were right in substance, their wording
+was changed where the code says otherwise.
+
+- Written in both languages: no account, subscription or API key (1); the warning of Windows about
+  unsigned files and what a checksum is (2); the MSI before the one line for a terminal (3); a link to
+  Linux on the first screen (4); where `Settings…` is, and that the program starts in English (5);
+  Linux in plain words (6); how the portable edition updates (7); what is known of the recycle bin and
+  of typing (8); the hint and the error text of "Distance between pets" (9); the row about the edge of
+  a window in the Russian table (10).
+- Found on the way and corrected: the README named a button "Update now" that does not exist, and the
+  Start menu entry is "Claude Mascot Rust".
+- The names of the buttons in the Windows warning were compared with a Russian article about it, not
+  with the warning itself.
 
 ## Linux (started 2026-12-24)
 
@@ -74,7 +115,7 @@ the design and what is missing.
 - Left as it is on purpose: clicks between the legs of a pet on Linux belong to the pet (tested so).
 - Known: a click on another page still drops the words about a refused name (the name is back by then).
 
-## Crowds (after 0.24.2, not released)
+## Crowds (after 0.24.2, goes out with 0.24.3)
 
 Some companies of eight shoved ten times as much as the usual one. Counted over 192 companies, two
 minutes each (px a minute that standing pets are moved by others; 0.24.2, then now): on 1920 px the mean

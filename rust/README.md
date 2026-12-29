@@ -47,13 +47,13 @@ newest release with one line, see [MSI packaging](docs/msi.md#one-line).
 MSI installs download verified installer updates, apply them through Windows
 Installer and restart the pet. Automatic checking and installation can be disabled
 in Settings. Checking is enabled by default; silent installation requires the
-new checkbox. Without it, one confirmation installs the
+switch "Update at once, without asking". Without it, one confirmation installs the
 update directly, without opening a release webpage. See [updates](docs/updates.md).
 
 Alternatively, extract the portable ZIP and run `claude-mascot.exe`.
 `Install.ps1` copies the portable application to
 `%LOCALAPPDATA%\claude-mascot-rust` and creates shortcuts.
-Autostart is off by default; use the menu or `Install.ps1 -Autostart` to enable it.
+Autostart is off by default; use Settings… → Program or `Install.ps1 -Autostart` to enable it.
 `Uninstall.ps1` removes the portable installation and its own startup entry.
 Settings are preserved unless `-RemoveSettings` is supplied.
 The built-in updater serves portable copies too; see [updates](docs/updates.md).
