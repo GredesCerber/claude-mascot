@@ -8,22 +8,20 @@ The owner wants projects finished, "а не просто бесконечног�
 last release of what is ready and an answer from winget. After that only defects are fixed: no new
 poses, games or scenes.
 
-Steps, not begun, the owner gives the signal:
+Steps, begun on 2026-12-29:
 
-1. Branch `docs/first-minute`: build, tests, a look at the changed row in the settings, an independent
-   review, pull request, his "да" to merge. What is left there is listed in "The first minute of a
-   newcomer" below.
-2. Correct the old menu names in `rust/docs/updates.md`.
-3. Last release: PR #80 (crowds, on `main` already) and that branch. Version, notes, README figures;
+1. Branch `docs/first-minute` with the old menu names in `rust/docs/updates.md` corrected: pull
+   request, his "да" to merge.
+2. Last release: PR #80 (crowds, on `main` already) and that branch. Version, notes, README figures;
    MSI gate; his "да"; tag; compare the files with SHA256SUMS.
-4. winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 is open, all its checks passed on
+3. winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 is open, all its checks passed on
    2026-12-27, it waits for the manual review of a moderator. Answer if they ask; done when it is
    merged or refused. It carries 0.17.1.
-5. Say in the README that the project is finished and only defects are fixed (text to the owner first).
+4. After the release: say in the README that the project is finished and only defects are fixed (text to the owner first).
 
 Waits for the owner himself:
 
-- the signal to begin, then a "да" for each merge and for the release;
+- a "да" for each merge and for the release;
 - winget: nothing now. He signed the agreement on 2026-12-27, the check is green;
 - #18 (signature) and #20 (two monitors with different scaling): do or close as not planned.
 
@@ -51,7 +49,7 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## The first minute of a newcomer (branch `docs/first-minute`, paused 2026-12-29)
+## The first minute of a newcomer (branch `docs/first-minute`, 2026-12-29)
 
 Another model read both READMEs and the settings as somebody who decides in a minute whether to
 install. Ten remarks, each compared with the code; all ten were right in substance, their wording
@@ -65,12 +63,8 @@ was changed where the code says otherwise.
   a window in the Russian table (10).
 - Found on the way and corrected: the README named a button "Update now" that does not exist, and the
   Start menu entry is "Claude Mascot Rust".
-- Left: nothing was built or tested after the change of the two setting texts (only `cargo fmt`), the
-  row was not looked at in a picture, the independent review was stopped before it answered, the
-  branch is not pushed and has no pull request. The names of the buttons in the Windows warning are
-  from memory: compare them with a real one.
-- Also left: `rust/docs/updates.md` names menu entries that are gone ("Проверить обновления",
-  "Автопроверка обновлений", "Устанавливать MSI автоматически", "Результат последнего обновления").
+- The names of the buttons in the Windows warning were compared with a Russian article about it, not
+  with the warning itself.
 
 ## Linux (started 2026-12-24)
 

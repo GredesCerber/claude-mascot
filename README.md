@@ -43,8 +43,9 @@ knocks over the whole row.
 ![A thrown Claude knocks over three towers in a row, and the friends hold up marks for it](docs/images/claude-domino.gif)
 
 They know where things are and what kind of thing an icon is, never its name or what is in it.
-Of the recycle bin they see only how many things are in it. They open, move and delete nothing,
-and the program never reads what you type.
+Of the recycle bin they see only how many things are in it. They open, move and delete nothing.
+The program does not see which keys you press in other programs, and it looks at the title of a
+window only to notice that it has changed.
 
 ## Meet the company
 
@@ -114,7 +115,7 @@ switch that off. Python, Rust or a separate runtime are not needed either.
 **Windows may warn you** about an unknown app, because the files are not signed. To go on,
 choose **More info**, then **Run anyway**. If you want to be sure first, compare the checksum
 of the file (`Get-FileHash <file>` in PowerShell) with its line in **SHA256SUMS** of the same
-release: if they match, it is the file published here.
+release: if they match, it is the file published here. Capital or small letters do not matter.
 
 The program starts in English. For Russian, right-click a pet and choose
 **Settings… → Program → Language**.
