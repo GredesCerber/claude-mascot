@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-28
+Updated: 2026-12-29
 
 ## Reforge: merged, released as 0.18.0
 
@@ -25,6 +25,27 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
   behind; decide whether it should ride along.
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
+
+## The first minute of a newcomer (branch `docs/first-minute`, paused 2026-12-29)
+
+Another model read both READMEs and the settings as somebody who decides in a minute whether to
+install. Ten remarks, each compared with the code; all ten were right in substance, their wording
+was changed where the code says otherwise.
+
+- Written in both languages: no account, subscription or API key (1); the warning of Windows about
+  unsigned files and what a checksum is (2); the MSI before the one line for a terminal (3); a link to
+  Linux on the first screen (4); where `Settings…` is, and that the program starts in English (5);
+  Linux in plain words (6); how the portable edition updates (7); what is known of the recycle bin and
+  of typing (8); the hint and the error text of "Distance between pets" (9); the row about the edge of
+  a window in the Russian table (10).
+- Found on the way and corrected: the README named a button "Update now" that does not exist, and the
+  Start menu entry is "Claude Mascot Rust".
+- Left: nothing was built or tested after the change of the two setting texts (only `cargo fmt`), the
+  row was not looked at in a picture, the independent review was stopped before it answered, the
+  branch is not pushed and has no pull request. The names of the buttons in the Windows warning are
+  from memory: compare them with a real one.
+- Also left: `rust/docs/updates.md` names menu entries that are gone ("Проверить обновления",
+  "Автопроверка обновлений", "Устанавливать MSI автоматически", "Результат последнего обновления").
 
 ## Linux (started 2026-12-24)
 

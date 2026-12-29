@@ -543,8 +543,8 @@ fn desktop(w: &mut Writer, data: &PreferencesState, view: &View) {
         w.row(
             text("In pixels", "В пикселях"),
             text(
-                "At least 8 to 256, at most up to 512",
-                "Наименьшее от 8 до 256, наибольшее до 512",
+                "“From” is 8 to 256, “to” is 512 at most",
+                "В поле «от» число от 8 до 256, в поле «до» не больше 512",
             ),
             vec![
                 word("from", "от"),
