@@ -12,12 +12,13 @@ Steps, begun on 2026-12-29:
 
 1. Branch `docs/first-minute` with the old menu names in `rust/docs/updates.md` corrected: pull
    request, his "да" to merge.
-2. Last release: PR #80 (crowds, on `main` already) and that branch. Version, notes, README figures;
-   MSI gate; his "да"; tag; compare the files with SHA256SUMS.
+2. Last release, 0.24.3: PR #80 (crowds, on `main` already) and that branch, which carries the version,
+   the notes and the README figures too. MSI gate; his "да"; tag; compare the files with SHA256SUMS.
 3. winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 is open, all its checks passed on
    2026-12-27, it waits for the manual review of a moderator. Answer if they ask; done when it is
    merged or refused. It carries 0.17.1.
-4. After the release: say in the README that the project is finished and only defects are fixed (text to the owner first).
+4. The README ("Development") and CONTRIBUTING say that the project is finished and only defects are
+   fixed: in the same branch, the text goes to the owner with the question about the merge.
 
 Waits for the owner himself:
 
@@ -114,7 +115,7 @@ the design and what is missing.
 - Left as it is on purpose: clicks between the legs of a pet on Linux belong to the pet (tested so).
 - Known: a click on another page still drops the words about a refused name (the name is back by then).
 
-## Crowds (after 0.24.2, not released)
+## Crowds (after 0.24.2, goes out with 0.24.3)
 
 Some companies of eight shoved ten times as much as the usual one. Counted over 192 companies, two
 minutes each (px a minute that standing pets are moved by others; 0.24.2, then now): on 1920 px the mean

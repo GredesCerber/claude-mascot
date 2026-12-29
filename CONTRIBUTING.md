@@ -2,6 +2,8 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
+The project is finished: fixes of faults are welcome, new scenes and games are not planned.
+
 The Windows app lives in `rust/`; the working branch is `main`.
 Send each change as a separate pull request. For a bug report, include the app
 version, Windows version, display scaling, number of pets, FPS and steps to

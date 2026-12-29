@@ -138,7 +138,7 @@ the pet. [The script](rust/install-windows.ps1) is short, have a look first if y
 ### Linux, for trying out
 
 For x86-64, no root needed. The pets live on an X11 desktop; on Wayland they go through its
-XWayland layer and can do less, for example not climb windows yet. So far this was tested only
+XWayland layer and can do less, for example they do not climb windows. This was tested only
 automatically, on a simulated X11 screen, not on a real Linux desktop, so expect rough edges.
 [What works and what does not](rust/docs/linux.md).
 
@@ -205,7 +205,7 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on 
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.24.2 (2026-12-28).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.24.3 (2026-12-29).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
@@ -214,8 +214,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows and desktop icons, 41 activities, 12 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 44 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 864 tests, CI on Windows and Linux, there also on a virtual desktop |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 45 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 869 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -254,6 +254,9 @@ tested the builds and published the releases, while AI coding agents (OpenAI Cod
 Claude Code) wrote much of the code. Their commits are visible in the history.
 
 ## Development
+
+**The project is finished.** Faults still get fixed, so [bug reports](https://github.com/GredesCerber/claude-mascot/issues)
+are welcome; new scenes and games are not planned.
 
 The Windows source lives in [`rust/`](rust/README.md). The Claudes are drawn in code:
 pixel poses and props share one visual style, while movement and physics stay smooth.
