@@ -2,29 +2,19 @@
 
 Updated: 2026-12-29
 
-## Финиш (owner, 2026-12-29)
+## Finished (owner, 2026-12-29)
 
-The owner wants projects finished, "а не просто бесконечного девелопа". This one is finished with a
-last release of what is ready and an answer from winget. After that only defects are fixed: no new
-poses, games or scenes.
+The project is finished with 0.24.3, the last planned release. The owner wants projects finished, "а не
+просто бесконечного девелопа": from here on only defects are fixed, no new poses, games or scenes.
+"Next", "Then" and "Open" in the sections below are history, not a plan.
 
-Steps, begun on 2026-12-29:
+What is still open:
 
-1. Branch `docs/first-minute` with the old menu names in `rust/docs/updates.md` corrected: pull
-   request, his "да" to merge.
-2. Last release, 0.24.3: PR #80 (crowds, on `main` already) and that branch, which carries the version,
-   the notes and the README figures too. MSI gate; his "да"; tag; compare the files with SHA256SUMS.
-3. winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 is open, all its checks passed on
-   2026-12-27, it waits for the manual review of a moderator. Answer if they ask; done when it is
-   merged or refused. It carries 0.17.1.
-4. The README ("Development") and CONTRIBUTING say that the project is finished and only defects are
-   fixed: in the same branch, the text goes to the owner with the question about the merge.
-
-Waits for the owner himself:
-
-- a "да" for each merge and for the release;
-- winget: nothing now. He signed the agreement on 2026-12-27, the check is green;
-- #18 (signature) and #20 (two monitors with different scaling): do or close as not planned.
+- winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 carries 0.17.1, its checks passed on
+  2026-12-27 and it waits for the manual review of a moderator. Answer if they ask; done when it is
+  merged or refused. Nothing is needed from the owner now.
+- #18 (signature) and #20 (two monitors with different scaling) wait for the owner's decision: do or
+  close as not planned.
 
 ## Reforge: merged, released as 0.18.0
 
@@ -50,7 +40,7 @@ All animation is redone for the same character, and 78 scenes become 41 (owner,
 - Linux builds and tests everything except the Win32 host, so CI on a push is the full check
   when the local machine is short of memory.
 
-## The first minute of a newcomer (branch `docs/first-minute`, 2026-12-29)
+## The first minute of a newcomer (PR #81, 2026-12-29)
 
 Another model read both READMEs and the settings as somebody who decides in a minute whether to
 install. Ten remarks, each compared with the code; all ten were right in substance, their wording
@@ -115,7 +105,7 @@ the design and what is missing.
 - Left as it is on purpose: clicks between the legs of a pet on Linux belong to the pet (tested so).
 - Known: a click on another page still drops the words about a refused name (the name is back by then).
 
-## Crowds (after 0.24.2, goes out with 0.24.3)
+## Crowds: PR #80, released as 0.24.3 (2026-12-29)
 
 Some companies of eight shoved ten times as much as the usual one. Counted over 192 companies, two
 minutes each (px a minute that standing pets are moved by others; 0.24.2, then now): on 1920 px the mean
@@ -346,6 +336,8 @@ has no API for it).
 
 ## Releases
 
+- 0.24.3 (2026-12-29, owner's yes): PRs #80 and #81, calmer crowds, first questions of a newcomer. The
+  last planned release. MSI gate on `main` before the tag.
 - 0.24.2 (2026-12-28, owner's yes): PRs #77 and #78, defects found in a review, two fixes for Linux. MSI
   gate on `main` before the tag.
 - 0.24.1 (2026-12-26, owner's yes): PR #75, no dancing to videos in a browser. MSI gate on `main`
