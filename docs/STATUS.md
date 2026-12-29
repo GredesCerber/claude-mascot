@@ -2,6 +2,31 @@
 
 Updated: 2026-12-29
 
+## Финиш (owner, 2026-12-29)
+
+The owner wants projects finished, "а не просто бесконечного девелопа". This one is finished with a
+last release of what is ready and an answer from winget. After that only defects are fixed: no new
+poses, games or scenes.
+
+Steps, not begun, the owner gives the signal:
+
+1. Branch `docs/first-minute`: build, tests, a look at the changed row in the settings, an independent
+   review, pull request, his "да" to merge. What is left there is listed in "The first minute of a
+   newcomer" below.
+2. Correct the old menu names in `rust/docs/updates.md`.
+3. Last release: PR #80 (crowds, on `main` already) and that branch. Version, notes, README figures;
+   MSI gate; his "да"; tag; compare the files with SHA256SUMS.
+4. winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 is open, all its checks passed on
+   2026-12-27, it waits for the manual review of a moderator. Answer if they ask; done when it is
+   merged or refused. It carries 0.17.1.
+5. Say in the README that the project is finished and only defects are fixed (text to the owner first).
+
+Waits for the owner himself:
+
+- the signal to begin, then a "да" for each merge and for the release;
+- winget: nothing now. He signed the agreement on 2026-12-27, the check is green;
+- #18 (signature) and #20 (two monitors with different scaling): do or close as not planned.
+
 ## Reforge: merged, released as 0.18.0
 
 All animation is redone for the same character, and 78 scenes become 41 (owner,
