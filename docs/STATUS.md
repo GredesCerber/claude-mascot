@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-29
+Updated: 2026-12-30
 
 ## Finished (owner, 2026-12-29)
 
@@ -13,8 +13,12 @@ What is still open:
 - winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 carries 0.17.1, its checks passed on
   2026-12-27 and it waits for the manual review of a moderator. Answer if they ask; done when it is
   merged or refused. Nothing is needed from the owner now.
-- #18 (signature) and #20 (two monitors with different scaling) wait for the owner's decision: do or
-  close as not planned.
+
+Closed by the owner's decision on 2026-12-30:
+
+- #18 (signature): not planned. The README explains the Windows warning and the checksum.
+- #20 (two monitors): the owner uses two monitors with different scaling and it works. A portrait
+  monitor was not tested.
 
 ## Reforge: merged, released as 0.18.0
 
@@ -252,7 +256,7 @@ The owner approved the merge and the release (2026-12-24).
 - Not tried: an MSI update by the new helper (the first one is 0.20.0 to 0.20.1),
   Windows 10, a power cut during an update.
 - Rules on GitHub since 2026-12-24 (owner's yes): `rust-v*` tags cannot be moved or deleted,
-  the history of `main` cannot be rewritten. Still open: immutable releases; signing (#18).
+  the history of `main` cannot be rewritten. Still open: immutable releases.
 
 ## New controls and room for scenes: released as 0.19.0
 
@@ -303,10 +307,9 @@ possible and give the README demos and screenshots. 0.17.1 releases this batch
 - #33: `rust/tools/New-WingetManifest.ps1` builds and validates the winget manifest.
 - #34: `rust/docs/signing.md` and this file.
 
-## Open issues, all waiting for the owner
+## Issues that waited for the owner
 
-- #18 signing: options and recommendation in `rust/docs/signing.md`. The owner decides
-  and applies (SignPath first). No signing step goes into the release workflow untested.
+- #18 signing: closed as not planned (2026-12-30). The options are in `rust/docs/signing.md`.
 - #19 winget: 0.17.1 submitted on 2026-12-22 (owner's yes) as
   https://github.com/microsoft/winget-pkgs/pull/514210 from the fork
   `GredesCerber/winget-pkgs`. The reviewer asked for `MinimumOSVersion: 10.0.10240.0`
@@ -314,9 +317,7 @@ possible and give the README demos and screenshots. 0.17.1 releases this batch
   2026-12-27. The line is corrected in the request. Next: answer the moderators. After it is accepted, close #19 or decide on automatic
   updates (needs a token). Before each submission run the "Winget manifest check"
   workflow (PR #36). Do not add `Scope: user`: it would block `winget upgrade`.
-- #20 mixed DPI: needs a machine with two differently scaled monitors, and a build
-  from `main` or a release after 0.17.0. Run the command in `rust/README.md` ("Display report"), then look at sharpness,
-  walking and dragging across the seam, and standing on each taskbar.
+- #20 mixed DPI: closed, the owner checked it (2026-12-30).
 
 ## Agreements
 
