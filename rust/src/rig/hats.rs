@@ -153,7 +153,8 @@ mod tests {
         for (holiday, id) in all() {
             for state in STATES {
                 for facing in [1.0, -1.0] {
-                    for n in 0..24 {
+                    // The three hats of a holiday share the frames.
+                    for n in (id..24 + id).step_by(3) {
                         let mut p = Pet::new(id, Skin::Claude, Vec2::default());
                         p.state = state;
                         p.facing = facing;

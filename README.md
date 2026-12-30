@@ -82,14 +82,20 @@ several lineups and switch between them.
 - **Play together.** Twelve kinds of social play: greetings, high-fives, dancing,
   sharing a laptop, tag, a train, snowballs, presents, leapfrog for 2–10 jumps, towers of 2–8 pets
   and more. You can stack a tower by hand, and friends catch a pet that you throw.
-- **Celebrate.** Ask for fireworks at any time. Around New Year they wear hats, and at
-  midnight on 31 December they count down and light rockets and sparklers.
+- **Celebrate.** Ask for fireworks at any time. On nine holidays, from New Year to Halloween,
+  they put on hats, three kinds for each. At midnight on 31 December they count down and light
+  rockets and sparklers.
 - **Bounce around.** Bump into each other, pass on momentum, and bounce off walls
   or the ceiling. A taskbar popping up beneath a pet gives it a gentle bounce.
 - **Tell you why they can't play.** If the ceiling is too low, space is tight, or
   friends are busy, the pet says so.
 
 ![Claudes waving, sleeping, dancing, and climbing a window edge](docs/images/claude-moments.png)
+
+**Holiday hats.** Valentine's Day, Women's Day, April Fools' Day, Space Flight Day, Earth Day,
+Children's Day, Teachers' Day and Halloween, a column for each. On New Year there are others.
+
+![Claudes in holiday hats: hearts, flowers, a jester's cap, a rocket, a globe, a propeller cap, books, a pumpkin and more](docs/images/claude-holidays.png)
 
 **Climb a window.** The pet walks to the edge, climbs it and stands on top.
 
@@ -205,7 +211,7 @@ Preferences are stored in `%LOCALAPPDATA%\claude-mascot-rust\settings.json`, on 
 
 This project started from [kerimovernes/claude-mascot](https://github.com/kerimovernes/claude-mascot),
 a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, from
-2026-11-04 on, was done in this repository under my direction. Figures are as of v0.24.3 (2026-12-29).
+2026-11-04 on, was done in this repository under my direction. Figures are as of v0.25.0 (2026-12-30).
 
 | | Original (Python) | This repository |
 | --- | --- | --- |
@@ -214,8 +220,8 @@ a Python desktop pet (10 commits, all dated 2026-10-19). Everything after that, 
 | Pets | Claude and a second character | Up to 8 Claudes with names, colors and saved lineups |
 | Behavior | Walk, sleep, climb windows, peek at videos, catch the cursor | Physics with collisions and throws, window exploration, play with the user's windows and desktop icons, 41 activities, 12 kinds of social play |
 | Interface | Right-click menu | Menus with do not disturb, settings window, animation gallery with search, English and Russian |
-| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 45 published releases, in-app updates with digest checks |
-| Quality | No tests or CI | 869 tests, CI on Windows and Linux, there also on a virtual desktop |
+| Delivery | Install script that sets up Python | MSI, portable ZIP and one file for Linux, 46 published releases, in-app updates with digest checks |
+| Quality | No tests or CI | 873 tests, CI on Windows and Linux, there also on a virtual desktop |
 
 **Main pieces of work**
 
@@ -246,7 +252,8 @@ for all 78 activities v0.14.0 on 2026-11-17 · full gallery redraw v0.15.0 on 20
 all movement, scenes and games redrawn v0.18.0, new menus and settings v0.19.0 on 2026-12-23 ·
 reviewed updates v0.20.0, a tenth of the processor load v0.20.1, towers by hand, winter games
 and a first version for Linux v0.21.0 on 2026-12-24 · play with windows v0.22.0 on 2026-12-25 ·
-play on the desktop icons v0.23.0, several towers and dominoes v0.24.0 on 2026-12-26.
+play on the desktop icons v0.23.0, several towers and dominoes v0.24.0 on 2026-12-26 ·
+hats for eight more holidays v0.25.0 on 2026-12-30.
 See all [releases](https://github.com/GredesCerber/claude-mascot/releases).
 
 **How it was built.** AI-assisted development: I set the goals, planned the features,
