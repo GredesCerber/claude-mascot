@@ -2,6 +2,7 @@
 //! accord, the others only when the user asks for it. Presents know no season.
 use claude_mascot::{
     engine::{Pet, Skin, State},
+    holidays::Holiday,
     settings::{is_winter, year_ends_in},
     social::{SocialCoordinator, SocialKind},
     Rect, Vec2, World,
@@ -23,7 +24,7 @@ fn games(winter: bool) -> (u64, usize, usize) {
         .enumerate()
         .map(|(i, x)| {
             let mut p = Pet::new(i as u64 + 1, Skin::Claude, Vec2::new(x, FLOOR));
-            p.winter = winter;
+            p.holiday = winter.then_some(Holiday::NewYear);
             p
         })
         .collect();

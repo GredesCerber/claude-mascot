@@ -4,6 +4,7 @@
 use claude_mascot::{
     contacts::ContactCoordinator,
     engine::{Pet, Skin, State},
+    holidays::Holiday,
     palette,
     render::{Canvas, Renderer, FEET_X, FEET_Y},
     social::{SocialCoordinator, SocialMotion},
@@ -104,6 +105,24 @@ fn moments(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
     canvas.save_png(&dir.join("claude-moments.png"))
 }
 
+/// What they wear on holidays, in the order of the year.
+fn holidays(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
+    let mut canvas = background(1280, 560);
+    let mut hats: Vec<_> = Holiday::ALL[1..].iter().map(|&h| (h, 1)).collect();
+    // On Halloween there are two.
+    hats.push((Holiday::Halloween, 2));
+    hats.insert(0, (Holiday::NewYear, 1));
+    for (index, (holiday, id)) in hats.into_iter().enumerate() {
+        let (column, row) = (index % 5, index / 5);
+        let (left, top) = (column as f64 * 254.0 + 10.0, row as f64 * 272.0 + 10.0);
+        canvas.rect(left, top, 242.0, 260.0, PANEL);
+        let mut p = pet(id, State::Idle, index % 7);
+        p.holiday = Some(holiday);
+        stamp(&mut canvas, renderer, &p, left + 121.0, top + 220.0, 2.0);
+    }
+    canvas.save_png(&dir.join("claude-holidays.png"))
+}
+
 fn tower(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
     let world = World {
         work_areas: vec![Rect::new(0.0, 0.0, 1920.0, 1040.0)],
@@ -193,6 +212,7 @@ fn main() -> Result<(), String> {
     company(&mut renderer, dir)?;
     laptop(&mut renderer, dir)?;
     moments(&mut renderer, dir)?;
+    holidays(&mut renderer, dir)?;
     tower(&mut renderer, dir)?;
     social_preview(&mut renderer, dir)?;
     println!("README gallery exported to {}", dir.display());

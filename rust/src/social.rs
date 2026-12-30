@@ -1,6 +1,7 @@
 //! Deterministic, bounded coordinator for friendly interactions between pets.
 use crate::{
     engine::{Pet, Skin, State},
+    holidays::Holiday,
     Rect, Vec2, World,
 };
 
@@ -2906,14 +2907,14 @@ fn wish(a: &Pet, b: &Pet, age: f64) -> SocialKind {
         && (a.id.wrapping_mul(0x9E37) ^ b.id.wrapping_mul(0x85EB))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(13);
+    let winter = [a, b].iter().all(|p| p.holiday == Some(Holiday::NewYear));
     let snow = playful
-        && a.winter
-        && b.winter
+        && winter
         && (a.id.wrapping_mul(0xC2B3) ^ b.id.wrapping_mul(0x27D5))
             .wrapping_add(age as u64 / 4)
             .is_multiple_of(4);
     // Around New Year more often.
-    let rarely = if a.winter && b.winter { 6 } else { 9 };
+    let rarely = if winter { 6 } else { 9 };
     let present = playful
         && (a.id.wrapping_mul(0x6A09) ^ b.id.wrapping_mul(0xE667))
             .wrapping_add(age as u64 / 4)

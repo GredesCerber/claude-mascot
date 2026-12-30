@@ -98,21 +98,35 @@ one leads. Whoever the user takes out leaves no gap; one alone is no train. Of t
 accord only three or more, and then the place where the user types is an end as well. They
 pass whoever stands between two wagons. `social_train.rs`.
 
-## Winter
+## Holidays
 
-From 15 December to 14 January, by the clock of the computer, pets wear hats: a red cap, a
-knitted one or antlers, by the number of the pet. A scene takes the hat off, and so does a
-friend on the head. "Winter hats" on the page Character turns it off. The host sets
-`Pet::winter`; the simulation itself knows no date.
+On these days, by the clock of the computer, pets wear something on their heads
+(`holidays.rs` has the dates, `rig/hats.rs` the drawings):
 
-Snowballs can be asked for at any time; with their hats on pets also start them by
+| Days | Holiday | Hat |
+| --- | --- | --- |
+| 15 December to 14 January | New Year | a red cap, a knitted one or antlers, by the number of the pet |
+| 12 to 14 February | Valentine's Day | a headband with two hearts |
+| 6 to 8 March | International Women's Day | a wreath of flowers |
+| 1 April | April Fools' Day | a jester's cap |
+| 12 April | International Day of Human Space Flight | antennae with stars |
+| 22 April | Earth Day | a sprout |
+| 1 June | Children's Day | a propeller cap |
+| 5 October | World Teachers' Day | a graduation cap |
+| 25 to 31 October | Halloween | a witch's hat or a pumpkin, by the number of the pet |
+
+A scene takes the hat off, and so does a friend on the head. "Holiday hats" on the page
+Character turns all of them off. The host sets `Pet::holiday`; the simulation itself knows
+no date. Holidays whose date moves are left out.
+
+Snowballs can be asked for at any time; around New Year pets also start them by
 themselves. Three ways, see the table below. Both windows paint a ball that flies, each as
 far as it reaches; hand and face are the same points seen from either side.
 
 **Presents.** One brings out a box, pushes it over and the other one opens it. The box
 belongs to the friend and has its size: up to the middle of the way the giver paints it,
 from there on the one who gets it, never both. They do it all year,
-a little more often with hats on. `rig/social/gift.rs`.
+a little more often around New Year. `rig/social/gift.rs`.
 
 ## Fireworks
 
@@ -123,7 +137,7 @@ lasts nobody begins a game. `social_fireworks.rs`, drawn as answers by
 `rig/scenes/firework.rs`.
 
 Ten seconds before midnight on 31 December, by the clock of the computer, somebody counts
-down from ten, if "Winter hats" is on and the pets are not hidden. If the user takes the
+down from ten, if "Holiday hats" is on and the pets are not hidden. If the user takes the
 one who counts away, a friend goes on at the right figure. Whoever sleeps or plays a scene is
 left alone, and so is everybody with reactions off or in quiet mode; if that is all of them,
 there is no show. The host tells `SocialCoordinator::new_year` in every pass how much is left,

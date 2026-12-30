@@ -146,7 +146,8 @@ pub struct Settings {
     pub was_paused: bool,
     /// Keep the pets clear of the place where the user types.
     pub avoid_typing: bool,
-    /// Hats around New Year, see `is_winter`.
+    /// What pets wear on holidays, see `Holiday`. The name is from the time when
+    /// New Year was the only one.
     pub winter_hats: bool,
     pub auto_updates: bool,
     /// Download/install without a prompt only after explicit opt-in.
