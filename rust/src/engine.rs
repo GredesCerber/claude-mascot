@@ -216,8 +216,8 @@ pub struct Pet {
     computer_play: computer_runtime::ComputerPlay,
     edge_play: edges_runtime::EdgePlay,
     grab: grab_runtime::Grab,
-    /// Hats are on, and there is snow to play with.
-    pub winter: bool,
+    /// What they dress up for today, if hats are on.
+    pub holiday: Option<crate::holidays::Holiday>,
     pub frequencies: crate::settings::Frequencies,
     pub pos: Vec2,
     pub vel: Vec2,
@@ -455,7 +455,7 @@ impl Pet {
             computer_play: computer_runtime::ComputerPlay::NEW,
             edge_play: edges_runtime::EdgePlay::NEW,
             grab: grab_runtime::Grab::default(),
-            winter: false,
+            holiday: None,
             frequencies: crate::settings::Frequencies::default(),
             pos,
             vel: Vec2::default(),

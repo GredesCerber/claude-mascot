@@ -4,7 +4,8 @@ Updated: 2026-12-30
 
 ## Finished (owner, 2026-12-29)
 
-The project is finished with 0.24.3, the last planned release. The owner wants projects finished, "а не
+The project is finished. 0.24.3 was to be the last release; on 2026-12-30 the owner asked for one more
+thing, hats for other holidays (below), "и все можно закрывать проект". The owner wants projects finished, "а не
 просто бесконечного девелопа": from here on only defects are fixed, no new poses, games or scenes.
 "Next", "Then" and "Open" in the sections below are history, not a plan.
 
@@ -19,6 +20,14 @@ Closed by the owner's decision on 2026-12-30:
 - #18 (signature): not planned. The README explains the Windows warning and the checksum.
 - #20 (two monitors): the owner uses two monitors with different scaling and it works. A portrait
   monitor was not tested.
+
+## Holiday hats: 0.25.0 (2026-12-30)
+
+Hats for eight more holidays beside New Year, three kinds for each (the owner asked for several), all
+with a fixed date: no Easter and nothing else that moves. `holidays.rs` has the dates, `rig/hats.rs`
+and `rig/hats/art.rs` the drawings; the list is in `rust/docs/social-play.md`, "Holidays". The switch
+is now "Holiday hats", its stored key stays `winter_hats`. Snowballs, the countdown and more presents
+are still for New Year only.
 
 ## Reforge: merged, released as 0.18.0
 

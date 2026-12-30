@@ -413,9 +413,10 @@ fn friends(clip: &Clip) -> Vec<Pet> {
     for (i, &(x, color, scale)) in clip.pets.iter().enumerate() {
         let at = Vec2::new(MIDDLE + x, FLOOR);
         let mut p = Pet::new(i as u64 + 1, Skin::Claude, at);
-        p.winter = ["snow", "gift"]
+        p.holiday = ["snow", "gift"]
             .iter()
-            .any(|name| clip.name.starts_with(name));
+            .any(|name| clip.name.starts_with(name))
+            .then_some(claude_mascot::holidays::Holiday::NewYear);
         p.state = State::Idle;
         p.auto_activities = false;
         p.auto_reactions = false;

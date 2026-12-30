@@ -18,6 +18,7 @@ mod coffee;
 mod draw;
 mod drop;
 mod finish;
+mod hats;
 mod keys;
 mod rest;
 mod run;
@@ -27,7 +28,6 @@ mod soak;
 #[cfg(test)]
 mod tests;
 mod variants;
-mod winter;
 
 #[cfg(test)]
 pub(crate) use acts::cycle;
@@ -525,8 +525,8 @@ pub(crate) struct Memory {
     roll: Option<air::Roll>,
     /// The game it plays with others.
     play: scenes::social::Play,
-    /// Its winter hat, on or off.
-    hat: winter::Hat,
+    /// Its holiday hat, on or off.
+    hat: hats::Hat,
     /// The prop of an interrupted scene.
     lost: Option<drop::Lost>,
     /// Shift of the gait in cycles, so that a turn goes on from the same soles.

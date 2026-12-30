@@ -17,6 +17,7 @@ pub(crate) mod exploration_climb;
 pub(crate) mod exploration_descent;
 #[cfg(windows)]
 mod gdi;
+pub mod holidays;
 pub mod language;
 pub(crate) mod leapfrog;
 mod letters;

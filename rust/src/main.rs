@@ -870,6 +870,7 @@ mod native {
     use claude_mascot::update::{UpdateEvent, UpdateService};
     use claude_mascot::{
         engine::Command,
+        holidays::Holiday,
         menu::{command as cmd, MenuState},
         platform::{self, InputEvent, NativeHost},
         preferences::UpdateStatus,
@@ -2127,14 +2128,12 @@ mod native {
                 settings.personal_space_min,
                 settings.personal_space_max,
             ));
-            let winter = settings.winter_hats && {
-                let (month, day) = platform::local_date(settings::unix_now());
-                settings::is_winter(month, day)
-            };
+            let (month, day) = platform::local_date(settings::unix_now());
+            let holiday = Holiday::on(month, day).filter(|_| settings.winter_hats);
             for entry in &mut entries {
                 settings.apply_behavior(&mut entry.pet);
                 entry.pet.set_size(settings.scale);
-                entry.pet.winter = winter;
+                entry.pet.holiday = holiday;
             }
             social.update(0.0, entries.iter_mut().map(|entry| &mut entry.pet), &world);
             asked_game &= social.is_busy();
@@ -2143,7 +2142,7 @@ mod native {
             // The commands above may have sent the pets away or called them back.
             // The next pass does what a change needs; this one only draws it.
             let here = presence_of(&settings, &world).here();
-            if here && winter {
+            if here && holiday == Some(Holiday::NewYear) {
                 let since = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default();

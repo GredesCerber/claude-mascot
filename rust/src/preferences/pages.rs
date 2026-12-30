@@ -442,10 +442,10 @@ fn character(w: &mut Writer, data: &PreferencesState) {
     );
     w.toggle(
         ID_WINTER_HATS,
-        text("Winter hats", "Зимние шапки"),
+        text("Holiday hats", "Праздничные шапки"),
         text(
-            "From 15 December to 14 January. Then they also throw snowballs of their own accord",
-            "С 15 декабря по 14 января. В эти дни они и сами играют в снежки",
+            "At New Year, Halloween and seven more holidays. At New Year they also throw snowballs",
+            "На Новый год, Хэллоуин и ещё семь праздников. Под Новый год сами играют в снежки",
         ),
         data.winter_hats,
     );
