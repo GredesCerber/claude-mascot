@@ -444,8 +444,8 @@ fn character(w: &mut Writer, data: &PreferencesState) {
         ID_WINTER_HATS,
         text("Holiday hats", "Праздничные шапки"),
         text(
-            "On New Year, Halloween and seven more holidays. In winter they also throw snowballs",
-            "На Новый год, Хэллоуин и ещё семь праздников. Зимой они и сами играют в снежки",
+            "At New Year, Halloween and seven more holidays. At New Year they also throw snowballs",
+            "На Новый год, Хэллоуин и ещё семь праздников. Под Новый год сами играют в снежки",
         ),
         data.winter_hats,
     );

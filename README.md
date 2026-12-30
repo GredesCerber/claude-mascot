@@ -93,7 +93,7 @@ several lineups and switch between them.
 ![Claudes waving, sleeping, dancing, and climbing a window edge](docs/images/claude-moments.png)
 
 **Holiday hats.** Valentine's Day, Women's Day, April Fools' Day, Space Flight Day, Earth Day,
-Children's Day, Teachers' Day and Halloween, a column for each. On New Year there are others.
+Children's Day, Teachers' Day and Halloween, a column for each. At New Year there are others.
 
 ![Claudes in holiday hats: hearts, flowers, a jester's cap, a rocket, a globe, a propeller cap, books, a pumpkin and more](docs/images/claude-holidays.png)
 

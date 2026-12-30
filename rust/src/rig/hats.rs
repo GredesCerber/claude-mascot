@@ -158,7 +158,7 @@ mod tests {
                         let mut p = Pet::new(id, Skin::Claude, Vec2::default());
                         p.state = state;
                         p.facing = facing;
-                        p.time = f64::from(n) / 12.0;
+                        p.time = n as f64 / 12.0;
                         p.state_time = p.time;
                         let bare = renderer.frame(&p, false).pixels.clone();
                         p.holiday = Some(holiday);

@@ -155,7 +155,7 @@ pub struct Settings {
     pub auto_install_updates: bool,
     pub update_repo: String,
 }
-/// The days when pets wear hats and throw snowballs of their own accord: from
+/// The days when pets wear New Year hats and throw snowballs of their own accord: from
 /// 15 December to 14 January.
 pub fn is_winter(month: u16, day: u16) -> bool {
     month == 12 && day >= 15 || month == 1 && day <= 14
