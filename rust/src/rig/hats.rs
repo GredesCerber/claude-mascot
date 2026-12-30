@@ -12,209 +12,15 @@ use crate::palette::Palette;
 use crate::social::SocialKind;
 use crate::Vec2;
 
-type Colors<'a> = &'a [(u8, u32)];
+mod art;
 
-/// The hats, from the crown down to the brim. A pet that looks to the right.
-const SANTA: [&str; 8] = [
-    ".....RRRR.......",
-    "WWW.RRRRRR......",
-    "WWWRRRRRRRR.....",
-    "WWW.DRRRRRRR....",
-    ".....DRRRRRRR...",
-    "....DDRRRRRRR...",
-    ".WWWWWWWWWWWWWW.",
-    ".SWWWWWWWWWWWWS.",
-];
-const SANTA_INK: Colors<'static> = &[
-    (b'R', 0xD8343E),
-    (b'D', 0xA82330),
-    (b'W', 0xFFFFFF),
-    (b'S', 0xD5DEEA),
-];
-const BOBBLE: [&str; 8] = [
-    "......WWWW......",
-    "......WWWS......",
-    "....BBBBBBBB....",
-    "...BBBBBBBBBB...",
-    "..YYYYYYYYYYYY..",
-    "..BBBBBBBBBBBD..",
-    ".LDLDLDLDLDLDLD.",
-    ".LDLDLDLDLDLDLD.",
-];
-const BOBBLE_INK: Colors<'static> = &[
-    (b'B', 0x3B9A5C),
-    (b'D', 0x2B7344),
-    (b'L', 0x74C58D),
-    (b'Y', 0xE5484D),
-    (b'W', 0xFFFFFF),
-    (b'S', 0xD5DEEA),
-];
-const ANTLERS: [&str; 8] = [
-    "A..A........A..A",
-    "AA.A........A.AA",
-    ".AAA........AAA.",
-    "..AA........AA..",
-    "..DAA......AAD..",
-    "...DA......AD...",
-    "..RRRRRRRRRRRR..",
-    "..CCCCCCCCCCCC..",
-];
-const ANTLERS_INK: Colors<'static> = &[
-    (b'A', 0x9A6A43),
-    (b'D', 0x74492A),
-    (b'R', 0xD8343E),
-    (b'C', 0xA82330),
-];
-const HEARTS: [&str; 8] = [
-    "RR.RR.....PP.PP.",
-    "RRRRR.....PPPPP.",
-    "RHRRR.....PWPPP.",
-    ".RRR.......PPP..",
-    "..R.........P...",
-    "..SS.......SS...",
-    "...SS.....SS....",
-    "..BBBBBBBBBBBB..",
-];
-const HEARTS_INK: Colors<'static> = &[
-    (b'R', 0xE5394B),
-    (b'H', 0xFF9AA5),
-    (b'P', 0xF27BA5),
-    (b'W', 0xFFD3E2),
-    (b'S', 0xB9C2CE),
-    (b'B', 0xC42B45),
-];
-const WREATH: [&str; 8] = [
-    "................",
-    "...PP......PP...",
-    "..PYYP.TT.PYYP..",
-    ".WWPPGTYYTGPPWW.",
-    "WYYWGGTYYTGGWYYW",
-    "WYYWGGGTTGGGWYYW",
-    ".WWGDGGGGGGDGWW.",
-    "..GGGDGGGGDGGG..",
-];
-const WREATH_INK: Colors<'static> = &[
-    (b'P', 0xF27BA5),
-    (b'Y', 0xFFD257),
-    (b'T', 0xE5484D),
-    (b'W', 0xFFFFFF),
-    (b'G', 0x4FA65F),
-    (b'D', 0x357D45),
-];
-const JESTER: [&str; 8] = [
-    "YY............YY",
-    "YY.RR......BB.YY",
-    ".RRRRR....BBBBB.",
-    ".RRRRRR..BBBBBB.",
-    "...RRRRRBBBBBB..",
-    "....RRRRBBBBB...",
-    "..YYYYYYYYYYYY..",
-    "..GGGGGGGGGGGG..",
-];
-const JESTER_INK: Colors<'static> = &[
-    (b'R', 0xD8343E),
-    (b'B', 0x3D6FD1),
-    (b'Y', 0xFFD257),
-    (b'G', 0xD9A22E),
-];
-const ANTENNAE: [&str; 8] = [
-    ".Y..........Y...",
-    "YYY........YYY..",
-    ".Y..........Y...",
-    ".S..........S...",
-    "..S........S....",
-    "..SS......SS....",
-    "..BBBBBBBBBBBB..",
-    "..DDDDDDDDDDDD..",
-];
-const ANTENNAE_INK: Colors<'static> = &[
-    (b'Y', 0xFFD257),
-    (b'S', 0xB9C2CE),
-    (b'B', 0x5B63C9),
-    (b'D', 0x41479B),
-];
-const SPROUT: [&str; 8] = [
-    "..GGG......LLL..",
-    ".GGGGG....LLLLL.",
-    ".GGLGGG..LLLGLL.",
-    "..GGLGG..LLGLL..",
-    "....GGLGGGLL....",
-    ".......GG.......",
-    ".......GG.......",
-    "......BBBB......",
-];
-const SPROUT_INK: Colors<'static> = &[(b'G', 0x4FA65F), (b'L', 0x7CC76B), (b'B', 0x7A5234)];
-const PROPELLER: [&str; 8] = [
-    "..RRRRR.YYYYY...",
-    ".......SS.......",
-    ".......SS.......",
-    "....RRYYYYBB....",
-    "...RRRYYYYBBB...",
-    "..RRRRYYYYBBBB..",
-    "..RRRRYYYYBBBB..",
-    "..DDDDDDDDDDDDD.",
-];
-const PROPELLER_INK: Colors<'static> = &[
-    (b'R', 0xE5484D),
-    (b'Y', 0xFFD257),
-    (b'B', 0x3D8BD8),
-    (b'S', 0xB9C2CE),
-    (b'D', 0x2B5F9E),
-];
-const GRADUATE: [&str; 8] = [
-    ".......YY.......",
-    "....NNNNNNNN....",
-    ".NNNNNNNNNNNNNN.",
-    "....NNNNNNNN.Y..",
-    "...MMMMMMMMMMY..",
-    "...MMMMMMMMMMY..",
-    "...MMMMMMMMMYYY.",
-    "...MMMMMMMMMYYY.",
-];
-const GRADUATE_INK: Colors<'static> = &[(b'N', 0x34405E), (b'M', 0x26304A), (b'Y', 0xFFD257)];
-const WITCH: [&str; 8] = [
-    ".....VV.........",
-    "....VVVV........",
-    ".....VVVV.......",
-    ".....VVVVVV.....",
-    "....VVVVVVVV....",
-    "....OOOYYOOO....",
-    "...VVVVVVVVVV...",
-    "VVVVVVVVVVVVVVVV",
-];
-const WITCH_INK: Colors<'static> = &[(b'V', 0x5B3F8C), (b'O', 0xF08A24), (b'Y', 0xFFD257)];
-const PUMPKIN: [&str; 8] = [
-    ".......GG.......",
-    "......GG........",
-    "...OOOOOOOOOO...",
-    "..OODOODDOODOO..",
-    ".OOODOODDOODOOO.",
-    ".OOODOODDOODOOO.",
-    ".OOODOODDOODOOO.",
-    "..OODOODDOODOO..",
-];
-const PUMPKIN_INK: Colors<'static> = &[(b'G', 0x4FA65F), (b'O', 0xF08A24), (b'D', 0xC96A14)];
+type Colors<'a> = &'a [(u8, u32)];
 
 /// Seconds to put it on or take it off.
 const CHANGE: f64 = 0.24;
 
-fn hat(holiday: Holiday, id: u64) -> (&'static [&'static str; 8], Colors<'static>) {
-    match holiday {
-        Holiday::NewYear => match id % 3 {
-            1 => (&SANTA, SANTA_INK),
-            2 => (&BOBBLE, BOBBLE_INK),
-            _ => (&ANTLERS, ANTLERS_INK),
-        },
-        Holiday::Valentine => (&HEARTS, HEARTS_INK),
-        Holiday::WomensDay => (&WREATH, WREATH_INK),
-        Holiday::AprilFools => (&JESTER, JESTER_INK),
-        Holiday::SpaceFlight => (&ANTENNAE, ANTENNAE_INK),
-        Holiday::EarthDay => (&SPROUT, SPROUT_INK),
-        Holiday::ChildrensDay => (&PROPELLER, PROPELLER_INK),
-        Holiday::TeachersDay => (&GRADUATE, GRADUATE_INK),
-        Holiday::Halloween if id % 2 == 1 => (&WITCH, WITCH_INK),
-        Holiday::Halloween => (&PUMPKIN, PUMPKIN_INK),
-    }
+fn hat(holiday: Holiday, id: u64) -> art::Look {
+    art::looks(holiday)[(id % 3) as usize]
 }
 
 /// Whether the hat is on the head now. A scene has props of its own there, and
@@ -322,14 +128,9 @@ mod tests {
 
     /// Every hat there is: the holiday and a pet that wears it.
     fn all() -> impl Iterator<Item = (Holiday, u64)> {
-        Holiday::ALL.into_iter().flat_map(|holiday| {
-            let hats = match holiday {
-                Holiday::NewYear => 3,
-                Holiday::Halloween => 2,
-                _ => 1,
-            };
-            (1..=hats).map(move |id| (holiday, id))
-        })
+        Holiday::ALL
+            .into_iter()
+            .flat_map(|holiday| (1..=3).map(move |id| (holiday, id)))
     }
 
     #[test]

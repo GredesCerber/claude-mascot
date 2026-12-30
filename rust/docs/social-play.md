@@ -100,20 +100,21 @@ pass whoever stands between two wagons. `social_train.rs`.
 
 ## Holidays
 
-On these days, by the clock of the computer, pets wear something on their heads
-(`holidays.rs` has the dates, `rig/hats.rs` the drawings):
+On these days, by the clock of the computer, pets wear something on their heads. There are
+three hats for every holiday; which one a pet wears goes by its number (`holidays.rs` has the
+dates, `rig/hats.rs` and `rig/hats/art.rs` the drawings):
 
-| Days | Holiday | Hat |
+| Days | Holiday | Hats |
 | --- | --- | --- |
-| 15 December to 14 January | New Year | a red cap, a knitted one or antlers, by the number of the pet |
-| 12 to 14 February | Valentine's Day | a headband with two hearts |
-| 6 to 8 March | International Women's Day | a wreath of flowers |
-| 1 April | April Fools' Day | a jester's cap |
-| 12 April | International Day of Human Space Flight | antennae with stars |
-| 22 April | Earth Day | a sprout |
-| 1 June | Children's Day | a propeller cap |
-| 5 October | World Teachers' Day | a graduation cap |
-| 25 to 31 October | Halloween | a witch's hat or a pumpkin, by the number of the pet |
+| 15 December to 14 January | New Year | red cap, knitted cap, antlers |
+| 12 to 14 February | Valentine's Day | headband with hearts, bow, beret with a heart |
+| 6 to 8 March | International Women's Day | wreath of flowers, sun hat, tulips |
+| 1 April | April Fools' Day | jester's cap, clown's wig, saucepan |
+| 12 April | International Day of Human Space Flight | rocket, antennae with stars, Saturn |
+| 22 April | Earth Day | sprout, globe, tree |
+| 1 June | Children's Day | propeller cap, paper boat, party hat |
+| 5 October | World Teachers' Day | graduation cap, books, apple |
+| 25 to 31 October | Halloween | witch's hat, pumpkin, bat |
 
 A scene takes the hat off, and so does a friend on the head. "Holiday hats" on the page
 Character turns all of them off. The host sets `Pet::holiday`; the simulation itself knows

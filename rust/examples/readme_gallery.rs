@@ -105,20 +105,19 @@ fn moments(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
     canvas.save_png(&dir.join("claude-moments.png"))
 }
 
-/// What they wear on holidays, in the order of the year.
+/// What they wear on holidays after New Year, in the order of the year: a
+/// column for each, with its three hats.
 fn holidays(renderer: &mut Renderer, dir: &Path) -> Result<(), String> {
-    let mut canvas = background(1280, 560);
-    let mut hats: Vec<_> = Holiday::ALL[1..].iter().map(|&h| (h, 1)).collect();
-    // On Halloween there are two.
-    hats.push((Holiday::Halloween, 2));
-    hats.insert(0, (Holiday::NewYear, 1));
-    for (index, (holiday, id)) in hats.into_iter().enumerate() {
-        let (column, row) = (index % 5, index / 5);
-        let (left, top) = (column as f64 * 254.0 + 10.0, row as f64 * 272.0 + 10.0);
-        canvas.rect(left, top, 242.0, 260.0, PANEL);
-        let mut p = pet(id, State::Idle, index % 7);
-        p.holiday = Some(holiday);
-        stamp(&mut canvas, renderer, &p, left + 121.0, top + 220.0, 2.0);
+    let mut canvas = background(1400, 560);
+    for (column, &holiday) in Holiday::ALL[1..].iter().enumerate() {
+        let left = column as f64 * 174.0 + 8.0;
+        canvas.rect(left, 8.0, 166.0, 544.0, PANEL);
+        for row in 0..3 {
+            let mut p = pet(row + 1, State::Idle, (column + row as usize * 3) % 7);
+            p.holiday = Some(holiday);
+            let floor = 180.0 + row as f64 * 176.0;
+            stamp(&mut canvas, renderer, &p, left + 83.0, floor, 1.5);
+        }
     }
     canvas.save_png(&dir.join("claude-holidays.png"))
 }

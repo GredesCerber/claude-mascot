@@ -17,8 +17,11 @@ pub enum Holiday {
     Halloween,
 }
 
-/// First and last day, as month and day. New Year is `is_winter`.
-const DAYS: [(Holiday, (u16, u16), (u16, u16)); 8] = [
+/// Month and day.
+type Date = (u16, u16);
+
+/// First and last day. New Year is `is_winter`.
+const DAYS: [(Holiday, Date, Date); 8] = [
     (Holiday::Valentine, (2, 12), (2, 14)),
     (Holiday::WomensDay, (3, 6), (3, 8)),
     (Holiday::AprilFools, (4, 1), (4, 1)),
