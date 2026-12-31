@@ -1627,6 +1627,14 @@ impl Pet {
             // By its id: the order of the windows changes with every click.
             if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
+            } else if self.ui_surface.is_none() {
+                let area = world.area_at(self.pos);
+                let above = self.pos.y < area.bottom() - 3.0;
+                if above && (area.x..=area.right()).contains(&self.pos.x) {
+                    // A friend has pushed it over to a lower floor.
+                    self.detach_lost_support();
+                    return;
+                }
             }
             self.stays_on_floor(world);
             if self.state_duration > 0.0 && self.state_time >= self.state_duration {
