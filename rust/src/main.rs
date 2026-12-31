@@ -1096,14 +1096,16 @@ mod native {
         let mut on_trial = true;
         let mut settings = Settings::load(&o.config)?;
         claude_mascot::language::set(settings.language);
+        // The start goes on without the file: the save further down says so, and
+        // there is no tray icon yet to say it with.
         if let Some(fps) = o.fps {
             settings.target_fps = fps;
-            settings.save(&o.config)?;
+            let _ = settings.save(&o.config);
         }
         if let Some((min, max)) = o.spacing {
             settings.personal_space_min = min;
             settings.personal_space_max = max;
-            settings.save(&o.config)?;
+            let _ = settings.save(&o.config);
         }
         if let Some(s) = o.skin {
             settings.skin = s;

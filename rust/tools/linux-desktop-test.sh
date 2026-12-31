@@ -100,7 +100,7 @@ wait "$run" || fail "the end after the settings"
 
 # Settings that cannot be written: the pet lives without them and says so once.
 mkdir -m 500 "$work/locked"
-"$program" --config "$work/locked/settings.json" >"$work/out.txt" 2>&1 &
+"$program" --fps 60 --spacing 24:96 --config "$work/locked/settings.json" >"$work/out.txt" 2>&1 &
 run=$!
 jobs_of_ours+=("$run")
 wait_for 1 "a pet whose settings cannot be written"
