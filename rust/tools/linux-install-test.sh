@@ -80,6 +80,28 @@ wait_for 0 "after the removal"
 [ ! -e "$HOME/.config/autostart/claude-mascot.desktop" ] || fail "autostart is left"
 [ -e "$HOME/.config/claude-mascot-rust/settings.json" ] || fail "the settings are gone"
 
+echo "== the original Python version goes, the program in the same folder stays"
+autostart="$HOME/.config/autostart/claude-mascot.desktop"
+python_version() { # what install.sh in the root leaves
+    mkdir -p "$folder/venv/bin" "$folder/__pycache__"
+    touch "$folder"/{mascot.py,platform_linux.py,kwin_windows.js,venv/bin/python,__pycache__/platform_linux.pyc}
+    for file in "$entry" "$autostart"; do
+        mkdir -p "$(dirname "$file")"
+        printf '[Desktop Entry]\nExec=%s\n' "$folder/venv/bin/python $folder/mascot.py" >"$file"
+    done
+}
+python_version
+bash ../uninstall.sh
+[ ! -e "$folder" ] && [ ! -e "$entry" ] && [ ! -e "$autostart" ] || fail "files of the Python version are left"
+python_version
+"$work/old" --install --autostart
+bash ../uninstall.sh
+[ "$(ls -A "$folder")" = "$(printf 'claude-mascot\nclaude-mascot.png')" ] || fail "the folder: $(ls -A "$folder")"
+[ "$("$program" --version)" = "claude-mascot $version" ] || fail "the program is gone"
+grep -q "Exec=\"$program\"" "$entry" || fail "its menu entry is gone"
+grep -q "Exec=\"$program\"" "$autostart" || fail "its autostart is gone"
+"$program" --uninstall
+
 echo "== an update asks, checks, replaces and starts again"
 "$work/old" --install
 answers="$work/github"

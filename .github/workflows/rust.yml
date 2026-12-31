@@ -1,9 +1,9 @@
 name: Rust mascot
 on:
   push:
-    paths: ['rust/**', 'assets/**', '*.ps1', '.github/workflows/rust.yml', '.github/workflows/rust-release.yml', '.github/workflows/rust-msi-gate.yml', 'rust-toolchain.toml']
+    paths: ['rust/**', 'assets/**', '*.ps1', 'uninstall.sh', '.github/workflows/rust.yml', '.github/workflows/rust-release.yml', '.github/workflows/rust-msi-gate.yml', 'rust-toolchain.toml']
   pull_request:
-    paths: ['rust/**', 'assets/**', '*.ps1', '.github/workflows/rust.yml', '.github/workflows/rust-release.yml', '.github/workflows/rust-msi-gate.yml', 'rust-toolchain.toml']
+    paths: ['rust/**', 'assets/**', '*.ps1', 'uninstall.sh', '.github/workflows/rust.yml', '.github/workflows/rust-release.yml', '.github/workflows/rust-msi-gate.yml', 'rust-toolchain.toml']
 permissions:
   contents: read
 jobs:
