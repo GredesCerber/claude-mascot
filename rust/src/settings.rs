@@ -501,19 +501,48 @@ pub(crate) fn set_autostart_of(program: &Path, enabled: bool) -> Result<(), Stri
     std::fs::write(&file, entry).map_err(|e| e.to_string())
 }
 
-/// The program may have moved since autostart was switched on.
+/// The program may have moved since autostart was switched on. Another copy
+/// that is still there keeps its entry: the user has chosen that one.
 #[cfg(target_os = "linux")]
 pub fn refresh_autostart() -> Result<(), String> {
-    let Some(file) = autostart_file().filter(|_| autostart_enabled()) else {
-        return Ok(());
-    };
-    let old = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
-    let program = crate::update_apply::program()?;
-    let program = program.to_str().ok_or("The path is not readable")?;
-    match refreshed_entry(&old, program)? {
-        Some(new) => std::fs::write(&file, new).map_err(|e| e.to_string()),
+    match autostart_file().filter(|_| autostart_enabled()) {
+        Some(file) => refresh_entry(&file, &crate::update_apply::program()?),
         None => Ok(()),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn refresh_entry(file: &Path, program: &Path) -> Result<(), String> {
+    let old = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let another = entry_program(&old).filter(|was| Path::new(was) != program);
+    if another.is_some_and(|was| !matches!(Path::new(&was).try_exists(), Ok(false))) {
+        return Ok(());
+    }
+    let program = program.to_str().ok_or("The path is not readable")?;
+    match refreshed_entry(&old, program)? {
+        Some(new) => std::fs::write(file, new).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// The program that an entry starts, as `desktop_path` has written it.
+#[cfg(any(target_os = "linux", test))]
+fn entry_program(entry: &str) -> Option<String> {
+    let line = entry
+        .lines()
+        .find_map(|line| line.strip_prefix("Exec=\""))?;
+    let args = behind_the_quote(line)?;
+    let quoted = line[..line.len() - args.len()].strip_suffix('"')?;
+    // Once for the file and once for the command.
+    let plain = |text: &str| {
+        let mut signs = text.chars();
+        std::iter::from_fn(|| match signs.next()? {
+            '\\' => signs.next(),
+            c => Some(c),
+        })
+        .collect::<String>()
+    };
+    Some(plain(&plain(quoted)))
 }
 
 /// The entry with `program` in it, if that is not so already. What stands
@@ -1313,6 +1342,45 @@ mod autostart_entry_tests {
         // Not a line of this program.
         let wrapped = entry.replace("Exec=", "Exec=env LANG=C ");
         assert_eq!(refreshed_entry(&wrapped, moved), Ok(None));
+    }
+
+    #[test]
+    fn an_entry_tells_its_program() {
+        use super::entry_program;
+        for path in ["/a", "/home/me/My Apps/mascot", r#"/a"b$c\e`/\\x\"#] {
+            let entry = autostart_entry(path).unwrap();
+            assert_eq!(entry_program(&entry).as_deref(), Some(path));
+        }
+        assert_eq!(
+            entry_program("[Desktop Entry]\nExec=/a --autostart\n"),
+            None
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn another_copy_takes_the_entry_only_of_a_program_that_is_gone() {
+        use super::refresh_entry;
+        let folder = std::env::temp_dir().join(format!("mascot-entry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir(&folder).unwrap();
+        let [file, chosen, copy] =
+            ["entry", "my \"$chosen\\ one", "copy"].map(|name| folder.join(name));
+        std::fs::write(&chosen, "").unwrap();
+        let entry = |program: &std::path::Path| autostart_entry(program.to_str().unwrap()).unwrap();
+        let refreshed = |old: &str, by: &std::path::Path| {
+            std::fs::write(&file, old).unwrap();
+            refresh_entry(&file, by).unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        assert_eq!(refreshed(&entry(&chosen), &copy), entry(&chosen));
+        // Its own entry gets its present form.
+        let bare = entry(&chosen).replace(" --autostart", "");
+        assert_eq!(refreshed(&bare, &copy), bare);
+        assert_eq!(refreshed(&bare, &chosen), entry(&chosen));
+        std::fs::remove_file(&chosen).unwrap();
+        assert_eq!(refreshed(&entry(&chosen), &copy), entry(&copy));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
