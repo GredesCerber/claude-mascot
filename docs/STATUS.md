@@ -32,12 +32,14 @@ Closed by the owner's decision on 2026-12-30:
   `--spacing`; `rust/README.md` and the winget text name no old numbers. In the draft PR: a panic
   leaves its message and its place in the source code in `last-error.log` (version of the program,
   nothing else), and `--uninstall --remove-settings` on Linux removes that file, too, as on Windows.
+  The first error or panic of a run stays in the file, also when nobody reads the output.
   Not covered: a crash that is no panic, such as a full stack or a fault inside a system library.
 - Run on Linux for PR #89: `cargo test`, clippy, fmt, the new part of the install test, and the program
   on a virtual screen with a folder that cannot be written. The workflows of the pull request were green
   on 469c0fb: the script of #86 ran on Windows there, `install.ps1` of #85 only had its BOM checked.
-- Run on Linux for the draft PR: `cargo test` (two tests fail there for the root user only), clippy, fmt,
-  and the release build: a panic by a closed output, and the removal. Windows is left to the workflows.
+- Run on Linux for the draft PR: `cargo test` (three tests of `start_options` fail there for the root user
+  only), clippy, also for the Windows target, fmt, and the release build: a panic by a closed output, and
+  the removal. The tests on Windows are left to the workflows.
 
 ## Holiday hats: 0.25.0 (2026-12-30)
 
