@@ -24,6 +24,7 @@ on:
       - 'rust/installer/**'
       - 'rust/Build-Msi.ps1'
       - 'rust/install-windows.ps1'
+      - 'rust/Uninstall.ps1'
       - 'rust/tools/windows-install-test.ps1'
       - 'rust/Cargo.toml'
       - 'rust/Cargo.lock'
