@@ -192,7 +192,9 @@ pub fn install(autostart: bool) -> Result<(), String> {
     if autostart {
         settings::set_autostart_of(&places.program(), true)?;
     }
-    println!(
+    // Perhaps nobody reads it: `println!` would panic then, though all is done.
+    let _ = writeln!(
+        std::io::stdout(),
         "Installed: {}\nStart it from the menu of your desktop: Claude Mascot",
         places.program().display()
     );
