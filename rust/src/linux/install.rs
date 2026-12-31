@@ -220,9 +220,13 @@ pub fn uninstall(with_settings: bool) -> Result<(), String> {
     }
     places.clear()?;
     if with_settings {
-        let _ = fs::remove_file(settings::config_path());
+        let settings = settings::config_path();
+        let _ = fs::remove_file(&settings);
+        let _ = fs::remove_file(settings.with_file_name("last-error.log"));
     }
-    println!("The pets have moved out.");
+    // Perhaps nobody reads it: `println!` would panic then, and that would bring
+    // `last-error.log` back.
+    let _ = writeln!(std::io::stdout(), "The pets have moved out.");
     Ok(())
 }
 
