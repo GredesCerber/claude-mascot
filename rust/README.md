@@ -1,20 +1,7 @@
 # Claude Mascot Rust
 
 Windows-first native Rust port maintained at [GredesCerber/claude-mascot](https://github.com/GredesCerber/claude-mascot).
-Version 0.14.0 adds individually authored action timelines for all 75 source concepts plus flag, confetti and dumbbell scenes; the catalog now has 78 entries. Props share hand geometry and preserve the canonical Claude palette.
-
-Version 0.13.3 reuses free display-name numbers, groups automatic cursor pursuits into 1–3 short runs followed by rest, and fixes frame-rate-dependent pointer motion and directional shake-off throws.
-
-Version 0.13.2 adds a live 75–300% size slider and a direct settings entry in the context menu; Windows startup and fullscreen visibility controls are in the preferences window.
-
-Version 0.13.1 frees internal input-field perches when the pointer enters, avoids occupied palette colors for new friends, and applies saved frequencies immediately at spawn.
-
-Version 0.13.0 adds individual automatic-behavior frequencies and presets,
-named pets and saved companies, safe return-to-screen placement, explicit
-social refusals and approaches, and integrated five-pet regression scenarios.
-Optional experimental UI perches support stable edit fields and separators in
-the active window; they are disabled by default, read geometry only, and do not
-support chat messages or virtualized rows. Provider-specific live testing remains.
+What each version has brought is in the [release notes](docs/releases/).
 
 The app keeps **Claude only** and includes
 a separate native settings window, recoloring, personal space, collision
@@ -22,7 +9,7 @@ impulses, ordinary jump-over avoidance, leapfrog and group towers of up to eight
 It includes varied window/landing selection, deliberate approaches to window edges,
 a 0.22-second pixel crouch before exploration jumps, voluntary ledge descent,
 desktop-icon perches, adaptive jumps, cursor/Explorer reactions,
-41 activities (merged from the 78 of version 0.17) and nine friendly social activities.
+41 activities (merged from the 78 of version 0.17) and twelve friendly social activities.
 Hard hits now produce bounded tumbling, bounces and a short dizzy recovery.
 Floating windows can be reached by a hop to their side followed by climbing;
 safe routes are chosen randomly rather than by shortest distance. Covered desktop
@@ -31,6 +18,10 @@ Version 0.7.1 establishes this fork's own release/update channel and migrates
 the old upstream update setting while keeping other preferences.
 The original [Python/Linux application](https://github.com/kerimovernes/claude-mascot)
 is preserved at the repository root. See [attribution](../ATTRIBUTION.md).
+
+Optional experimental UI perches support stable edit fields and separators in
+the active window; they are disabled by default, read geometry only, and do not
+support chat messages or virtualized rows. Provider-specific live testing remains.
 
 Claude was already drawn in code. Its body, face, limbs and laptop are small
 pixel rectangles in a premultiplied BGRA buffer presented by Win32 layered

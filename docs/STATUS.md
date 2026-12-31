@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-30
+Updated: 2026-12-31
 
 ## Finished (owner, 2026-12-29)
 
@@ -20,6 +20,20 @@ Closed by the owner's decision on 2026-12-30:
 - #18 (signature): not planned. The README explains the Windows warning and the checksum.
 - #20 (two monitors): the owner uses two monitors with different scaling and it works. A portrait
   monitor was not tested.
+
+## Defects of the review of 2026-12-31: in a draft PR, not released
+
+- #85: `install.ps1` has its BOM again; `rust.yml` checks every `.ps1` file.
+- #86: the portable `Uninstall.ps1` asks the tray window to quit, so all pets stay in the settings. The
+  MSI gate removes a portable copy with three pets. Portable copies installed earlier keep their old
+  `Uninstall.ps1` (an update replaces only the program), and that one can still lose a pet.
+- #87: `uninstall.sh` of the Python version leaves the Rust version in the same folder alone.
+- #88: a failed write of `settings.json` no longer ends the program, also at a start with `--fps` or
+  `--spacing`; `rust/README.md` and the winget text name no old numbers. Still open there: a panic
+  leaves no trace in `last-error.log`.
+- Run on Linux: `cargo test`, clippy, fmt, the new part of the install test, and the program on a virtual
+  screen with a folder that cannot be written. The workflows of the pull request were green
+  on 469c0fb: the script of #86 ran on Windows there, `install.ps1` of #85 only had its BOM checked.
 
 ## Holiday hats: 0.25.0 (2026-12-30)
 

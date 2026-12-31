@@ -884,6 +884,32 @@ mod native {
             claude_mascot::language::text("Claude Mascot · Updates", "Claude Mascot — обновления");
         platform::message(title, text, question)
     }
+    /// The pets can live without the file: what was changed counts until they
+    /// quit, and the next change tries again. Told once, not at every step of a slider.
+    fn keep_settings(
+        settings: &Settings,
+        path: &std::path::Path,
+        tray: &TrayHost,
+        told: &mut bool,
+    ) {
+        match settings.save(path) {
+            Ok(()) => *told = false,
+            Err(error) => {
+                if !std::mem::replace(told, true) {
+                    tray.announce(
+                        claude_mascot::language::text(
+                            "The settings could not be saved",
+                            "Не удалось сохранить настройки",
+                        ),
+                        &claude_mascot::localized_format!(
+                            "Changes last until you quit. {error}",
+                            "Изменения действуют до выхода. {error}"
+                        ),
+                    );
+                }
+            }
+        }
+    }
     struct Drag {
         offset: Vec2,
         start: Vec2,
@@ -1070,14 +1096,16 @@ mod native {
         let mut on_trial = true;
         let mut settings = Settings::load(&o.config)?;
         claude_mascot::language::set(settings.language);
+        // The start goes on without the file: the save further down says so, and
+        // there is no tray icon yet to say it with.
         if let Some(fps) = o.fps {
             settings.target_fps = fps;
-            settings.save(&o.config)?;
+            let _ = settings.save(&o.config);
         }
         if let Some((min, max)) = o.spacing {
             settings.personal_space_min = min;
             settings.personal_space_max = max;
-            settings.save(&o.config)?;
+            let _ = settings.save(&o.config);
         }
         if let Some(s) = o.skin {
             settings.skin = s;
@@ -1162,8 +1190,9 @@ mod native {
             entries.push(entry);
         }
         settings.remember_pets(entries.iter().map(|e| (e.pet.id, e.pet.body_color)));
+        let mut save_told = false;
         if o.seconds.is_none() {
-            settings.save(&o.config)?;
+            keep_settings(&settings, &o.config, &tray, &mut save_told);
         }
         for entry in &mut entries {
             entry.pet.set_size(settings.scale);
@@ -2030,7 +2059,7 @@ mod native {
             }
             if save {
                 settings.remember_pets(entries.iter().map(|e| (e.pet.id, e.pet.body_color)));
-                settings.save(&o.config)?;
+                keep_settings(&settings, &o.config, &tray, &mut save_told);
             }
             if language_changed {
                 if let Some(panel) = preferences.as_mut() {
@@ -2092,16 +2121,19 @@ mod native {
                     && preferences.as_ref().is_none_or(|panel| !panel.is_visible())
             }) {
                 settings.remember_pets(entries.iter().map(|e| (e.pet.id, e.pet.body_color)));
-                settings.save(&o.config)?;
-                let config = std::fs::canonicalize(&o.config).map_err(|e| e.to_string())?;
-                let args = vec![
-                    "--skip-update-check".into(),
-                    "--config".into(),
-                    config.to_string_lossy().into_owned(),
-                    "--pets".into(),
-                    entries.len().to_string(),
-                ];
-                match claude_mascot::update_apply::schedule(staged, &program_file()?, &args) {
+                // The new version starts with what the file says.
+                let started = settings.save(&o.config).and_then(|()| {
+                    let config = std::fs::canonicalize(&o.config).map_err(|e| e.to_string())?;
+                    let args = vec![
+                        "--skip-update-check".into(),
+                        "--config".into(),
+                        config.to_string_lossy().into_owned(),
+                        "--pets".into(),
+                        entries.len().to_string(),
+                    ];
+                    claude_mascot::update_apply::schedule(staged, &program_file()?, &args)
+                });
+                match started {
                     Ok(()) => return Ok(()),
                     Err(e) => {
                         update_in_progress = false;

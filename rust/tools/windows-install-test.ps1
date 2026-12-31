@@ -10,6 +10,7 @@ $script = Join-Path (Split-Path $PSScriptRoot) 'install-windows.ps1'
 $folder = Join-Path $env:LOCALAPPDATA 'claude-mascot-rust'
 $exe = Join-Path $folder 'claude-mascot.exe'
 $settings = Join-Path $folder 'settings.json'
+$portable = Join-Path $env:RUNNER_TEMP 'mascot-portable.exe'
 if (Test-Path -LiteralPath $exe) { throw 'Expected a machine without Claude Mascot.' }
 # Settings that an earlier step of the workflow left.
 if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse }
@@ -84,9 +85,27 @@ try {
             Install $Old 'Closing the running Claude Mascot.*Start it from the Start menu.*Windows Installer says 1603\. A newer version may be there' $false
             Installed $New
         }
+        if (!$hidden) { Copy-Item -LiteralPath $exe $portable }
         Remove-Installed
         Remove-Item -LiteralPath $settings
     }
+
+    Write-Host '== a portable copy is removed while it runs, all its pets are remembered'
+    $null = New-Item -ItemType Directory -Force $folder
+    Copy-Item -LiteralPath $portable $exe
+    $uninstaller = Join-Path $folder 'Uninstall.ps1'
+    Copy-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'Uninstall.ps1') $uninstaller
+    @{ version = 1; auto_updates = $false; pet_appearances = $three } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $settings
+    $pet = Start-Process $exe -ArgumentList '--skip-update-check --pets 3' -PassThru
+    Start-Sleep -Seconds 4
+    if ($pet.HasExited) { throw 'The portable copy did not start.' }
+    powershell -NoProfile -ExecutionPolicy Bypass -File $uninstaller
+    if ($LASTEXITCODE) { throw "Uninstall.ps1 failed ($LASTEXITCODE)" }
+    if (!$pet.HasExited -or $pet.ExitCode) { throw 'The portable copy did not quit by itself.' }
+    if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $uninstaller)) { throw 'Uninstall.ps1 left the program.' }
+    $left = @((Get-Content -Raw $settings | ConvertFrom-Json).pet_appearances).Count
+    if ($left -ne 3) { throw "$left pets of 3 are left." }
+    Remove-Item -LiteralPath $settings
 
     Write-Host '== a portable copy stays as it is'
     $null = New-Item -ItemType Directory -Force $folder

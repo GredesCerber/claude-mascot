@@ -13,8 +13,26 @@ $uninstaller = Join-Path $destination 'Uninstall.ps1'
 $matchingProcesses = @(Get-Process -Name claude-mascot -ErrorAction SilentlyContinue | Where-Object {
     try { [IO.Path]::GetFullPath($_.Path).Equals($exe, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
 })
-foreach ($process in $matchingProcesses) {
-    try { [void]$process.CloseMainWindow() } catch { }
+# Ask it to quit, like Exit in its menu does. Only its hidden tray window may be asked: a pet
+# that is told to close goes away for good, and the others stay. The same as in install-windows.ps1.
+if ($matchingProcesses.Count) {
+    try {
+        Add-Type -Namespace ClaudeMascot -Name Tray -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindowW(string type, string title);
+[DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+[DllImport("user32.dll")]
+public static extern bool PostMessageW(IntPtr window, uint message, IntPtr a, IntPtr b);
+'@
+        $tray = [ClaudeMascot.Tray]::FindWindowW('claude-mascot-tray', 'Local\ClaudeMascotRust-v1')
+        $owner = [uint32]0
+        $null = [ClaudeMascot.Tray]::GetWindowThreadProcessId($tray, [ref]$owner)
+        if ($matchingProcesses.Id -contains $owner) {
+            $close = 0x10
+            $null = [ClaudeMascot.Tray]::PostMessageW($tray, $close, [IntPtr]::Zero, [IntPtr]::Zero)
+        }
+    } catch { }
 }
 foreach ($process in $matchingProcesses) {
     try {
