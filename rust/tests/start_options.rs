@@ -69,6 +69,21 @@ fn an_error_that_nobody_reads_is_still_in_the_file() {
     assert!(said.contains("--apply-update"), "{said}");
 }
 
+/// Started from a menu it shows the error, or says it once more without a screen.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_start_without_a_screen_that_nobody_reads_is_an_error() {
+    let folder = Folder::new("no-screen");
+    let status = start(Path::new(PROGRAM), &folder.0)
+        .env("XDG_RUNTIME_DIR", &folder.0)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .stderr(nobody())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1), "an error, no crash");
+}
+
 /// Not for root: the program refuses to be installed or removed by root.
 #[cfg(target_os = "linux")]
 #[test]

@@ -165,7 +165,8 @@ impl TrayHost {
     }
 
     pub fn announce(&self, title: &str, message: &str) {
-        eprintln!("{title}. {message}");
+        // Perhaps nobody reads it any more: `eprintln!` would panic then.
+        let _ = writeln!(std::io::stderr(), "{title}. {message}");
     }
 }
 
@@ -189,6 +190,27 @@ mod tests {
         for file in files(&folder().unwrap(), &name) {
             let _ = std::fs::remove_file(file);
         }
+    }
+
+    /// In a program of its own: this test, started once more.
+    #[test]
+    fn a_notice_that_nobody_reads_does_no_harm() {
+        const AGAIN: &str = "MASCOT_TEST_OF_NOTICES";
+        if std::env::var_os(AGAIN).is_some() {
+            let (door, icon) = (None, None);
+            return TrayHost { door, icon }.announce("Title", "message");
+        }
+        let nobody = std::io::pipe().unwrap().1;
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(AGAIN, "1")
+            .args(["--exact", "--nocapture"])
+            .arg("linux::tray::tests::a_notice_that_nobody_reads_does_no_harm")
+            .stderr(nobody)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
     }
 
     #[test]

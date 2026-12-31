@@ -9,6 +9,7 @@ use crate::menu::Item;
 use crate::render::{draw_text, Canvas};
 use crate::{Rect, Vec2};
 use std::cell::RefCell;
+use std::io::Write;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
@@ -163,7 +164,8 @@ fn begin(owner: Option<Window>, items: Vec<Item>, at: Option<Vec2>) {
     if !shown {
         menu.clear();
         if owner.is_none() {
-            eprintln!("Could not show a message");
+            // Perhaps nobody reads it any more: `eprintln!` would panic then.
+            let _ = writeln!(std::io::stderr(), "Could not show a message");
         }
         return;
     }
