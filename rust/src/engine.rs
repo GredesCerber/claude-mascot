@@ -2145,6 +2145,8 @@ impl Pet {
         x >= world.area_at(self.pos).x - half && x <= world.area_at(self.pos).right() + half
     }
 
+    /// Under a pet that is told to rest a window may shrink or slip away as well
+    /// as close: it rests again after the landing.
     fn follow_surface(&mut self, index: usize, world: &World) {
         let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0);
         if let Some(w) = world.windows.get(index) {
@@ -2155,11 +2157,13 @@ impl Pet {
                 self.pos.y = w.rect.y;
                 self.surface_prev = Some(w.rect);
             } else {
+                self.pending_ground = self.pending_ground.or(self.told_to_rest());
                 self.surface = None;
                 self.surface_prev = None;
                 self.set_state(State::Fall, 0.0);
             }
         } else {
+            self.pending_ground = self.pending_ground.or(self.told_to_rest());
             self.surface = None;
             self.surface_prev = None;
             self.set_state(State::Fall, 0.0);
