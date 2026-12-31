@@ -373,6 +373,7 @@ impl Settings {
             && self.foreign_update_channel().is_none()
     }
 
+    /// All of it or nothing: a file that is there stays as it is if this fails.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -380,35 +381,52 @@ impl Settings {
         let temp = path.with_extension(format!("{}.tmp", std::process::id()));
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         use std::io::Write;
-        let mut file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
-        file.write_all(&bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|e| e.to_string())?;
-        drop(file);
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::Storage::FileSystem::{
-                MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-            };
-            let from = wide(temp.as_os_str());
-            let to = wide(path.as_os_str());
-            // SAFETY: nul-terminated paths live through the call; no borrowed handles.
-            if unsafe {
-                MoveFileExW(
-                    from.as_ptr(),
-                    to.as_ptr(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            } == 0
-            {
-                return Err(std::io::Error::last_os_error().to_string());
-            }
+        let written = std::fs::File::create(&temp)
+            .and_then(|mut file| file.write_all(&bytes).and_then(|_| file.sync_all()))
+            .and_then(|_| patiently(|| replace(&temp, path)));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temp);
         }
-        #[cfg(not(windows))]
-        std::fs::rename(&temp, path).map_err(|e| e.to_string())?;
-        Ok(())
+        written.map_err(|e| e.to_string())
     }
 }
+
+/// Another program, such as a virus scanner or a backup, may hold a file for a moment.
+fn patiently(mut attempt: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..4 {
+        if attempt().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    attempt()
+}
+
+#[cfg(windows)]
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+    let from = wide(from.as_os_str());
+    let to = wide(to.as_os_str());
+    // SAFETY: nul-terminated paths live through the call; no borrowed handles.
+    if unsafe {
+        MoveFileExW(
+            from.as_ptr(),
+            to.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
 pub fn valid_personal_space(min: f64, max: f64) -> bool {
     min.is_finite()
         && max.is_finite()
@@ -961,6 +979,36 @@ mod tests {
             assert!(!valid_scale(scale));
         }
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn a_failed_save_leaves_nothing_behind() {
+        let folder = std::env::temp_dir().join(format!("mascot-unsaved-{}", std::process::id()));
+        // A folder with something in it is in the place of the file.
+        let path = folder.join("settings.json");
+        std::fs::create_dir_all(path.join("something")).unwrap();
+        assert!(Settings::default().save(&path).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn a_file_that_is_held_for_a_moment_is_tried_again() {
+        let held = || Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        let mut tries = 0;
+        let mut until = |free: u32| {
+            tries = 0;
+            let done = super::patiently(|| {
+                tries += 1;
+                if tries < free {
+                    held()
+                } else {
+                    Ok(())
+                }
+            });
+            (done.is_ok(), tries)
+        };
+        assert_eq!(until(1), (true, 1));
+        assert_eq!(until(3), (true, 3));
+        assert_eq!(until(u32::MAX), (false, 5));
     }
     #[test]
     fn round_trip_and_replace() {

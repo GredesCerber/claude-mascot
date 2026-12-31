@@ -109,7 +109,7 @@ LicenseUrl: $repo/blob/main/LICENSE
 ShortDescription: Pixel desktop pets that walk, climb windows and play together. Unofficial community project.
 Description: |-
   Up to eight animated pixel pets for Windows 10 and 11. They walk along the taskbar, climb
-  window edges, chase the cursor, play together and run 78 animated activities.
+  window edges, chase the cursor, play together and run dozens of animated activities.
   An unofficial community project, not affiliated with or endorsed by Anthropic.
 Tags:
 - desktop-pet

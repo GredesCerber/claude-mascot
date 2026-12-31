@@ -97,4 +97,16 @@ grep -q '"Bob the 2nd"' "$work/named.json" || fail "the name that was typed"
 xdotool key Escape
 wait_for 1 "the pet after the settings"
 wait "$run" || fail "the end after the settings"
+
+# Settings that cannot be written: the pet lives without them and says so once.
+mkdir -m 500 "$work/locked"
+"$program" --config "$work/locked/settings.json" >"$work/out.txt" 2>&1 &
+run=$!
+jobs_of_ours+=("$run")
+wait_for 1 "a pet whose settings cannot be written"
+sleep 1
+kill -0 "$run" || fail "the pet whose settings cannot be written is gone"
+[ "$(grep -c "could not be saved" "$work/out.txt")" = 1 ] || fail "it says so once"
+kill "$run"
+wait_for 0 "the end without settings"
 echo "The pets live on this desktop."
