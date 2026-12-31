@@ -751,8 +751,12 @@ impl Pet {
                 }
                 self.follow_surface(i, world);
             } else {
+                let area = world.area_at(self.pos);
                 let floor = self.floor_y(world);
-                if self.surface_id.is_some() || (self.pos.y - floor).abs() > 3.0 {
+                if self.surface_id.is_some()
+                    || (self.pos.y - floor).abs() > 3.0
+                    || !(area.x..=area.right()).contains(&self.pos.x)
+                {
                     self.social = None;
                     self.surface = None;
                     self.surface_id = None;
@@ -1522,7 +1526,7 @@ impl Pet {
                     self.surface = None;
                     self.set_state(State::Fall, 0.0);
                 } else {
-                    self.pos.y = floor;
+                    self.stays_on_floor(world);
                 }
             }
             return;
@@ -1615,6 +1619,7 @@ impl Pet {
                 self.set_state(next, pose_duration(next));
             } else {
                 self.vel = Vec2::default();
+                self.stays_on_floor(world);
                 return;
             }
         }
@@ -1623,6 +1628,7 @@ impl Pet {
             if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
             }
+            self.stays_on_floor(world);
             if self.state_duration > 0.0 && self.state_time >= self.state_duration {
                 self.set_state(State::Idle, 0.0);
             }
@@ -2081,6 +2087,8 @@ impl Pet {
         {
             return;
         }
+        // A pet told to sit does so again after the landing.
+        self.pending_ground = self.pending_ground.or(self.told_to_rest());
         if rise > 0.0 {
             self.pos.y = area.bottom();
             let bounce_height = 24.0 * self.display_scale.clamp(0.5, 3.0);
@@ -2104,6 +2112,19 @@ impl Pet {
         } else {
             1040.0
         }
+    }
+
+    /// A pet that keeps still on the floor goes where the floor goes: a monitor
+    /// may be unplugged or change its size. One on a window or a button stays.
+    fn stays_on_floor(&mut self, world: &World) {
+        if self.is_airborne()
+            || self.ui_surface.is_some()
+            || self.current_surface_index(world).is_some()
+        {
+            return;
+        }
+        self.pos.y = self.floor_y(world);
+        self.clamp_to_area(world);
     }
 
     fn overlaps_x(&self, r: Rect) -> bool {
@@ -2476,16 +2497,18 @@ impl Pet {
         true
     }
 
-    fn detach_lost_support(&mut self) {
-        self.placement_look = false;
-        let resting = match self.state {
+    /// The rest that has no end of its own.
+    fn told_to_rest(&self) -> Option<State> {
+        match self.state {
             State::Sleep if self.forced_sleep => Some(State::Sleep),
             State::Sit if self.state_duration <= 0.0 => Some(State::Sit),
             _ => None,
-        };
-        if self.pending_ground.is_none() {
-            self.pending_ground = resting;
         }
+    }
+
+    fn detach_lost_support(&mut self) {
+        self.placement_look = false;
+        self.pending_ground = self.pending_ground.or(self.told_to_rest());
         self.exploration_route = None;
         self.target = None;
         self.peek_goal = None;
