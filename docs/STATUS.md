@@ -32,8 +32,8 @@ Closed by the owner's decision on 2026-12-30:
   `--spacing`; `rust/README.md` and the winget text name no old numbers. Still open there: a panic
   leaves no trace in `last-error.log`.
 - Run on Linux: `cargo test`, clippy, fmt, the new part of the install test, and the program on a virtual
-  screen with a folder that cannot be written. The scripts of #85 and #86 passed on Windows in the
-  workflows of the pull request (all green on 469c0fb).
+  screen with a folder that cannot be written. The workflows of the pull request were green
+  on 469c0fb: the script of #86 ran on Windows there, `install.ps1` of #85 only had its BOM checked.
 
 ## Holiday hats: 0.25.0 (2026-12-30)
 
