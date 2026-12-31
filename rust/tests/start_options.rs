@@ -29,15 +29,18 @@ fn start(program: &Path, home: &Path) -> Command {
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_claude-mascot");
 
+/// An output that nobody reads.
+fn nobody() -> std::io::PipeWriter {
+    std::io::pipe().unwrap().1
+}
+
 /// Nobody reads what the program prints: the standard library panics then.
 #[test]
 fn a_panic_leaves_its_message_and_place() {
     let folder = Folder::new("panic");
-    let (reader, nobody) = std::io::pipe().unwrap();
-    drop(reader);
     let status = start(Path::new(PROGRAM), &folder.0)
         .arg("--version")
-        .stdout(nobody)
+        .stdout(nobody())
         .stderr(std::process::Stdio::null())
         .status()
         .unwrap();
@@ -48,6 +51,44 @@ fn a_panic_leaves_its_message_and_place() {
     let head = format!("Claude Mascot {version} panicked at std/src/io/stdio.rs:");
     assert!(said.starts_with(&head), "{said}");
     assert!(said.contains("\nfailed printing to stdout"), "{said}");
+}
+
+/// Without a plan file this option ends with an error, on Windows without a
+/// window that waits for a click.
+#[test]
+fn an_error_that_nobody_reads_is_still_in_the_file() {
+    let folder = Folder::new("unread");
+    let status = start(Path::new(PROGRAM), &folder.0)
+        .arg("--apply-update")
+        .stderr(nobody())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1), "an error, no crash");
+    let log = folder.0.join("claude-mascot-rust/last-error.log");
+    let said = std::fs::read_to_string(log).unwrap();
+    assert!(said.contains("--apply-update"), "{said}");
+}
+
+/// Not for root: the program refuses to be installed or removed by root.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_removal_that_nobody_reads_leaves_no_file() {
+    let folder = Folder::new("removal");
+    let settings = folder.0.join("claude-mascot-rust");
+    std::fs::create_dir(&settings).unwrap();
+    for name in ["settings.json", "last-error.log"] {
+        std::fs::write(settings.join(name), "{}").unwrap();
+    }
+    let status = start(Path::new(PROGRAM), &folder.0)
+        // Never the program or the pets of the user who runs this test.
+        .env("XDG_DATA_HOME", folder.0.join("data"))
+        .env("XDG_RUNTIME_DIR", &folder.0)
+        .args(["--uninstall", "--remove-settings"])
+        .stdout(nobody())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read_dir(&settings).unwrap().count(), 0);
 }
 
 #[cfg(target_os = "linux")]

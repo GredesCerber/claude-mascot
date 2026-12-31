@@ -6,7 +6,7 @@ use claude_mascot::{
     settings::{config_path, Settings},
     Vec2, World,
 };
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 #[cfg(any(windows, test))]
 const MSI_INSTALL_MARKER: &str = "install-mode-msi.marker";
@@ -202,12 +202,17 @@ fn options() -> Result<Options, String> {
 fn last_error_file() -> PathBuf {
     config_path().with_file_name("last-error.log")
 }
+/// What comes first is the reason, and what follows from it is not written. A
+/// second thread waits here, so that it cannot end the program too early.
 fn write_last_error(text: &str) {
-    let path = last_error_file();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, text);
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    FIRST.call_once(|| {
+        let path = last_error_file();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, text);
+    });
 }
 /// The installed program has no console, and a panic ends it at once: the file
 /// is the only trace.
@@ -240,8 +245,9 @@ fn main() {
     claude_mascot::system_libraries::only();
     record_panics();
     if let Err(e) = run() {
-        eprintln!("{e}");
         write_last_error(&e);
+        // Perhaps nobody reads it any more: `eprintln!` would panic then.
+        let _ = writeln!(std::io::stderr(), "{e}");
         #[cfg(windows)]
         if !std::env::args_os()
             .nth(1)
@@ -356,8 +362,34 @@ fn run() -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod panic_place_tests {
-    use super::source_name;
+mod panic_tests {
+    use super::{record_panics, source_name};
+
+    /// In a program of its own: this test, started once more.
+    #[test]
+    fn the_first_panic_is_the_reason() {
+        const HOME: &str = "MASCOT_TEST_OF_PANICS";
+        extern "system" fn called_by_the_system() {
+            panic!("the reason");
+        }
+        if std::env::var_os(HOME).is_some() {
+            record_panics();
+            // The panic cannot leave it, and that is a second one.
+            called_by_the_system();
+        }
+        let home = std::env::temp_dir().join(format!("mascot-panics-{}", std::process::id()));
+        let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+        for name in ["LOCALAPPDATA", HOME] {
+            again.env(name, &home);
+        }
+        let name = "panic_tests::the_first_panic_is_the_reason";
+        let done = again.args(["--exact", name]).output().unwrap();
+        let log = std::fs::read_to_string(home.join("claude-mascot-rust/last-error.log"));
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(!done.status.success());
+        let said = log.unwrap();
+        assert!(said.ends_with(":\nthe reason\n"), "{said}");
+    }
 
     #[test]
     fn a_source_file_goes_without_the_folders_of_the_builder() {

@@ -77,7 +77,7 @@ the *old* program, so the fixes in it work from the second update on.
   it would be worse.
 - `installer.log` contains the names of the computer and the user. Look through it
   before you attach it to an issue.
-- `last-error.log` holds the text of the last error, or of a crash with its place in the
+- `last-error.log` holds the text of the last error, or of a panic with its place in the
   source code. The text may name a file, and its path the user: look through it, too.
 - Not tried: an MSI update by the new helper, a power cut during an MSI upgrade, an
   update while running as administrator, two users at once.
