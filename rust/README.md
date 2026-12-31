@@ -148,6 +148,7 @@ opens as *Do not disturb* without an end, and a notification says how to end it.
 
 Preferences: `%LOCALAPPDATA%\claude-mascot-rust\settings.json`,
 separate from Python. Legacy pet selections now load as Claude.
+If the program ends with an error or crashes, `last-error.log` beside that file says why.
 The old custom-atlas field is ignored and omitted on the next save.
 Other preferences, including FPS and scale, are retained.
 The Rust port no longer includes character switching, combat or atlas loading.

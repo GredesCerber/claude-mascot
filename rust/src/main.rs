@@ -198,16 +198,50 @@ fn options() -> Result<Options, String> {
     }
     Ok(o)
 }
+/// What the program ended with is kept beside the settings.
+fn last_error_file() -> PathBuf {
+    config_path().with_file_name("last-error.log")
+}
+fn write_last_error(text: &str) {
+    let path = last_error_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, text);
+}
+/// The installed program has no console, and a panic ends it at once: the file
+/// is the only trace.
+fn record_panics() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let place = panic.location().map_or("an unknown place".into(), |at| {
+            format!("{}:{}:{}", source_name(at.file()), at.line(), at.column())
+        });
+        let message = panic.payload_as_str().unwrap_or("no message");
+        write_last_error(&format!(
+            "Claude Mascot {} panicked at {place}:\n{message}\n",
+            env!("CARGO_PKG_VERSION")
+        ));
+        usual(panic);
+    }));
+}
+/// A source file from the name of its package on. Libraries come with their full
+/// path on the computer that built the program.
+fn source_name(file: &str) -> String {
+    let parts: Vec<_> = file.split(['/', '\\']).collect();
+    let from = match parts.iter().rposition(|part| *part == "src") {
+        Some(source) => source.saturating_sub(1),
+        None => parts.len() - 1,
+    };
+    parts[from..].join("/")
+}
 fn main() {
     #[cfg(windows)]
     claude_mascot::system_libraries::only();
+    record_panics();
     if let Err(e) = run() {
         eprintln!("{e}");
-        let p = config_path().with_file_name("last-error.log");
-        if let Some(parent) = p.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(&p, &e);
+        write_last_error(&e);
         #[cfg(windows)]
         if !std::env::args_os()
             .nth(1)
@@ -216,7 +250,7 @@ fn main() {
             let text = claude_mascot::localized_format!(
                 "{e}\n\nDetails: {}",
                 "{e}\n\nПодробности: {}",
-                p.display()
+                last_error_file().display()
             );
             claude_mascot::platform::error("Claude Mascot Rust", &text);
         }
@@ -318,6 +352,30 @@ fn run() -> Result<(), String> {
             "The pets live on Windows and Linux. Use --headless or --preview on other platforms."
                 .into(),
         )
+    }
+}
+
+#[cfg(test)]
+mod panic_place_tests {
+    use super::source_name;
+
+    #[test]
+    fn a_source_file_goes_without_the_folders_of_the_builder() {
+        for (file, name) in [
+            ("src/linux/tray.rs", "src/linux/tray.rs"),
+            (r"src\platform.rs", "src/platform.rs"),
+            (
+                "/rustc/20ddd/library/core/src/option.rs",
+                "core/src/option.rs",
+            ),
+            (
+                r"C:\Users\Name\.cargo\registry\src\index.crates.io-1\png-0.17.16\src\decoder\mod.rs",
+                "png-0.17.16/src/decoder/mod.rs",
+            ),
+            ("/home/name/work/generated.rs", "generated.rs"),
+        ] {
+            assert_eq!(source_name(file), name);
+        }
     }
 }
 

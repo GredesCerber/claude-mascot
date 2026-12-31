@@ -163,8 +163,10 @@ wait_for 1 "the old version"
 [ "$("$program" --version)" = "claude-mascot $version" ] || fail "the old version did not come back"
 sleep 6
 [ "$(cat "$folder/.claude-mascot.failed")" = 99.0.0 ] || fail "the failed version is forgotten"
+echo "an error" >"$HOME/.config/claude-mascot-rust/last-error.log"
 "$program" --uninstall --remove-settings
 wait_for 0 "after the removal"
 [ ! -e "$folder" ] || fail "files are left after an update"
 [ ! -e "$HOME/.config/claude-mascot-rust/settings.json" ] || fail "the settings are left"
+[ ! -e "$HOME/.config/claude-mascot-rust/last-error.log" ] || fail "the last error is left"
 echo "Installed, updated and removed."

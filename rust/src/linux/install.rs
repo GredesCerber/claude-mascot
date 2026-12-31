@@ -220,7 +220,9 @@ pub fn uninstall(with_settings: bool) -> Result<(), String> {
     }
     places.clear()?;
     if with_settings {
-        let _ = fs::remove_file(settings::config_path());
+        let settings = settings::config_path();
+        let _ = fs::remove_file(&settings);
+        let _ = fs::remove_file(settings.with_file_name("last-error.log"));
     }
     println!("The pets have moved out.");
     Ok(())

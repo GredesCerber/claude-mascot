@@ -29,6 +29,27 @@ fn start(program: &Path, home: &Path) -> Command {
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_claude-mascot");
 
+/// Nobody reads what the program prints: the standard library panics then.
+#[test]
+fn a_panic_leaves_its_message_and_place() {
+    let folder = Folder::new("panic");
+    let (reader, nobody) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = start(Path::new(PROGRAM), &folder.0)
+        .arg("--version")
+        .stdout(nobody)
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!status.success());
+    let log = folder.0.join("claude-mascot-rust/last-error.log");
+    let said = std::fs::read_to_string(log).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    let head = format!("Claude Mascot {version} panicked at std/src/io/stdio.rs:");
+    assert!(said.starts_with(&head), "{said}");
+    assert!(said.contains("\nfailed printing to stdout"), "{said}");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_file_may_have_any_name() {
