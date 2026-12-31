@@ -1,4 +1,4 @@
-# Ставит маскота в %LOCALAPPDATA%\claude-mascot и запускает его (Windows).
+﻿# Ставит маскота в %LOCALAPPDATA%\claude-mascot и запускает его (Windows).
 # Обычно запускается двойным кликом по install.bat.
 #   install.bat              — спросит про автозапуск
 #   install.bat -Autostart   — сразу с автозапуском
