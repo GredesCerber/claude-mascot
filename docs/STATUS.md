@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-31
+Updated: 2027-01-01
 
 ## Finished (owner, 2026-12-29)
 
@@ -14,6 +14,10 @@ What is still open:
 - winget (#19): https://github.com/microsoft/winget-pkgs/pull/514210 carries 0.17.1, its checks passed on
   2026-12-27 and it waits for the manual review of a moderator. Answer if they ask; done when it is
   merged or refused. Nothing is needed from the owner now.
+- The fixes made after 0.25.0 (the next three sections) are in no release yet. A release needs the owner's
+  yes; "How to continue" below has the steps.
+
+Nothing is planned for an agent: from here on only new breakage is fixed.
 
 Closed by the owner's decision on 2026-12-30:
 
@@ -21,7 +25,22 @@ Closed by the owner's decision on 2026-12-30:
 - #20 (two monitors): the owner uses two monitors with different scaling and it works. A portrait
   monitor was not tested.
 
-## Still pets when the displays change (2026-12-31): in a draft PR, not released
+## Last defects of the reviews (2027-01-01): not released
+
+- A pet told to sit or sleep on a window does so again on the floor when the window shrinks or slips away
+  under it, as it already did when the window closes.
+- A sitting pet that a friend pushes over to a monitor with a lower floor falls there and sits again; it
+  went down in one step before. One whose monitor is gone goes to the floor that is left as before: with a
+  fall there, pets knocked each other over (48 times in 16 runs instead of never). A sleeping pet still
+  goes with the floor in one step, since the floor also moves with a taskbar that hides.
+- Linux: autostart stays with the copy it was switched on in, also when another copy is started. Only when
+  that file is gone the started copy takes the entry over. On Windows it was so already, without the taking over.
+- Linux: `--install` ends well when nobody reads its output.
+- Run on Linux: `cargo test` (four tests of `start_options` fail there for the root user only and pass for
+  an ordinary one), clippy, fmt, `--headless`, two copies of the program on a virtual screen. Not tried with
+  real monitors. Windows is left to the workflows.
+
+## Still pets when the displays change (2026-12-31): PR #91 merged, not released
 
 - A pet told to sit on the floor stays on the screen when a monitor is unplugged or the resolution
   changes, and goes on sitting. The same for scenes, poses and the moment of joy, and a game of several pets
@@ -38,7 +57,7 @@ Closed by the owner's decision on 2026-12-30:
   `Uninstall.ps1` (an update replaces only the program), and that one can still lose a pet.
 - #87: `uninstall.sh` of the Python version leaves the Rust version in the same folder alone.
 - #88: a failed write of `settings.json` no longer ends the program, also at a start with `--fps` or
-  `--spacing`; `rust/README.md` and the winget text name no old numbers. In the draft PR: a panic
+  `--spacing`; `rust/README.md` and the winget text name no old numbers. PR #90: a panic
   leaves its message and its place in the source code in `last-error.log` (version of the program,
   nothing else), and `--uninstall --remove-settings` on Linux removes that file, too, as on Windows.
   The first error or panic of a run stays in the file, also when nobody reads the output.
@@ -46,7 +65,7 @@ Closed by the owner's decision on 2026-12-30:
 - Run on Linux for PR #89: `cargo test`, clippy, fmt, the new part of the install test, and the program
   on a virtual screen with a folder that cannot be written. The workflows of the pull request were green
   on 469c0fb: the script of #86 ran on Windows there, `install.ps1` of #85 only had its BOM checked.
-- Run on Linux for the draft PR: `cargo test` (three tests of `start_options` fail there for the root user
+- Run on Linux for PR #90: `cargo test` (three tests of `start_options` fail there for the root user
   only), clippy, also for the Windows target, fmt, and the release build: a panic by a closed output, and
   the removal. The tests on Windows are left to the workflows.
 
