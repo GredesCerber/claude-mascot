@@ -21,7 +21,16 @@ Closed by the owner's decision on 2026-12-30:
 - #20 (two monitors): the owner uses two monitors with different scaling and it works. A portrait
   monitor was not tested.
 
-## Defects of the review of 2026-12-31: PR #89 merged, the rest of #88 in a draft PR, not released
+## Still pets when the displays change (2026-12-31): in a draft PR, not released
+
+- A pet told to sit on the floor stays on the screen when a monitor is unplugged or the resolution
+  changes, and goes on sitting. The same for scenes, poses and the moment of joy, and a game of several pets
+  ends when its monitor is gone. Seats on windows are as before. Tests: `display_change_regression.rs`.
+- A notice on Linux that nobody reads (`eprintln!` with a closed output) no longer ends the program.
+- Run on Linux: `cargo test` (three tests of `start_options` fail there for the root user only and pass for
+  an ordinary one), clippy, fmt, `--headless`. Not tried with real monitors. Windows is left to the workflows.
+
+## Defects of the review of 2026-12-31: PR #89 and #90 merged, not released
 
 - #85: `install.ps1` has its BOM again; `rust.yml` checks every `.ps1` file.
 - #86: the portable `Uninstall.ps1` asks the tray window to quit, so all pets stay in the settings. The

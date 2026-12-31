@@ -8,6 +8,7 @@ use crate::render::Area;
 use crate::{Rect, Vec2, WindowInfo, World};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::io::Write;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
@@ -789,7 +790,8 @@ fn local_time(unix: u64) -> Option<libc::tm> {
 /// Tell the user something, or ask. True for "yes".
 pub fn message(_title: &str, text: &str, question: bool) -> bool {
     if x().is_err() {
-        eprintln!("{text}");
+        // Perhaps nobody reads it any more: `eprintln!` would panic then.
+        let _ = writeln!(std::io::stderr(), "{text}");
         return false;
     }
     popup::ask(text, question)
