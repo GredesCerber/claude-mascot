@@ -33,6 +33,9 @@ linked with musl, no libraries), compares it with `SHA256SUMS` and lets it insta
 | `claude-mascot --install [--autostart]` | into `~/.local/share/claude-mascot`, an entry in the menu, a link in `~/.local/bin` |
 | `claude-mascot --uninstall [--remove-settings]` | ends the running copy and removes exactly these files; also in the menu of the desktop, with a question |
 
+Autostart belongs to the copy it was switched on in. Starting another copy changes nothing about
+that, unless the first one is gone: then the started one takes its place in the entry.
+
 Updates ask first, as the portable EXE does on Windows, unless "auto_install_updates" is on in
 the settings. The new file is loaded over TLS from GitHub's hosts only (each redirect is
 checked), has to have the size and the SHA-256 that GitHub announces, is written beside the

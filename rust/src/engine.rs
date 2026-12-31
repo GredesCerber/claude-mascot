@@ -1627,6 +1627,14 @@ impl Pet {
             // By its id: the order of the windows changes with every click.
             if let Some(i) = self.current_surface_index(world) {
                 self.follow_surface(i, world);
+            } else if self.ui_surface.is_none() {
+                let area = world.area_at(self.pos);
+                let above = self.pos.y < area.bottom() - 3.0;
+                if above && (area.x..=area.right()).contains(&self.pos.x) {
+                    // A friend has pushed it over to a lower floor.
+                    self.detach_lost_support();
+                    return;
+                }
             }
             self.stays_on_floor(world);
             if self.state_duration > 0.0 && self.state_time >= self.state_duration {
@@ -2145,6 +2153,8 @@ impl Pet {
         x >= world.area_at(self.pos).x - half && x <= world.area_at(self.pos).right() + half
     }
 
+    /// Under a pet that is told to rest a window may shrink or slip away as well
+    /// as close: it rests again after the landing.
     fn follow_surface(&mut self, index: usize, world: &World) {
         let half = BODY_HALF_WIDTH * self.display_scale.clamp(0.5, 3.0);
         if let Some(w) = world.windows.get(index) {
@@ -2155,11 +2165,13 @@ impl Pet {
                 self.pos.y = w.rect.y;
                 self.surface_prev = Some(w.rect);
             } else {
+                self.pending_ground = self.pending_ground.or(self.told_to_rest());
                 self.surface = None;
                 self.surface_prev = None;
                 self.set_state(State::Fall, 0.0);
             }
         } else {
+            self.pending_ground = self.pending_ground.or(self.told_to_rest());
             self.surface = None;
             self.surface_prev = None;
             self.set_state(State::Fall, 0.0);

@@ -1,7 +1,7 @@
 //! A monitor is unplugged or gets another size: pets that keep still are on the
 //! floor that is left, and go on with what they do.
 use claude_mascot::{
-    engine::{Command, Pet, State},
+    engine::{Command, Pet, Skin, State},
     social::SocialKind,
     Rect, Vec2, WindowInfo,
 };
@@ -202,4 +202,59 @@ fn a_seat_on_a_window_that_closes_is_taken_on_the_floor() {
         assert!(on_floor(pet, area), "{unplugged}: {:?}", pet.pos);
         assert!(unplugged || pet.pos.x == 2600.0);
     }
+}
+
+#[test]
+fn a_seat_on_a_window_that_shrinks_is_taken_on_the_floor() {
+    for (order, state) in [(Command::Sit, State::Sit), (Command::Sleep, State::Sleep)] {
+        let mut desk = on_a_window();
+        desk.pets.truncate(1);
+        command(&mut desk, 0, order);
+        assert_eq!(desk.pets[0].surface, Some(0));
+        // Still under its feet, then not any more.
+        desk.world.windows[0].rect.w = 500.0;
+        desk.run(1.0);
+        let pet = &desk.pets[0];
+        assert_eq!((pet.state, pet.pos), (state, Vec2::new(2600.0, 600.0)));
+        desk.world.windows[0].rect.w = 200.0;
+        desk.run(4.0);
+        let pet = &desk.pets[0];
+        assert_eq!((pet.state, pet.pos), (state, Vec2::new(2600.0, 1040.0)));
+    }
+}
+
+#[test]
+fn a_seat_on_a_window_that_leaves_the_screen_is_taken_on_the_floor() {
+    let mut desk = on_a_window();
+    desk.pets.truncate(1);
+    // Its passenger does not leave the screen with it.
+    for _ in 0..240 {
+        desk.world.windows[0].rect.x += 10.0;
+        desk.step();
+    }
+    desk.run(4.0);
+    let pet = &desk.pets[0];
+    assert_eq!((pet.state, pet.surface), (State::Sit, None));
+    assert!(on_floor(pet, desk.world.work_areas[1]), "{:?}", pet.pos);
+}
+
+#[test]
+fn a_sitting_pet_that_is_pushed_over_the_border_falls_to_the_lower_floor() {
+    let areas = [MAIN, Rect::new(1920.0, 300.0, 1920.0, 1040.0)];
+    let mut desk = desk(&areas, Vec2::new(1905.0, 1040.0), 1);
+    command(&mut desk, 0, Command::Sit);
+    // A friend that stands too close pushes it.
+    let mut friend = Pet::new(2, Skin::Claude, Vec2::new(1870.0, 1040.0));
+    friend.state = State::Idle;
+    friend.auto_activities = false;
+    desk.pets.push(friend);
+    let mut before = desk.pets[0].pos.y;
+    for _ in 0..(4.0 / STEP) as usize {
+        desk.step();
+        let now = desk.pets[0].pos.y;
+        assert!(now - before < 20.0, "{before} to {now} at once");
+        before = now;
+    }
+    let pet = &desk.pets[0];
+    assert_eq!((pet.state, pet.pos.y), (State::Sit, 1340.0));
 }

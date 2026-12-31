@@ -87,6 +87,25 @@ fn a_start_without_a_screen_that_nobody_reads_is_an_error() {
 /// Not for root: the program refuses to be installed or removed by root.
 #[cfg(target_os = "linux")]
 #[test]
+fn an_installation_that_nobody_reads_is_done() {
+    let folder = Folder::new("installation");
+    let status = start(Path::new(PROGRAM), &folder.0)
+        // Never the program or the pets of the user who runs this test.
+        .env("XDG_DATA_HOME", folder.0.join("data"))
+        .env("XDG_RUNTIME_DIR", &folder.0)
+        .arg("--install")
+        .stdout(nobody())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(folder.0.join("data/claude-mascot/claude-mascot").is_file());
+    let log = folder.0.join("claude-mascot-rust/last-error.log");
+    assert!(!log.exists());
+}
+
+/// Not for root: the program refuses to be installed or removed by root.
+#[cfg(target_os = "linux")]
+#[test]
 fn a_removal_that_nobody_reads_leaves_no_file() {
     let folder = Folder::new("removal");
     let settings = folder.0.join("claude-mascot-rust");
